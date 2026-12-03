@@ -1,0 +1,38 @@
+name: ORDO Auth POC
+on:
+  push:
+    branches: [poc/auth-local-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  jwt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Synthetic JWT tests
+        run: |
+          python3 -m venv /tmp/ordo-poc
+          /tmp/ordo-poc/bin/pip install -r poc/auth/requirements.txt
+          /tmp/ordo-poc/bin/python poc/auth/jwt_poc.py
+  discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read-only hosted JWKS discovery
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          url='https://nfhhrrszncltxiuwyxty.supabase.co/auth/v1/.well-known/jwks.json'
+          with urllib.request.urlopen(url, timeout=20) as r:
+              assert r.status == 200
+              data=json.load(r)
+          assert isinstance(data.get('keys'),list)
+          print('JWKS HTTP 200; public key count:',len(data['keys']))
+          print('Public algorithms:', sorted({str(k.get('alg','unspecified')) for k in data['keys']}))
+          if not data['keys']:
+              print('No asymmetric public keys returned; investigate signing settings before integration.')
+          PY
