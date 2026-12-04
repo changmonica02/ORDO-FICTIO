@@ -21,7 +21,7 @@
 
 ## 本輪 CI 結果（修正後）
 
-最新 GitHub Actions：[`ORDO Auth POC` run 47254714367](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47254714367)，驗證提交 `39d35e3945dd11a20ecca4285ac8c1e5834e1739`，整體成功。
+最新 GitHub Actions：[`ORDO Auth POC` run 47254963552](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47254963552)，驗證提交 `54396377011a175932edc5e801ecbf86a3d1497e`，整體成功。
 
 - 合成 JWT：10/10 通過。
 - 身分快照比對器：7/7 通過（UUID 缺漏、subject/email/admin 差異、重複 subject、輸出隱私）。
