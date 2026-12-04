@@ -9,8 +9,8 @@
 - NEXUS Vercel production：`READY`，部署 `dpl_8C4tPt6JeK1baBdNxVZuE9kdXDgp`，與上述 main SHA 相同。
 - FICTIO main：`23c01b465a884c3ea03ede198a4b2e71e58f1e22`。
 - FICTIO POC branch：`8cb81a9197d362cdb4896f2098d87a510ef495b4`；Draft PR #1 仍開啟：[檢視 PR](https://github.com/changmonica02/ORDO-FICTIO/pull/1)。
-- FICTIO Vercel project `ordo-fictio-poc` 已建立；最新 deployment `dpl_AZHapu41WefHDqc2MzHM3MZMHVQg` READY，匿名 HTTPS GET HTTP 200。SSO/password protection 均關閉；[開啟測試站](https://ordo-fictio-poc.vercel.app)。目前僅驗證網站公開可達，未驗 Google Drive 或公開角色卡資料。
-- 已知 Actions [run 47255090520](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47255090520) 成功（合成 JWT、snapshot、JWKS）。程式碼驗證 Actions [47262661666](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47262661666) 成功；本次文件同步後的 Actions 以 PR Checks 最新狀態為準。
+- FICTIO Vercel project `ordo-fictio-poc` 已建立；最新 deployment `dpl_8E5HGw1Yr6wFthkhGYBBkFaWukTd` READY，匿名 HTTPS GET HTTP 200。SSO/password protection 均關閉；[開啟測試站](https://ordo-fictio-poc.vercel.app)。目前僅驗證網站公開可達，未驗 Google Drive 或公開角色卡資料。
+- 已知 Actions [run 47255090520](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47255090520) 成功（合成 JWT、snapshot、JWKS）。POC 程式碼與 JavaScript syntax check 對應 Actions [47263222852](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47263222852) 成功；此後文件同步的新 run 以 PR Checks 最新狀態為準。
 - Supabase connector 現在只列出 NEXUS；查詢 FICTIO ref `nfhhrrszncltxiuwyxty` 回覆權限不足，不能重新確認其現況。先前 rollback SQL 測試與 schema 空狀態是前次證據，不代表本輪新查。
 
 ## 已完成
@@ -36,7 +36,7 @@
 - [ ] Drive 公開卡匿名完整瀏覽、圖片、撤權與快取行為。
 - [ ] 全 NEXUS 逐檔 import/API/DB dependencies、Edge/trigger/Storage/background/env/deploy audit。
 - [ ] 基於實際 DB 狀態的 migration 草案、dry-run 與回復演練。
-- [ ] FICTIO Auth/Drive/PublicShare contracts 尚未完整落入產品程式碼；POC 網站已獨立部署且匿名可達。
+- [ ] POC 網站已提供中央登入、跨 project REST/RPC、登出後殘效、匿名快照與圖片測試入口；FICTIO Auth/Drive/PublicShare contracts 尚未完整落入產品程式碼，雲端 E2E 未執行。
 
 ## 本輪安全操作紀錄
 
