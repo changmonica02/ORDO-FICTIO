@@ -1,0 +1,452 @@
+import config from './config.mjs';
+import {authorize} from './drive.mjs';
+import {account} from './account.mjs';
+import {requestMap,drawMap} from './map.mjs';
+import {kinds,createItem,revision,heads,validRevision} from './model.mjs';
+
+const app = document.querySelector('#app');
+const status = document.querySelector('#status');
+const labels = {character:'角色卡',novel:'小說',world:'世界觀',map:'世界地圖',assets:'素材管理'};
+let drive, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = 'edit';
+let external = [], user;
+const draftKey=()=>profile && 'fictio-draft:'+profile.permissionId;
+function preserveDraft() {
+  const key=draftKey();
+  if(!key) return;
+  try {if(draft) sessionStorage.setItem(key,JSON.stringify(draft));else sessionStorage.removeItem(key);}
+  catch {if(draft) say('此瀏覽器無法暫存草稿，請在關閉前儲存');}
+}
+const say = message => { status.textContent = message; };
+function el(tag, text, props = {}) {
+  const node = document.createElement(tag);
+  if (text !== null) node.textContent = text;
+  Object.assign(node,props);
+  return node;
+}
+function button(text, action, primary=false) {
+  const node = el('button',text,{type:'button',className:primary?'primary':''});
+  node.onclick = async () => {
+    node.disabled = true;
+    try { await action(); } catch(error) { say(error.message); }
+    finally { node.disabled = false; }
+  };
+  return node;
+}
+function group(...nodes) {
+  const node = el('div',null,{className:'row'});
+  node.append(...nodes);
+  return node;
+}
+function panel(...nodes) {
+  const node = el('section',null,{className:'panel'});
+  node.append(...nodes);
+  return node;
+}
+function input(title,value,change,tag='input') {
+  const label = el('label',title);
+  const field = el(tag,null,{value});
+  field.oninput = () => change(field.value);
+  label.append(field);
+  return label;
+}
+function route() { return location.hash.slice(1).split('/')[0] || 'home'; }
+function versions(id) { return records.filter(row => row.item.id === id); }
+function current(id) { return heads(versions(id)); }
+function items(kind) {
+  return [...new Set(records.map(row => row.item.id))].map(id => current(id)[0].item)
+    .filter(item => !kind || item.kind === kind);
+}
+function download(name, object) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(object,null,2)],{type:'application/json'}));
+  el('a',null,{href:url,download:name}).click();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+}
+async function connect() {
+  if (!config.drivePreview) throw new Error('中央帳號尚未啟用，請使用有授權的開發預覽');
+  if (saving) await saving;
+  const next = await authorize();
+  const identity = await next.identity();
+  if (profile && profile.permissionId !== identity.permissionId) {
+    throw new Error('請選回原本的 Drive 帳號。切換帳號前請先儲存並中斷連結。');
+  }
+  const [space, latest] = await Promise.all([next.workspace(),next.records()]);
+  drive = next;
+  profile = identity;
+  folders = space;
+  folder ??= space.assets.id;
+  records = latest;
+  if(!draft) {
+    try {
+      const recovered=JSON.parse(sessionStorage.getItem(draftKey())??'null');
+      if(recovered?.item && Array.isArray(recovered.parents)) {draft=recovered;selected=recovered.item.id;}
+    } catch {}
+  }
+  say(draft?'已找回尚未儲存的草稿':'已連結 Google Drive');
+  render();
+}
+async function refresh() {
+  if (!drive) return;
+  const client = drive;
+  const latest = await client.records();
+  if (client !== drive) return;
+  // Keep a write acknowledged while this read was in flight.
+  const merged = new Map([...records,...latest].map(row => [row.id,row]));
+  records = [...merged.values()];
+  if (selected && !draft && !app.contains(document.activeElement)) render();
+}
+function edit(item,parents=current(item.id).map(row => row.id)) {
+  if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
+  draft = {item:structuredClone(item),parents};
+  selected = item.id;
+  say('有尚未儲存的變更');
+  preserveDraft();
+  clearTimeout(timer);
+  timer = setTimeout(() => flush().catch(error => say(error.message)),850);
+}
+async function flush() {
+  clearTimeout(timer);
+  if (saving) await saving;
+  if (!draft) return;
+  const snapshot = draft;
+  const client = drive;
+  if (!client) throw new Error('請連結 Google Drive 後再儲存');
+  if (pending?.snapshot !== snapshot) pending = {snapshot,row:revision(snapshot.item,snapshot.parents)};
+  say('正在儲存…');
+  saving = (async () => {
+    const row = await client.save(snapshot.item,snapshot.parents,pending.row);
+    records.push(row);
+    if (draft === snapshot) draft = null;
+    else if (draft?.item.id === row.item.id) draft.parents = [row.id];
+    pending = null;
+    preserveDraft();
+    say('已儲存至 Google Drive');
+  })();
+  try { await saving; } finally { saving = null; }
+  if (draft) await flush();
+}
+async function switchItem(id) {
+  await flush();
+  selected = id;
+  mode = 'edit';
+  render();
+}
+function linkedItem(item, type) {
+  if (item.kind==='chapter') return type.kind==='novel' && type.id===item.parent;
+  return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
+}
+function editor(k) {
+  const active = draft?.item.id === selected ? draft.item : current(selected)[0]?.item;
+  const top = items(k).filter(x => !x.deleted && x.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const search = input('搜尋'+kinds[k],query,value => {
+    query=value;
+    list.replaceChildren(...rows(items(k).filter(x=>!x.deleted && x.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))));
+  });
+  const newEntry = async (kind,parent = null) => {
+    await flush();
+    const item = createItem(kind,parent);
+    item.title = '未命名'+kinds[kind];
+    edit(item,[]);
+    mode = 'edit';
+    render();
+  };
+  const rows = entries => entries.map(item=>button(item.title,()=>switchItem(item.id)));
+  const list = el('div',null,{className:'stack list'});
+  list.append(...rows(top));
+  const left = panel(search,group(button('新增'+kinds[k],()=>newEntry(k),true)),list);
+  const right = panel();
+  const workspace = el('div',null,{className:'workspace'});
+  workspace.append(left,right);
+  if (!active || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k))) {
+    right.append(el('p','從清單開啟'+kinds[k]+'，或新增一個項目。'));
+    app.append(workspace);
+    return;
+  }
+  const latest = () => draft?.item.id === active.id ? draft.item : current(active.id)[0]?.item ?? active;
+  const update = changes => edit({...latest(),...changes},draft?.parents ?? current(active.id).slice(0,1).map(row=>row.id));
+  const branches = current(active.id);
+  if (branches.length>1) {
+    right.append(el('p','有多個裝置儲存了不同版本。選擇一個版本合併；其他內容仍可在歷史中查看。',{className:'notice'}),
+      group(...branches.map(row=>button('採用 '+new Date(row.savedAt).toLocaleString('zh-TW'),async()=>{
+        await flush();
+        edit(row.item,current(active.id).map(head=>head.id));
+        await flush();
+        render();
+      }))));
+  }
+  right.append(group(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
+    button('立即儲存',async()=>{await flush();await refresh();render();}),
+    button('版本紀錄',()=>showHistory(active.id)),
+    button('移至垃圾桶',async()=>{
+      if (!confirm('將此項目移至垃圾桶？原始圖片會保留。')) return;
+      update({deleted:true});await flush();selected=undefined;render();
+    })));
+  if (mode==='read') {
+    right.append(el('h2',active.title),el('div',active.body,{className:'preview'}));
+    for (const field of active.fields) right.append(el('p',field.label+'　'+field.value));
+  } else {
+    right.append(input('標題',active.title,title=>update({title})),
+      input(active.kind==='entry'?'條目內容':'正文',active.body,body=>update({body}),'textarea'));
+    if (k==='character') {
+      right.append(el('h3','自訂欄位'));
+      active.fields.forEach(field=>{
+        const change = values => update({fields:latest().fields.map(other=>other.id===field.id?{...other,...values}:other)});
+        right.append(group(input('欄位名稱',field.label,label=>change({label})),input('角色資料',field.value,value=>change({value})),
+          button('移除欄位',()=>{update({fields:latest().fields.filter(other=>other.id!==field.id)});render();})));
+      });
+      right.append(button('新增欄位',()=>{update({fields:[...latest().fields,{id:crypto.randomUUID(),label:'',value:''}]});render();}));
+    }
+    const related = items().filter(candidate=>linkedItem(active,candidate));
+    if (related.length) {
+      const select=el('select',null,{'ariaLabel':'關聯創作'});
+      select.append(...related.map(candidate=>el('option',candidate.title,{value:candidate.id})));
+      right.append(group(select,button('建立關聯',()=>{update({links:[...new Set([...latest().links,select.value])]});render();})));
+    }
+    right.append(button('從 Drive 選取參考圖片',async()=>{
+      const files=await drive.pick(config.pickerKey);
+      const latestAssets = latest().assets;
+      await Promise.all(files.map(file=>drive.original(file)));
+      update({assets:[...new Map([...latestAssets,...files].map(file=>[file.id,file])).values()]});
+      render();
+    }));
+  }
+  for (const id of active.links) {
+    const linked = current(id)[0]?.item;
+    if (linked && !linked.deleted) right.append(el('p','關聯　'+linked.title));
+  }
+  for (const file of active.assets) {
+    right.append(group(button(file.name,()=>preview(file)),...(mode==='edit'?[button('移除引用',()=>{
+      update({assets:latest().assets.filter(other=>other.id!==file.id)});render();
+    })]:[])));
+  }
+  const child = active.kind==='novel'?'chapter':active.kind==='world'?'entry':null;
+  if (child) {
+    right.append(el('h3',kinds[child]),group(...rows(items(child).filter(item=>item.parent===active.id&&!item.deleted)),
+      button('新增'+kinds[child],()=>newEntry(child,active.id))));
+  }
+  if (k==='map') {
+    const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖'});
+    const mapStatus=el('p','');
+    const seed=el('input',null,{type:'number',min:0,max:4294967295,ariaLabel:'地圖種子',
+      value:active.project?.settings?.seed??crypto.getRandomValues(new Uint32Array(1))[0]});
+    const generate=button('生成世界地圖',async()=>{
+      if(!seed.checkValidity()||seed.value==='') throw new Error('請輸入有效的地圖種子');
+      if(latest().project&&!confirm('要以新地圖取代目前版本嗎？可從版本紀錄復原。')) return;
+      generate.disabled=true;
+      try {
+        const result=await requestMap('generate',{seed:seed.valueAsNumber,landPercent:32,continentCores:8,gridCells:36002},
+          progress=>{mapStatus.textContent='正在生成地圖 '+Math.round(progress.fraction*100)+'%';});
+        if(!right.isConnected) return;
+        drawMap(canvas,result.drawing); update({project:result.project});
+        await flush();
+        mapStatus.textContent='地圖已儲存';
+      } finally {generate.disabled=false;}
+    });
+    if(mode==='edit') right.append(group(seed,generate));
+    right.append(mapStatus,canvas);
+    if(active.project) void requestMap('load',active.project).then(result=>{
+      if(right.isConnected&&!generate.disabled) drawMap(canvas,result.drawing);
+    }).catch(error=>{mapStatus.textContent=error.message;});
+  }
+  if (active.parent) right.append(button('返回作品',()=>switchItem(active.parent)));
+  app.append(workspace);
+}
+function dialog(title) {
+  const modal=el('dialog',null);
+  modal.append(el('h2',title),button('關閉',()=>modal.close()));
+  modal.addEventListener('close',()=>modal.remove(),{once:true});
+  document.body.append(modal);
+  modal.showModal();
+  return modal;
+}
+function showHistory(id) {
+  const modal=dialog('版本紀錄');
+  for (const row of versions(id).slice().sort((a,b)=>b.savedAt.localeCompare(a.savedAt))) {
+    modal.append(group(el('span',row.item.title+'　'+new Date(row.savedAt).toLocaleString('zh-TW')),button('檢視',()=>{
+      const detail=dialog(row.item.title);
+      detail.append(el('p',row.item.body,{className:'preview'}),button('還原為新版本',async()=>{
+        await flush();edit(row.item,current(id).map(head=>head.id));await flush();detail.close();modal.close();render();
+      }));
+    })));
+  }
+}
+async function preview(file) {
+  const blob=await drive.original(file);
+  if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(blob.type)) throw new Error('無法預覽此圖片格式');
+  const url=URL.createObjectURL(blob);
+  const modal=dialog(file.name);
+  modal.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+  const image=el('img',null,{src:url,alt:file.name});
+  image.onerror=()=>say('瀏覽器無法解碼這個圖片格式');
+  modal.append(image,group(el('a','下載原始圖片',{href:url,download:file.name})));
+}
+async function assetsView() {
+  const host=panel(el('p','正在讀取 Google Drive 素材…'));
+  app.append(host);
+  try {
+    const client=drive;
+    const inTrash=folder===folders.trash.id;
+    const destination=folder;
+    const files=await client.children(destination);
+    if (!host.isConnected) return;
+    host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
+    const toolbar=group(button('素材根目錄',()=>{folder=folders.assets.id;render();}),button('垃圾桶',()=>{folder=folders.trash.id;render();}),
+      button('重新整理',render));
+    host.append(toolbar);
+    const upload=async list=>{
+      let success=0;
+      const failures=[];
+      for (const file of list) {
+        try {await client.upload(file,destination);success+=1;}
+        catch(error){failures.push(file.name+'（'+error.message+'）');}
+      }
+      say('已上傳 '+success+' 張'+(failures.length?'。失敗：'+failures.join('、'):''));
+      render();
+    };
+    if (!inTrash) {
+      const choose=el('input',null,{type:'file',accept:'image/*',multiple:true});
+      choose.onchange=()=>{void upload([...choose.files]);};
+      const drop=el('div','拖曳圖片到這裡，或從裝置選取',{className:'drop'});
+      drop.append(group(choose));
+      drop.ondragover=event=>event.preventDefault();
+      drop.ondrop=event=>{event.preventDefault();void upload([...event.dataTransfer.files]);};
+      host.append(drop,group(button('建立資料夾',async()=>{
+        const name=prompt('輸入資料夾名稱')?.trim();
+        if(name){await client.folder(name,destination);render();}
+      }),button('用 Google Picker 授權既有圖片',async()=>{
+        const picked=await client.pick(config.pickerKey);
+        external=[...new Map([...external,...picked].map(file=>[file.id,file])).values()];
+        render();
+      })));
+    }
+    const list=el('div',null,{className:'stack list'});
+    const show = (term='') => {
+      list.replaceChildren();
+      const display=[...new Map([...files,...(inTrash?[]:external)].map(file=>[file.id,file])).values()];
+      for (const file of display.filter(file=>file.name.toLocaleLowerCase().includes(term.toLocaleLowerCase()))) {
+        const isFolder=file.mimeType==='application/vnd.google-apps.folder';
+        if (isFolder) {
+          list.append(button('資料夾　'+file.name,()=>{folder=file.id;render();}));
+          continue;
+        }
+        if (!file.mimeType?.startsWith('image/')) continue;
+        const actions=group(button(file.name,()=>preview(file)));
+        if (file.appProperties?.fictioAsset==='1') {
+          if (inTrash) {
+            actions.append(button('復原',async()=>{
+              const original=file.appProperties.originalParent;
+              if (!original) throw new Error('原始位置不明，請在 Google Drive 重新安置圖片');
+              await client.move(file,original,{appProperties:{originalParent:null}});
+              render();
+            }),button('移至 Drive 原生垃圾桶',async()=>{
+              if (!confirm('要從 FICTIO 垃圾桶移至 Google Drive 垃圾桶嗎？現有引用可能失效。')) return;
+              await client.patch(file,{trashed:true});render();
+            }));
+          } else {
+            actions.append(button('重新命名',async()=>{
+              const name=prompt('圖片檔名',file.name)?.trim();
+              if(name){await client.patch(file,{name});render();}
+            }),button('移動',async()=>{
+              const targets=(await client.children(folders.assets.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder');
+              const view=dialog('移動圖片');
+              for(const target of [folders.assets,...targets].filter(candidate=>!file.parents?.includes(candidate.id))) {
+                view.append(button(target.name,async()=>{await client.move(file,target.id);view.close();render();}));
+              }
+            }),button('移至垃圾桶',async()=>{
+              const used=items().some(item=>!item.deleted&&item.assets.some(asset=>asset.id===file.id));
+              if(used) throw new Error('有創作項目正在引用這張圖片');
+              await client.move(file,folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
+            }));
+          }
+        } else actions.append(el('span','由 Google Drive 管理'));
+        list.append(panel(actions));
+      }
+    };
+    show();
+    host.append(input('搜尋圖片或資料夾','',show),list);
+  } catch(error) {host.replaceChildren(el('p',error.message));}
+}
+function restoreDialog() {
+  const view=dialog('從備份還原');
+  view.append(el('p','還原會新增獨立的副本並保留原有創作。備份只含創作資料及素材引用。'));
+  const file=el('input',null,{type:'file',accept:'application/json,.json'});
+  view.append(file,button('還原為副本',async()=>{
+    await flush();
+    if(!file.files.length) throw new Error('請先選取備份檔');
+    const data=JSON.parse(await file.files[0].text());
+    if(data.schema!==1 || !Array.isArray(data.revisions) || !data.revisions.every(validRevision)) throw new Error('備份格式無法識別');
+    const ids=new Map(data.revisions.map(row=>[row.item.id,crypto.randomUUID()]));
+    const revisionIds=new Map(data.revisions.map(row=>[row.id,crypto.randomUUID()]));
+    const client=drive;
+    for(const row of new Map(data.revisions.map(row=>[row.id,row])).values()) {
+      const item={...row.item,id:ids.get(row.item.id),parent:ids.get(row.item.parent)??null,
+        links:row.item.links.flatMap(id=>ids.has(id)?[ids.get(id)]:[])};
+      const copy={...row,id:revisionIds.get(row.id),item,parents:row.parents.flatMap(id=>revisionIds.has(id)?[revisionIds.get(id)]:[])};
+      records.push(await client.save(item,copy.parents,copy));
+    }
+    view.close();say('備份已還原為獨立副本');render();
+  },true));
+}
+function render() {
+  const page=route();
+  if(page==='share') {
+    app.replaceChildren(el('h1','公開角色卡'),el('p','正在讀取…'));
+    void account.publicCard(location.hash.split('/')[1]??'').then(card=>{
+      if(route()!=='share') return;
+      if(!card) {app.replaceChildren(el('h1','這張角色卡目前無法公開瀏覽'));return;}
+      app.replaceChildren(el('h1',card.title),panel(el('p',card.body,{className:'preview'}),
+        ...card.fields.map(field=>el('p',field.label+'　'+field.value))));
+    }).catch(error=>say(error.message));
+    return;
+  }
+  document.querySelectorAll('header a').forEach(link=>{
+    if(link.hash==='#'+page) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
+  });
+  app.replaceChildren();
+  if (page==='home') {
+    const hero=el('section',null,{className:'intro'});
+    hero.append(el('h1','FICTIO'),el('p','在同一個工作區整理角色、故事與世界，將創作和原始素材保存在自己的 Google Drive。'));
+    if (!drive) hero.append(button('連結 Google Drive',connect,true));
+    app.append(hero);
+    const tiles=el('div',null,{className:'grid'});
+    for(const [key,label] of Object.entries(labels)) tiles.append(panel(el('a',label,{href:'#'+key})));
+    app.append(tiles);
+    return;
+  }
+  app.append(el('h1',page==='settings'?'帳號與設定':labels[page]??'創作工作區'));
+  if (page==='settings') {
+    const settings=panel(el('h2','Google Drive'),el('p',drive?'已連結 '+(profile.displayName??'Google Drive'):'尚未連結'));
+    settings.append(group(button(drive?'重新授權':'連結 Google Drive',connect,true)));
+    if(drive) {
+      settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
+        await flush();drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();
+      }),button('匯出創作備份',async()=>{await flush();await refresh();download('fictio-backup.json',{schema:1,revisions:records});})));
+      for(const item of items().filter(item=>item.deleted)) {
+        settings.append(group(el('span',item.title),button('還原創作項目',async()=>{
+          if(current(item.id).length!==1) throw new Error('此項目有版本衝突，請先確認版本');
+          await flush();edit({...item,deleted:false});await flush();render();
+        })));
+      }
+    }
+    settings.append(el('h2','ORDO 帳號'));
+    if(account.enabled) settings.append(user ? group(el('span',user.email??'已登入'),
+      button('登出',async()=>{await flush();await account.signOut();drive=profile=folders=folder=selected=undefined;
+        records=[];external=[];user=null;render();})) : button('使用 Google 登入',()=>account.signIn(),true));
+    else settings.append(el('p','中央帳號尚未啟用。'));
+    if(config.drivePreview) settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。'));
+    if(drive) settings.append(group(button('匯出創作備份',async()=>{
+      await flush();await refresh();download('fictio-backup.json',{schema:1,revisions:records});
+    }),button('從備份還原',()=>restoreDialog())));
+
+    app.append(settings);
+    return;
+  }
+  if (!drive) {app.append(panel(el('p','請先連結 Google Drive 以開啟創作工作區。'),button('連結 Google Drive',connect,true)));return;}
+  if (page==='assets') void assetsView();
+  else if (Object.hasOwn(kinds,page)) editor(page);
+}
+window.addEventListener('hashchange',()=>{query='';render();});
+window.addEventListener('focus',()=>{void refresh().catch(error=>say(error.message));});
+window.addEventListener('online',()=>{void flush().then(refresh).catch(error=>say(error.message));});
+window.addEventListener('beforeunload',event=>{if(draft){event.preventDefault();event.returnValue='';}});
+render();
+if(account.enabled) void account.user().then(value=>{user=value;if(route()==='settings') render();}).catch(error=>say(error.message));

@@ -1,0 +1,21 @@
+export const kinds = {character:'角色卡', novel:'小說', chapter:'章節', world:'世界觀', entry:'條目', map:'世界地圖'};
+export function createItem(kind, parent = null) {
+  if (!Object.hasOwn(kinds, kind)) throw new Error('未知的創作類型');
+  return {id:crypto.randomUUID(), kind, parent, title:'', body:'', fields:[], assets:[], links:[], deleted:false};
+}
+export function revision(item, parents) {
+  return {schema:1, id:crypto.randomUUID(), item, parents:[...new Set(parents)], savedAt:new Date().toISOString()};
+}
+export function validRevision(value) {
+  const item = value?.item;
+  return value?.schema === 1 && typeof value.id === 'string' && Array.isArray(value.parents) &&
+    value.parents.every(id => typeof id === 'string') && item && typeof item.id === 'string' &&
+    Object.hasOwn(kinds,item.kind) && typeof item.title === 'string' && typeof item.body === 'string' &&
+    Array.isArray(item.fields) && Array.isArray(item.assets) && Array.isArray(item.links);
+}
+export function heads(revisions) {
+  const unique = new Map(revisions.map(row => [row.id,row]));
+  const ancestors = new Set([...unique.values()].flatMap(row => row.parents));
+  return [...unique.values()].filter(row => !ancestors.has(row.id))
+    .sort((a,b) => b.savedAt.localeCompare(a.savedAt) || a.id.localeCompare(b.id));
+}
