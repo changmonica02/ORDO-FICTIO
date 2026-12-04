@@ -10,7 +10,7 @@
 - FICTIO main：`23c01b465a884c3ea03ede198a4b2e71e58f1e22`。
 - FICTIO POC branch：`8cb81a9197d362cdb4896f2098d87a510ef495b4`；Draft PR #1 仍開啟：[檢視 PR](https://github.com/changmonica02/ORDO-FICTIO/pull/1)。
 - FICTIO Vercel project `ordo-fictio-poc` 已建立；最新 deployment `dpl_8E5HGw1Yr6wFthkhGYBBkFaWukTd` READY，匿名 HTTPS GET HTTP 200。SSO/password protection 均關閉；[開啟測試站](https://ordo-fictio-poc.vercel.app)。目前僅驗證網站公開可達，未驗 Google Drive 或公開角色卡資料。
-- 已知 Actions [run 47255090520](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47255090520) 成功（合成 JWT、snapshot、JWKS）。POC 程式碼與 JavaScript syntax check 對應 Actions [47263222852](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47263222852) 成功；此後文件同步的新 run 以 PR Checks 最新狀態為準。
+- 已知 Actions [run 47255090520](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47255090520) 成功（合成 JWT、snapshot、JWKS）。POC 程式碼與 JavaScript syntax check 對應 Actions [47263222852](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47263222852) 成功；文件同步 CI [run 47263504929](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47263504929) 成功；本清單更新後的最新 run 以 PR Checks 為準。
 - Supabase connector 現在只列出 NEXUS；查詢 FICTIO ref `nfhhrrszncltxiuwyxty` 回覆權限不足，不能重新確認其現況。先前 rollback SQL 測試與 schema 空狀態是前次證據，不代表本輪新查。
 
 ## 已完成
