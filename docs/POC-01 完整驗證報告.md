@@ -19,6 +19,17 @@
 | Google Identity 與管理員遷移 | 未測 | NEXUS 正式 Organization 尚未連線；本輪未讀取或匯出正式使用者。 |
 | 登出與刪除生命週期 | 未測 | Access／Refresh token 撤銷和到期行為未以真實會話測試。 |
 
+## 本輪 CI 結果（修正後）
+
+最新 GitHub Actions：[`ORDO Auth POC` run 47254714367](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47254714367)，驗證提交 `39d35e3945dd11a20ecca4285ac8c1e5834e1739`，整體成功。
+
+- 合成 JWT：10/10 通過。
+- 身分快照比對器：7/7 通過（UUID 缺漏、subject/email/admin 差異、重複 subject、輸出隱私）。
+- Hosted JWKS：HTTP 200，1 把 ES256 公開金鑰。
+- CI 不含原生 Auth 登入、跨專案 HTTP Data API/RLS/RPC、Google OAuth 或 Drive 測試。
+
+新增快照比較測試第一次執行曾因「matched_user_ids」計數誤列為失敗而失敗；已修正為只評估 blocker 欄位，並在上述 run 全部通過。
+
 ## 環境紀錄
 
 - ORDO-FICTIO Supabase：`nfhhrrszncltxiuwyxty`，Organization `xehmgkfpbtkywwtofvqn`，東京、Free、ACTIVE_HEALTHY、PostgreSQL 17.12。

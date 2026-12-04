@@ -3,6 +3,16 @@
 日期：2026-12-04  
 **判定：尚未達到 Ready for Split。**
 
+## 最新工程狀態
+
+- NEXUS main：`3987bc947835e2f543539d3dd37cac19a83a0f48`；PR #243 已合併。
+- NEXUS Vercel production：`READY`，部署 `dpl_8C4tPt6JeK1baBdNxVZuE9kdXDgp`，與上述 main SHA 相同。
+- FICTIO main：`23c01b465a884c3ea03ede198a4b2e71e58f1e22`。
+- FICTIO POC branch：`39d35e3945dd11a20ecca4285ac8c1e5834e1739`，Draft PR #1 已建立：[檢視 PR](https://github.com/changmonica02/ORDO-FICTIO/pull/1)。
+- FICTIO Vercel project 尚不存在；未部署。
+- FICTIO Actions 修正後成功：[run 47254714367](https://github.com/changmonica02/ORDO-FICTIO/actions/runs/47254714367)：10/10 synthetic JWT、7/7 snapshot tests、JWKS HTTP 200 / 1 ES256 key。
+- FICTIO Supabase Security/Performance/Health advisors 均無 lints，project issues 空；目前 schema 仍空。
+
 ## 已完成
 
 - [x] 查詢 NEXUS/FICTIO 最新 main 與 POC branch SHA；確認 NEXUS PR #243 已合併、FICTIO 無既有開啟 PR。
