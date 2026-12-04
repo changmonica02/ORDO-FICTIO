@@ -18,6 +18,15 @@ jobs:
           python3 -m venv /tmp/ordo-poc
           /tmp/ordo-poc/bin/pip install -r poc/auth/requirements.txt
           /tmp/ordo-poc/bin/python poc/auth/jwt_poc.py
+  migration-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Sanitized identity snapshot comparison tests
+        run: python3 -m unittest discover -s poc/migration -p '*_test.py' -v
   discovery:
     runs-on: ubuntu-latest
     timeout-minutes: 5
