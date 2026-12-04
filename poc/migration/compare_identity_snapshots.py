@@ -78,7 +78,8 @@ def compare(legacy_path: str | Path, central_path: str | Path) -> dict[str, obje
             for uid in overlap
         ),
     }
-    report["passed"] = not any(value for key, value in report.items() if key != "passed")
+    blocking = ("missing_from_central", "missing_from_legacy", "duplicate_user_rows", "duplicate_google_subjects", "google_subject_mismatches", "email_hash_mismatches", "email_verified_mismatches", "admin_mismatches")
+    report["passed"] = not any(report[key] for key in blocking)
     return report
 
 

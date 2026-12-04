@@ -61,6 +61,11 @@ class SnapshotComparisonTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(result["admin_mismatches"], 1)
 
+    def test_email_verified_mismatch_fails(self):
+        result = self.run_case([row(verified="false")], [row(verified="true")])
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["email_verified_mismatches"], 1)
+
     def test_duplicate_subject_across_uuids_fails(self):
         result = self.run_case([row(), row(user_id=B, subject=SUB_A)], [
             row(), row(user_id=B, subject=SUB_A)
