@@ -231,6 +231,30 @@ function editor(k) {
       if (!confirm('將此項目移至垃圾桶？原始圖片會保留。')) return;
       update({deleted:true});await flush();selected=undefined;render();
     })));
+  if (active.kind==='character' && active.assets.length) {
+    right.append(button('檢查公開圖片權限',async()=>{
+      const refs=[...new Map(latest().assets.map(file=>[file.id,file])).values()];
+      const results=await Promise.all(refs.map(async file=>{
+        try {
+          const {name,state}=await drive.inspectPublicImage(file);
+          return el('li',name+'：'+({
+            'existing-public':'Drive 已有公開權限，匿名讀取仍待確認',
+            'can-request-public':'可提出分享設定，圖片目前未確認公開',
+            'cannot-share':'目前的 Drive 帳號無法分享此圖',
+          })[state]);
+        } catch(error) {
+          return el('li',file.name+'：'+error.message);
+        }
+      }));
+      const dialog=el('dialog');
+      dialog.append(el('h2','公開圖片權限'),el('ul'));
+      dialog.lastElementChild.append(...results);
+      dialog.append(button('關閉',()=>dialog.close()));
+      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+      document.body.append(dialog);
+      dialog.showModal();
+    }));
+  }
   if (mode==='read') {
     right.append(el('h2',active.title),el('div',active.body,{className:'preview'}));
     for (const field of active.fields) right.append(el('p',field.label+'　'+field.value));
@@ -502,8 +526,7 @@ function render() {
     }
     settings.append(el('h2','ORDO 帳號'));
     if(account.enabled) settings.append(user ? group(el('span',user.email??'已登入'),
-      button('登出',async()=>{await flush();await account.signOut();drive=profile=folders=folder=selected=undefined;
-        records=[];external=[];user=null;render();})) : button('使用 Google 登入',()=>account.signIn(),true));
+      button('登出 ORDO',async()=>{await account.signOut();user=null;render();})) : button('使用 Google 登入',()=>account.signIn(),true));
     else settings.append(el('p','中央帳號尚未啟用。'));
     if(config.drivePreview) settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。'));
     if(drive) settings.append(group(button('匯出創作備份',async()=>{
