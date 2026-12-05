@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {characterDataForItem,createBlankCharacterData,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate} from "./character-data.mjs";
+import {characterDataForItem,createBlankCharacterData,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from "./character-data.mjs";
 import {validateCharacterBlocks,evaluateCharacterFormulas} from "./character-blocks.mjs";
 test("lazily adapts old character fields into the NEXUS block format",()=>{
  const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
@@ -52,4 +52,17 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  assert.equal(character.basic.name,'');
  assert.equal(character.world_id,null);
  assert.equal(validateCharacterBlocks(character),undefined);
+});
+
+test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=>{
+ const old={id:'world-1',kind:'world',title:'霧海群島',body:'群島分布於霧海。',fields:[{id:'f1',label:'氣候',value:'潮濕'}]};
+ const data=worldDataForItem(old);
+ assert.equal(data.basic.name,'霧海群島');
+ assert.equal(data.sections[0].contents[0].keyValues[0].value,'潮濕');
+ assert.equal(data.sections[0].contents[1].richText,'群島分布於霧海。');
+ const updated=withWorldData(old,data);
+ assert.equal(updated.world_data.blocks_version,1);
+ assert.equal(updated.character_data,undefined);
+ assert.equal(old.world_data,undefined);
+ assert.equal(old.body,'群島分布於霧海。');
 });

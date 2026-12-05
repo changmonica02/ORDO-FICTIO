@@ -77,3 +77,25 @@ export function instantiateCharacterTemplate(source,itemId){
   basic:{...clean.basic,name:'',customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:'basic:'+itemId}:undefined,sections,tabs};
 }
+/** World documents share the NEXUS page/block engine but keep a distinct FICTIO field. */
+export function worldDataForItem(item){
+ if(!item||item.kind!=="world")throw new TypeError("此作品不是世界觀");
+ if(item.world_data){
+  const data=normalizeCharacterBlocks(item.world_data,item.id);
+  validateCharacterBlocks(data);
+  return data;
+ }
+ const fields=Array.isArray(item.fields)?item.fields:[];
+ const entries=fields.map((field,index)=>({id:String(field.id||'legacy-world-field:'+item.id+':'+index),type:'key_value',
+  title:field.label||'自訂欄位',keyValues:[{key:field.label||'自訂欄位',value:String(field.value??'')}]}));
+ if(item.body)entries.push({id:'legacy-world-body:'+item.id,type:'rich_text',title:'世界觀正文',richText:String(item.body)});
+ const sections=entries.length?[{id:'legacy-world-block:'+item.id,type:'group',title:'世界觀內容',contents:entries}]:[];
+ const data=normalizeCharacterBlocks({basic:{name:String(item.title??''),customFields:[]},sections,tabs:[]},item.id);
+ validateCharacterBlocks(data);
+ return data;
+}
+export function withWorldData(item,data){
+ if(item?.kind!=="world")throw new TypeError("此作品不是世界觀");
+ validateCharacterBlocks(data);
+ return {...item,world_data:structuredClone(data)};
+}

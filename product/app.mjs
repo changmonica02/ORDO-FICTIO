@@ -2,7 +2,7 @@ import config from './config.mjs';
 import {authorize} from './drive.mjs';
 import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
-import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate} from './character-data.mjs';
+import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,novelReaderStyle} from './novel-editor.mjs';
 import {requestMap,drawMap} from './map.mjs';
@@ -212,6 +212,7 @@ function readCharacter(card) {
   const profile=characterDataForItem(item);
   return panel(renderCharacterEditor(item,profile,{mode:'read'}));
 }
+function readWorld(item){return panel(renderCharacterEditor(item,worldDataForItem(item),{mode:'read'}));}
 
 
 function novelReader(item,settings){
@@ -403,7 +404,7 @@ function editor(k) {
         render();
       }))));
   }
-  const isCharacterEditor=active.kind==='character'||active.kind==='template';
+  const isCharacterEditor=active.kind==='character'||active.kind==='template'||active.kind==='world';
   if(isCharacterEditor){
     const modes=[['edit','使用模式'],['read','閱讀模式'],['layout','版面設計']];
     const modeButtons=modes.map(([value,label])=>{
@@ -463,12 +464,24 @@ function editor(k) {
     }));
   }
   if (mode==='read' && isCharacterEditor) {
-    right.append(readCharacter(active));
+    right.append(active.kind==='world'?readWorld(active):readCharacter(active));
   } else if(isCharacterEditor) {
-    right.append(renderCharacterEditor(active,characterDataForItem(active),{
+    const structuredData=active.kind==='world'?worldDataForItem(active):characterDataForItem(active);
+    right.append(renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':'use',
-      onChange:(data,rename)=>update({character_data:withCharacterData(latest(),data),...(rename?{title:data.basic.name}:{})}),
+      onChange:(data,rename)=>update(active.kind==='world'
+        ? {world_data:withWorldData(latest(),data),...(rename?{title:data.basic.name}:{})}
+        : {character_data:withCharacterData(latest(),data),...(rename?{title:data.basic.name}:{})}),
     }));
+    if(active.kind==='character'||active.kind==='world')right.append(group(button('開啟作品素材資料夾',async()=>{
+      await flush();
+      const item=current(active.id)[0]?.item;
+      if(!item||item.deleted)throw new Error('請先儲存作品');
+      const client=drive,target=await dataAccess.projectMaterialFolder(item,folders,{create:true});
+      if(client!==drive||!right.isConnected)return;
+      if(!target.parents?.some(parent=>[folders.characterAssets.id,folders.worldAssets.id,folders.legacyAssets?.id].filter(Boolean).includes(parent)))throw new Error('素材資料夾目前位於垃圾桶');
+      folder=target.id;location.hash='assets';
+    }),button('從 Drive 選取參考圖片',()=>pickImages())));
     if(active.kind==='character') right.append(button('儲存為私人模板',async()=>{
       await flush();
       const source=current(active.id)[0].item;

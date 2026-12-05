@@ -143,10 +143,11 @@ function itemForm(section,mode,onChange,data){
   }
   return host;
 }
-function basicEditor(data,mode,onChange){
+function basicEditor(data,mode,onChange,isWorld=false){
   const basic={...(data.basic??{})},host=node('section',null,{className:'character-basic-editor'});
   host.append(node('h2',basic.name||'未命名角色'));
-  for(const [key,label] of [['name','姓名'],['age','年齡'],['gender','性別'],['race','種族']]){
+  const fields=isWorld?[['name','世界名稱']]:[['name','姓名'],['age','年齡'],['gender','性別'],['race','種族']];
+  for(const [key,label] of fields){
     host.append(field(label,basic[key],value=>onChange({...data,basic:{...basic,[key]:value}},key==='name'),{disabled:mode!=='use'}));
   }
   return host;
@@ -161,8 +162,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{}}={})
   const commit=(next,rename=false)=>{data=next;onChange(next,rename);refreshFormulaOutputs()};
   const render=()=>{
     root.replaceChildren();
+    const isWorld=item.kind==='world';
     const header=node('div',null,{className:'character-editor-toolbar'});
-    header.append(node('h2','角色資料'));
+    header.append(node('h2',isWorld?'世界觀內容':'角色資料'));
     if(mode==='layout'){
       const columns=node('select',null,{ariaLabel:'版面欄數'});
       columns.append(node('option','單欄',{value:'single'}),node('option','雙欄',{value:'two_column'}));
@@ -197,7 +199,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{}}={})
     }
     root.append(tabbar);
     const content=node('div',null,{className:'character-editor-content'});
-    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)}));
+    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld));
     const blocks=tabSections(data,activeTab);
     if(mode==='layout'){
       content.append(button('＋新增區塊',()=>{
