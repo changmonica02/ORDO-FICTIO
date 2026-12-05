@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 test('公開資料 RPC 只接受伺服器工作階段並保護共用圖片引用及 Drive 帳號',async()=>{
   const db=new PGlite();
-  const name='20261205140000_public_character_cards.sql';
+  const name='20261205060934_public_character_cards.sql';
   try {
     await db.exec('create role anon;create role authenticated;create role service_role;');
     const apply=()=>db.exec(readFileSync('supabase/migrations/'+name,'utf8'));
