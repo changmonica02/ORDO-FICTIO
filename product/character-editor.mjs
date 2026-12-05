@@ -76,6 +76,12 @@ function itemForm(section,mode,onChange){
       if(structural)host.append(button('新增偏向',()=>add('tendency',{left:'左',right:'右',value:50})));
       break;
     case 'statistics':
+      if(structural){
+        const headers=section.statisticHeaders??{label:'項目',description:'介紹',value:'數值',unit:'單位'};
+        for(const [key,title] of [['label','項目欄標題'],['description','介紹欄標題'],['value','數值欄標題'],['unit','單位欄標題']]){
+          host.append(field(title,headers[key],value=>onChange({...section,statisticHeaders:{...headers,[key]:value}})));
+        }
+      }
       (section.statistics??[]).forEach((entry,i)=>row([
         field('項目',entry.label,v=>updateList('statistics',i,{...entry,label:v}),{disabled:!structural}),
         field('介紹',entry.description,v=>updateList('statistics',i,{...entry,description:v}),{disabled:!structural}),
@@ -125,19 +131,9 @@ function itemForm(section,mode,onChange){
 function basicEditor(data,mode,onChange){
   const basic={...(data.basic??{})},host=node('section',null,{className:'character-basic-editor'});
   host.append(node('h2',basic.name||'未命名角色'));
-  const disabled=mode!=='use';
-  for(const [key,label] of [['name','名字'],['alias','別名'],['gender','性別'],['age','年齡'],['race','種族'],['role','角色'],['affiliation','所屬'],['quote','名言']]){
-    host.append(field(label,basic[key],value=>onChange({...data,basic:{...basic,[key]:value}},key==='name'),{tag:key==='quote'?'textarea':'input',disabled}));
+  for(const [key,label] of [['name','姓名'],['age','年齡'],['gender','性別'],['race','種族']]){
+    host.append(field(label,basic[key],value=>onChange({...data,basic:{...basic,[key]:value}},key==='name'),{disabled:mode!=='use'}));
   }
-  const custom=basic.customFields??[];
-  custom.forEach((entry,index)=>{
-    const wrap=node('div',null,{className:'character-editor-row'});
-    wrap.append(field('自訂欄位',entry.key,v=>{const next=clone(custom);next[index]={...next[index],key:v};onChange({...data,basic:{...basic,customFields:next}})},{disabled}),
-      field('內容',entry.value,v=>{const next=clone(custom);next[index]={...next[index],value:v};onChange({...data,basic:{...basic,customFields:next}})},{disabled}));
-    if(mode==='layout')wrap.append(button('移除',()=>onChange({...data,basic:{...basic,customFields:custom.filter((_,i)=>i!==index)}})));
-    host.append(wrap);
-  });
-  if(mode==='layout')host.append(button('新增基本欄位',()=>onChange({...data,basic:{...basic,customFields:[...custom,{id:crypto.randomUUID(),key:'',value:''}]}})));
   return host;
 }
 function cloneBlock(block){
@@ -171,7 +167,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{}}={})
       const id=crypto.randomUUID();commit({...data,tabs:[...(data.tabs??[]),{id,title,sections:[]}]});activeTab=id;selectedTabs.set(item.id,id);render();
     }));
     if(mode==='layout'&&activeTab!=='base'){
-      tabbar.append(button('重新命名分頁',()=>{
+      const tabIndex=data.tabs.findIndex(tab=>tab.id===activeTab);
+      tabbar.append(button('分頁上移',()=>{if(tabIndex>0){const tabs=clone(data.tabs);[tabs[tabIndex-1],tabs[tabIndex]]=[tabs[tabIndex],tabs[tabIndex-1]];commit({...data,tabs});render();}}),
+        button('分頁下移',()=>{if(tabIndex>=0&&tabIndex<data.tabs.length-1){const tabs=clone(data.tabs);[tabs[tabIndex+1],tabs[tabIndex]]=[tabs[tabIndex],tabs[tabIndex+1]];commit({...data,tabs});render();}}),
+        button('重新命名分頁',()=>{
         const current=data.tabs.find(tab=>tab.id===activeTab);const title=prompt('分頁名稱',current?.title??'')?.trim();
         if(title)commit({...data,tabs:data.tabs.map(tab=>tab.id===activeTab?{...tab,title}:tab)});
         render();
