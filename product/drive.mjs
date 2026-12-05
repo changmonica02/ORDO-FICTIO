@@ -58,6 +58,34 @@ export class Drive {
     if (response.status === 204) return;
     return response[format]();
   }
+  async inspectPublicImage(file) {
+    if (typeof file?.id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(file.id)) {
+      throw new Error('無法辨識圖片檔案');
+    }
+    const path = 'files/' + file.id;
+    const live = await this.request(path, {
+      params:{fields:'id,name,mimeType,trashed,resourceKey,capabilities(canShare)',supportsAllDrives:true},
+      resource:file,
+    });
+    if (live.trashed || !live.mimeType?.startsWith('image/')) {
+      throw new Error('引用已移除，或檔案不是圖片');
+    }
+    const resource = {...file,...live};
+    let pageToken;
+    do {
+      const result = await this.request(path + '/permissions', {
+        params:{fields:'nextPageToken,permissions(type,role,allowFileDiscovery)',
+          supportsAllDrives:true,...(pageToken ? {pageToken} : {})},
+        resource,
+      });
+      if (result.permissions?.some(permission => permission.type === 'anyone' &&
+          ['reader','commenter','writer'].includes(permission.role))) {
+        return {name:live.name,state:'existing-public'};
+      }
+      pageToken = result.nextPageToken;
+    } while (pageToken);
+    return {name:live.name,state:live.capabilities?.canShare ? 'can-request-public' : 'cannot-share'};
+  }
   async list(q,space='drive') {
     let pageToken;
     const result = [];
