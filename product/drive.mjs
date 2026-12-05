@@ -127,7 +127,6 @@ export class Drive {
     if (!row?.storageFileId) throw new Error('找不到創作資料的 Drive 檔案識別碼');
     await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE'});
   }
-  }
   upload(file,parent) {
     if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');
     return this.create({name:file.name,parents:[parent],appProperties:{fictioAsset:'1'}},file);
