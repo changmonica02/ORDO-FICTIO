@@ -45,7 +45,7 @@ test('私人版本寫入 appDataFolder，重試時沿用識別',async()=>{
   client.list=async (q,space)=>{
     assert.equal(space,'appDataFolder');
     assert.match(q,/fictioRevision/);
-    return created ? [{}] : [];
+    return created ? [{id:'created-file'}] : [];
   };
   client.create=async (meta,content)=>{
     assert.deepEqual(meta.parents,['appDataFolder']);
