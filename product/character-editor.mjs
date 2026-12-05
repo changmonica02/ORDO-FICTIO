@@ -22,6 +22,23 @@ const group=(...children)=>{const value=node('div',null,{className:'character-ed
 const clone=value=>structuredClone(value);
 const tabSections=(data,tab)=>characterBlocks(data,tab);
 const withBlocks=(data,blocks,tab)=>replaceCharacterBlocks(data,blocks,tab);
+function touchReorder(handle,move){
+  let timer=null,ready=false,pointerId=null;
+  handle.style.touchAction='none';
+  handle.onpointerdown=event=>{
+    if(event.pointerType==='mouse'||!event.isPrimary)return;
+    pointerId=event.pointerId;ready=false;
+    handle.setPointerCapture?.(pointerId);
+    timer=setTimeout(()=>{ready=true;handle.classList.add('touch-dragging');},300);
+  };
+  handle.onpointerup=event=>{
+    if(event.pointerId!==pointerId)return;
+    clearTimeout(timer);
+    if(ready)move(event.clientX,event.clientY);
+    handle.classList.remove('touch-dragging');ready=false;pointerId=null;
+  };
+  handle.onpointercancel=()=>{clearTimeout(timer);handle.classList.remove('touch-dragging');ready=false;pointerId=null;};
+}
 function updateAt(data,tab,componentId,change){
   const component=tabSections(data,tab).flatMap(block=>block.contents??[]).find(value=>value.id===componentId);
   if(!component)return data;
@@ -166,11 +183,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
     const header=node('div',null,{className:'character-editor-toolbar'});
     header.append(node('h2',isWorld?'世界觀內容':'角色資料'));
     if(mode==='layout'){
-      const columns=node('select',null,{ariaLabel:'版面欄數'});
-      columns.append(node('option','單欄',{value:'single'}),node('option','雙欄',{value:'two_column'}));
-      columns.value=data.layout??'single';
-      columns.onchange=()=>commit({...data,layout:columns.value});
-      header.append(columns,button(data.basicBlock?.enabled===false?'顯示基本資料':'隱藏基本資料',()=>commit({...data,basicBlock:{...data.basicBlock,enabled:data.basicBlock?.enabled===false}})));
+      header.append(button(data.basicBlock?.enabled===false?'顯示基本資料':'隱藏基本資料',()=>commit({...data,basicBlock:{...data.basicBlock,enabled:data.basicBlock?.enabled===false}})));
     }
     root.append(header);
     const tabbar=node('nav',null,{className:'character-tabbar','aria-label':'角色卡分頁'});
@@ -211,11 +224,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
     for(const block of blocks){
       const section=node('section',null,{className:'character-editor-block'});
       const title=node('header',null,{className:'character-editor-block-title'});
+      section.dataset.blockId=block.id;
       if(mode==='layout'){
         const name=field('區塊名稱',block.title,value=>commit(withBlocks(data,blocks.map(x=>x.id===block.id?{...x,title:value}:x),activeTab)));
         title.append(name);
         const index=blocks.findIndex(x=>x.id===block.id);
-        title.append(button('↑',()=>{const next=clone(blocks);if(index>0)[next[index-1],next[index]]=[next[index],next[index-1]];commit(withBlocks(data,next,activeTab));render();}),
+        const blockHandle=button('拖曳區塊',()=>{});
+        touchReorder(blockHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-block');const targetId=target?.dataset.blockId;if(targetId&&targetId!==block.id){commit(reorderCharacterBlock(data,block.id,targetId,activeTab));render();}});
+        title.append(blockHandle,button('↑',()=>{const next=clone(blocks);if(index>0)[next[index-1],next[index]]=[next[index],next[index-1]];commit(withBlocks(data,next,activeTab));render();}),
           button('↓',()=>{const next=clone(blocks);if(index<next.length-1)[next[index+1],next[index]]=[next[index],next[index+1]];commit(withBlocks(data,next,activeTab));render();}),
           button('刪除區塊',()=>{if(!confirm('刪除區塊及其中的元件？'))return;commit(withBlocks(data,blocks.filter(x=>x.id!==block.id),activeTab));render();}));
       }else title.append(node('h3',block.title));
@@ -231,7 +247,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
       for(const component of block.contents??[]){
         const card=node('article',null,{className:'character-editor-component'});
         card.dataset.componentId=component.id;
-        card.style.gridColumn=data.layout==='two_column'?'span '+Math.max(4,Math.min(12,component.size?.span??6)):'span 12';
+        card.style.gridColumn='span '+Math.max(4,Math.min(12,component.size?.span??4));
         if(component.size?.height)card.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
         card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data)));
@@ -239,7 +255,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
           card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data));
         }else if(mode==='layout'){
           const controls=node('div',null,{className:'character-editor-controls'});
-          controls.append(field('元件名稱',component.title,value=>commit(updateAt(data,activeTab,component.id,next=>({...next,title:value})))),
+          const componentHandle=button('拖曳元件',()=>{});
+          touchReorder(componentHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-component');const targetBlock=target?.closest('.character-editor-block');const targetBlockId=targetBlock?.dataset.blockId;if(targetBlockId){commit(moveCharacterComponent(data,component.id,targetBlockId,target?.dataset.componentId,activeTab));render();}});
+          controls.append(componentHandle,field('元件名稱',component.title,value=>commit(updateAt(data,activeTab,component.id,next=>({...next,title:value})))),
             field('欄寬（4–12）',component.size?.span??4,value=>commit(updateAt(data,activeTab,component.id,next=>({...next,size:{...next.size,span:Math.max(4,Math.min(12,value))}}))),{type:'number',min:4,max:12}),
             field('高度（120–1600）',component.size?.height??240,value=>commit(updateAt(data,activeTab,component.id,next=>({...next,size:{...next.size,height:Math.max(120,Math.min(1600,value))}}))),{type:'number',min:120,max:1600}));
           const move=node('select',null,{ariaLabel:'移動元件至區塊'});
@@ -253,6 +271,25 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
             button('刪除元件',()=>{if(!confirm('刪除此元件？'))return;commit(withBlocks(data,blocks.map(x=>({...x,contents:(x.contents??[]).filter(item=>item.id!==component.id)})),activeTab));render();}));
           controls.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next))));
           card.append(controls);
+          card.style.position='relative';
+          const resizeHandle=button('↘',()=>{});
+          resizeHandle.setAttribute('aria-label','拖曳調整元件寬度與高度');
+          Object.assign(resizeHandle.style,{position:'absolute',right:'2px',bottom:'2px',zIndex:'2',width:'28px',height:'28px',padding:'0',cursor:'nwse-resize',touchAction:'none',userSelect:'none'});
+          resizeHandle.onpointerdown=event=>{
+            if(!event.isPrimary)return;
+            event.preventDefault();resizeHandle.setPointerCapture?.(event.pointerId);
+            const startX=event.clientX,startY=event.clientY;
+            const startSpan=component.size?.span??4,startHeight=component.size?.height??240;
+            const move=pointer=>{
+              const span=Math.max(4,Math.min(12,startSpan+Math.round((pointer.clientX-startX)/Math.max(1,grid.clientWidth/12))));
+              const height=Math.max(120,Math.min(1600,startHeight+Math.round(pointer.clientY-startY)));
+              if(span!==startSpan||height!==startHeight)commit(updateAt(data,activeTab,component.id,current=>({...current,size:{...current.size,span,height}})));
+            };
+            resizeHandle.onpointermove=move;
+            resizeHandle.onpointerup=()=>{resizeHandle.onpointermove=null;resizeHandle.onpointerup=null;resizeHandle.onpointercancel=null;};
+            resizeHandle.onpointercancel=resizeHandle.onpointerup;
+          };
+          card.append(resizeHandle);
           card.draggable=true;
           card.ondragstart=event=>event.dataTransfer?.setData('application/x-fictio-component',component.id);
           card.ondragover=event=>event.preventDefault();

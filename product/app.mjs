@@ -212,7 +212,22 @@ function readCharacter(card) {
   const profile=characterDataForItem(item);
   return panel(renderCharacterEditor(item,profile,{mode:'read'}));
 }
-function readWorld(item){return panel(renderCharacterEditor(item,worldDataForItem(item),{mode:'read'}));}
+function readWorld(item){
+  return panel(renderCharacterEditor(item,worldDataForItem(item),{
+    mode:'read',
+    onWorldMap:({component})=>{
+      const host=el('div',null,{className:'world-map-block'});
+      const map=items('map').find(candidate=>candidate.id===component.mapId&&candidate.parent===item.id&&!candidate.deleted);
+      if(!map?.project){host.append(el('p','世界地圖尚未建立或目前沒有可閱讀的地圖。'));return host;}
+      const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
+      const status=el('p','正在讀取世界地圖…');
+      host.append(canvas,status);
+      void requestMap('load',map.project).then(result=>{if(canvas.isConnected)drawMap(canvas,result.drawing);})
+        .catch(error=>{if(status.isConnected)status.textContent=error.message;});
+      return host;
+    },
+  }));
+}
 
 
 function novelReader(item,settings){
