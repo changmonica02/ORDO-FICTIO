@@ -63,3 +63,55 @@ test('reuses an image already inside the selected project folder',async()=>{
   assert.equal(await client.importProjectImage(image,{id:'project-folder'}),source);
   assert.equal(calls.length,1);
 });
+
+test('creates separate stable roots and keeps the legacy root discoverable',async()=>{
+  const client=new Drive('test');
+  const created=[];
+  client.folder=async(name,parent,key)=>{created.push({name,parent,key});return {id:key,name};};
+  client.list=async query=>{
+    if(query.includes("value = 'assets'")) return [{id:'legacy-assets',name:'創作素材'}];
+    return [];
+  };
+  const workspace=await client.workspace();
+  assert.equal(workspace.assets.id,'root');
+  assert.equal(workspace.characterAssets.id,'character-assets');
+  assert.equal(workspace.worldAssets.id,'world-assets');
+  assert.equal(workspace.legacyAssets.id,'legacy-assets');
+  assert.equal(workspace.trash.id,'trash');
+  assert.deepEqual(created.map(({name,key})=>[name,key]),[
+    ['FICTIO','root'],['角色素材','character-assets'],['世界觀素材','world-assets'],['垃圾桶','trash'],
+  ]);
+});
+test('creates new project folders in their matching category root',async()=>{
+  for(const [kind,parentId] of [['character','character-assets'],['world','world-assets'],['novel','world-assets']]) {
+    const client=new Drive('test');
+    const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'},legacyAssets:null,trash:{id:'trash'}};
+    client.list=async()=>[];
+    let created;
+    client.folder=async(name,parent,key)=>{created={name,parent,key};return {id:'new-folder',...created};};
+    const result=await client.projectMaterialFolder({id:'item-'+kind,kind,title:'標題'},workspace,{create:true});
+    assert.equal(result.parent,parentId);
+    assert.equal(created.key,'work-item-'+kind);
+  }
+});
+test('moves legacy project folders to trash and restores them into the current category',async()=>{
+  const client=new Drive('test');
+  const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'},legacyAssets:{id:'legacy-assets'},trash:{id:'trash'}};
+  const item={id:'world-1',kind:'world'};
+  let parents=['legacy-assets'];
+  client.projectMaterialFolder=async()=>({id:'project-folder',parents});
+  const moves=[];
+  client.request=async(path,options)=>{moves.push({path,params:options.params});parents=[options.params.addParents];};
+  await client.relocateProjectFolder(item,workspace,true);
+  await client.relocateProjectFolder(item,workspace,false);
+  assert.deepEqual(moves.map(move=>[move.params.addParents,move.params.removeParents]),[
+    ['trash','legacy-assets'],['world-assets','trash'],
+  ]);
+});
+test('does not move a project folder from an unknown Drive parent',async()=>{
+  const client=new Drive('test');
+  const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'},legacyAssets:{id:'legacy-assets'},trash:{id:'trash'}};
+  client.projectMaterialFolder=async()=>({id:'foreign-folder',parents:['unrelated-folder']});
+  client.request=async()=>{throw new Error('unexpected move');};
+  await assert.rejects(client.relocateProjectFolder({id:'world-1',kind:'world'},workspace,true),/位置已變更/);
+});

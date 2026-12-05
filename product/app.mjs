@@ -367,7 +367,7 @@ function editor(k) {
     if (client!==drive || !right.isConnected) return;
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
     const target=await dataAccess.projectMaterialFolder(active,folders,{create:true});
-    if (!target.parents?.includes(folders.assets.id)) throw new Error('作品素材資料夾目前無法使用');
+    if (!target.parents?.some(parent=>[folders.characterAssets.id,folders.worldAssets.id,folders.legacyAssets?.id].filter(Boolean).includes(parent))) throw new Error('作品素材資料夾目前無法使用');
     const files=[];
     for (const file of picked) {
       if (client!==drive || !right.isConnected) return;
@@ -587,9 +587,12 @@ async function assetsView() {
     const files=await dataAccess.listAssets(destination);
     if (!host.isConnected) return;
     host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
+    const atRoot=!inTrash && destination===folders.assets.id;
     const toolbar=group(button('重新整理',render));
     if (!inTrash) toolbar.prepend(button('素材根目錄',()=>{folder=folders.assets.id;render();}));
     host.append(toolbar);
+    if (atRoot) host.append(el('p','角色素材與世界觀素材分開管理。開啟分類後可建立子資料夾或上傳圖片。'));
+
     const upload=async list=>{
       let success=0;
       const failures=[];
@@ -600,7 +603,7 @@ async function assetsView() {
       say('已上傳 '+success+' 張'+(failures.length?'。失敗：'+failures.join('、'):''));
       render();
     };
-    if (!inTrash) {
+    if (!inTrash && !atRoot) {
       const choose=el('input',null,{type:'file',accept:'image/*',multiple:true});
       choose.onchange=()=>{void upload([...choose.files]);};
       const drop=el('div','拖曳圖片到這裡，或從裝置選取',{className:'drop'});
@@ -623,7 +626,7 @@ async function assetsView() {
       for (const file of display.filter(file=>file.name.toLocaleLowerCase().includes(term.toLocaleLowerCase()))) {
         const isFolder=file.mimeType==='application/vnd.google-apps.folder';
         if (isFolder) {
-          if(!inTrash) list.append(button('資料夾　'+file.name,()=>{folder=file.id;render();}));
+          if(!inTrash && !(atRoot && file.id===folders.trash.id)) list.append(button('資料夾　'+file.name,()=>{folder=file.id;render();}));
           continue;
         }
         if (!file.mimeType?.startsWith('image/')) continue;
@@ -645,9 +648,11 @@ async function assetsView() {
               const name=prompt('圖片檔名',file.name)?.trim();
               if(name){await dataAccess.updateAsset(file,{name});render();}
             }),button('移動',async()=>{
-              const targets=(await dataAccess.listAssets(folders.assets.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder');
+              const roots=[folders.characterAssets,folders.worldAssets,folders.legacyAssets].filter(Boolean);
+              const targets=[...roots];
+              for(const root of roots) targets.push(...(await dataAccess.listAssets(root.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder'));
               const view=dialog('移動圖片');
-              for(const target of [folders.assets,...targets].filter(candidate=>!file.parents?.includes(candidate.id))) {
+              for(const target of targets.filter(candidate=>!file.parents?.includes(candidate.id))) {
                 view.append(button(target.name,async()=>{await dataAccess.moveAsset(file,target.id);view.close();render();}));
               }
             }),button('移至垃圾桶',async()=>{

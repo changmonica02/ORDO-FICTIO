@@ -145,20 +145,29 @@ export class Drive {
     }
     return this.create({name,mimeType:folderType,parents:[parent],appProperties:{fictioFolder:key ?? 'user'}});
   }
+  async findFolder(name,parent,key) {
+    const matches=await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
+    if (matches.length>1) throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
+    return matches[0] ?? null;
+  }
   async workspace() {
     const root = await this.folder('FICTIO','root','root');
-    const assets = await this.folder('創作素材',root.id,'assets');
+    const characterAssets = await this.folder('角色素材',root.id,'character-assets');
+    const worldAssets = await this.folder('世界觀素材',root.id,'world-assets');
+    const legacyAssets = await this.findFolder('創作素材',root.id,'assets');
     const trash = await this.folder('垃圾桶',root.id,'trash');
-    return {root,assets,trash};
+    return {root,assets:root,characterAssets,worldAssets,legacyAssets,trash};
   }
   async projectMaterialFolder(item,workspace,{create=false}={}) {
     const key='work-'+item.id;
-    const matches=await this.list('mimeType = '+quote(folderType)+' and ('+
-      quote(workspace.assets.id)+' in parents or '+quote(workspace.trash.id)+' in parents) and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
+    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets,workspace.trash].filter(Boolean);
+    const parents=roots.map(folder=>quote(folder.id)+' in parents').join(' or ');
+    const matches=await this.list('mimeType = '+quote(folderType)+' and ('+parents+') and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
     if (matches.length>1) throw new Error('發現重複的作品素材資料夾，請先確認 Google Drive');
     if (matches.length || !create) return matches[0] ?? null;
-    const prefix=({character:'FICTIO角卡-',world:'FICTIO世界-'})[item.kind] ?? 'FICTIO-';
-    return this.folder(prefix+item.title,workspace.assets.id,key);
+    const prefix=({character:'FICTIO角卡-'})[item.kind] ?? 'FICTIO世界-';
+    const parent=item.kind==='character'?workspace.characterAssets.id:workspace.worldAssets.id;
+    return this.folder(prefix+item.title,parent,key);
   }
   async importProjectImage(file,target) {
     const path='files/'+encodeURIComponent(file.id);
@@ -172,10 +181,12 @@ export class Drive {
   }
   async relocateProjectFolder(item,workspace,trashed) {
     const folder=await this.projectMaterialFolder(item,workspace);
-    const destination=trashed ? workspace.trash.id : workspace.assets.id;
-    if (!folder || folder.parents?.includes(destination)) return;
-    const source=trashed ? workspace.assets.id : workspace.trash.id;
-    if (!folder.parents?.includes(source)) throw new Error('作品素材資料夾的位置已變更');
+    if (!folder) return;
+    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
+    const destination=trashed ? workspace.trash.id : item.kind==='character' ? workspace.characterAssets.id : workspace.worldAssets.id;
+    if (folder.parents?.includes(destination)) return;
+    const source=trashed ? folder.parents?.find(parent=>roots.includes(parent)) : workspace.trash.id;
+    if (!source || !folder.parents?.includes(source)) throw new Error('作品素材資料夾的位置已變更');
     return this.request('files/'+encodeURIComponent(folder.id),{
       method:'PATCH',body:new Blob(['{}'],{type:'application/json'}),params:{addParents:destination,removeParents:source,fields:metadata},
     });
