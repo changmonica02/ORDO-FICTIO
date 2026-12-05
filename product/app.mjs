@@ -2,6 +2,8 @@ import config from './config.mjs';
 import {authorize} from './drive.mjs';
 import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
+import {characterDataForItem} from './character-data.mjs';
+import {renderCharacterCard} from './character-view.mjs';
 import {requestMap,drawMap} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
@@ -205,8 +207,8 @@ function linkedItem(item, type) {
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
 }
 function readCharacter(card) {
-  return panel(el('h2',card.title),el('p',card.body,{className:'preview'}),
-    ...card.fields.map(field=>el('p',field.label+'　'+field.value)));
+  const profile=characterDataForItem(card);
+  return panel(renderCharacterCard(card,profile));
 }
 
 function accountLogin() {

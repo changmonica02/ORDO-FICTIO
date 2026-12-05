@@ -1,0 +1,33 @@
+const safeUrl=value=>{try{const url=new URL(value,location.href);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
+const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
+function component(section){
+ const article=node("section",null,"character-component");
+ if(section.title)article.append(node("h3",section.title));
+ const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
+ switch(section.type){
+  case "group": for(const child of section.contents??[])article.append(component(child));break;
+  case "key_value": addPairs(section.keyValues);break;
+  case "rich_text": article.append(node("p",section.richText??"","preview"));break;
+  case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[])list.append(node("span",tag,"tag"));article.append(list);if(section.richText)article.append(node("p",section.richText,"preview"));break}
+  case "stats": case "radar": {const list=node("ul");for(const stat of section.stats??[]){const max=Number(stat.max)||100,val=Number(stat.value)||0;const row=node("li");row.append(node("span",stat.label+": "+val+" / "+max));const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);list.append(row)}article.append(list);break}
+  case "rating": {for(const rating of section.ratings??[])article.append(node("p",rating.label+"　"+"●".repeat(Math.max(0,Math.min(5,Number(rating.value)||0)))+"○".repeat(5-Math.max(0,Math.min(5,Number(rating.value)||0)))));break}
+  case "tendency": {for(const value of section.tendency??[]){const wrap=node("div",null,"tendency");wrap.append(node("span",value.left),node("progress"),node("span",value.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(value.value)||0));article.append(wrap)}break}
+  case "statistics": {const table=node("table"),head=node("tr");for(const label of ["項目","介紹","數量","單位重量","總重"])head.append(node("th",label));table.append(head);for(const row of section.statistics??[]){const tr=node("tr");for(const value of [row.label,row.description,row.count,row.unitWeight,(Number(row.count)||0)*(Number(row.unitWeight)||0)])tr.append(node("td",value??""));table.append(tr)}article.append(table);break}
+  case "relations": {const list=node("ul");for(const relation of section.relations??[])list.append(node("li",[relation.targetName,relation.relationType,relation.description].filter(Boolean).join(" · ")));article.append(list);break}
+  case "palette": {const list=node("div",null,"palette");for(const color of section.palette??[]){const swatch=node("span",color.label,"swatch");if(/^#[0-9a-f]{6}$/i.test(color.color??""))swatch.style.setProperty("--swatch",color.color);list.append(swatch)}article.append(list);break}
+  case "gallery": {const list=node("div",null,"gallery");for(const item of section.gallery??[]){const caption=typeof item==="string"?item:item.label??item.url??"";const url=safeUrl(typeof item==="string"?item:item.url??"");if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);break}
+  case "links": case "music": {const items=section.type==="music"?section.music:section.externalLinks;const list=node("ul");for(const item of items??[]){const url=safeUrl(item.url);const row=node("li");if(url){const link=node("a",item.label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",item.label||"無效連結"));list.append(row)}article.append(list);break}
+  default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
+ }
+ return article;
+}
+export function renderCharacterCard(item,data){
+ const root=node("article",null,"character-card");
+ const basic=data.basic??{};root.append(node("h2",basic.name||item.title||"未命名角色"));
+ const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
+ if(summary.length){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
+ if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&c.richText===item.body)))root.append(node("p",item.body,"preview"));
+ for(const section of data.sections??[])root.append(component(section));
+ for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(component(section));root.append(group)}
+ return root;
+}
