@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {characterDataForItem,createBlankCharacterData,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate} from "./character-data.mjs";
-import {validateCharacterBlocks} from "./character-blocks.mjs";
+import {validateCharacterBlocks,evaluateCharacterFormulas} from "./character-blocks.mjs";
 test("lazily adapts old character fields into the NEXUS block format",()=>{
  const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(old);
@@ -23,7 +23,8 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
   blocks_version:1,layout:'two_column',basicBlock:{id:'basic:source',enabled:true},
   basic:{name:'私密姓名',age:'31',gender:'X',race:'精靈',avatarUrl:'https://example.test/a.png',customFields:[{id:'cf',key:'密碼提示',value:'不可保留'}]},
   sections:[{id:'block',type:'group',title:'資料',contents:[
-   {id:'field',type:'key_value',title:'欄位',size:{span:6},keyValues:[{key:'HP',value:'78'}]},
+   {id:'field-component',type:'key_value',title:'欄位',size:{span:6},keyValues:[{id:'field',key:'HP',value:'78'}]},
+   {id:'formula-component',type:'formula',title:'加倍',formula:'@field * 2'},
    {id:'stats',type:'stats',title:'分數',stats:[{label:'力量',value:18,max:20}]},
    {id:'table',type:'statistics',title:'表格',statistics:[{label:'金幣',description:'攜帶金額',count:42,unitWeight:0.1,unit:'枚'}]},
   ]}],tabs:[{id:'tab',title:'補充',sections:[]}],
@@ -34,12 +35,19 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  assert.equal(template.basic.avatarUrl,'');
  assert.equal(template.basic.customFields[0].value,'');
  assert.equal(template.sections[0].contents[0].keyValues[0].value,'');
- assert.equal(template.sections[0].contents[1].stats[0].value,0);
- assert.deepEqual(template.sections[0].contents[2].statistics[0],{label:'金幣',description:'攜帶金額',count:0,unitWeight:0,unit:'枚'});
+ assert.equal(template.sections[0].contents[1].formula,'@field * 2');
+ assert.equal(template.sections[0].contents[2].stats[0].value,0);
+ assert.deepEqual(template.sections[0].contents[3].statistics[0],{id:'table:row:0',label:'金幣',description:'攜帶金額',value:0,count:0,unitWeight:0,unit:'枚'});
  const character=instantiateCharacterTemplate(template,'new-character');
  assert.equal(character.isTemplate,false);
  assert.equal(character.basicBlock.id,'basic:new-character');
  assert.notEqual(character.sections[0].id,template.sections[0].id);
+ const copiedField=character.sections[0].contents[0].keyValues[0];
+ const copiedFormula=character.sections[0].contents[1];
+ assert.notEqual(copiedField.id,'field');
+ assert.equal(copiedFormula.formula,'@'+copiedField.id+' * 2');
+ copiedField.value='5';
+ assert.equal(evaluateCharacterFormulas(character).get(copiedFormula.id).value,10);
  assert.notEqual(character.tabs[0].id,template.tabs[0].id);
  assert.equal(character.basic.name,'');
  assert.equal(character.world_id,null);

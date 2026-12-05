@@ -37,15 +37,16 @@ export function snapshotCharacterTemplate(source){
   if(section.size)next.size=structuredClone(section.size);
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
-  if(section.keyValues)next.keyValues=section.keyValues.map(item=>({key:item.key,value:''}));
+  if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,key:item.key,value:''}));
+  if(section.type==='formula')next.formula=section.formula??'0';
   if(section.richText!==undefined)next.richText='';
   if(section.tags)next.tags=[];
-  if(section.stats)next.stats=section.stats.map(item=>({label:item.label,value:0,max:item.max}));
+  if(section.stats)next.stats=section.stats.map(item=>({id:item.id,label:item.label,value:0,max:item.max}));
   if(section.ratings)next.ratings=section.ratings.map(item=>({label:item.label,value:0}));
   if(section.relations)next.relations=[];
   if(section.palette)next.palette=section.palette.map(item=>({label:item.label,color:''}));
   if(section.tendency)next.tendency=section.tendency.map(item=>({left:item.left,right:item.right,value:0}));
-  if(section.statistics)next.statistics=section.statistics.map(item=>({label:item.label,description:item.description,count:0,unitWeight:0,unit:item.unit??''}));
+  if(section.statistics)next.statistics=section.statistics.map(item=>({id:item.id,label:item.label,description:item.description,value:0,count:0,unitWeight:0,unit:item.unit??''}));
   if(section.gallery)next.gallery=[];
   if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
   for(const key of ['externalLinks','music'])if(section[key])next[key]=section[key].map(item=>({label:item.label,url:''}));
@@ -56,10 +57,23 @@ export function snapshotCharacterTemplate(source){
   sections:(source.sections??[]).map(structure),tabs:source.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
 }
 export function instantiateCharacterTemplate(source,itemId){
- const clean=snapshotCharacterTemplate(source);
- const instantiate=section=>({...section,id:crypto.randomUUID(),contents:section.contents?.map(instantiate)});
- return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,basic:{...clean.basic,name:''},
-  basicBlock:clean.basicBlock?{...clean.basicBlock,id:'basic:'+itemId}:undefined,
-  sections:clean.sections.map(instantiate),
-  tabs:clean.tabs.map(tab=>({...tab,id:crypto.randomUUID(),sections:tab.sections.map(instantiate)}))};
+ const clean=snapshotCharacterTemplate(source),idMap=new Map();
+ const newId=id=>{const next=crypto.randomUUID();if(id)idMap.set(id,next);return next};
+ const instantiate=section=>{
+  const next={...section,id:newId(section.id)};
+  for(const key of ['keyValues','stats','statistics'])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id)}));
+  if(section.contents)next.contents=section.contents.map(instantiate);
+  return next;
+ };
+ const sections=clean.sections.map(instantiate);
+ const tabs=clean.tabs.map(tab=>({...tab,id:newId(tab.id),sections:tab.sections.map(instantiate)}));
+ const remap=section=>{
+  if(section.type==='formula'&&typeof section.formula==='string')section.formula=section.formula.replace(/@([A-Za-z0-9_:-]+)/g,(match,id)=>'@'+(idMap.get(id)??id));
+  for(const child of section.contents??[])remap(child);
+ };
+ for(const block of sections)for(const child of block.contents??[])remap(child);
+ for(const tab of tabs)for(const block of tab.sections)for(const child of block.contents??[])remap(child);
+ return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,
+  basic:{...clean.basic,name:'',customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
+  basicBlock:clean.basicBlock?{...clean.basicBlock,id:'basic:'+itemId}:undefined,sections,tabs};
 }

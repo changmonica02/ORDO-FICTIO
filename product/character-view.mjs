@@ -1,12 +1,14 @@
+import {evaluateCharacterFormulas} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
-export function renderCharacterComponent(section){
+export function renderCharacterComponent(section,formulaValues=new Map()){
  const article=node("section",null,"character-component");
  if(section.title)article.append(node("h3",section.title));
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  switch(section.type){
-  case "group": for(const child of section.contents??[])article.append(renderCharacterComponent(child));break;
+  case "group": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues));break;
   case "key_value": addPairs(section.keyValues);break;
+  case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
   case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文");detail.append(summary,node("p",section.richText??"","preview"));article.append(detail);break;}
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[])list.append(node("span",tag,"tag"));article.append(list);if(section.richText)article.append(node("p",section.richText,"preview"));break}
   case "stats": case "radar": {const list=node("ul");for(const stat of section.stats??[]){const max=Number(stat.max)||100,val=Number(stat.value)||0;const row=node("li");row.append(node("span",stat.label+": "+val+" / "+max));const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);list.append(row)}article.append(list);break}
@@ -27,7 +29,8 @@ export function renderCharacterCard(item,data){
  const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
  if(summary.length){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
  if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&c.richText===item.body)))root.append(node("p",item.body,"preview"));
- for(const section of data.sections??[])root.append(renderCharacterComponent(section));
- for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section));root.append(group)}
+ const formulaValues=evaluateCharacterFormulas(data);
+ for(const section of data.sections??[])root.append(renderCharacterComponent(section,formulaValues));
+ for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues));root.append(group)}
  return root;
 }
