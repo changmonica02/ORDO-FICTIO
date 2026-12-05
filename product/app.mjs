@@ -16,7 +16,7 @@ const draftKey=()=>profile && 'fictio-draft:'+(user ? user.id+':' : '')+profile.
 function preserveDraft() {
   const key=draftKey();
   if(!key) return;
-  try {if(draft) sessionStorage.setItem(key,JSON.stringify(draft));else sessionStorage.removeItem(key);}
+  try {if(draft) sessionStorage.setItem(key,JSON.stringify({draft,pending:pending && {row:pending.row,file:pending.file,includesDraft:pending.snapshot===draft}}));else sessionStorage.removeItem(key);}
   catch {if(draft) say('此瀏覽器無法暫存草稿，請在關閉前儲存');}
 }
 const say = message => { status.textContent = message; };
@@ -68,7 +68,7 @@ async function connect() {
   if (account.enabled && !user) throw new Error('請先登入 ORDO 帳號');
   const generation = accountGeneration;
   if (!config.drivePreview) throw new Error('中央帳號尚未啟用，請使用有授權的開發預覽');
-  if (saving) await saving;
+  while (saving) await saving;
   const next = await authorize();
   const identity = await next.identity();
   if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
@@ -98,7 +98,16 @@ function recoverDraft() {
   if (profile && !draft) {
     try {
       const recovered=JSON.parse(sessionStorage.getItem(draftKey())??'null');
-      if(recovered?.item && Array.isArray(recovered.parents)) {draft=recovered;selected=recovered.item.id;}
+      const saved=recovered?.draft ?? recovered;
+      if(saved?.item && Array.isArray(saved.parents)) {
+        draft=saved;
+        selected=saved.item.id;
+        const attempt=recovered?.pending;
+        if(validRevision(attempt?.row) && attempt.row.item.id===saved.item.id) {
+          const snapshot=attempt.includesDraft ? draft : {item:attempt.row.item,parents:attempt.row.parents};
+          pending={row:attempt.row,file:attempt.file,snapshot};
+        }
+      }
     } catch {}
   }
 }
@@ -144,18 +153,24 @@ function edit(item,parents=current(item.id).map(row => row.id),onSave) {
 }
 async function flush() {
   clearTimeout(timer);
-  if (saving) await saving;
+  while (saving) await saving;
   if (!draft) return;
-  const snapshot = draft;
   const generation = accountGeneration;
   const client = drive;
   if (!client) throw new Error('請連結 Google Drive 後再儲存');
-  if (pending?.snapshot !== snapshot) pending = {snapshot,row:revision(snapshot.item,snapshot.parents)};
+  if (!pending) pending = {snapshot:draft,row:revision(draft.item,draft.parents)};
+  const attempt=pending;
+  const snapshot=attempt.snapshot;
   say('正在儲存…');
   saving = (async () => {
-    const row = await client.save(snapshot.item,snapshot.parents,pending.row);
+    attempt.file ??= await client.reserveRevisionFile();
     if (generation!==accountGeneration || client!==drive) return;
-    records.push(row);
+    preserveDraft();
+    const row = await client.save(snapshot.item,snapshot.parents,attempt.row,attempt.file);
+    if (generation!==accountGeneration || client!==drive) return;
+    const index=records.findIndex(previous=>previous.id===row.id);
+    if (index===-1) records.push(row);
+    else records[index]=row;
     snapshot.onSave?.(row);
     if (draft === snapshot) draft = null;
     else if (draft?.item.id === row.item.id) draft.parents = [row.id];
@@ -334,7 +349,15 @@ function editor(k) {
         const state=await shareStatus(active.id);
         if (state.published) await writeShare('revoke',current(active.id)[0],state);
       }
-      update({deleted:true});await flush();selected=undefined;render();
+      update({deleted:true});
+      await flush();
+      try {
+        await drive.relocateProjectFolder(active,folders,true);
+      } catch (error) {
+        say('作品已移至垃圾桶。素材資料夾待處理。'+error.message);
+      }
+      selected=undefined;
+      render();
     })));
   if (active.kind==='character' && user) {
     const sharing=panel();
@@ -405,7 +428,17 @@ function editor(k) {
       select.append(...related.map(candidate=>el('option',candidate.title,{value:candidate.id})));
       right.append(group(select,button('建立關聯',()=>{update({links:[...new Set([...latest().links,select.value])]});render();})));
     }
-    if(k!=='template') right.append(button('從 Drive 選取參考圖片',async()=>{
+    if(k!=='template') right.append(button('開啟作品素材資料夾',async()=>{
+      await flush();
+      const item=current(active.id)[0]?.item;
+      if (!item || item.deleted) throw new Error('請先儲存作品');
+      const client=drive;
+      const target=await client.projectMaterialFolder(item,folders,{create:true});
+      if (client!==drive || !right.isConnected) return;
+      if (!target.parents?.includes(folders.assets.id)) throw new Error('素材資料夾目前位於垃圾桶');
+      folder=target.id;
+      location.hash='assets';
+    }),button('從 Drive 選取參考圖片',async()=>{
       const client=drive;
       const files=await client.pick(config.pickerKey);
       if (!files.length || client!==drive || !right.isConnected) return;
@@ -685,8 +718,17 @@ function render() {
       await refresh();
       const latest=current(item.id);
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
+      await drive.relocateProjectFolder(latest[0].item,folders,false);
       edit({...latest[0].item,deleted:false},[latest[0].id]);
       await flush();
+      render();
+    }),button('重試移動作品素材',async()=>{
+      await flush();
+      await refresh();
+      const latest=current(item.id);
+      if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
+      await drive.relocateProjectFolder(latest[0].item,folders,true);
+      say('作品素材位置已確認');
       render();
     }))):[el('p','垃圾桶沒有創作項目')])));
     app.append(el('h2','素材'));
@@ -698,7 +740,11 @@ window.addEventListener('hashchange',()=>{query='';render();});
 function refreshOnReturn() { void refresh().catch(error=>say(error.message)); }
 window.addEventListener('focus',refreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') refreshOnReturn();});
-window.addEventListener('online',()=>{void flush().then(refresh).catch(error=>say(error.message));});
+window.addEventListener('offline',()=>{
+  preserveDraft();
+  if (draft) say('網路已中斷，未儲存的修改已保留');
+});
+window.addEventListener('online',()=>{void refresh().then(flush).catch(error=>say(error.message));});
 window.addEventListener('beforeunload',event=>{if(draft){event.preventDefault();event.returnValue='';}});
 render();
 if (account.enabled) {

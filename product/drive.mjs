@@ -50,6 +50,7 @@ export class Drive {
       }
       if (response.ok) return response.status === 204 ? undefined : response[format]();
       if (response.status === 401) throw new Error('Drive 授權已失效，請重新連結');
+      if (response.status === 409) throw Object.assign(new Error('Drive 檔案識別碼已存在'),{status:409});
       if (response.status === 404) throw new Error('檔案已移除或尚未授權，請透過 Google Picker 重新選取');
       const detail = await response.json().catch(()=>null);
       const reasons = detail?.error?.errors?.map(({reason})=>reason) ?? [];
@@ -150,6 +151,25 @@ export class Drive {
     const trash = await this.folder('垃圾桶',root.id,'trash');
     return {root,assets,trash};
   }
+  async projectMaterialFolder(item,workspace,{create=false}={}) {
+    const key='work-'+item.id;
+    const matches=await this.list('mimeType = '+quote(folderType)+' and ('+
+      quote(workspace.assets.id)+' in parents or '+quote(workspace.trash.id)+' in parents) and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
+    if (matches.length>1) throw new Error('發現重複的作品素材資料夾，請先確認 Google Drive');
+    if (matches.length || !create) return matches[0] ?? null;
+    const prefix=({character:'FICTIO角卡-',world:'FICTIO世界-'})[item.kind] ?? 'FICTIO-';
+    return this.folder(prefix+item.title,workspace.assets.id,key);
+  }
+  async relocateProjectFolder(item,workspace,trashed) {
+    const folder=await this.projectMaterialFolder(item,workspace);
+    const destination=trashed ? workspace.trash.id : workspace.assets.id;
+    if (!folder || folder.parents?.includes(destination)) return;
+    const source=trashed ? workspace.assets.id : workspace.trash.id;
+    if (!folder.parents?.includes(source)) throw new Error('作品素材資料夾的位置已變更');
+    return this.request('files/'+encodeURIComponent(folder.id),{
+      method:'PATCH',body:new Blob(['{}'],{type:'application/json'}),params:{addParents:destination,removeParents:source,fields:metadata},
+    });
+  }
   children(parent) {
     return this.list(quote(parent)+' in parents');
   }
@@ -166,12 +186,27 @@ export class Drive {
     }
     return result;
   }
-  async save(item,parents,pending = revision(item,parents)) {
+  async reserveRevisionFile() {
+    const response = await this.request('files/generateIds',{params:{count:1,space:'appDataFolder',type:'files'}});
+    if (!response.ids?.[0]) throw new Error('無法取得版本的 Drive 檔案識別碼');
+    return response.ids[0];
+  }
+  async save(item,parents,pending = revision(item,parents),reservedId) {
     const existing = await this.list('appProperties has { key = \'fictioRevision\' and value = '+quote(pending.id)+' }','appDataFolder');
-    const file = existing[0] ?? await this.create({
-      name:pending.id+'.json',parents:['appDataFolder'],
-      appProperties:{fictioRecord:'1',fictioRevision:pending.id,fictioItem:item.id},
-    },new Blob([JSON.stringify(pending)],{type:'application/json'}));
+    let file = existing[0];
+    if (!file) {
+      try {
+        file = await this.create({
+          ...(reservedId ? {id:reservedId} : {}),
+          name:pending.id+'.json',parents:['appDataFolder'],
+          appProperties:{fictioRecord:'1',fictioRevision:pending.id,fictioItem:item.id},
+        },new Blob([JSON.stringify(pending)],{type:'application/json'}));
+      } catch(error) {
+        if (!reservedId || error.status!==409) throw error;
+        file=await this.request('files/'+encodeURIComponent(reservedId),{params:{fields:metadata}});
+        if (file.appProperties?.fictioRevision!==pending.id || file.appProperties?.fictioItem!==item.id) throw error;
+      }
+    }
     if (!file?.id) throw new Error('無法確認版本已寫入 Google Drive');
     return {...pending,storageFileId:file.id};
   }
