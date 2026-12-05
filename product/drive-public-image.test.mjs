@@ -119,3 +119,28 @@ test('does not move a project folder from an unknown Drive parent',async()=>{
   client.request=async()=>{throw new Error('unexpected move');};
   await assert.rejects(client.relocateProjectFolder({id:'world-1',kind:'world'},workspace,true),/位置已變更/);
 });
+
+test('creates and reuses the required character material folders', async () => {
+  const {client}=fixture([]);
+  const folderIndex=new Map([['work-character-1',{id:'character-folder',name:'FICTIO角卡-角色',mimeType:'application/vnd.google-apps.folder'}]]);
+  const created=[];
+  client.list=async query=>{
+    const match=[...folderIndex.entries()].find(([key])=>query.includes("value = '"+key+"'"));
+    return match?[match[1]]:[];
+  };
+  client.create=async metadata=>{
+    created.push(metadata);
+    const key=metadata.appProperties.fictioFolder;
+    const folder={id:'created-'+created.length,...metadata};
+    folderIndex.set(key,folder);
+    return folder;
+  };
+  const item={id:'character-1',kind:'character',title:'角色'};
+  const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'}};
+  const first=await client.projectMaterialFolder(item,workspace,{create:true});
+  assert.equal(first.id,'character-folder');
+  assert.deepEqual(created.map(folder=>folder.name),['衣櫃','插圖','雜圖']);
+  assert.ok(created.every(folder=>folder.parents[0]==='character-folder'));
+  await client.projectMaterialFolder(item,workspace,{create:true});
+  assert.equal(created.length,3);
+});

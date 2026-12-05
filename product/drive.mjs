@@ -167,10 +167,19 @@ export class Drive {
     const parents=roots.map(folder=>quote(folder.id)+' in parents').join(' or ');
     const matches=await this.list('mimeType = '+quote(folderType)+' and ('+parents+') and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
     if (matches.length>1) throw new Error('發現重複的作品素材資料夾，請先確認 Google Drive');
-    if (matches.length || !create) return matches[0] ?? null;
-    const prefix=({character:'FICTIO角卡-'})[item.kind] ?? 'FICTIO世界-';
-    const parent=item.kind==='character'?workspace.characterAssets.id:workspace.worldAssets.id;
-    return this.folder(prefix+item.title,parent,key);
+    let projectFolder=matches[0] ?? null;
+    if (!projectFolder && create) {
+      const prefix=({character:'FICTIO角卡-'})[item.kind] ?? 'FICTIO世界-';
+      const parent=item.kind==='character'?workspace.characterAssets.id:workspace.worldAssets.id;
+      projectFolder=await this.folder(prefix+item.title,parent,key);
+    }
+    if (!projectFolder) return null;
+    if (create && item.kind==='character') {
+      for (const [name,suffix] of [['衣櫃','wardrobe'],['插圖','illustrations'],['雜圖','misc']]) {
+        await this.folder(name,projectFolder.id,key+':'+suffix);
+      }
+    }
+    return projectFolder;
   }
   async importProjectImage(file,target) {
     const path='files/'+encodeURIComponent(file.id);
