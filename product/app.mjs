@@ -2,7 +2,7 @@ import config from './config.mjs';
 import {authorize} from './drive.mjs';
 import {account} from './account.mjs';
 import {requestMap,drawMap} from './map.mjs';
-import {kinds,createItem,revision,heads,validRevision} from './model.mjs';
+import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
@@ -150,7 +150,33 @@ function editor(k) {
     mode = 'edit';
     render();
   };
-  const rows = entries => entries.map(item=>button(item.title,()=>switchItem(item.id)));
+  const duplicateItem = async source => {
+    await flush();
+    const copies=cloneSubtree(items(),source.id);
+    const saved=[];
+    try {
+      for(const item of copies) {
+        const row=await drive.save(item,[],revision(item,[]));
+        records.push(row);
+        saved.push(row);
+      }
+    } catch(error) {
+      const rollbackErrors=[];
+      for(const row of saved.slice().reverse()) {
+        try { await drive.deleteRevision(row); }
+        catch(cleanupError) { rollbackErrors.push(cleanupError.message); }
+      }
+      records=records.filter(row=>!saved.some(copy=>copy.id===row.id));
+      if(rollbackErrors.length) throw new Error('複製未完成；部分暫存資料清理失敗，請先重新整理並聯絡支援：'+rollbackErrors.join('、'));
+      throw new Error('複製未完成，已清除新建的副本；'+error.message);
+    }
+    selected=copies[0].id;
+    mode='edit';
+    say('已建立完整且獨立的副本');
+    render();
+  };
+  const rows = entries => entries.map(item=>group(button(item.title,()=>switchItem(item.id)),
+    button('複製',()=>duplicateItem(item))));
   const list = el('div',null,{className:'stack list'});
   const sort = el('select',null,{ariaLabel:'排序'});
   sort.append(el('option','最近更新',{value:'updated'}),el('option','名稱',{value:'title'}));
@@ -200,6 +226,7 @@ function editor(k) {
   right.append(group(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
     button('立即儲存',async()=>{await flush();await refresh();render();}),
     button('版本紀錄',()=>showHistory(active.id)),
+    button('複製完整作品',()=>duplicateItem(active)),
     button('移至垃圾桶',async()=>{
       if (!confirm('將此項目移至垃圾桶？原始圖片會保留。')) return;
       update({deleted:true});await flush();selected=undefined;render();
