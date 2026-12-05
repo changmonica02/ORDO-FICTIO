@@ -108,7 +108,7 @@ export class Drive {
       const batch = await Promise.all(files.slice(index,index+8).map(async file => {
         const value = await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'}});
         if (!validRevision(value)) throw new Error('雲端有無法辨識的創作資料，請先匯出備份');
-        return value;
+        return {...value,storageFileId:file.id};
       }));
       result.push(...batch);
     }
@@ -116,11 +116,17 @@ export class Drive {
   }
   async save(item,parents,pending = revision(item,parents)) {
     const existing = await this.list('appProperties has { key = \'fictioRevision\' and value = '+quote(pending.id)+' }','appDataFolder');
-    if (!existing.length) await this.create({
+    const file = existing[0] ?? await this.create({
       name:pending.id+'.json',parents:['appDataFolder'],
       appProperties:{fictioRecord:'1',fictioRevision:pending.id,fictioItem:item.id},
     },new Blob([JSON.stringify(pending)],{type:'application/json'}));
-    return pending;
+    if (!file?.id) throw new Error('無法確認版本已寫入 Google Drive');
+    return {...pending,storageFileId:file.id};
+  }
+  async deleteRevision(row) {
+    if (!row?.storageFileId) throw new Error('找不到創作資料的 Drive 檔案識別碼');
+    await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE'});
+  }
   }
   upload(file,parent) {
     if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');
