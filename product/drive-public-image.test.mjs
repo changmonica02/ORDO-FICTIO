@@ -41,3 +41,25 @@ test('rejects folders, trashed references and invalid file IDs', async () => {
   await assert.rejects(client.inspectPublicImage({id:'../files'}),/辨識/);
   assert.equal(calls.length,0);
 });
+
+test('imports an external image into the project without changing its sharing', async () => {
+  const client=new Drive('test');
+  const calls=[];
+  client.request=async (path,options)=>{
+    calls.push(path);
+    if (calls.length===1) return {...image,parents:['another-project']};
+    assert.equal(options.method,'POST');
+    assert.deepEqual(JSON.parse(await options.body.text()),{
+      name:image.name,parents:['project-folder'],appProperties:{fictioAsset:'1'},
+    });
+    return {...image,id:'private-copy'};
+  };
+  assert.equal((await client.importProjectImage(image,{id:'project-folder'})).id,'private-copy');
+  assert.deepEqual(calls,['files/sample_image','files/sample_image/copy']);
+});
+test('reuses an image already inside the selected project folder',async()=>{
+  const source={...image,parents:['project-folder']};
+  const {client,calls}=fixture([source]);
+  assert.equal(await client.importProjectImage(image,{id:'project-folder'}),source);
+  assert.equal(calls.length,1);
+});

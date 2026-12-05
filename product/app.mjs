@@ -354,13 +354,20 @@ function editor(k) {
   };
   const pickImages = async replaced => {
     const client=drive;
-    const files=await client.pick(config.pickerKey);
-    if (!files.length || client!==drive || !right.isConnected) return;
-    if (replaced && files.length!==1) throw new Error('替換圖片時請選取一張圖片');
-    await Promise.all(files.map(file=>client.original(file)));
+    const picked=await client.pick(config.pickerKey);
+    if (!picked.length || client!==drive || !right.isConnected) return;
+    if (replaced && picked.length!==1) throw new Error('替換圖片時請選取一張圖片');
     const state=k==='character' && user ? await shareStatus(active.id) : null;
     if (client!==drive || !right.isConnected) return;
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
+    const target=await client.projectMaterialFolder(active,folders,{create:true});
+    if (!target.parents?.includes(folders.assets.id)) throw new Error('作品素材資料夾目前無法使用');
+    const files=[];
+    for (const file of picked) {
+      if (client!==drive || !right.isConnected) return;
+      files.push(await client.importProjectImage(file,target));
+    }
+    if (client!==drive || !right.isConnected) return;
     const before=latest().assets;
     const after=replaced ? before.map(file=>file.id===replaced ? files[0] : file) : [...before,...files];
     update({assets:[...new Map(after.map(file=>[file.id,file])).values()]});

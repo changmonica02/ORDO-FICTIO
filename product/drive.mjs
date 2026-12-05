@@ -160,6 +160,16 @@ export class Drive {
     const prefix=({character:'FICTIO角卡-',world:'FICTIO世界-'})[item.kind] ?? 'FICTIO-';
     return this.folder(prefix+item.title,workspace.assets.id,key);
   }
+  async importProjectImage(file,target) {
+    const path='files/'+encodeURIComponent(file.id);
+    const source=await this.request(path,{resource:file,params:{fields:'id,name,mimeType,parents,resourceKey,trashed'}});
+    if (source.trashed || !source.mimeType?.startsWith('image/')) throw new Error('請選取可讀取的圖片');
+    if (source.parents?.includes(target.id)) return source;
+    return this.request(path+'/copy',{
+      method:'POST',resource:file,params:{fields:metadata},
+      body:new Blob([JSON.stringify({name:source.name,parents:[target.id],appProperties:{fictioAsset:'1'}})],{type:'application/json'}),
+    });
+  }
   async relocateProjectFolder(item,workspace,trashed) {
     const folder=await this.projectMaterialFolder(item,workspace);
     const destination=trashed ? workspace.trash.id : workspace.assets.id;
