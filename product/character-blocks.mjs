@@ -22,8 +22,30 @@ export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has
  if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
  if(type==="statistics")value.statistics=[];if(type==="relations")value.relations=[];if(type==="palette")value.palette=[];if(type==="gallery"){value.gallery=[];value.galleryAttachmentIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];return value;
 }
-export function validateCharacterBlocks(data){const ids=new Set(),check=id=>{if(!id||ids.has(id))throw Error("區塊或組件 ID 重複／缺漏；未儲存。");ids.add(id)};
- if(data.basicBlock)check(data.basicBlock.id);for(const tab of data.tabs??[])check(tab.id);
- for(const list of [data.sections,...(data.tabs??[]).map(t=>t.sections)])for(const block of list){check(block.id);if(block.type!=="group")throw Error("無效區塊");for(const component of block.contents??[]){check(component.id);if(component.size&&(!Number.isInteger(component.size.span)||component.size.span<4||component.size.span>12||(component.size.height!==undefined&&(!Number.isFinite(component.size.height)||component.size.height<120||component.size.height>1600)))throw Error("組件尺寸不合法")}}
- if(data.basicBlock?.enabled&&typeof data.basic?.name!=="string")throw Error("名字格式不合法");
+export function validateCharacterBlocks(data){
+  const ids=new Set();
+  const check=id=>{
+    if(!id||ids.has(id))throw Error("區塊或組件 ID 重複／缺漏；未儲存。");
+    ids.add(id);
+  };
+  if(data.basicBlock)check(data.basicBlock.id);
+  for(const tab of data.tabs??[])check(tab.id);
+  const sections=[data.sections,...(data.tabs??[]).map(tab=>tab.sections)];
+  for(const groupList of sections){
+    for(const block of groupList){
+      check(block.id);
+      if(block.type!=="group")throw Error("無效區塊");
+      for(const component of block.contents??[]){
+        check(component.id);
+        if(component.size){
+          const {span,height}=component.size;
+          if(!Number.isInteger(span)||span<4||span>12||
+            (height!==undefined&&(!Number.isFinite(height)||height<120||height>1600))){
+            throw Error("組件尺寸不合法");
+          }
+        }
+      }
+    }
+  }
+  if(data.basicBlock?.enabled&&typeof data.basic?.name!=="string")throw Error("名字格式不合法");
 }

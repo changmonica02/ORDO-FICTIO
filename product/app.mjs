@@ -120,7 +120,7 @@ async function changeAccount(next) {
   clearTimeout(timer);
   const generation=++accountGeneration;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  drive=profile=folders=folder=selected=draft=pending=undefined;
+  drive=dataAccess=profile=folders=folder=selected=draft=pending=undefined;
   records=[];external=[];query='';
   user=next;
   say('');
