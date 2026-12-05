@@ -1,4 +1,4 @@
-export const kinds = {character:'角色卡', novel:'小說', chapter:'章節', world:'世界觀', entry:'條目', map:'世界地圖'};
+export const kinds = {character:'角色卡', novel:'小說', chapter:'章節', world:'世界觀', entry:'條目', map:'世界地圖', template:'模板'};
 export function createItem(kind, parent = null) {
   if (!Object.hasOwn(kinds, kind)) throw new Error('未知的創作類型');
   return {id:crypto.randomUUID(), kind, parent, title:'', body:'', fields:[], assets:[], links:[], deleted:false};

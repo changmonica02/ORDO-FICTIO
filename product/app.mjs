@@ -6,9 +6,10 @@ import {kinds,createItem,revision,heads,validRevision} from './model.mjs';
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
-const labels = {character:'角色卡',novel:'小說',world:'世界觀',map:'世界地圖',assets:'素材管理'};
+const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',assets:'素材管理',trash:'垃圾桶'};
 let drive, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = 'edit';
 let external = [], user;
+let sortOrder = 'updated';
 const draftKey=()=>profile && 'fictio-draft:'+profile.permissionId;
 function preserveDraft() {
   const key=draftKey();
@@ -136,10 +137,9 @@ function linkedItem(item, type) {
 }
 function editor(k) {
   const active = draft?.item.id === selected ? draft.item : current(selected)[0]?.item;
-  const top = items(k).filter(x => !x.deleted && x.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const search = input('搜尋'+kinds[k],query,value => {
     query=value;
-    list.replaceChildren(...rows(items(k).filter(x=>!x.deleted && x.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))));
+    showItems();
   });
   const newEntry = async (kind,parent = null) => {
     await flush();
@@ -151,13 +151,29 @@ function editor(k) {
   };
   const rows = entries => entries.map(item=>button(item.title,()=>switchItem(item.id)));
   const list = el('div',null,{className:'stack list'});
-  list.append(...rows(top));
-  const left = panel(search,group(button('新增'+kinds[k],()=>newEntry(k),true)),list);
+  const sort = el('select',null,{ariaLabel:'排序'});
+  sort.append(el('option','最近更新',{value:'updated'}),el('option','名稱',{value:'title'}));
+  sort.value = sortOrder;
+  sort.onchange = () => { sortOrder=sort.value; showItems(); };
+  function showItems() {
+    const matches=items(k).filter(item=>!item.deleted && item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+    matches.sort((a,b)=>sortOrder==='title' ? a.title.localeCompare(b.title,'zh-TW') :
+      current(b.id)[0].savedAt.localeCompare(current(a.id)[0].savedAt));
+    list.replaceChildren(...(matches.length ? rows(matches) : [el('p',query?'沒有符合的項目':'尚無'+kinds[k])]));
+  }
+  showItems();
+  const left = panel(search,sort,list);
+  if (k==='template') {
+    left.prepend(el('h2','私人角色卡模板'));
+    left.append(el('p','從角色卡的編輯工作區儲存模板。'));
+  } else {
+    left.insertBefore(group(button('新增'+kinds[k],()=>newEntry(k),true)),list);
+  }
   const right = panel();
   const workspace = el('div',null,{className:'workspace'});
   workspace.append(left,right);
-  if (!active || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k))) {
-    right.append(el('p','從清單開啟'+kinds[k]+'，或新增一個項目。'));
+  if (!active || active.deleted || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k))) {
+    right.append(el('p',k==='template'?'從清單開啟私人模板。':'從清單開啟'+kinds[k]+'，或新增一個項目。'));
     app.append(workspace);
     return;
   }
@@ -184,24 +200,44 @@ function editor(k) {
     right.append(el('h2',active.title),el('div',active.body,{className:'preview'}));
     for (const field of active.fields) right.append(el('p',field.label+'　'+field.value));
   } else {
-    right.append(input('標題',active.title,title=>update({title})),
-      input(active.kind==='entry'?'條目內容':'正文',active.body,body=>update({body}),'textarea'));
-    if (k==='character') {
+    right.append(input('標題',active.title,title=>update({title})));
+    if(k!=='template') right.append(input(active.kind==='entry'?'條目內容':'正文',active.body,body=>update({body}),'textarea'));
+    if (k==='character' || k==='template') {
       right.append(el('h3','自訂欄位'));
       active.fields.forEach(field=>{
         const change = values => update({fields:latest().fields.map(other=>other.id===field.id?{...other,...values}:other)});
-        right.append(group(input('欄位名稱',field.label,label=>change({label})),input('角色資料',field.value,value=>change({value})),
+        right.append(group(input('欄位名稱',field.label,label=>change({label})),...(k==='character'?[input('角色資料',field.value,value=>change({value}))]:[]),
           button('移除欄位',()=>{update({fields:latest().fields.filter(other=>other.id!==field.id)});render();})));
       });
       right.append(button('新增欄位',()=>{update({fields:[...latest().fields,{id:crypto.randomUUID(),label:'',value:''}]});render();}));
     }
-    const related = items().filter(candidate=>linkedItem(active,candidate));
+    if (k==='character') right.append(button('儲存為私人模板',async()=>{
+      await flush();
+      const source=current(active.id)[0].item;
+      const template=createItem('template');
+      template.title=source.title+'模板';
+      template.fields=source.fields.map(({label})=>({id:crypto.randomUUID(),label,value:''}));
+      edit(template,[]);
+      await flush();
+      location.hash='template';
+    }));
+    if (k==='template') right.append(button('以此模板建立角色卡',async()=>{
+      await flush();
+      const source=current(active.id)[0].item;
+      const character=createItem('character');
+      character.title='未命名角色卡';
+      character.fields=source.fields.map(({label})=>({id:crypto.randomUUID(),label,value:''}));
+      edit(character,[]);
+      await flush();
+      location.hash='character';
+    },true));
+    const related = k==='template'?[]:items().filter(candidate=>linkedItem(active,candidate));
     if (related.length) {
       const select=el('select',null,{'ariaLabel':'關聯創作'});
       select.append(...related.map(candidate=>el('option',candidate.title,{value:candidate.id})));
       right.append(group(select,button('建立關聯',()=>{update({links:[...new Set([...latest().links,select.value])]});render();})));
     }
-    right.append(button('從 Drive 選取參考圖片',async()=>{
+    if(k!=='template') right.append(button('從 Drive 選取參考圖片',async()=>{
       const files=await drive.pick(config.pickerKey);
       const latestAssets = latest().assets;
       await Promise.all(files.map(file=>drive.original(file)));
@@ -284,13 +320,13 @@ async function assetsView() {
   app.append(host);
   try {
     const client=drive;
-    const inTrash=folder===folders.trash.id;
-    const destination=folder;
+    const inTrash=route()==='trash';
+    const destination=inTrash?folders.trash.id:folder;
     const files=await client.children(destination);
     if (!host.isConnected) return;
     host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
-    const toolbar=group(button('素材根目錄',()=>{folder=folders.assets.id;render();}),button('垃圾桶',()=>{folder=folders.trash.id;render();}),
-      button('重新整理',render));
+    const toolbar=group(button('重新整理',render));
+    if (!inTrash) toolbar.prepend(button('素材根目錄',()=>{folder=folders.assets.id;render();}));
     host.append(toolbar);
     const upload=async list=>{
       let success=0;
@@ -325,7 +361,7 @@ async function assetsView() {
       for (const file of display.filter(file=>file.name.toLocaleLowerCase().includes(term.toLocaleLowerCase()))) {
         const isFolder=file.mimeType==='application/vnd.google-apps.folder';
         if (isFolder) {
-          list.append(button('資料夾　'+file.name,()=>{folder=file.id;render();}));
+          if(!inTrash) list.append(button('資料夾　'+file.name,()=>{folder=file.id;render();}));
           continue;
         }
         if (!file.mimeType?.startsWith('image/')) continue;
@@ -398,7 +434,7 @@ function render() {
     }).catch(error=>say(error.message));
     return;
   }
-  document.querySelectorAll('header a').forEach(link=>{
+  document.querySelectorAll('header a, nav a').forEach(link=>{
     if(link.hash==='#'+page) link.setAttribute('aria-current','page'); else link.removeAttribute('aria-current');
   });
   app.replaceChildren();
@@ -410,6 +446,14 @@ function render() {
     const tiles=el('div',null,{className:'grid'});
     for(const [key,label] of Object.entries(labels)) tiles.append(panel(el('a',label,{href:'#'+key})));
     app.append(tiles);
+    if(drive) {
+      const recent=items().filter(item=>!item.deleted && ['character','world','novel'].includes(item.kind))
+        .sort((a,b)=>current(b.id)[0].savedAt.localeCompare(current(a.id)[0].savedAt)).slice(0,8);
+      if(recent.length) app.append(panel(el('h2','最近更新'),group(...recent.map(item=>button(item.title,async()=>{
+        await switchItem(item.id);
+        location.hash=item.kind;
+      })))));
+    }
     return;
   }
   app.append(el('h1',page==='settings'?'帳號與設定':labels[page]??'創作工作區'));
@@ -419,13 +463,7 @@ function render() {
     if(drive) {
       settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
         await flush();drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();
-      }),button('匯出創作備份',async()=>{await flush();await refresh();download('fictio-backup.json',{schema:1,revisions:records});})));
-      for(const item of items().filter(item=>item.deleted)) {
-        settings.append(group(el('span',item.title),button('還原創作項目',async()=>{
-          if(current(item.id).length!==1) throw new Error('此項目有版本衝突，請先確認版本');
-          await flush();edit({...item,deleted:false});await flush();render();
-        })));
-      }
+      })));
     }
     settings.append(el('h2','ORDO 帳號'));
     if(account.enabled) settings.append(user ? group(el('span',user.email??'已登入'),
@@ -441,7 +479,20 @@ function render() {
     return;
   }
   if (!drive) {app.append(panel(el('p','請先連結 Google Drive 以開啟創作工作區。'),button('連結 Google Drive',connect,true)));return;}
-  if (page==='assets') void assetsView();
+  if (page==='trash') {
+    const deleted=items().filter(item=>item.deleted);
+    app.append(panel(el('h2','創作項目'),...(deleted.length?deleted.map(item=>group(el('span',item.title),button('還原',async()=>{
+      await flush();
+      await refresh();
+      const latest=current(item.id);
+      if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
+      edit({...latest[0].item,deleted:false},[latest[0].id]);
+      await flush();
+      render();
+    }))):[el('p','垃圾桶沒有創作項目')])));
+    app.append(el('h2','素材'));
+    void assetsView();
+  } else if (page==='assets') void assetsView();
   else if (Object.hasOwn(kinds,page)) editor(page);
 }
 window.addEventListener('hashchange',()=>{query='';render();});
