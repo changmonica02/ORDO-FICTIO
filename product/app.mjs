@@ -81,7 +81,7 @@ async function connect() {
       throw new Error('此 Drive 已在目前工作階段綁定其他 ORDO 帳號');
     }
   }
-  if (user) await next.share(account.share,'bind_drive',user.id,{});
+  if (user) await next.share(account.share,'bind_drive',user.id,{expectedOwner:user.id});
   const [space, latest] = await Promise.all([next.workspace(),next.records()]);
   if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
   drive = next;
@@ -229,14 +229,14 @@ function accountLogin() {
 async function shareStatus(id) {
   const owner = user?.id;
   if (!owner) throw new Error('請先登入 ORDO');
-  const state = await account.share('status',id);
+  const state = await account.share('status',id,{expectedOwner:owner});
   if (user?.id !== owner) throw new Error('ORDO 帳號已變更');
   return state;
 }
 
 async function writeShare(operation,row,state,{allowCreate=false,approvedFiles}={}) {
   const id=row.item.id;
-  const details={generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,approvedFiles};
+  const details={expectedOwner:user?.id,generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,approvedFiles};
   const result = drive ? await drive.share(account.share,operation,id,details) : await account.share(operation,id,details);
   return result;
 }
@@ -352,6 +352,24 @@ function editor(k) {
     const parents=draft?.item.id===active.id ? draft.parents : displayedRevision ? [displayedRevision.id] : [];
     edit({...latest(),...changes},parents,acceptSave);
   };
+  const pickImages = async replaced => {
+    const client=drive;
+    const files=await client.pick(config.pickerKey);
+    if (!files.length || client!==drive || !right.isConnected) return;
+    if (replaced && files.length!==1) throw new Error('替換圖片時請選取一張圖片');
+    await Promise.all(files.map(file=>client.original(file)));
+    const state=k==='character' && user ? await shareStatus(active.id) : null;
+    if (client!==drive || !right.isConnected) return;
+    if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
+    const before=latest().assets;
+    const after=replaced ? before.map(file=>file.id===replaced ? files[0] : file) : [...before,...files];
+    update({assets:[...new Map(after.map(file=>[file.id,file])).values()]});
+    if (state?.published) {
+      draft.approvedFiles=[...new Set([...(draft.approvedFiles ?? []),...files.map(file=>file.id)])];
+      preserveDraft();
+    }
+    render();
+  };
   if (branches.length>1) {
     right.append(el('p','有多個裝置儲存了不同版本。選擇一個版本合併；其他內容仍可在歷史中查看。',{className:'notice'}),
       group(...branches.map(row=>button('採用 '+new Date(row.savedAt).toLocaleString('zh-TW'),async()=>{
@@ -460,28 +478,14 @@ function editor(k) {
       if (!target.parents?.includes(folders.assets.id)) throw new Error('素材資料夾目前位於垃圾桶');
       folder=target.id;
       location.hash='assets';
-    }),button('從 Drive 選取參考圖片',async()=>{
-      const client=drive;
-      const files=await client.pick(config.pickerKey);
-      if (!files.length || client!==drive || !right.isConnected) return;
-      await Promise.all(files.map(file=>client.original(file)));
-      const state=k==='character' && user ? await shareStatus(active.id) : null;
-      if (client!==drive || !right.isConnected) return;
-      if (state?.published && !confirm('這張角色卡已公開。加入圖片後，持有連結的人可查看新增圖片。繼續嗎？')) return;
-      update({assets:[...new Map([...latest().assets,...files].map(file=>[file.id,file])).values()]});
-      if (state?.published) {
-        draft.approvedFiles=[...new Set([...(draft.approvedFiles ?? []),...files.map(file=>file.id)])];
-        preserveDraft();
-      }
-      render();
-    }));
+    }),button('從 Drive 選取參考圖片',()=>pickImages()));
   }
   for (const id of active.links) {
     const linked = current(id)[0]?.item;
     if (linked && !linked.deleted) right.append(el('p','關聯　'+linked.title));
   }
   for (const file of active.assets) {
-    right.append(group(button(file.name,()=>preview(file)),...(mode==='edit'?[button('移除引用',()=>{
+    right.append(group(button(file.name,()=>preview(file)),...(mode==='edit'?[button('替換圖片',()=>pickImages(file.id)),button('移除引用',()=>{
       update({assets:latest().assets.filter(other=>other.id!==file.id)});render();
     })]:[])));
   }
@@ -712,7 +716,7 @@ function render() {
       settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
         await flush();
         if (user) {
-          await drive.share(account.share,'unbind_drive',user.id,{});
+          await drive.share(account.share,'unbind_drive',user.id,{expectedOwner:user.id});
           driveConnections.delete(user.id);
         }
         drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();
@@ -779,7 +783,7 @@ if (account.enabled) {
   account.watch(id=>{
     if (id === (user?.id ?? null)) return;
     if (id===null) void changeAccount(null);
-    else void syncAccount();
+    else void changeAccount(null).then(syncAccount).catch(error=>say(error.message));
   });
   void syncAccount();
 }

@@ -195,9 +195,14 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
       const snapshot = publicSnapshot(saved.item);
       if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > 256_000) throw new ShareError('snapshot',400);
       const images = [];
-      for (const file of snapshot.assets) {
+      for (let offset=0; offset<snapshot.assets.length; offset+=5) {
         if (Date.now() >= deadline) throw new ShareError('busy');
-        images.push(await readyImage({drive,rpc,actor,file,allowCreate:body.allowCreate === true || body.approvedFiles?.includes(file.id),fetcher}));
+        const batch=await Promise.allSettled(snapshot.assets.slice(offset,offset+5).map(file=>readyImage({
+          drive,rpc,actor,file,allowCreate:body.allowCreate === true || body.approvedFiles?.includes(file.id),fetcher,
+        })));
+        const failed=batch.find(result=>result.status==='rejected');
+        if (failed) throw failed.reason;
+        images.push(...batch.map(result=>result.value));
       }
       const persisted = await rpc('write',{slug,revision,generation:body.generation,
         snapshot:{...snapshot,assets:images},files:images.map(image=>image.id)});

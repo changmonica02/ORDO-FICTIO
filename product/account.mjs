@@ -39,10 +39,11 @@ export const account = {
     const {error} = await client.auth.signOut({scope:'local'});
     if (error) throw error;
   },
-  async share(operation,slug,details={}) {
+  async share(operation,slug,{expectedOwner,...details}={}) {
     if (!client) throw new Error('請先登入 ORDO');
     const {data,error} = await client.auth.getSession();
     if (error || !data.session) throw new Error('請重新登入 ORDO');
+    if (expectedOwner && data.session.user.id!==expectedOwner) throw new Error('ORDO 帳號已變更');
     const response = await fetch('/api/public-character-card',{
       method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',
         Authorization:'Bearer '+data.session.access_token},
