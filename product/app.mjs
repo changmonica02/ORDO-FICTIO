@@ -127,7 +127,7 @@ async function changeAccount(next) {
   render();
   const connection=next && driveConnections.get(next.id);
   if (!connection) return;
-  const latest=await connection.dataAccess.loadRevisions();
+  const latest=await connection.dataAccess.listRevisions();
   if (generation!==accountGeneration) return;
   ({drive,dataAccess,profile,folders}=connection);
   folder=folders.assets.id;
@@ -167,10 +167,10 @@ async function flush() {
   const snapshot=attempt.snapshot;
   say('正在儲存…');
   saving = (async () => {
-    attempt.file ??= await dataAccess.reserveRevisionFile();
+    attempt.file ??= await dataAccess.reserveRevision();
     if (generation!==accountGeneration || client!==drive) return;
     preserveDraft();
-    const row = await dataAccess.save(snapshot.item,snapshot.parents,attempt.row,attempt.file);
+    const row = await dataAccess.saveRevision(snapshot.item,snapshot.parents,attempt.row,attempt.file);
     if (generation!==accountGeneration || client!==drive) return;
     const index=records.findIndex(previous=>previous.id===row.id);
     if (index===-1) records.push(row);
@@ -241,7 +241,7 @@ async function shareStatus(id) {
 async function writeShare(operation,row,state,{allowCreate=false,approvedFiles}={}) {
   const id=row.item.id;
   const details={expectedOwner:user?.id,generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,approvedFiles};
-  const result = drive ? await dataAccess.share(account.share,operation,id,details) : await account.share(operation,id,details);
+  const result = drive ? await dataAccess.sharePublication(account.share,operation,id,details) : await account.share(operation,id,details);
   return result;
 }
 
@@ -298,7 +298,7 @@ function editor(k) {
     const saved=[];
     try {
       for(const item of copies) {
-        const row=await dataAccess.save(item,[],revision(item,[]));
+        const row=await dataAccess.saveRevision(item,[],revision(item,[]));
         records.push(row);
         saved.push(row);
       }
@@ -358,7 +358,7 @@ function editor(k) {
   };
   const pickImages = async replaced => {
     const client=drive;
-    const picked=await dataAccess.pick(config.pickerKey);
+    const picked=await dataAccess.selectExternalImages(config.pickerKey);
     if (!picked.length || client!==drive || !right.isConnected) return;
     if (replaced && picked.length!==1) throw new Error('替換圖片時請選取一張圖片');
     const state=k==='character' && user ? await shareStatus(active.id) : null;
@@ -420,7 +420,7 @@ function editor(k) {
       const refs=[...new Map(latest().assets.map(file=>[file.id,file])).values()];
       const results=await Promise.all(refs.map(async file=>{
         try {
-          const {name,state}=await dataAccess.inspectPublicImage(file);
+          const {name,state}=await dataAccess.inspectPublicAsset(file);
           return el('li',name+'：'+({
             'existing-public':'Drive 已有公開權限，匿名讀取仍待確認',
             'can-request-public':'可提出分享設定，圖片目前未確認公開',
@@ -552,7 +552,7 @@ function showHistory(id) {
   }
 }
 async function preview(file) {
-  const blob=await dataAccess.original(file);
+  const blob=await dataAccess.readAsset(file);
   if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(blob.type)) throw new Error('無法預覽此圖片格式');
   const url=URL.createObjectURL(blob);
   const modal=dialog(file.name);
@@ -568,7 +568,7 @@ async function assetsView() {
     const client=drive;
     const ensureUnreferenced = async file => {
       await flush();
-      const latest = await dataAccess.loadRevisions();
+      const latest = await dataAccess.listRevisions();
       if (client !== drive) throw new Error('Drive 連結已變更，請重新開啟素材');
       const revisionsByItem = new Map();
       for (const row of [...records,...latest]) {
@@ -582,7 +582,7 @@ async function assetsView() {
     };
     const inTrash=route()==='trash';
     const destination=inTrash?folders.trash.id:folder;
-    const files=await dataAccess.children(destination);
+    const files=await dataAccess.listAssets(destination);
     if (!host.isConnected) return;
     host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
     const toolbar=group(button('重新整理',render));
@@ -592,7 +592,7 @@ async function assetsView() {
       let success=0;
       const failures=[];
       for (const file of list) {
-        try {await dataAccess.upload(file,destination);success+=1;}
+        try {await dataAccess.uploadAsset(file,destination);success+=1;}
         catch(error){failures.push(file.name+'（'+error.message+'）');}
       }
       say('已上傳 '+success+' 張'+(failures.length?'。失敗：'+failures.join('、'):''));
@@ -607,9 +607,9 @@ async function assetsView() {
       drop.ondrop=event=>{event.preventDefault();void upload([...event.dataTransfer.files]);};
       host.append(drop,group(button('建立資料夾',async()=>{
         const name=prompt('輸入資料夾名稱')?.trim();
-        if(name){await dataAccess.folder(name,destination);render();}
+        if(name){await dataAccess.createFolder(name,destination);render();}
       }),button('用 Google Picker 授權既有圖片',async()=>{
-        const picked=await dataAccess.pick(config.pickerKey);
+        const picked=await dataAccess.selectExternalImages(config.pickerKey);
         external=[...new Map([...external,...picked].map(file=>[file.id,file])).values()];
         render();
       })));
@@ -631,26 +631,26 @@ async function assetsView() {
             actions.append(button('復原',async()=>{
               const original=file.appProperties.originalParent;
               if (!original) throw new Error('原始位置不明，請在 Google Drive 重新安置圖片');
-              await dataAccess.move(file,original,{appProperties:{originalParent:null}});
+              await dataAccess.moveAsset(file,original,{appProperties:{originalParent:null}});
               render();
             }),button('移至 Drive 原生垃圾桶',async()=>{
               if (!confirm('要從 FICTIO 垃圾桶移至 Google Drive 垃圾桶嗎？現有引用可能失效。')) return;
               await ensureUnreferenced(file);
-              await dataAccess.patch(file,{trashed:true});render();
+              await dataAccess.updateAsset(file,{trashed:true});render();
             }));
           } else {
             actions.append(button('重新命名',async()=>{
               const name=prompt('圖片檔名',file.name)?.trim();
-              if(name){await dataAccess.patch(file,{name});render();}
+              if(name){await dataAccess.updateAsset(file,{name});render();}
             }),button('移動',async()=>{
-              const targets=(await dataAccess.children(folders.assets.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder');
+              const targets=(await dataAccess.listAssets(folders.assets.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder');
               const view=dialog('移動圖片');
               for(const target of [folders.assets,...targets].filter(candidate=>!file.parents?.includes(candidate.id))) {
-                view.append(button(target.name,async()=>{await dataAccess.move(file,target.id);view.close();render();}));
+                view.append(button(target.name,async()=>{await dataAccess.moveAsset(file,target.id);view.close();render();}));
               }
             }),button('移至垃圾桶',async()=>{
               await ensureUnreferenced(file);
-              await dataAccess.move(file,folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
+              await dataAccess.moveAsset(file,folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
             }));
           }
         } else actions.append(el('span','由 Google Drive 管理'));
@@ -677,7 +677,7 @@ function restoreDialog() {
       const item={...row.item,id:ids.get(row.item.id),parent:ids.get(row.item.parent)??null,
         links:row.item.links.flatMap(id=>ids.has(id)?[ids.get(id)]:[])};
       const copy={...row,id:revisionIds.get(row.id),item,parents:row.parents.flatMap(id=>revisionIds.has(id)?[revisionIds.get(id)]:[])};
-      records.push(await dataAccess.save(item,copy.parents,copy));
+      records.push(await dataAccess.saveRevision(item,copy.parents,copy));
     }
     view.close();say('備份已還原為獨立副本');render();
   },true));
@@ -727,7 +727,7 @@ function render() {
       settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
         await flush();
         if (user) {
-          await dataAccess.share(account.share,'unbind_drive',user.id,{expectedOwner:user.id});
+          await dataAccess.sharePublication(account.share,'unbind_drive',user.id,{expectedOwner:user.id});
           driveConnections.delete(user.id);
         }
         drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();

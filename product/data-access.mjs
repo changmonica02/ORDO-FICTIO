@@ -1,4 +1,4 @@
-const METHODS={workspace:"workspace",loadRevisions:"records",reserveRevisionFile:"reserveRevisionFile",save:"save",deleteRevision:"deleteRevision",share:"share",inspectPublicImage:"inspectPublicImage",projectMaterialFolder:"projectMaterialFolder",importProjectImage:"importProjectImage",relocateProjectFolder:"relocateProjectFolder",original:"original",children:"children",upload:"upload",folder:"folder",move:"move",patch:"patch",pick:"pick"};
+const METHODS={openWorkspace:"workspace",listRevisions:"records",reserveRevision:"reserveRevisionFile",saveRevision:"save",deleteRevision:"deleteRevision",sharePublication:"share",inspectPublicAsset:"inspectPublicImage",projectMaterialFolder:"projectMaterialFolder",importProjectImage:"importProjectImage",moveProjectMaterialFolder:"relocateProjectFolder",readAsset:"original",listAssets:"children",uploadAsset:"upload",createFolder:"folder",moveAsset:"move",updateAsset:"patch",selectExternalImages:"pick"};
 export function createCreativeDataAccess(storage){
  if(!storage||typeof storage!=="object")throw new TypeError("創作資料存取服務尚未連線");
  const api={};
