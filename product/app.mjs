@@ -95,9 +95,9 @@ async function refresh() {
   records = [...merged.values()];
   if (selected && !draft && !app.contains(document.activeElement)) render();
 }
-function edit(item,parents=current(item.id).map(row => row.id)) {
+function edit(item,parents=current(item.id).map(row => row.id),onSave) {
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
-  draft = {item:structuredClone(item),parents};
+  draft = {item:structuredClone(item),parents,onSave};
   selected = item.id;
   say('有尚未儲存的變更');
   preserveDraft();
@@ -116,6 +116,7 @@ async function flush() {
   saving = (async () => {
     const row = await client.save(snapshot.item,snapshot.parents,pending.row);
     records.push(row);
+    snapshot.onSave?.(row);
     if (draft === snapshot) draft = null;
     else if (draft?.item.id === row.item.id) draft.parents = [row.id];
     pending = null;
@@ -177,9 +178,16 @@ function editor(k) {
     app.append(workspace);
     return;
   }
-  const latest = () => draft?.item.id === active.id ? draft.item : current(active.id)[0]?.item ?? active;
-  const update = changes => edit({...latest(),...changes},draft?.parents ?? current(active.id).slice(0,1).map(row=>row.id));
   const branches = current(active.id);
+  // Keep the revision the user actually saw as the edit base across background refreshes.
+  let displayedRevision = branches[0];
+  const acceptSave = row => { displayedRevision=row; };
+  if(draft?.item.id===active.id) draft.onSave=acceptSave;
+  const latest = () => draft?.item.id === active.id ? draft.item : displayedRevision?.item ?? active;
+  const update = changes => {
+    const parents=draft?.item.id===active.id ? draft.parents : displayedRevision ? [displayedRevision.id] : [];
+    edit({...latest(),...changes},parents,acceptSave);
+  };
   if (branches.length>1) {
     right.append(el('p','有多個裝置儲存了不同版本。選擇一個版本合併；其他內容仍可在歷史中查看。',{className:'notice'}),
       group(...branches.map(row=>button('採用 '+new Date(row.savedAt).toLocaleString('zh-TW'),async()=>{
@@ -496,7 +504,9 @@ function render() {
   else if (Object.hasOwn(kinds,page)) editor(page);
 }
 window.addEventListener('hashchange',()=>{query='';render();});
-window.addEventListener('focus',()=>{void refresh().catch(error=>say(error.message));});
+function refreshOnReturn() { void refresh().catch(error=>say(error.message)); }
+window.addEventListener('focus',refreshOnReturn);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') refreshOnReturn();});
 window.addEventListener('online',()=>{void flush().then(refresh).catch(error=>say(error.message));});
 window.addEventListener('beforeunload',event=>{if(draft){event.preventDefault();event.returnValue='';}});
 render();

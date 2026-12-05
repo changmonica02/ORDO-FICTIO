@@ -37,10 +37,24 @@ export class Drive {
     url.search = new URLSearchParams(params ?? {});
     const headers = {Authorization:'Bearer '+this.#token};
     if (resource?.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = resource.id+'/'+resource.resourceKey;
-    const response = await fetch(url,{method,headers,body,cache:'no-store'});
+    let response;
+    try {
+      response = await fetch(url,{method,headers,body,cache:'no-store'});
+    } catch {
+      throw new Error('無法連線至 Google Drive，請檢查網路後重試');
+    }
     if (response.status === 401) throw new Error('Drive 授權已失效，請重新連結');
     if (response.status === 404) throw new Error('檔案已移除或尚未授權，請透過 Google Picker 重新選取');
-    if (!response.ok) throw new Error('Google Drive 操作失敗（'+response.status+'）');
+    if (!response.ok) {
+      const detail = await response.json().catch(()=>null);
+      const reasons = detail?.error?.errors?.map(({reason})=>reason) ?? [];
+      if (reasons.includes('storageQuotaExceeded')) throw new Error('Google Drive 容量不足，請釋出空間後重試');
+      if (response.status===429 || reasons.some(reason=>['rateLimitExceeded','userRateLimitExceeded'].includes(reason))) {
+        throw new Error('Google Drive 目前限制操作頻率，請稍後重試');
+      }
+      if (response.status===403) throw new Error('Google Drive 拒絕此操作，請確認檔案權限或重新授權');
+      throw new Error('Google Drive 操作失敗（'+response.status+'）');
+    }
     if (response.status === 204) return;
     return response[format]();
   }
