@@ -379,6 +379,20 @@ async function assetsView() {
   app.append(host);
   try {
     const client=drive;
+    const ensureUnreferenced = async file => {
+      await flush();
+      const latest = await client.records();
+      if (client !== drive) throw new Error('Drive 連結已變更，請重新開啟素材');
+      const revisionsByItem = new Map();
+      for (const row of [...records,...latest]) {
+        const revisions = revisionsByItem.get(row.item.id) ?? [];
+        revisions.push(row);
+        revisionsByItem.set(row.item.id,revisions);
+      }
+      const inUse = [...revisionsByItem.values()].some(revisions =>
+        heads(revisions).some(({item}) => !item.deleted && item.assets.some(asset=>asset.id===file.id)));
+      if (inUse) throw new Error('仍有作品版本引用這張圖片');
+    };
     const inTrash=route()==='trash';
     const destination=inTrash?folders.trash.id:folder;
     const files=await client.children(destination);
@@ -434,6 +448,7 @@ async function assetsView() {
               render();
             }),button('移至 Drive 原生垃圾桶',async()=>{
               if (!confirm('要從 FICTIO 垃圾桶移至 Google Drive 垃圾桶嗎？現有引用可能失效。')) return;
+              await ensureUnreferenced(file);
               await client.patch(file,{trashed:true});render();
             }));
           } else {
@@ -447,8 +462,7 @@ async function assetsView() {
                 view.append(button(target.name,async()=>{await client.move(file,target.id);view.close();render();}));
               }
             }),button('移至垃圾桶',async()=>{
-              const used=items().some(item=>!item.deleted&&item.assets.some(asset=>asset.id===file.id));
-              if(used) throw new Error('有創作項目正在引用這張圖片');
+              await ensureUnreferenced(file);
               await client.move(file,folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
             }));
           }
@@ -561,3 +575,4 @@ window.addEventListener('online',()=>{void flush().then(refresh).catch(error=>sa
 window.addEventListener('beforeunload',event=>{if(draft){event.preventDefault();event.returnValue='';}});
 render();
 if(account.enabled) void account.user().then(value=>{user=value;if(route()==='settings') render();}).catch(error=>say(error.message));
+
