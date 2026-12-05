@@ -162,12 +162,13 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
   if (operation === 'status') return rpc('status',{slug});
   const deadline = Date.now() + 35_000;
   if (await rpc('acquire',{}) !== true) throw new ShareError('busy');
-  let actor;
+  let actor, retainedImages;
   try {
     const state = await rpc('status',{slug});
     const binding = operation === 'bind_drive' || operation === 'unbind_drive';
     if (state.ownerConflict || (!binding && operation !== 'cleanup' && state.generation !== body.generation)) throw new ShareError('card_state');
     if (operation === 'revoke') {
+      retainedImages = await rpc('revoke_notice',{slug});
       if (await rpc('write',{slug,generation:body.generation,snapshot:null}) !== true) throw new ShareError('card_state');
     }
     if (drive) {
@@ -203,11 +204,11 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
       if (persisted !== true) throw new ShareError('card_state');
       await cleanupImages(drive,rpc,actor,deadline);
     }
-    return await rpc('status',{slug});
+    return {...await rpc('status',{slug}),retainedImages};
   } catch (error) {
     if (actor) await cleanupImages(drive,rpc,actor,deadline).catch(()=>{});
     if (operation === 'revoke' && error instanceof ShareError && error.message.startsWith('drive_')) {
-      return rpc('status',{slug});
+      return {...await rpc('status',{slug}),retainedImages};
     }
     throw error;
   } finally {

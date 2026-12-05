@@ -205,6 +205,27 @@ function readCharacter(card) {
     ...card.fields.map(field=>el('p',field.label+'　'+field.value)));
 }
 
+function accountLogin() {
+  const form=el('form');
+  const email=el('input',null,{type:'email',required:true,autocomplete:'username',ariaLabel:'電子郵件'});
+  const password=el('input',null,{type:'password',required:true,autocomplete:'current-password',ariaLabel:'密碼'});
+  const submit=el('button','以電子郵件登入',{type:'submit'});
+  form.append(email,password,submit);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    submit.disabled=true;
+    try {
+      await changeAccount(await account.signInWithPassword(email.value.trim(),password.value));
+    } catch(error) {
+      say(error.message);
+    } finally {
+      password.value='';
+      submit.disabled=false;
+    }
+  };
+  return group(button('使用 Google 登入',()=>account.signIn(),true),form);
+}
+
 async function shareStatus(id) {
   const owner = user?.id;
   if (!owner) throw new Error('請先登入 ORDO');
@@ -239,7 +260,8 @@ async function publicationPanel(host,id) {
     if (state.published) host.append(button('取消公開',async()=>{
       if (!confirm('關閉公開網址，並撤回此作品最後使用的 FICTIO 圖片分享權限？')) return;
       const result=await writeShare('revoke',row(),await shareStatus(id));
-      say(result.cleanupPending?'公開網址已關閉，部分圖片權限仍待處理':'已取消公開');
+      say(result.cleanupPending?'公開網址已關閉，部分圖片權限仍待處理':
+        result.retainedImages?'公開網址已關閉。既有分享或其他作品使用的圖片仍可讀取。':'已取消公開');
       render();
     }));
     if (state.cleanupPending) host.append(button('重試清理圖片權限',async()=>{
@@ -700,7 +722,7 @@ function render() {
     if(account.enabled) settings.append(user ? group(el('span',user.email??'已登入'),
       button('登出 ORDO',async()=>{await flush();
         await account.signOut();
-        await changeAccount(null);})) : button('使用 Google 登入',()=>account.signIn(),true));
+        await changeAccount(null);})) : accountLogin());
     else settings.append(el('p','中央帳號尚未啟用。'));
     if(config.drivePreview) settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。'));
     if(drive) settings.append(group(button('匯出創作備份',async()=>{

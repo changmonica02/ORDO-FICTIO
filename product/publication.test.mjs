@@ -14,6 +14,7 @@ function fixture({anonymous=true, preexisting=false}={}) {
     switch(action){
       case 'status': return {generation,published:snapshot!==null,cleanupPending:!snapshot && Boolean(record && record.origin!=='external')};
       case 'verify_drive': case 'acquire': case 'release': return true;
+      case 'revoke_notice': return record?.origin==='external';
       case 'permission': return record;
       case 'start_image': record={file_id:args.file,origin:args.origin};return true;
       case 'confirm_image': Object.assign(record,{origin:args.origin,permission_id:args.permissionId});return true;
@@ -62,7 +63,7 @@ test('compensates a new grant if anonymous reading fails',async()=>{
 test('preserves an existing external public permission',async()=>{
   const app=fixture({preexisting:true});
   await app.run('publish');
-  await app.run('revoke',1);
+  assert.equal((await app.run('revoke',1)).retainedImages,true);
   assert.ok(!app.events.includes('POST'));
   assert.ok(!app.events.includes('DELETE'));
 });

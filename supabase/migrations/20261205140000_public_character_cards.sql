@@ -111,6 +111,16 @@ begin
       ));
     when 'release' then
       update public.public_character_share_lock set lease = null, expires_at = null where singleton;
+    when 'revoke_notice' then
+      return to_jsonb(exists (
+        select 1 from public.public_character_cards c
+        join public.public_character_image_refs r on r.slug = c.slug
+        join public.public_character_image_permissions p on p.file_id = r.file_id
+        where c.slug = slug_arg and c.owner_id = central_owner
+        and (p.origin <> 'created' or p.owner_id <> central_owner
+          or exists (select 1 from public.public_character_image_refs other
+            where other.file_id = r.file_id and other.slug <> r.slug))
+      ));
     when 'permission' then
       select * into entry from public.public_character_image_permissions where file_id = file_arg;
       return to_jsonb(entry);

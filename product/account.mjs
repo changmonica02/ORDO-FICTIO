@@ -28,6 +28,12 @@ export const account = {
     });
     if (error) throw error;
   },
+  async signInWithPassword(email,password) {
+    if (!client) throw new Error('中央帳號服務尚未設定');
+    const {data,error} = await client.auth.signInWithPassword({email,password});
+    if (error) throw new Error('無法登入 ORDO，請確認電子郵件與密碼');
+    return data.user;
+  },
   async signOut() {
     if (!client) return;
     const {error} = await client.auth.signOut({scope:'local'});
