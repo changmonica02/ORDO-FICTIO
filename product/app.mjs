@@ -1,13 +1,14 @@
 import config from './config.mjs';
 import {authorize} from './drive.mjs';
 import {account} from './account.mjs';
+import {createCreativeDataAccess} from './data-access.mjs';
 import {requestMap,drawMap} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',assets:'素材管理',trash:'垃圾桶'};
-let drive, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = 'edit';
+let drive, dataAccess, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = 'edit';
 let external = [], user;
 const driveConnections = new Map();
 let accountGeneration = 0;
@@ -82,14 +83,16 @@ async function connect() {
     }
   }
   if (user) await next.share(account.share,'bind_drive',user.id,{expectedOwner:user.id});
-  const [space, latest] = await Promise.all([next.workspace(),next.records()]);
+  const access = createCreativeDataAccess(next);
+  const [space, latest] = await Promise.all([access.workspace(),access.loadRevisions()]);
   if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
   drive = next;
+  dataAccess = access;
   profile = identity;
   folders = space;
   folder ??= space.assets.id;
   records = latest;
-  if (user) driveConnections.set(user.id,{drive,profile,folders});
+  if (user) driveConnections.set(user.id,{drive,dataAccess,profile,folders});
   recoverDraft();
   say(draft?'已找回尚未儲存的草稿':'已連結 Google Drive');
   render();
@@ -124,9 +127,9 @@ async function changeAccount(next) {
   render();
   const connection=next && driveConnections.get(next.id);
   if (!connection) return;
-  const latest=await connection.drive.records();
+  const latest=await connection.dataAccess.loadRevisions();
   if (generation!==accountGeneration) return;
-  ({drive,profile,folders}=connection);
+  ({drive,dataAccess,profile,folders}=connection);
   folder=folders.assets.id;
   records=latest;
   recoverDraft();
@@ -135,8 +138,9 @@ async function changeAccount(next) {
 async function refresh() {
   if (!drive) return;
   const client = drive;
-  const latest = await client.records();
-  if (client !== drive) return;
+  const access = dataAccess;
+  const latest = await access.loadRevisions();
+  if (client !== drive || access !== dataAccess) return;
   // Keep a write acknowledged while this read was in flight.
   const merged = new Map([...records,...latest].map(row => [row.id,row]));
   records = [...merged.values()];
@@ -163,10 +167,10 @@ async function flush() {
   const snapshot=attempt.snapshot;
   say('正在儲存…');
   saving = (async () => {
-    attempt.file ??= await client.reserveRevisionFile();
+    attempt.file ??= await dataAccess.reserveRevisionFile();
     if (generation!==accountGeneration || client!==drive) return;
     preserveDraft();
-    const row = await client.save(snapshot.item,snapshot.parents,attempt.row,attempt.file);
+    const row = await dataAccess.save(snapshot.item,snapshot.parents,attempt.row,attempt.file);
     if (generation!==accountGeneration || client!==drive) return;
     const index=records.findIndex(previous=>previous.id===row.id);
     if (index===-1) records.push(row);
@@ -237,7 +241,7 @@ async function shareStatus(id) {
 async function writeShare(operation,row,state,{allowCreate=false,approvedFiles}={}) {
   const id=row.item.id;
   const details={expectedOwner:user?.id,generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,approvedFiles};
-  const result = drive ? await drive.share(account.share,operation,id,details) : await account.share(operation,id,details);
+  const result = drive ? await dataAccess.share(account.share,operation,id,details) : await account.share(operation,id,details);
   return result;
 }
 
@@ -294,14 +298,14 @@ function editor(k) {
     const saved=[];
     try {
       for(const item of copies) {
-        const row=await drive.save(item,[],revision(item,[]));
+        const row=await dataAccess.save(item,[],revision(item,[]));
         records.push(row);
         saved.push(row);
       }
     } catch(error) {
       const rollbackErrors=[];
       for(const row of saved.slice().reverse()) {
-        try { await drive.deleteRevision(row); }
+        try { await dataAccess.deleteRevision(row); }
         catch(cleanupError) { rollbackErrors.push(cleanupError.message); }
       }
       records=records.filter(row=>!saved.some(copy=>copy.id===row.id));
@@ -354,18 +358,18 @@ function editor(k) {
   };
   const pickImages = async replaced => {
     const client=drive;
-    const picked=await client.pick(config.pickerKey);
+    const picked=await dataAccess.pick(config.pickerKey);
     if (!picked.length || client!==drive || !right.isConnected) return;
     if (replaced && picked.length!==1) throw new Error('替換圖片時請選取一張圖片');
     const state=k==='character' && user ? await shareStatus(active.id) : null;
     if (client!==drive || !right.isConnected) return;
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
-    const target=await client.projectMaterialFolder(active,folders,{create:true});
+    const target=await dataAccess.projectMaterialFolder(active,folders,{create:true});
     if (!target.parents?.includes(folders.assets.id)) throw new Error('作品素材資料夾目前無法使用');
     const files=[];
     for (const file of picked) {
       if (client!==drive || !right.isConnected) return;
-      files.push(await client.importProjectImage(file,target));
+      files.push(await dataAccess.importProjectImage(file,target));
     }
     if (client!==drive || !right.isConnected) return;
     const before=latest().assets;
@@ -399,7 +403,7 @@ function editor(k) {
       update({deleted:true});
       await flush();
       try {
-        await drive.relocateProjectFolder(active,folders,true);
+        await dataAccess.relocateProjectFolder(active,folders,true);
       } catch (error) {
         say('作品已移至垃圾桶。素材資料夾待處理。'+error.message);
       }
@@ -416,7 +420,7 @@ function editor(k) {
       const refs=[...new Map(latest().assets.map(file=>[file.id,file])).values()];
       const results=await Promise.all(refs.map(async file=>{
         try {
-          const {name,state}=await drive.inspectPublicImage(file);
+          const {name,state}=await dataAccess.inspectPublicImage(file);
           return el('li',name+'：'+({
             'existing-public':'Drive 已有公開權限，匿名讀取仍待確認',
             'can-request-public':'可提出分享設定，圖片目前未確認公開',
@@ -480,7 +484,7 @@ function editor(k) {
       const item=current(active.id)[0]?.item;
       if (!item || item.deleted) throw new Error('請先儲存作品');
       const client=drive;
-      const target=await client.projectMaterialFolder(item,folders,{create:true});
+      const target=await dataAccess.projectMaterialFolder(item,folders,{create:true});
       if (client!==drive || !right.isConnected) return;
       if (!target.parents?.includes(folders.assets.id)) throw new Error('素材資料夾目前位於垃圾桶');
       folder=target.id;
@@ -548,7 +552,7 @@ function showHistory(id) {
   }
 }
 async function preview(file) {
-  const blob=await drive.original(file);
+  const blob=await dataAccess.original(file);
   if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(blob.type)) throw new Error('無法預覽此圖片格式');
   const url=URL.createObjectURL(blob);
   const modal=dialog(file.name);
@@ -564,7 +568,7 @@ async function assetsView() {
     const client=drive;
     const ensureUnreferenced = async file => {
       await flush();
-      const latest = await client.records();
+      const latest = await dataAccess.loadRevisions();
       if (client !== drive) throw new Error('Drive 連結已變更，請重新開啟素材');
       const revisionsByItem = new Map();
       for (const row of [...records,...latest]) {
@@ -578,7 +582,7 @@ async function assetsView() {
     };
     const inTrash=route()==='trash';
     const destination=inTrash?folders.trash.id:folder;
-    const files=await client.children(destination);
+    const files=await dataAccess.children(destination);
     if (!host.isConnected) return;
     host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
     const toolbar=group(button('重新整理',render));
@@ -588,7 +592,7 @@ async function assetsView() {
       let success=0;
       const failures=[];
       for (const file of list) {
-        try {await client.upload(file,destination);success+=1;}
+        try {await dataAccess.upload(file,destination);success+=1;}
         catch(error){failures.push(file.name+'（'+error.message+'）');}
       }
       say('已上傳 '+success+' 張'+(failures.length?'。失敗：'+failures.join('、'):''));
@@ -603,9 +607,9 @@ async function assetsView() {
       drop.ondrop=event=>{event.preventDefault();void upload([...event.dataTransfer.files]);};
       host.append(drop,group(button('建立資料夾',async()=>{
         const name=prompt('輸入資料夾名稱')?.trim();
-        if(name){await client.folder(name,destination);render();}
+        if(name){await dataAccess.folder(name,destination);render();}
       }),button('用 Google Picker 授權既有圖片',async()=>{
-        const picked=await client.pick(config.pickerKey);
+        const picked=await dataAccess.pick(config.pickerKey);
         external=[...new Map([...external,...picked].map(file=>[file.id,file])).values()];
         render();
       })));
@@ -627,26 +631,26 @@ async function assetsView() {
             actions.append(button('復原',async()=>{
               const original=file.appProperties.originalParent;
               if (!original) throw new Error('原始位置不明，請在 Google Drive 重新安置圖片');
-              await client.move(file,original,{appProperties:{originalParent:null}});
+              await dataAccess.move(file,original,{appProperties:{originalParent:null}});
               render();
             }),button('移至 Drive 原生垃圾桶',async()=>{
               if (!confirm('要從 FICTIO 垃圾桶移至 Google Drive 垃圾桶嗎？現有引用可能失效。')) return;
               await ensureUnreferenced(file);
-              await client.patch(file,{trashed:true});render();
+              await dataAccess.patch(file,{trashed:true});render();
             }));
           } else {
             actions.append(button('重新命名',async()=>{
               const name=prompt('圖片檔名',file.name)?.trim();
-              if(name){await client.patch(file,{name});render();}
+              if(name){await dataAccess.patch(file,{name});render();}
             }),button('移動',async()=>{
-              const targets=(await client.children(folders.assets.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder');
+              const targets=(await dataAccess.children(folders.assets.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder');
               const view=dialog('移動圖片');
               for(const target of [folders.assets,...targets].filter(candidate=>!file.parents?.includes(candidate.id))) {
-                view.append(button(target.name,async()=>{await client.move(file,target.id);view.close();render();}));
+                view.append(button(target.name,async()=>{await dataAccess.move(file,target.id);view.close();render();}));
               }
             }),button('移至垃圾桶',async()=>{
               await ensureUnreferenced(file);
-              await client.move(file,folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
+              await dataAccess.move(file,folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
             }));
           }
         } else actions.append(el('span','由 Google Drive 管理'));
@@ -673,7 +677,7 @@ function restoreDialog() {
       const item={...row.item,id:ids.get(row.item.id),parent:ids.get(row.item.parent)??null,
         links:row.item.links.flatMap(id=>ids.has(id)?[ids.get(id)]:[])};
       const copy={...row,id:revisionIds.get(row.id),item,parents:row.parents.flatMap(id=>revisionIds.has(id)?[revisionIds.get(id)]:[])};
-      records.push(await client.save(item,copy.parents,copy));
+      records.push(await dataAccess.save(item,copy.parents,copy));
     }
     view.close();say('備份已還原為獨立副本');render();
   },true));
@@ -723,7 +727,7 @@ function render() {
       settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
         await flush();
         if (user) {
-          await drive.share(account.share,'unbind_drive',user.id,{expectedOwner:user.id});
+          await dataAccess.share(account.share,'unbind_drive',user.id,{expectedOwner:user.id});
           driveConnections.delete(user.id);
         }
         drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();
@@ -751,7 +755,7 @@ function render() {
       await refresh();
       const latest=current(item.id);
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
-      await drive.relocateProjectFolder(latest[0].item,folders,false);
+      await dataAccess.relocateProjectFolder(latest[0].item,folders,false);
       edit({...latest[0].item,deleted:false},[latest[0].id]);
       await flush();
       render();
@@ -760,7 +764,7 @@ function render() {
       await refresh();
       const latest=current(item.id);
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
-      await drive.relocateProjectFolder(latest[0].item,folders,true);
+      await dataAccess.relocateProjectFolder(latest[0].item,folders,true);
       say('作品素材位置已確認');
       render();
     }))):[el('p','垃圾桶沒有創作項目')])));
