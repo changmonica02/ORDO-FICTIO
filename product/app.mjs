@@ -137,7 +137,7 @@ function linkedItem(item, type) {
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
 }
 function editor(k) {
-  const active = draft?.item.id === selected ? draft.item : current(selected)[0]?.item;
+  const active = draft && draft.item.id === selected ? draft.item : current(selected)[0]?.item;
   const search = input('搜尋'+kinds[k],query,value => {
     query=value;
     showItems();
