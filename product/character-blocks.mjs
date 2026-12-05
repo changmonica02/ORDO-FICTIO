@@ -1,4 +1,4 @@
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"統計"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"統計"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 export function normalizeCharacterBlocks(source,documentId){
  const data=structuredClone(source);if(data.blocks_version===1)return stabilizeCharacterFields(data);const seen=new Set();
@@ -20,7 +20,7 @@ export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has
  if(type==="key_value")value.keyValues=[{id:crypto.randomUUID(),key:"欄位",value:""}];if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
  if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
- if(type==="statistics")value.statistics=[];if(type==="formula")value.formula="0";if(type==="relations")value.relations=[];if(type==="palette")value.palette=[];if(type==="gallery"){value.gallery=[];value.galleryAttachmentIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];return value;
+ if(type==="statistics")value.statistics=[];if(type==="formula")value.formula="0";if(type==="relations")value.relations=[];if(type==="palette")value.palette=[];if(type==="gallery"){value.gallery=[];value.galleryAttachmentIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
 }
 export function validateCharacterBlocks(data){
   const ids=new Set();

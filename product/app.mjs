@@ -355,7 +355,7 @@ function editor(k) {
   const right = panel();
   const workspace = el('div',null,{className:'workspace'});
   workspace.append(left,right);
-  if (!active || active.deleted || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k))) {
+  if (!active || active.deleted || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k) && !(k==='world'&&active.kind==='map'&&current(active.parent)[0]?.item.kind==='world'))) {
     right.append(el('p',k==='template'?'從清單開啟私人模板。':'從清單開啟'+kinds[k]+'，或新增一個項目。'));
     app.append(workspace);
     return;
@@ -468,10 +468,51 @@ function editor(k) {
   } else if(isCharacterEditor) {
     const structuredData=active.kind==='world'?worldDataForItem(active):characterDataForItem(active);
     right.append(renderCharacterEditor(active,structuredData,{
-      mode:mode==='layout'?'layout':'use',
+      mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       onChange:(data,rename)=>update(active.kind==='world'
         ? {world_data:withWorldData(latest(),data),...(rename?{title:data.basic.name}:{})}
         : {character_data:withCharacterData(latest(),data),...(rename?{title:data.basic.name}:{})}),
+      onWorldMap:({component,mode:mapMode,onChange})=>{
+        const host=el('div',null,{className:'world-map-block'});
+        const maps=items('map').filter(item=>item.parent===active.id&&!item.deleted);
+        const map=maps.find(item=>item.id===component.mapId);
+        if(!map){
+          if(mapMode==='read'){
+            host.append(el('p','此地圖區塊尚未連結世界地圖。'));
+          }else if(maps.length){
+            const picker=el('select',null,{ariaLabel:'選取此區塊要顯示的世界地圖'});
+            picker.append(el('option','選取世界地圖',{value:''}));
+            for(const candidate of maps)picker.append(el('option',candidate.title,{value:candidate.id}));
+            host.append(picker,button('連結世界地圖',()=>{
+              if(!picker.value)return;
+              onChange({...component,mapId:picker.value});
+              render();
+            },true));
+          }else if(mapMode==='layout'){
+            host.append(el('p','尚未建立世界地圖。地圖區塊可共用同一個世界地圖專案。'),
+              button('建立世界地圖',()=>newEntry('map',active.id),true));
+          }else host.append(el('p','請先在版面設計模式建立世界地圖。'));
+          return host;
+        }
+        const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
+        const mapStatus=el('p',map.project?'正在讀取世界地圖…':'尚未生成地圖');
+        host.append(canvas,mapStatus);
+        const details=el('details');
+        details.open=Boolean(component.mapView?.detailsExpanded);
+        details.append(el('summary','地圖詳細資料'),
+          el('p',map.project?'種子碼：'+map.project.settings.seed+'；陸地比例：'+map.project.settings.landPercent+'%。':'地圖專案建立後會顯示詳細資料。'));
+        details.ontoggle=()=>{
+          if(mapMode==='read')return;
+          if(Boolean(component.mapView?.detailsExpanded)!==details.open)
+            onChange({...component,mapView:{...(component.mapView??{}),detailsExpanded:details.open}});
+        };
+        host.append(details);
+        if(mapMode!=='read')host.append(button('開啟世界地圖工作區',()=>switchItem(map.id)));
+        if(map.project)void requestMap('load',map.project).then(result=>{
+          if(canvas.isConnected)drawMap(canvas,result.drawing);
+        }).catch(error=>{if(mapStatus.isConnected)mapStatus.textContent=error.message;});
+        return host;
+      },
     }));
     if(active.kind==='character'||active.kind==='world')right.append(group(button('開啟作品素材資料夾',async()=>{
       await flush();
@@ -657,7 +698,7 @@ function editor(k) {
       select.append(...related.map(candidate=>el('option',candidate.title,{value:candidate.id})));
       right.append(group(select,button('建立關聯',()=>{update({links:[...new Set([...latest().links,select.value])]});render();})));
     }
-    if(k!=='template') right.append(button('開啟作品素材資料夾',async()=>{
+    if(k!=='template'&&active.kind!=='map') right.append(button('開啟作品素材資料夾',async()=>{
       await flush();
       const item=current(active.id)[0]?.item;
       if (!item || item.deleted) throw new Error('請先儲存作品');
@@ -684,7 +725,7 @@ function editor(k) {
     right.append(el('h3',kinds[child]),group(...children.map(item=>button(item.title,()=>switchItem(item.id)))));
     if(mode!=='read') right.append(button('新增'+kinds[child],()=>newEntry(child,active.id)));
   }
-  if (k==='map') {
+  if (active.kind==='map') {
     const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖'});
     const mapStatus=el('p','');
     const seed=el('input',null,{type:'number',min:0,max:4294967295,ariaLabel:'地圖種子',

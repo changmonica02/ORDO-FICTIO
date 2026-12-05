@@ -155,7 +155,7 @@ function basicEditor(data,mode,onChange,isWorld=false){
 function cloneBlock(block){
   return {...clone(block),id:crypto.randomUUID(),contents:(block.contents??[]).map(component=>({...clone(component),id:crypto.randomUUID()}))};
 }
-export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{}}={}){
+export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWorldMap=()=>null}={}){
   let activeTab=selectedTabs.get(item.id)??'base';
   const root=node('section',null,{className:'character-editor'});
   const refreshFormulaOutputs=()=>{for(const output of root.querySelectorAll('[data-formula-output]')){const value=evaluateCharacterFormulas(data).get(output.dataset.formulaOutput);output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';}};
@@ -233,7 +233,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{}}={})
         card.dataset.componentId=component.id;
         card.style.gridColumn=data.layout==='two_column'?'span '+Math.max(4,Math.min(12,component.size?.span??6)):'span 12';
         if(component.size?.height)card.style.minHeight=component.size.height+'px';
-        card.append(renderCharacterComponent(component,evaluateCharacterFormulas(data)));
+        const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
+        card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data)));
         if(mode==='use'){
           card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data));
         }else if(mode==='layout'){
@@ -261,7 +262,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{}}={})
       }
       if(mode==='layout'){
         const add=node('select',null,{ariaLabel:'元件類型'});add.append(node('option','選擇元件類型',{value:''}));
-        for(const type of CHARACTER_COMPONENT_TYPES)add.append(node('option',type.label,{value:type.type}));
+        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>isWorld||type.type!=='map'))add.append(node('option',type.label,{value:type.type}));
         section.append(group(add,button('新增元件',()=>{if(!add.value)return;const component=newCharacterComponent(add.value);const target=blocks.find(value=>value.id===block.id);const next=withBlocks(data,blocks.map(value=>value.id===block.id?{...value,contents:[...(value.contents??[]),component]}:value),activeTab);commit(next);render();})));
       }
       grid.ondragover=event=>event.preventDefault();

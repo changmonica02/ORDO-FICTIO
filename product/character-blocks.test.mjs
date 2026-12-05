@@ -21,6 +21,13 @@ test("uses stable field IDs for formulas and detects invalid or cyclic reference
  const legacy=normalizeCharacterBlocks({blocks_version:1,basic:{name:""},sections:[{id:"block",type:"group",contents:[{id:"field-comp",type:"key_value",keyValues:[{key:"MP",value:"2"}]}]}]},"legacy");
  assert.equal(legacy.sections[0].contents[0].keyValues[0].id,"field-comp:field:0");
 });
+test("creates a world map block with independent view settings and a shared project reference",()=>{
+ const map=newCharacterComponent("map","world-map");
+ assert.equal(map.mapId,null);assert.equal(map.size.span,12);assert.equal(map.mapView.detailsExpanded,false);
+ const data=normalizeCharacterBlocks({blocks_version:1,basic:{name:""},basicBlock:{id:"basic",enabled:true},sections:[{id:"maps",type:"group",contents:[map]}]},"world");
+ assert.equal(data.sections[0].contents[0].mapId,null);assert.equal(validateCharacterBlocks(data),undefined);
+});
+
 test("creates a formula component with an editable expression",()=>{
  const formula=newCharacterComponent("formula","f");
  assert.equal(formula.formula,"0");
