@@ -665,10 +665,11 @@ function editor(k) {
       update({assets:latest().assets.filter(other=>other.id!==file.id)});render();
     })]:[])));
   }
-  const child = active.kind==='novel'?'chapter':active.kind==='world'?'entry':null;
+  const child = active.kind==='world'?'entry':null;
   if (child) {
-    right.append(el('h3',kinds[child]),group(...rows(items(child).filter(item=>item.parent===active.id&&!item.deleted)),
-      button('新增'+kinds[child],()=>newEntry(child,active.id))));
+    const children=items(child).filter(item=>item.parent===active.id&&!item.deleted);
+    right.append(el('h3',kinds[child]),group(...children.map(item=>button(item.title,()=>switchItem(item.id)))));
+    if(mode!=='read') right.append(button('新增'+kinds[child],()=>newEntry(child,active.id)));
   }
   if (k==='map') {
     const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖'});
@@ -694,7 +695,7 @@ function editor(k) {
       if(right.isConnected&&!generate.disabled) drawMap(canvas,result.drawing);
     }).catch(error=>{mapStatus.textContent=error.message;});
   }
-  if (active.parent) right.append(button('返回作品',()=>switchItem(active.parent)));
+  if (active.parent && active.kind!=='chapter') right.append(button('返回作品',()=>switchItem(active.parent)));
   app.append(workspace);
 }
 function dialog(title) {
