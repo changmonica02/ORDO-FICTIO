@@ -1,4 +1,4 @@
-const safeUrl=value=>{try{const url=new URL(value,location.href);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
+export const safeCharacterLink=value=>{try{const url=new URL(value,location.href);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 function component(section){
  const article=node("section",null,"character-component");
@@ -15,7 +15,7 @@ function component(section){
   case "statistics": {const table=node("table"),head=node("tr");for(const label of ["項目","介紹","數量","單位重量","總重"])head.append(node("th",label));table.append(head);for(const row of section.statistics??[]){const tr=node("tr");for(const value of [row.label,row.description,row.count,row.unitWeight,(Number(row.count)||0)*(Number(row.unitWeight)||0)])tr.append(node("td",value??""));table.append(tr)}article.append(table);break}
   case "relations": {const list=node("ul");for(const relation of section.relations??[])list.append(node("li",[relation.targetName,relation.relationType,relation.description].filter(Boolean).join(" · ")));article.append(list);break}
   case "palette": {const list=node("div",null,"palette");for(const color of section.palette??[]){const swatch=node("span",color.label,"swatch");if(/^#[0-9a-f]{6}$/i.test(color.color??""))swatch.style.setProperty("--swatch",color.color);list.append(swatch)}article.append(list);break}
-  case "gallery": {const list=node("div",null,"gallery");for(const item of section.gallery??[]){const caption=typeof item==="string"?item:item.label??item.url??"";const url=safeUrl(typeof item==="string"?item:item.url??"");if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);break}
+  case "gallery": {const list=node("div",null,"gallery");for(const item of section.gallery??[]){const caption=typeof item==="string"?item:item.label??item.url??"";const url=safeCharacterLink(typeof item==="string"?item:item.url??"");if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);break}
   case "links": case "music": {const items=section.type==="music"?section.music:section.externalLinks;const list=node("ul");for(const item of items??[]){const url=safeUrl(item.url);const row=node("li");if(url){const link=node("a",item.label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",item.label||"無效連結"));list.append(row)}article.append(list);break}
   default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
  }
