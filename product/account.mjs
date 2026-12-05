@@ -28,6 +28,30 @@ export const account = {
     const {error} = await client.auth.signOut({scope:'local'});
     if (error) throw error;
   },
+  async share(operation,slug,details={}) {
+    if (!client) throw new Error('請先登入 ORDO');
+    const {data,error} = await client.auth.getSession();
+    if (error || !data.session) throw new Error('請重新登入 ORDO');
+    const response = await fetch('/api/public-character-card',{
+      method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',
+        Authorization:'Bearer '+data.session.access_token},
+      body:JSON.stringify({operation,slug,...details}),
+    });
+    const result = await response.json().catch(()=>null);
+    if (response.ok && result) return result;
+    const messages = {
+      session:'請重新登入 ORDO',
+      drive_session:'請重新授權 Google Drive 後重試',
+      drive_missing:'Drive 的角色或圖片已移除，或目前無法存取',
+      drive_permission:'圖片的分享權限已變更，請檢查 Drive 後重試',
+      drive_anonymous_read:'有圖片無法在未登入的情況下讀取，請檢查 Drive 分享設定',
+      drive_invalid_image:'有圖片已移除或格式不支援公開',
+      card_state:'公開狀態已變更，請重新開啟角色卡',
+      card_revision:'找不到對應的已儲存版本',
+      busy:'目前正在處理分享設定，請稍後重試',
+    };
+    throw new Error(messages[result?.error] ?? '公開角色卡服務目前無法使用，請稍後重試');
+  },
   async publicCard(slug) {
     if (!config.authKey || !/^[a-z0-9-]{12,80}$/.test(slug)) return null;
     const url=new URL('/rest/v1/rpc/read_public_character_card',fictioDataOrigin);
@@ -37,3 +61,4 @@ export const account = {
     return response.json();
   },
 };
+

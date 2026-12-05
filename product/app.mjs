@@ -122,6 +122,15 @@ async function flush() {
     pending = null;
     preserveDraft();
     say('已儲存至 Google Drive');
+    if (user && row.item.kind==='character' && !row.item.deleted) {
+      try {
+        const state=await shareStatus(row.item.id);
+        if (state.published && row.parents.includes(state.revision)) await writeShare('update',row,state);
+        else if(state.published && state.revision!==row.id) say('已儲存至 Google Drive，請確認版本後同步公開內容');
+      } catch(error) {
+        say('已儲存至 Google Drive。'+error.message);
+      }
+    }
   })();
   try { await saving; } finally { saving = null; }
   if (draft) await flush();
@@ -136,6 +145,58 @@ function linkedItem(item, type) {
   if (item.kind==='chapter') return type.kind==='novel' && type.id===item.parent;
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
 }
+function readCharacter(card) {
+  return panel(el('h2',card.title),el('p',card.body,{className:'preview'}),
+    ...card.fields.map(field=>el('p',field.label+'　'+field.value)));
+}
+
+async function shareStatus(id) {
+  const owner = user?.id;
+  if (!owner) throw new Error('請先登入 ORDO');
+  const state = await account.share('status',id);
+  if (user?.id !== owner) throw new Error('ORDO 帳號已變更');
+  return state;
+}
+
+async function writeShare(operation,row,state,{allowCreate=false}={}) {
+  const id=row.item.id;
+  const details={generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate};
+  const result = drive ? await drive.share(account.share,operation,id,details) : await account.share(operation,id,details);
+  return result;
+}
+
+async function publicationPanel(host,id) {
+  if (!user) return;
+  try {
+    const state=await shareStatus(id);
+    if (!host.isConnected) return;
+    const row=()=>current(id)[0];
+    host.append(el('p',state.published?'角色卡已公開':'角色卡為私人'));
+    if (state.published) host.append(el('a','開啟公開角色卡',{href:'#share/'+id,target:'_blank',rel:'noopener'}));
+    host.append(button(state.published?'同步公開內容':'公開角色卡',async()=>{
+      await flush();
+      await refresh();
+      if (current(id).length!==1) throw new Error('請先處理角色卡版本衝突');
+      if (!confirm('公開整張角色卡，並在需要時將引用圖片設為知道連結者可查看？')) return;
+      await writeShare(state.published?'update':'publish',row(),await shareStatus(id),{allowCreate:true});
+      render();
+    },true));
+    if (state.published) host.append(button('取消公開',async()=>{
+      if (!confirm('關閉公開網址，並撤回此作品最後使用的 FICTIO 圖片分享權限？')) return;
+      const result=await writeShare('revoke',row(),await shareStatus(id));
+      say(result.cleanupPending?'公開網址已關閉，部分圖片權限仍待處理':'已取消公開');
+      render();
+    }));
+    if (state.cleanupPending) host.append(button('重試清理圖片權限',async()=>{
+      const result=await writeShare('cleanup',row(),await shareStatus(id));
+      say(result.cleanupPending?'部分圖片權限仍待處理，請確認原 Drive 帳號及分享設定':'圖片權限已清理');
+      render();
+    }));
+  } catch(error) {
+    if (host.isConnected) host.append(el('p',error.message));
+  }
+}
+
 function editor(k) {
   const active = draft && draft.item.id === selected ? draft.item : current(selected)[0]?.item;
   const search = input('搜尋'+kinds[k],query,value => {
@@ -229,8 +290,17 @@ function editor(k) {
     button('複製完整作品',()=>duplicateItem(active)),
     button('移至垃圾桶',async()=>{
       if (!confirm('將此項目移至垃圾桶？原始圖片會保留。')) return;
+      if (active.kind==='character' && user) {
+        const state=await shareStatus(active.id);
+        if (state.published) await writeShare('revoke',current(active.id)[0],state);
+      }
       update({deleted:true});await flush();selected=undefined;render();
     })));
+  if (active.kind==='character' && user) {
+    const sharing=panel();
+    right.append(sharing);
+    void publicationPanel(sharing,active.id);
+  }
   if (active.kind==='character' && active.assets.length) {
     right.append(button('檢查公開圖片權限',async()=>{
       const refs=[...new Map(latest().assets.map(file=>[file.id,file])).values()];
@@ -256,8 +326,7 @@ function editor(k) {
     }));
   }
   if (mode==='read') {
-    right.append(el('h2',active.title),el('div',active.body,{className:'preview'}));
-    for (const field of active.fields) right.append(el('p',field.label+'　'+field.value));
+    right.append(readCharacter(active));
   } else {
     right.append(input('標題',active.title,title=>update({title})));
     if(k!=='template') right.append(input(active.kind==='entry'?'條目內容':'正文',active.body,body=>update({body}),'textarea'));
@@ -499,11 +568,14 @@ function render() {
   const page=route();
   if(page==='share') {
     app.replaceChildren(el('h1','公開角色卡'),el('p','正在讀取…'));
-    void account.publicCard(location.hash.split('/')[1]??'').then(card=>{
-      if(route()!=='share') return;
+    const slug=location.hash.split('/')[1]??'';
+    void account.publicCard(slug).then(card=>{
+      if(location.hash!=='#share/'+slug) return;
       if(!card) {app.replaceChildren(el('h1','這張角色卡目前無法公開瀏覽'));return;}
-      app.replaceChildren(el('h1',card.title),panel(el('p',card.body,{className:'preview'}),
-        ...card.fields.map(field=>el('p',field.label+'　'+field.value))));
+      app.replaceChildren(readCharacter(card));
+      for (const file of card.assets ?? []) {
+        app.append(panel(el('img',null,{src:file.url,alt:file.name,loading:'lazy',referrerPolicy:'no-referrer'})));
+      }
     }).catch(error=>say(error.message));
     return;
   }

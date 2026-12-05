@@ -75,6 +75,13 @@ export class Drive {
     await new Promise(resolve=>setTimeout(resolve,Math.max(backoff,retryAfter || 0)));
 
   }
+  async share(publication,operation,slug,details) {
+    if (Date.now() >= this.#expires) {
+      if (operation === 'revoke') return publication(operation,slug,details);
+      throw new Error('Drive 授權已到期，請重新連結');
+    }
+    return publication(operation,slug,{...details,driveToken:this.#token});
+  }
   async inspectPublicImage(file) {
     if (typeof file?.id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(file.id)) {
       throw new Error('無法辨識圖片檔案');

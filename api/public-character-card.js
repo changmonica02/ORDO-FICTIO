@@ -1,7 +1,7 @@
-import {createPublicKey, verify} from 'node:crypto';
+import {createPublicKey, randomUUID, verify} from 'node:crypto';
 
 const issuer = 'https://ekwljqtenrmrijlmscnv.supabase.co/auth/v1';
-const writer = 'https://nfhhrrszncltxiuwyxty.supabase.co/rest/v1/rpc/write_public_character_card';
+const writer = 'https://nfhhrrszncltxiuwyxty.supabase.co/rest/v1/rpc/manage_public_character_card';
 const slugPattern = /^[a-z0-9-]{12,80}$/;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 let cachedKeys;
@@ -51,44 +51,196 @@ export async function verifiedOwner(token, publicKey) {
   return (await response.json()).id === claims.sub ? claims.sub : null;
 }
 
+const filePattern = /^[A-Za-z0-9_-]{1,256}$/;
+const allowedImage = /^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/;
+class ShareError extends Error {
+  constructor(code, status = 409) {
+    super(code);
+    this.status = status;
+  }
+}
+
 function publicSnapshot(card) {
   if (typeof card?.title !== 'string' || typeof card.body !== 'string' ||
       !Array.isArray(card.fields) || card.fields.length > 200 ||
-      !card.fields.every(field => typeof field?.label === 'string' && typeof field.value === 'string')) return null;
-  return {title: card.title, body: card.body, fields: card.fields.map(({label, value}) => ({label, value}))};
+      !card.fields.every(field => typeof field?.label === 'string' && typeof field.value === 'string') ||
+      !Array.isArray(card.assets) || card.assets.length > 40 ||
+      !card.assets.every(file => typeof file?.id === 'string' && filePattern.test(file.id) &&
+        (file.resourceKey == null || typeof file.resourceKey === 'string' && filePattern.test(file.resourceKey)))) return null;
+  return {
+    title:card.title, body:card.body,
+    fields:card.fields.map(({label,value})=>({label,value})),
+    assets:[...new Map(card.assets.map(({id,resourceKey})=>[id,{id,resourceKey}])).values()],
+  };
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
+function driveClient(token, fetcher = fetch) {
+  return async (path,{params = {}, method = 'GET', body, resourceKey, file} = {}) => {
+    const url = new URL('https://www.googleapis.com/drive/v3/'+path);
+    url.search = new URLSearchParams(params);
+    const headers = {Authorization:'Bearer '+token};
+    if (resourceKey) headers['X-Goog-Drive-Resource-Keys'] = file+'/'+resourceKey;
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await fetcher(url,{method,headers,body:body && JSON.stringify(body),signal:AbortSignal.timeout(4000)});
+    if (response.status === 401) throw new ShareError('drive_session',401);
+    if (response.status === 404) throw new ShareError('drive_missing');
+    if (!response.ok) throw new ShareError('drive_permission');
+    return response.status === 204 ? null : response.json();
+  };
+}
+
+const isPublic = permission => permission.type === 'anyone' && ['reader','commenter','writer'].includes(permission.role);
+async function listedPermissions(drive, file, resourceKey) {
+  let pageToken;
+  const permissions = [];
+  for (let page = 0; page < 8; page += 1) {
+    const result = await drive('files/'+file+'/permissions',{file,resourceKey,params:{
+      supportsAllDrives:true, fields:'nextPageToken,permissions(id,type,role,allowFileDiscovery,permissionDetails(inherited))',
+      ...(pageToken ? {pageToken} : {}),
+    }});
+    permissions.push(...(result.permissions ?? []));
+    pageToken = result.nextPageToken;
+    if (!pageToken) return permissions;
+  }
+  throw new ShareError('drive_permission');
+}
+
+async function readyImage({drive,rpc,actor,file,allowCreate,fetcher}) {
+  const {id,resourceKey} = file;
+  const live = await drive('files/'+id,{file:id,resourceKey,params:{
+    supportsAllDrives:true,fields:'id,name,mimeType,trashed,resourceKey,capabilities(canShare)',
+  }});
+  if (live.trashed || !allowedImage.test(live.mimeType)) throw new ShareError('drive_invalid_image');
+  const key = live.resourceKey ?? resourceKey;
+  const permissions = await listedPermissions(drive,id,key);
+  const known = await rpc('permission',{file:id});
+  if (permissions.some(isPublic)) {
+    if (!known?.origin) await rpc('start_image',{file:id,driveActor:actor,resourceKey:key,origin:'external'});
+  } else {
+    if (known?.origin || !allowCreate || !live.capabilities?.canShare) throw new ShareError('drive_permission');
+    await rpc('start_image',{file:id,driveActor:actor,resourceKey:key,origin:'creating'});
+    const grant = await drive('files/'+id+'/permissions',{method:'POST',file:id,resourceKey:key,
+      params:{supportsAllDrives:true,fields:'id,type,role,allowFileDiscovery'},
+      body:{type:'anyone',role:'reader',allowFileDiscovery:false}});
+    if (!grant.id || !isPublic(grant)) throw new ShareError('drive_permission');
+    await rpc('confirm_image',{file:id,origin:'created',permissionId:grant.id});
+  }
+  const url = new URL('https://drive.google.com/uc');
+  url.search = new URLSearchParams({id,export:'view',...(key ? {resourcekey:key} : {})});
+  const response = await fetcher(url,{headers:{Range:'bytes=0-0'},signal:AbortSignal.timeout(5000)});
+  const visible = response.ok && allowedImage.test(response.headers.get('content-type')?.split(';')[0]);
+  await response.body?.cancel();
+  if (!visible) throw new ShareError('drive_anonymous_read');
+  return {id,name:live.name,url:url.href};
+}
+
+async function cleanupImages(drive,rpc,actor,deadline) {
+  for (const record of await rpc('cleanup',{driveActor:actor})) {
+    if (Date.now() >= deadline) return;
+    const {file_id:file,resource_key:resourceKey,permission_id:permissionId,origin} = record;
+    try {
+      const permissions = await listedPermissions(drive,file,resourceKey);
+      const grant = permissions.find(permission=>permission.id === permissionId);
+      if (origin === 'created' && grant) {
+        if (grant.type !== 'anyone' || grant.role !== 'reader' || grant.allowFileDiscovery ||
+            grant.permissionDetails?.some(detail=>detail.inherited)) continue;
+        await drive('files/'+file+'/permissions/'+encodeURIComponent(permissionId),{
+          method:'DELETE',file,resourceKey,params:{supportsAllDrives:true},
+        });
+      } else if (origin !== 'created' && permissions.some(isPublic)) {
+        if (origin === 'creating') await rpc('confirm_image',{file,origin:'uncertain'});
+        continue;
+      }
+      await rpc('forget_image',{file});
+    } catch {
+      // An inaccessible file can still be public. Preserve its record for retry.
+    }
+  }
+}
+
+export async function publication({operation,slug,body,rpc,drive,fetcher=fetch}) {
+  if (operation === 'status') return rpc('status',{slug});
+  const deadline = Date.now() + 35_000;
+  if (await rpc('acquire',{}) !== true) throw new ShareError('busy');
+  let actor;
+  try {
+    const state = await rpc('status',{slug});
+    if (state.ownerConflict || (operation !== 'cleanup' && state.generation !== body.generation)) throw new ShareError('card_state');
+    if (operation === 'revoke') {
+      if (await rpc('write',{slug,generation:body.generation,snapshot:null}) !== true) throw new ShareError('card_state');
+    }
+    if (drive) {
+      actor = (await drive('about',{params:{fields:'user(permissionId)'}})).user?.permissionId;
+      if (!actor) throw new ShareError('drive_session',401);
+      await cleanupImages(drive,rpc,actor,deadline);
+    }
+    if (operation === 'publish' || operation === 'update') {
+      if (!actor) throw new ShareError('drive_session',401);
+      const {cardFile,revision} = body;
+      const saved = await drive('files/'+cardFile,{params:{alt:'media'}});
+      if (saved?.id !== revision || saved.item?.id !== slug || saved.item.kind !== 'character' || saved.item.deleted) {
+        throw new ShareError('card_revision');
+      }
+      const snapshot = publicSnapshot(saved.item);
+      if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > 256_000) throw new ShareError('snapshot',400);
+      const images = [];
+      for (const file of snapshot.assets) {
+        if (Date.now() >= deadline) throw new ShareError('busy');
+        images.push(await readyImage({drive,rpc,actor,file,allowCreate:body.allowCreate === true,fetcher}));
+      }
+      const persisted = await rpc('write',{slug,revision,generation:body.generation,
+        snapshot:{...snapshot,assets:images},files:images.map(image=>image.id)});
+      if (persisted !== true) throw new ShareError('card_state');
+      await cleanupImages(drive,rpc,actor,deadline);
+    }
+    return await rpc('status',{slug});
+  } catch (error) {
+    if (actor) await cleanupImages(drive,rpc,actor,deadline).catch(()=>{});
+    if (operation === 'revoke' && error instanceof ShareError && error.message.startsWith('drive_')) {
+      return rpc('status',{slug});
+    }
+    throw error;
+  } finally {
+    await rpc('release',{}).catch(()=>{});
+  }
+}
+
+export default async function handler(req,res) {
+  res.setHeader('Cache-Control','no-store');
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({error: 'method'});
+    res.setHeader('Allow','POST');
+    return res.status(405).json({error:'method'});
   }
   const centralKey = process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY;
   const serviceKey = process.env.FICTIO_SUPABASE_SERVICE_ROLE_KEY;
-  if (!centralKey || !serviceKey) return res.status(503).json({error: 'unavailable'});
+  if (!centralKey || !serviceKey) return res.status(503).json({error:'unavailable'});
   const token = /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? '')?.[1];
-  if (!token) return res.status(401).json({error: 'session'});
-  const {slug, operation, card} = req.body ?? {};
+  if (!token) return res.status(401).json({error:'session'});
+  const body = req.body ?? {};
+  const {slug,operation,driveToken} = body;
   if (typeof slug !== 'string' || !slugPattern.test(slug) ||
-      !['publish', 'update', 'revoke'].includes(operation)) return res.status(400).json({error: 'input'});
-  const snapshot = operation === 'revoke' ? {} : publicSnapshot(card);
-  if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > 256_000) {
-    return res.status(400).json({error: 'snapshot'});
+      !['status','publish','update','revoke','cleanup'].includes(operation) ||
+      (!['status','cleanup'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
+      (['publish','update'].includes(operation) && !(filePattern.test(body.cardFile ?? '') && uuidPattern.test(body.revision ?? ''))) ||
+      (driveToken !== undefined && (typeof driveToken !== 'string' || !/^[A-Za-z0-9._~-]{1,4096}$/.test(driveToken)))) {
+    return res.status(400).json({error:'input'});
   }
   try {
-    const owner = await verifiedOwner(token, centralKey);
-    if (!owner) return res.status(401).json({error: 'session'});
-    const response = await fetch(writer, {
-      method: 'POST',
-      headers: {apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json'},
-      body: JSON.stringify({card_slug: slug, central_owner: owner, card_snapshot: snapshot, operation}),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return res.status(503).json({error: 'unavailable'});
-    if (await response.json() !== true) return res.status(409).json({error: 'card_state'});
-    return res.status(200).json({ok: true});
-  } catch {
-    return res.status(503).json({error: 'unavailable'});
+    const owner = await verifiedOwner(token,centralKey);
+    if (!owner) return res.status(401).json({error:'session'});
+    const lease = randomUUID();
+    const rpc = async (action,args) => {
+      const response = await fetch(writer,{
+        method:'POST',headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey,'Content-Type':'application/json'},
+        body:JSON.stringify({action,central_owner:owner,lease_id:lease,args}),signal:AbortSignal.timeout(4000),
+      });
+      if (!response.ok) throw new ShareError('unavailable',503);
+      return response.json();
+    };
+    const result = await publication({operation,slug,body,rpc,drive:driveToken ? driveClient(driveToken) : null});
+    return res.status(200).json(result);
+  } catch (error) {
+    return res.status(error instanceof ShareError ? error.status : 503)
+      .json({error:error instanceof ShareError ? error.message : 'unavailable'});
   }
 }
