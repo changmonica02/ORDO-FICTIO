@@ -30,3 +30,36 @@ export function withCharacterData(item,data){
  validateCharacterBlocks(data);
  return {...item,character_data:structuredClone(data)};
 }
+
+export function snapshotCharacterTemplate(source){
+ const structure=section=>{
+  const next={id:section.id,type:section.type,title:section.title};
+  if(section.size)next.size=structuredClone(section.size);
+  if(section.contents)next.contents=section.contents.map(structure);
+  if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
+  if(section.keyValues)next.keyValues=section.keyValues.map(item=>({key:item.key,value:''}));
+  if(section.richText!==undefined)next.richText='';
+  if(section.tags)next.tags=[];
+  if(section.stats)next.stats=section.stats.map(item=>({label:item.label,value:0,max:item.max}));
+  if(section.ratings)next.ratings=section.ratings.map(item=>({label:item.label,value:0}));
+  if(section.relations)next.relations=[];
+  if(section.palette)next.palette=section.palette.map(item=>({label:item.label,color:''}));
+  if(section.tendency)next.tendency=section.tendency.map(item=>({left:item.left,right:item.right,value:0}));
+  if(section.statistics)next.statistics=section.statistics.map(item=>({label:item.label,description:item.description,count:0,unitWeight:0,unit:item.unit??''}));
+  if(section.gallery)next.gallery=[];
+  if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
+  for(const key of ['externalLinks','music'])if(section[key])next[key]=section[key].map(item=>({label:item.label,url:''}));
+  return next;
+ };
+ return {isTemplate:true,blocks_version:source.blocks_version,basicBlock:source.basicBlock?{...source.basicBlock}:undefined,
+  layout:source.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(source.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
+  sections:(source.sections??[]).map(structure),tabs:source.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
+}
+export function instantiateCharacterTemplate(source,itemId){
+ const clean=snapshotCharacterTemplate(source);
+ const instantiate=section=>({...section,id:crypto.randomUUID(),contents:section.contents?.map(instantiate)});
+ return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,basic:{...clean.basic,name:''},
+  basicBlock:clean.basicBlock?{...clean.basicBlock,id:'basic:'+itemId}:undefined,
+  sections:clean.sections.map(instantiate),
+  tabs:clean.tabs.map(tab=>({...tab,id:crypto.randomUUID(),sections:tab.sections.map(instantiate)}))};
+}

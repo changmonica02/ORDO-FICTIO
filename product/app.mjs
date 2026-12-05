@@ -2,8 +2,8 @@ import config from './config.mjs';
 import {authorize} from './drive.mjs';
 import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
-import {characterDataForItem} from './character-data.mjs';
-import {renderCharacterCard} from './character-view.mjs';
+import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate} from './character-data.mjs';
+import {renderCharacterEditor} from './character-editor.mjs';
 import {requestMap,drawMap} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
@@ -207,9 +207,11 @@ function linkedItem(item, type) {
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
 }
 function readCharacter(card) {
-  const profile=characterDataForItem(card);
-  return panel(renderCharacterCard(card,profile));
+  const item={...card,kind:card.kind??'character'};
+  const profile=characterDataForItem(item);
+  return panel(renderCharacterEditor(item,profile,{mode:'read'}));
 }
+
 
 function accountLogin() {
   const form=el('form');
@@ -392,7 +394,17 @@ function editor(k) {
         render();
       }))));
   }
-  right.append(group(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
+  const isCharacterEditor=active.kind==='character'||active.kind==='template';
+  if(isCharacterEditor){
+    const modes=[['edit','使用模式'],['read','閱讀模式'],['layout','版面設計']];
+    const modeButtons=modes.map(([value,label])=>{
+      const control=button(label,async()=>{await flush();mode=value;render();});
+      control.setAttribute('aria-pressed',String((mode==='edit'?'edit':mode)===value));
+      return control;
+    });
+    right.append(group(...modeButtons));
+  }
+  right.append(group(...(isCharacterEditor?[]:[button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();})]),
     button('立即儲存',async()=>{await flush();await refresh();render();}),
     button('版本紀錄',()=>showHistory(active.id)),
     button('複製完整作品',()=>duplicateItem(active)),
@@ -443,6 +455,32 @@ function editor(k) {
   }
   if (mode==='read') {
     right.append(readCharacter(active));
+  } else if(isCharacterEditor) {
+    right.append(renderCharacterEditor(active,characterDataForItem(active),{
+      mode:mode==='layout'?'layout':'use',
+      onChange:(data,rename)=>update({character_data:withCharacterData(latest(),data),...(rename?{title:data.basic.name}:{})}),
+    }));
+    if(active.kind==='character') right.append(button('儲存為私人模板',async()=>{
+      await flush();
+      const source=current(active.id)[0].item;
+      const template=createItem('template');
+      template.title=source.title+'模板';
+      template.character_data=snapshotCharacterTemplate(characterDataForItem(source));
+      edit(template,[]);
+      await flush();
+      location.hash='template';
+    }));
+    if(active.kind==='template') right.append(button('以此模板建立角色卡',async()=>{
+      await flush();
+      const source=current(active.id)[0].item;
+      const character=createItem('character');
+      character.title='未命名角色卡';
+      character.character_data=instantiateCharacterTemplate(characterDataForItem(source),character.id);
+      character.character_data.basic.name=character.title;
+      edit(character,[]);
+      await flush();
+      location.hash='character';
+    },true));
   } else {
     right.append(input('標題',active.title,title=>update({title})));
     if(k!=='template') right.append(input(active.kind==='entry'?'條目內容':'正文',active.body,body=>update({body}),'textarea'));
