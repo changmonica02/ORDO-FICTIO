@@ -221,6 +221,18 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
   }
 }
 
+export function previewWriterHeaders(env) {
+  if (env.VERCEL_ENV !== 'preview') return null;
+  const key = env.FICTIO_SUPABASE_SECRET_KEY;
+  if (key) {
+    if (!key.startsWith('sb_secret_')) return null;
+    return {apikey:key,'Content-Type':'application/json'};
+  }
+  const legacy = env.FICTIO_SUPABASE_SERVICE_ROLE_KEY;
+  if (!legacy) return null;
+  return {apikey:legacy,Authorization:'Bearer '+legacy,'Content-Type':'application/json'};
+}
+
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');
   if (req.method !== 'POST') {
@@ -228,9 +240,9 @@ export default async function handler(req,res) {
     return res.status(405).json({error:'method'});
   }
   const centralKey = process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY;
-  const serviceKey = process.env.FICTIO_SUPABASE_SERVICE_ROLE_KEY;
+  const writerHeaders = previewWriterHeaders(process.env);
   if (!centralKey) return res.status(503).json({error:'unavailable'});
-  if (!serviceKey) return ['status','bind_drive','unbind_drive'].includes(req.body?.operation)
+  if (!writerHeaders) return req.body?.operation === 'status'
     ? res.status(200).json({unconfigured:true}) : res.status(503).json({error:'unavailable'});
   const token = /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? '')?.[1];
   if (!token) return res.status(401).json({error:'session'});
@@ -251,7 +263,7 @@ export default async function handler(req,res) {
     const lease = randomUUID();
     const rpc = async (action,args) => {
       const response = await fetch(writer,{
-        method:'POST',headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey,'Content-Type':'application/json'},
+        method:'POST',headers:writerHeaders,
         body:JSON.stringify({action,central_owner:owner,lease_id:lease,args}),signal:AbortSignal.timeout(4000),
       });
       if (!response.ok) throw new ShareError('unavailable',503);

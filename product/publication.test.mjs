@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {publication} from '../api/public-character-card.js';
+import {previewWriterHeaders,publication} from '../api/public-character-card.js';
 
 function fixture({anonymous=true, preexisting=false}={}) {
   const slug='test-card-12345';
@@ -73,4 +73,13 @@ test('rejects stale publication generations before mutating permissions',async()
   await assert.rejects(app.run('publish',1),/card_state/);
   assert.ok(!app.events.includes('POST'));
   assert.ok(app.events.includes('release'));
+});
+
+test('新版金鑰僅供 Preview 伺服器的 apikey 標頭使用',()=>{
+  const env={VERCEL_ENV:'preview',FICTIO_SUPABASE_SECRET_KEY:'sb_secret_fixture',FICTIO_SUPABASE_SERVICE_ROLE_KEY:'legacy-fixture'};
+  assert.deepEqual(previewWriterHeaders(env),{apikey:'sb_secret_fixture','Content-Type':'application/json'});
+  for (const scope of ['production','development',undefined]) {
+    assert.equal(previewWriterHeaders({...env,VERCEL_ENV:scope}),null);
+  }
+  assert.equal(previewWriterHeaders({...env,FICTIO_SUPABASE_SECRET_KEY:'sb_publishable_fixture'}),null);
 });
