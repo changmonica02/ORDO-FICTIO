@@ -165,15 +165,25 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
   let actor;
   try {
     const state = await rpc('status',{slug});
-    if (state.ownerConflict || (operation !== 'cleanup' && state.generation !== body.generation)) throw new ShareError('card_state');
+    const binding = operation === 'bind_drive' || operation === 'unbind_drive';
+    if (state.ownerConflict || (!binding && operation !== 'cleanup' && state.generation !== body.generation)) throw new ShareError('card_state');
     if (operation === 'revoke') {
       if (await rpc('write',{slug,generation:body.generation,snapshot:null}) !== true) throw new ShareError('card_state');
     }
     if (drive) {
       actor = (await drive('about',{params:{fields:'user(permissionId)'}})).user?.permissionId;
       if (!actor) throw new ShareError('drive_session',401);
+      if (binding) {
+        if (await rpc(operation,{driveActor:actor}) !== true) throw new ShareError('drive_binding');
+        return {ok:true};
+      }
+      if (await rpc('verify_drive',{driveActor:actor}) !== true) {
+        actor=undefined;
+        throw new ShareError('drive_binding');
+      }
       await cleanupImages(drive,rpc,actor,deadline);
     }
+    if (binding) throw new ShareError('drive_session',401);
     if (operation === 'publish' || operation === 'update') {
       if (!actor) throw new ShareError('drive_session',401);
       const {cardFile,revision} = body;
@@ -186,7 +196,7 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
       const images = [];
       for (const file of snapshot.assets) {
         if (Date.now() >= deadline) throw new ShareError('busy');
-        images.push(await readyImage({drive,rpc,actor,file,allowCreate:body.allowCreate === true,fetcher}));
+        images.push(await readyImage({drive,rpc,actor,file,allowCreate:body.allowCreate === true || body.approvedFiles?.includes(file.id),fetcher}));
       }
       const persisted = await rpc('write',{slug,revision,generation:body.generation,
         snapshot:{...snapshot,assets:images},files:images.map(image=>image.id)});
@@ -213,15 +223,19 @@ export default async function handler(req,res) {
   }
   const centralKey = process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY;
   const serviceKey = process.env.FICTIO_SUPABASE_SERVICE_ROLE_KEY;
-  if (!centralKey || !serviceKey) return res.status(503).json({error:'unavailable'});
+  if (!centralKey) return res.status(503).json({error:'unavailable'});
+  if (!serviceKey) return ['status','bind_drive','unbind_drive'].includes(req.body?.operation)
+    ? res.status(200).json({unconfigured:true}) : res.status(503).json({error:'unavailable'});
   const token = /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? '')?.[1];
   if (!token) return res.status(401).json({error:'session'});
   const body = req.body ?? {};
-  const {slug,operation,driveToken} = body;
+  const {slug,operation,driveToken,approvedFiles} = body;
   if (typeof slug !== 'string' || !slugPattern.test(slug) ||
-      !['status','publish','update','revoke','cleanup'].includes(operation) ||
-      (!['status','cleanup'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
+      !['status','publish','update','revoke','cleanup','bind_drive','unbind_drive'].includes(operation) ||
+      (!['status','cleanup','bind_drive','unbind_drive'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
       (['publish','update'].includes(operation) && !(filePattern.test(body.cardFile ?? '') && uuidPattern.test(body.revision ?? ''))) ||
+      (approvedFiles !== undefined && (!Array.isArray(approvedFiles) || approvedFiles.length > 40 ||
+        !approvedFiles.every(file=>typeof file==='string' && filePattern.test(file)))) ||
       (driveToken !== undefined && (typeof driveToken !== 'string' || !/^[A-Za-z0-9._~-]{1,4096}$/.test(driveToken)))) {
     return res.status(400).json({error:'input'});
   }

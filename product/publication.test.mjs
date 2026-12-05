@@ -13,7 +13,7 @@ function fixture({anonymous=true, preexisting=false}={}) {
     events.push(action);
     switch(action){
       case 'status': return {generation,published:snapshot!==null,cleanupPending:!snapshot && Boolean(record && record.origin!=='external')};
-      case 'acquire': case 'release': return true;
+      case 'verify_drive': case 'acquire': case 'release': return true;
       case 'permission': return record;
       case 'start_image': record={file_id:args.file,origin:args.origin};return true;
       case 'confirm_image': Object.assign(record,{origin:args.origin,permission_id:args.permissionId});return true;

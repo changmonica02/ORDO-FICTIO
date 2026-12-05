@@ -22,6 +22,11 @@ create table public.public_character_image_refs (
   file_id text references public.public_character_image_permissions,
   primary key (slug, file_id)
 );
+create table public.fictio_drive_connections (
+  owner_id uuid primary key,
+  drive_actor text unique not null,
+  check (length(drive_actor) between 1 and 255)
+);
 create table public.public_character_share_lock (
   singleton boolean primary key default true check (singleton),
   lease uuid,
@@ -33,8 +38,9 @@ alter table public.public_character_cards enable row level security;
 alter table public.public_character_image_permissions enable row level security;
 alter table public.public_character_image_refs enable row level security;
 alter table public.public_character_share_lock enable row level security;
+alter table public.fictio_drive_connections enable row level security;
 revoke all on public.public_character_cards, public.public_character_image_permissions,
-  public.public_character_image_refs, public.public_character_share_lock
+  public.public_character_image_refs, public.public_character_share_lock, public.fictio_drive_connections
   from public, anon, authenticated, service_role;
 
 create function public.read_public_character_card(card_slug text)
@@ -86,6 +92,23 @@ begin
     raise exception 'Invalid or expired publication lease';
   end if;
   case action
+    when 'bind_drive' then
+      insert into public.fictio_drive_connections (owner_id,drive_actor)
+        values (central_owner,args->>'driveActor') on conflict do nothing;
+      return to_jsonb(exists (
+        select 1 from public.fictio_drive_connections where owner_id = central_owner and drive_actor = args->>'driveActor'
+      ));
+    when 'unbind_drive' then
+      if exists (select 1 from public.public_character_cards where owner_id = central_owner and snapshot is not null)
+        or exists (select 1 from public.public_character_image_permissions where owner_id = central_owner and origin <> 'external') then
+        return 'false'::jsonb;
+      end if;
+      delete from public.fictio_drive_connections where owner_id = central_owner and drive_actor = args->>'driveActor';
+      return 'true'::jsonb;
+    when 'verify_drive' then
+      return to_jsonb(exists (
+        select 1 from public.fictio_drive_connections where owner_id = central_owner and drive_actor = args->>'driveActor'
+      ));
     when 'release' then
       update public.public_character_share_lock set lease = null, expires_at = null where singleton;
     when 'permission' then

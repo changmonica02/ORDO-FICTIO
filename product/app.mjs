@@ -9,8 +9,10 @@ const status = document.querySelector('#status');
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',assets:'素材管理',trash:'垃圾桶'};
 let drive, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = 'edit';
 let external = [], user;
+const driveConnections = new Map();
+let accountGeneration = 0;
 let sortOrder = 'updated';
-const draftKey=()=>profile && 'fictio-draft:'+profile.permissionId;
+const draftKey=()=>profile && 'fictio-draft:'+(user ? user.id+':' : '')+profile.permissionId;
 function preserveDraft() {
   const key=draftKey();
   if(!key) return;
@@ -63,26 +65,62 @@ function download(name, object) {
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
 async function connect() {
+  if (account.enabled && !user) throw new Error('請先登入 ORDO 帳號');
+  const generation = accountGeneration;
   if (!config.drivePreview) throw new Error('中央帳號尚未啟用，請使用有授權的開發預覽');
   if (saving) await saving;
   const next = await authorize();
   const identity = await next.identity();
-  if (profile && profile.permissionId !== identity.permissionId) {
+  if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
+  const existing = profile ?? driveConnections.get(user?.id)?.profile;
+  if (existing && existing.permissionId !== identity.permissionId) {
     throw new Error('請選回原本的 Drive 帳號。切換帳號前請先儲存並中斷連結。');
   }
+  for (const [owner,connection] of driveConnections) {
+    if (owner!==user?.id && connection.profile.permissionId===identity.permissionId) {
+      throw new Error('此 Drive 已在目前工作階段綁定其他 ORDO 帳號');
+    }
+  }
+  if (user) await next.share(account.share,'bind_drive',user.id,{});
   const [space, latest] = await Promise.all([next.workspace(),next.records()]);
+  if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
   drive = next;
   profile = identity;
   folders = space;
   folder ??= space.assets.id;
   records = latest;
-  if(!draft) {
+  if (user) driveConnections.set(user.id,{drive,profile,folders});
+  recoverDraft();
+  say(draft?'已找回尚未儲存的草稿':'已連結 Google Drive');
+  render();
+}
+function recoverDraft() {
+  if (profile && !draft) {
     try {
       const recovered=JSON.parse(sessionStorage.getItem(draftKey())??'null');
       if(recovered?.item && Array.isArray(recovered.parents)) {draft=recovered;selected=recovered.item.id;}
     } catch {}
   }
-  say(draft?'已找回尚未儲存的草稿':'已連結 Google Drive');
+}
+async function changeAccount(next) {
+  if ((user?.id ?? null) === (next?.id ?? null)) return;
+  preserveDraft();
+  clearTimeout(timer);
+  const generation=++accountGeneration;
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  drive=profile=folders=folder=selected=draft=pending=undefined;
+  records=[];external=[];query='';
+  user=next;
+  say('');
+  render();
+  const connection=next && driveConnections.get(next.id);
+  if (!connection) return;
+  const latest=await connection.drive.records();
+  if (generation!==accountGeneration) return;
+  ({drive,profile,folders}=connection);
+  folder=folders.assets.id;
+  records=latest;
+  recoverDraft();
   render();
 }
 async function refresh() {
@@ -97,7 +135,7 @@ async function refresh() {
 }
 function edit(item,parents=current(item.id).map(row => row.id),onSave) {
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
-  draft = {item:structuredClone(item),parents,onSave};
+  draft = {item:structuredClone(item),parents,onSave,approvedFiles:draft?.approvedFiles};
   selected = item.id;
   say('有尚未儲存的變更');
   preserveDraft();
@@ -109,12 +147,14 @@ async function flush() {
   if (saving) await saving;
   if (!draft) return;
   const snapshot = draft;
+  const generation = accountGeneration;
   const client = drive;
   if (!client) throw new Error('請連結 Google Drive 後再儲存');
   if (pending?.snapshot !== snapshot) pending = {snapshot,row:revision(snapshot.item,snapshot.parents)};
   say('正在儲存…');
   saving = (async () => {
     const row = await client.save(snapshot.item,snapshot.parents,pending.row);
+    if (generation!==accountGeneration || client!==drive) return;
     records.push(row);
     snapshot.onSave?.(row);
     if (draft === snapshot) draft = null;
@@ -125,7 +165,7 @@ async function flush() {
     if (user && row.item.kind==='character' && !row.item.deleted) {
       try {
         const state=await shareStatus(row.item.id);
-        if (state.published && row.parents.includes(state.revision)) await writeShare('update',row,state);
+        if (state.published && row.parents.includes(state.revision)) await writeShare('update',row,state,{approvedFiles:snapshot.approvedFiles});
         else if(state.published && state.revision!==row.id) say('已儲存至 Google Drive，請確認版本後同步公開內容');
       } catch(error) {
         say('已儲存至 Google Drive。'+error.message);
@@ -158,9 +198,9 @@ async function shareStatus(id) {
   return state;
 }
 
-async function writeShare(operation,row,state,{allowCreate=false}={}) {
+async function writeShare(operation,row,state,{allowCreate=false,approvedFiles}={}) {
   const id=row.item.id;
-  const details={generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate};
+  const details={generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,approvedFiles};
   const result = drive ? await drive.share(account.share,operation,id,details) : await account.share(operation,id,details);
   return result;
 }
@@ -366,10 +406,18 @@ function editor(k) {
       right.append(group(select,button('建立關聯',()=>{update({links:[...new Set([...latest().links,select.value])]});render();})));
     }
     if(k!=='template') right.append(button('從 Drive 選取參考圖片',async()=>{
-      const files=await drive.pick(config.pickerKey);
-      const latestAssets = latest().assets;
-      await Promise.all(files.map(file=>drive.original(file)));
-      update({assets:[...new Map([...latestAssets,...files].map(file=>[file.id,file])).values()]});
+      const client=drive;
+      const files=await client.pick(config.pickerKey);
+      if (!files.length || client!==drive || !right.isConnected) return;
+      await Promise.all(files.map(file=>client.original(file)));
+      const state=k==='character' && user ? await shareStatus(active.id) : null;
+      if (client!==drive || !right.isConnected) return;
+      if (state?.published && !confirm('這張角色卡已公開。加入圖片後，持有連結的人可查看新增圖片。繼續嗎？')) return;
+      update({assets:[...new Map([...latest().assets,...files].map(file=>[file.id,file])).values()]});
+      if (state?.published) {
+        draft.approvedFiles=[...new Set([...(draft.approvedFiles ?? []),...files.map(file=>file.id)])];
+        preserveDraft();
+      }
       render();
     }));
   }
@@ -607,12 +655,19 @@ function render() {
     settings.append(group(button(drive?'重新授權':'連結 Google Drive',connect,true)));
     if(drive) {
       settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
-        await flush();drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();
+        await flush();
+        if (user) {
+          await drive.share(account.share,'unbind_drive',user.id,{});
+          driveConnections.delete(user.id);
+        }
+        drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();
       })));
     }
     settings.append(el('h2','ORDO 帳號'));
     if(account.enabled) settings.append(user ? group(el('span',user.email??'已登入'),
-      button('登出 ORDO',async()=>{await account.signOut();user=null;render();})) : button('使用 Google 登入',()=>account.signIn(),true));
+      button('登出 ORDO',async()=>{await flush();
+        await account.signOut();
+        await changeAccount(null);})) : button('使用 Google 登入',()=>account.signIn(),true));
     else settings.append(el('p','中央帳號尚未啟用。'));
     if(config.drivePreview) settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。'));
     if(drive) settings.append(group(button('匯出創作備份',async()=>{
@@ -646,5 +701,18 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('online',()=>{void flush().then(refresh).catch(error=>say(error.message));});
 window.addEventListener('beforeunload',event=>{if(draft){event.preventDefault();event.returnValue='';}});
 render();
-if(account.enabled) void account.user().then(value=>{user=value;if(route()==='settings') render();}).catch(error=>say(error.message));
+if (account.enabled) {
+  const syncAccount = () => {
+    const generation=accountGeneration;
+    return account.user().then(value=>{
+      if (generation===accountGeneration) return changeAccount(value);
+    }).catch(error=>say(error.message));
+  };
+  account.watch(id=>{
+    if (id === (user?.id ?? null)) return;
+    if (id===null) void changeAccount(null);
+    else void syncAccount();
+  });
+  void syncAccount();
+}
 

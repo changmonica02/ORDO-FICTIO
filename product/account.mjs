@@ -16,6 +16,11 @@ export const account = {
     if (error) throw error;
     return data.user;
   },
+  watch(change) {
+    return client?.auth.onAuthStateChange((event,session)=>{
+      if (event !== 'INITIAL_SESSION') setTimeout(()=>change(session?.user.id ?? null),0);
+    });
+  },
   async signIn() {
     if (!client) throw new Error('中央帳號服務尚未設定');
     const {error} = await client.auth.signInWithOAuth({
@@ -42,6 +47,7 @@ export const account = {
     const messages = {
       session:'請重新登入 ORDO',
       drive_session:'請重新授權 Google Drive 後重試',
+      drive_binding:'此 Drive 已有其他綁定，或原帳號仍有公開卡及待清理的圖片權限',
       drive_missing:'Drive 的角色或圖片已移除，或目前無法存取',
       drive_permission:'圖片的分享權限已變更，請檢查 Drive 後重試',
       drive_anonymous_read:'有圖片無法在未登入的情況下讀取，請檢查 Drive 分享設定',
