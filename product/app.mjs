@@ -4,6 +4,7 @@ import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
+import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,novelReaderStyle} from './novel-editor.mjs';
 import {requestMap,drawMap} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
@@ -212,6 +213,14 @@ function readCharacter(card) {
   return panel(renderCharacterEditor(item,profile,{mode:'read'}));
 }
 
+
+function novelReader(item,settings){
+  const article=el('article',null,{className:'novel-reading'});
+  const style=novelReaderStyle(settings),indent=style.textIndent;delete style.textIndent;Object.assign(article.style,style);
+  for(const paragraph of String(item.body??'').split(/\\n{2,}/).filter(value=>value.trim())){const block=el('p',paragraph);block.style.textIndent=indent;article.append(block);}
+  if(settings.showWordCount)article.append(el('small',wordCount(item.body??'')+' 字'));
+  return article;
+}
 
 function accountLogin() {
   const form=el('form');
@@ -453,7 +462,7 @@ function editor(k) {
       dialog.showModal();
     }));
   }
-  if (mode==='read') {
+  if (mode==='read' && isCharacterEditor) {
     right.append(readCharacter(active));
   } else if(isCharacterEditor) {
     right.append(renderCharacterEditor(active,characterDataForItem(active),{
@@ -481,6 +490,122 @@ function editor(k) {
       await flush();
       location.hash='character';
     },true));
+  } else if(active.kind==='novel'||active.kind==='chapter') {
+    const openNovelItem=async id=>{await flush();selected=id;render();};
+    const novel=active.kind==='novel'?active:current(active.parent)[0]?.item;
+    if(!novel){right.append(el('p','找不到所屬小說'));app.append(workspace);return;}
+    const settings=normalizeNovelSettings(novel.novel_settings);
+    const chapters=orderedNovelChapters(novel,items('chapter'));
+    const persistSettings=async changes=>{
+      await flush();
+      const row=current(novel.id)[0];
+      if(!row)throw new Error('小說已不存在');
+      edit({...row.item,novel_settings:{...normalizeNovelSettings(row.item.novel_settings),...changes}},[row.id]);
+      await flush();
+      selected=active.id;
+      render();
+    };
+    const settingsPanel=()=>{
+      const detail=el('details',null,{className:'novel-settings'});
+      detail.open=!settings.settingsCollapsed;
+      detail.append(el('summary','閱讀設定'));
+      const choice=(label,key,values)=>{
+        const control=el('select',null,{ariaLabel:label});
+        for(const [value,name] of values)control.append(el('option',name,{value}));
+        control.value=String(settings[key]);
+        control.onchange=()=>void persistSettings({settingsCollapsed:false,[key]:key==='fontSize'||key==='lineHeight'?Number(control.value):control.value}).catch(error=>say(error.message));
+        const wrap=el('label',label);wrap.append(control);detail.append(wrap);
+      };
+      choice('主題','theme',[['parchment','羊皮紙'],['cream','奶油'],['eye_care','護眼'],['dark','深色'],['pure_white','極簡純白']]);
+      choice('字型','fontFamily',[['serif','襯線'],['sans','無襯線'],['kai','楷體']]);
+      choice('字級','fontSize',[14,16,18,20,22,24,26].map(value=>[String(value),value+' px']));
+      choice('行距','lineHeight',[1.6,1.8,2,2.2,2.4].map(value=>[String(value),value+' 倍']));
+      for(const [key,label] of [['paragraphIndent','首行縮排'],['showWordCount','顯示字數'],['tocExpanded','展開目錄']]){
+        const wrap=el('label',label);const control=el('input',null,{type:'checkbox',checked:settings[key]});
+        control.onchange=()=>void persistSettings({settingsCollapsed:false,[key]:control.checked}).catch(error=>say(error.message));
+        wrap.append(control);detail.append(wrap);
+      }
+      detail.ontoggle=()=>{if(detail.open!==!settings.settingsCollapsed)void persistSettings({settingsCollapsed:!detail.open}).catch(error=>say(error.message));};
+      return detail;
+    };
+    if(active.kind==='novel'){
+      right.append(el('h2',active.title||'未命名小說'));
+      if(mode==='read'){
+        if(settings.synopsis)right.append(panel(el('h3','作品概述'),el('p',settings.synopsis,{className:'preview'})));
+        if(settings.chaptersEnabled){
+          right.append(el('p',chapters.length+' 章'+(settings.showWordCount?'，共 '+chapters.reduce((sum,item)=>sum+wordCount(item.body),0)+' 字':'')));
+          const toc=el('details',null,{className:'novel-toc'});
+          toc.open=settings.tocExpanded;
+          toc.append(el('summary','章節目錄'));
+          for(const chapter of chapters)toc.append(group(button(chapter.title,()=>openNovelItem(chapter.id)),el('span',wordCount(chapter.body)+' 字')));
+          right.append(toc);
+        }else{
+          right.append(novelReader(active,settings));
+        }
+        right.append(settingsPanel());
+        if(!settings.chaptersEnabled)right.append(el('p','章節工作區尚未啟用；目前正文仍完整保留。'));
+      }else{
+        right.append(input('小說名稱',active.title,title=>update({title})),
+          input('作品概述',settings.synopsis,value=>update({novel_settings:{...settings,synopsis:value}}),'textarea'));
+        if(settings.chaptersEnabled){
+          right.append(el('p',chapters.length+' 章'+(settings.showWordCount?' · '+chapters.reduce((sum,item)=>sum+wordCount(item.body),0)+' 字':'')));
+          for(let index=0;index<chapters.length;index++){
+            const chapter=chapters[index];
+            const controls=[button(chapter.title,()=>openNovelItem(chapter.id))];
+            if(index>0)controls.push(button('上移',async()=>{const ids=chapters.map(item=>item.id);[ids[index-1],ids[index]]=[ids[index],ids[index-1]];await persistSettings({chapterOrder:ids});}));
+            if(index<chapters.length-1)controls.push(button('下移',async()=>{const ids=chapters.map(item=>item.id);[ids[index+1],ids[index]]=[ids[index],ids[index+1]];await persistSettings({chapterOrder:ids});}));
+            controls.push(button('重新命名',async()=>{const title=prompt('章節名稱',chapter.title)?.trim();if(!title)return;await flush();edit({...current(chapter.id)[0].item,title},current(chapter.id).map(row=>row.id));await flush();render();}));
+            controls.push(button('刪除',async()=>{
+              if(!confirm('刪除此章節？可以從版本紀錄還原。'))return;
+              await flush();const row=current(chapter.id)[0];edit({...row.item,deleted:true},[row.id]);await flush();
+              await persistSettings({chapterOrder:chapters.filter(item=>item.id!==chapter.id).map(item=>item.id)});selected=novel.id;render();
+            }));
+            right.append(group(...controls));
+          }
+          right.append(button('新增章節',async()=>{
+            await flush();
+            const root=current(novel.id)[0],chapter=createItem('chapter',novel.id);
+            chapter.title='第'+(chapters.length+1)+'章';
+            chapter.sort_order=chapters.length;
+            edit(chapter,[]);await flush();
+            const latest=current(novel.id)[0];
+            const order=orderedNovelChapters(latest.item,items('chapter')).map(item=>item.id);
+            edit({...latest.item,novel_settings:{...normalizeNovelSettings(latest.item.novel_settings),chapterOrder:order}},[latest.id]);
+            await flush();selected=chapter.id;render();
+          },true));
+        }else{
+          right.append(input('正文',active.body,body=>update({body}),'textarea'),
+            button('啟用章節工作區',async()=>{
+              await flush();
+              let root=current(novel.id)[0].item;
+              let chapter=items('chapter').find(item=>item.parent===root.id&&item.migrationSourceId===root.id&&!item.deleted);
+              if(!chapter){
+                chapter=createItem('chapter',root.id);chapter.title='第1章';chapter.body=root.body;chapter.migrationSourceId=root.id;chapter.sort_order=0;
+                edit(chapter,[]);await flush();chapter=current(chapter.id)[0].item;
+              }
+              const latest=current(root.id)[0];
+              edit({...latest.item,body:'',novel_settings:{...normalizeNovelSettings(latest.item.novel_settings),chaptersEnabled:true,chapterOrder:[chapter.id]}},[latest.id]);
+              await flush();selected=chapter.id;render();
+            },true));
+        }
+      }
+    }else{
+      const index=chapters.findIndex(item=>item.id===active.id),neighbor=chapterNeighbors(chapters,active.id);
+      right.append(group(...[button('返回小說總覽',()=>openNovelItem(novel.id)),
+        neighbor.previous?button('上一章：'+neighbor.previous.title,()=>openNovelItem(neighbor.previous.id)):null,
+        neighbor.next?button('下一章：'+neighbor.next.title,()=>openNovelItem(neighbor.next.id)):null].filter(Boolean)),
+        el('h2',active.title||'未命名章節'));
+      if(mode==='read'){
+        right.append(novelReader(active,settings),settingsPanel());
+      }else{
+        right.append(input('章節名稱',active.title,title=>update({title})),
+          input('章節正文',active.body,body=>update({body}),'textarea'),
+          el('p',wordCount(active.body)+' 字'));
+      }
+      if(index<0)right.append(el('p','此章節尚未列入目錄，請回小說總覽檢查章節排序。'));
+    }
+  } else if(mode==='read') {
+    right.append(el('h2',active.title),el('p',active.body,{className:'preview'}));
   } else {
     right.append(input('標題',active.title,title=>update({title})));
     if(k!=='template') right.append(input(active.kind==='entry'?'條目內容':'正文',active.body,body=>update({body}),'textarea'));
