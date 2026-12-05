@@ -20,7 +20,7 @@ export function characterDataForItem(item){
  if(item.body)entries.push({id:`legacy-body:${item.id}`,type:"rich_text",title:"正文",richText:String(item.body)});
  const sections=entries.length?[{id:`legacy-block:${item.id}`,type:"group",title:"角色資料",contents:entries}]:[];
  const legacy={title:item.title,body:item.body,fields:structuredClone(fields)};
- const data=normalizeCharacterBlocks({basic:{name:String(item.title??""),customFields:fields.map((field,index)=>({id:String(field.id||`legacy-custom:${item.id}:${index}`),key:String(field.label??""),value:String(field.value??"")}))},
+ const data=normalizeCharacterBlocks({basic:{name:String(item.title??""),customFields:[]},
   sections,tabs:[],legacyCharacterSnapshot:legacy},item.id);
  validateCharacterBlocks(data);
  return data;

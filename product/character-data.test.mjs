@@ -4,7 +4,7 @@ import {characterDataForItem,createBlankCharacterData,withCharacterData} from ".
 test("lazily adapts old character fields into the NEXUS block format",()=>{
  const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(old);
- assert.equal(data.blocks_version,1);assert.equal(data.basic.name,"Rin");assert.equal(data.sections[0].contents[0].keyValues[0].value,"170");
+ assert.equal(data.blocks_version,1);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.sections[0].contents[0].keyValues[0].value,"170");
  assert.equal(data.sections[0].contents[1].richText,"Story");assert.equal(old.character_data,undefined);
 });
 test("new character profiles use stable IDs and retain unknown profile fields",()=>{
