@@ -488,7 +488,7 @@ function editor(k) {
       const client=drive;
       const target=await dataAccess.projectMaterialFolder(item,folders,{create:true});
       if (client!==drive || !right.isConnected) return;
-      if (!target.parents?.includes(folders.assets.id)) throw new Error('素材資料夾目前位於垃圾桶');
+      if (!target.parents?.some(parent=>[folders.characterAssets.id,folders.worldAssets.id,folders.legacyAssets?.id].filter(Boolean).includes(parent))) throw new Error('素材資料夾目前位於垃圾桶');
       folder=target.id;
       location.hash='assets';
     }),button('從 Drive 選取參考圖片',()=>pickImages()));

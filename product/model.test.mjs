@@ -86,8 +86,8 @@ test('Drive 回應遺失時可查回同一個保留的檔案識別碼',async()=>
 test('只移動有作品標記且位於已知素材根目錄的資料夾',async()=>{
   const client=new Drive('test');
   const item=createItem('character');
-  const space={assets:{id:'active'},trash:{id:'trash'}};
-  let parents=['active'];
+  const space={assets:{id:'root'},characterAssets:{id:'characters'},worldAssets:{id:'worlds'},legacyAssets:{id:'legacy'},trash:{id:'trash'}};
+  let parents=['characters'];
   client.list=async query=>{
     assert.match(query,new RegExp('work-'+item.id));
     return [{id:'project-folder',parents}];
@@ -95,7 +95,7 @@ test('只移動有作品標記且位於已知素材根目錄的資料夾',async(
   let moves=0;
   client.request=async (path,{params})=>{
     assert.equal(path,'files/project-folder');
-    assert.deepEqual([params.removeParents,params.addParents],['active','trash']);
+    assert.deepEqual([params.removeParents,params.addParents],['characters','trash']);
     parents=['trash'];
     moves++;
   };
