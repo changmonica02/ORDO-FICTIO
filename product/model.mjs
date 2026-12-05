@@ -3,6 +3,27 @@ export function createItem(kind, parent = null) {
   if (!Object.hasOwn(kinds, kind)) throw new Error('未知的創作類型');
   return {id:crypto.randomUUID(), kind, parent, title:'', body:'', fields:[], assets:[], links:[], deleted:false};
 }
+export function cloneSubtree(items, rootId) {
+  const byId = new Map(items.map(item => [item.id,item]));
+  const included = new Set();
+  const visit = id => {
+    if (included.has(id) || !byId.has(id)) return;
+    included.add(id);
+    for (const child of items) if (child.parent === id && !child.deleted) visit(child.id);
+  };
+  visit(rootId);
+  if (!included.has(rootId)) throw new Error('找不到要複製的創作項目');
+  const ids = new Map([...included].map(id => [id,crypto.randomUUID()]));
+  return items.filter(item => included.has(item.id)).sort((a,b) => a.id === rootId ? -1 : b.id === rootId ? 1 : 0).map(source => {
+    const copy = structuredClone(source);
+    copy.id = ids.get(source.id);
+    copy.parent = ids.get(source.parent) ?? source.parent ?? null;
+    copy.deleted = false;
+    if (Array.isArray(copy.links)) copy.links = copy.links.map(id => ids.get(id) ?? id);
+    if (source.id === rootId) copy.title = source.title ? source.title+' 副本' : '未命名副本';
+    return copy;
+  });
+}
 export function revision(item, parents) {
   return {schema:1, id:crypto.randomUUID(), item, parents:[...new Set(parents)], savedAt:new Date().toISOString()};
 }
