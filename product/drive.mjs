@@ -156,11 +156,14 @@ export class Drive {
     const worldAssets = await this.folder('世界觀素材',root.id,'world-assets');
     const legacyAssets = await this.findFolder('創作素材',root.id,'assets');
     const trash = await this.folder('垃圾桶',root.id,'trash');
-    return {root,assets:root,characterAssets,worldAssets,legacyAssets,trash};
+    const trashCharacters = await this.folder('已刪除角色',trash.id,'trash-characters');
+    const trashWorlds = await this.folder('已刪除世界觀',trash.id,'trash-worlds');
+    const trashAssets = await this.folder('已刪除素材',trash.id,'trash-assets');
+    return {root,assets:root,characterAssets,worldAssets,legacyAssets,trash,trashCharacters,trashWorlds,trashAssets};
   }
   async projectMaterialFolder(item,workspace,{create=false}={}) {
     const key='work-'+item.id;
-    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets,workspace.trash].filter(Boolean);
+    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets,workspace.trashCharacters,workspace.trashWorlds,workspace.trash].filter(Boolean);
     const parents=roots.map(folder=>quote(folder.id)+' in parents').join(' or ');
     const matches=await this.list('mimeType = '+quote(folderType)+' and ('+parents+') and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
     if (matches.length>1) throw new Error('發現重複的作品素材資料夾，請先確認 Google Drive');
@@ -182,10 +185,15 @@ export class Drive {
   async relocateProjectFolder(item,workspace,trashed) {
     const folder=await this.projectMaterialFolder(item,workspace);
     if (!folder) return;
-    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
-    const destination=trashed ? workspace.trash.id : item.kind==='character' ? workspace.characterAssets.id : workspace.worldAssets.id;
+    const activeRoots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
+    const trashRoots=[workspace.trashCharacters,workspace.trashWorlds,workspace.trash].filter(Boolean).map(root=>root.id);
+    const destination=trashed
+      ? item.kind==='character' ? (workspace.trashCharacters??workspace.trash).id : (workspace.trashWorlds??workspace.trash).id
+      : item.kind==='character' ? workspace.characterAssets.id : workspace.worldAssets.id;
     if (folder.parents?.includes(destination)) return;
-    const source=trashed ? folder.parents?.find(parent=>roots.includes(parent)) : workspace.trash.id;
+    const source=trashed
+      ? folder.parents?.find(parent=>activeRoots.includes(parent))
+      : folder.parents?.find(parent=>trashRoots.includes(parent));
     if (!source || !folder.parents?.includes(source)) throw new Error('作品素材資料夾的位置已變更');
     return this.request('files/'+encodeURIComponent(folder.id),{
       method:'PATCH',body:new Blob(['{}'],{type:'application/json'}),params:{addParents:destination,removeParents:source,fields:metadata},

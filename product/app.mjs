@@ -621,8 +621,10 @@ async function assetsView() {
       if (inUse) throw new Error('仍有作品版本引用這張圖片');
     };
     const inTrash=route()==='trash';
-    const destination=inTrash?folders.trash.id:folder;
-    const files=await dataAccess.listAssets(destination);
+    const destination=inTrash?(folders.trashAssets?.id??folders.trash.id):folder;
+    const files=inTrash&&folders.trashAssets
+      ? [...await dataAccess.listAssets(destination),...await dataAccess.listAssets(folders.trash.id)]
+      : await dataAccess.listAssets(destination);
     if (!host.isConnected) return;
     host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
     const atRoot=!inTrash && destination===folders.assets.id;
@@ -695,7 +697,7 @@ async function assetsView() {
               }
             }),button('移至垃圾桶',async()=>{
               await ensureUnreferenced(file);
-              await dataAccess.moveAsset(file,folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
+              await dataAccess.moveAsset(file,folders.trashAssets?.id??folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
             }));
           }
         } else actions.append(el('span','由 Google Drive 管理'));
