@@ -1,4 +1,4 @@
-export const safeCharacterLink=value=>{try{const url=new URL(value,location.href);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
+export const safeCharacterLink=value=>{if(typeof value!=="string"||!/^https?:\\/\\//i.test(value.trim()))return null;try{const url=new URL(value.trim());return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 function component(section){
  const article=node("section",null,"character-component");
