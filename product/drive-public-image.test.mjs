@@ -91,11 +91,15 @@ test('creates new project folders in their matching category root',async()=>{
     const client=new Drive('test');
     const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'},legacyAssets:null,trash:{id:'trash'}};
     client.list=async()=>[];
-    let created;
-    client.folder=async(name,parent,key)=>{created={name,parent,key};return {id:'new-folder',...created};};
+    const created=[];
+    client.folder=async(name,parent,key)=>{const folder={name,parent,key};created.push(folder);return {id:'folder-'+created.length,...folder};};
     const result=await client.projectMaterialFolder({id:'item-'+kind,kind,title:'標題'},workspace,{create:true});
     assert.equal(result.parent,parentId);
-    assert.equal(created.key,'work-item-'+kind);
+    assert.equal(created[0].key,'work-item-'+kind);
+    if(kind==='character'){
+      assert.deepEqual(created.slice(1).map(folder=>folder.name),['衣櫃','插圖','雜圖']);
+      assert.ok(created.slice(1).every(folder=>folder.parent===result.id));
+    }else assert.equal(created.length,1);
   }
 });
 test('moves legacy project folders to trash and restores them into the current category',async()=>{
