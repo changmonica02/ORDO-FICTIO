@@ -167,6 +167,7 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
     const state = await rpc('status',{slug});
     const binding = operation === 'bind_drive' || operation === 'unbind_drive';
     if (state.ownerConflict || (!binding && operation !== 'cleanup' && state.generation !== body.generation)) throw new ShareError('card_state');
+    if (operation === 'update' && !state.published) throw new ShareError('card_state');
     if (operation === 'revoke') {
       retainedImages = await rpc('revoke_notice',{slug});
       if (await rpc('write',{slug,generation:body.generation,snapshot:null}) !== true) throw new ShareError('card_state');

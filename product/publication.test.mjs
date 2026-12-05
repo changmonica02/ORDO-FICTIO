@@ -83,3 +83,14 @@ test('新版金鑰僅供 Preview 伺服器的 apikey 標頭使用',()=>{
   }
   assert.equal(previewWriterHeaders({...env,FICTIO_SUPABASE_SECRET_KEY:'sb_publishable_fixture'}),null);
 });
+
+test('取消公開後，即使更新請求取得最新世代，也須重新明確發布',async()=>{
+  const app=fixture();
+  await app.run('publish');
+  await app.run('revoke',1);
+  app.events.length=0;
+  await assert.rejects(app.run('update',2),/card_state/);
+  assert.ok(!app.events.includes('write'));
+  assert.ok(!app.events.includes('POST'));
+  assert.equal((await app.run('status')).published,false);
+});
