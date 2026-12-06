@@ -148,13 +148,13 @@ begin
   return jsonb_build_object('resource_id',r.id,'version_id',v.id,'version_number',v.version_number,'payload',v.payload,'remix_allowed',v.remix_allowed_snapshot);
  elsif p_operation='my_resources' then
   select coalesce(jsonb_agg(to_jsonb(x) order by x.updated_at desc),'[]'::jsonb) into out_rows
-   from(select r.id,r.category,r.title,r.summary,r.author_name,r.official,r.remix_allowed,r.status,
-     r.latest_version_id,r.download_count,r.updated_at,v.version_number,
-     case when d.resource_id is null then null else to_jsonb(d) end draft
-    from public.fictio_resources r
-    left join public.fictio_resource_versions v on v.id=r.latest_version_id
-    left join public.fictio_resource_drafts d on d.resource_id=r.id
-    where r.owner_id=p_owner)x;
+   from(select resource_row.id,resource_row.category,resource_row.title,resource_row.summary,resource_row.author_name,resource_row.official,resource_row.remix_allowed,resource_row.status,
+     resource_row.latest_version_id,resource_row.download_count,resource_row.updated_at,version_row.version_number,
+     case when draft_row.resource_id is null then null else to_jsonb(draft_row) end draft
+    from public.fictio_resources resource_row
+    left join public.fictio_resource_versions version_row on version_row.id=resource_row.latest_version_id
+    left join public.fictio_resource_drafts draft_row on draft_row.resource_id=resource_row.id
+    where resource_row.owner_id=p_owner)x;
   return out_rows;
  elsif p_operation='history' then
   if not exists(select 1 from public.fictio_resources where id=(p_payload->>'resource_id')::uuid and owner_id=p_owner) then raise exception 'not found'; end if;
@@ -193,8 +193,8 @@ begin
   if not is_admin then raise exception 'forbidden'; end if;
   if p_operation='admin_reports' then
    select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at),'[]'::jsonb) into out_rows
-   from(select q.id,q.resource_id,q.reason,q.details,q.state,q.created_at,r.title,r.official
-    from public.fictio_resource_reports q join public.fictio_resources r on q.resource_id=r.id
+   from(select q.id,q.resource_id,q.reason,q.details,q.state,q.created_at,resource_row.title,resource_row.official
+    from public.fictio_resource_reports q join public.fictio_resources resource_row on q.resource_id=resource_row.id
     where q.state='open' order by q.created_at limit 200)x;
    return out_rows;
   elsif p_operation='admin_resolve_report' then

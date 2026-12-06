@@ -69,3 +69,35 @@ test('public posting creates an independent fork only when source version allows
   assert.equal((await db.query('select count(*) as total from public.fictio_resources')).rows[0].total,0);
  }finally{await db.close();}
 });
+
+
+test('author drafts and administrator moderation keep private records isolated',async()=>{
+ const db=await database();
+ const admin='aa000000-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ try{
+  const {version}=await rpc(db,owner,'publish_new',{id:resource,category:'character',title:'Atlas',
+   summary:'',author_name:'Writer',remix_allowed:false,payload:{character_data:{sections:[],tabs:[]}}});
+  await db.query('insert into public.fictio_resource_admins(owner_id) values ($1)',[admin]);
+  assert.deepEqual(await rpc(db,admin,'admin_status'),{admin:true});
+  assert.deepEqual(await rpc(db,other,'admin_status'),{admin:false});
+  await assert.rejects(()=>rpc(db,other,'admin_official',{resource_id:resource,official:true}),/forbidden/);
+  await rpc(db,other,'report',{resource_id:resource,reason:'other'});
+  const [report]=await rpc(db,admin,'admin_reports');
+  assert.equal(report.title,'Atlas');
+  assert.equal('reporter_id' in report,false);
+  await rpc(db,admin,'admin_resolve_report',{report_id:report.id,dismiss:true});
+  assert.deepEqual(await rpc(db,admin,'admin_reports'),[]);
+  assert.equal((await rpc(db,admin,'admin_official',{resource_id:resource,official:true})).official,true);
+  const manifest={category:'character',title:'Draft',payload:{character_data:{sections:[],tabs:[]}}};
+  const draft=await rpc(db,owner,'save_draft',{resource_id:resource,base_version_id:version.id,manifest});
+  assert.equal((await rpc(db,owner,'my_resources'))[0].draft.manifest.title,'Draft');
+  assert.deepEqual(await rpc(db,other,'my_resources'),[]);
+  await assert.rejects(()=>rpc(db,owner,'save_draft',{resource_id:resource,manifest}),/draft conflict/);
+  await rpc(db,admin,'admin_takedown',{resource_id:resource});
+  await assert.rejects(()=>rpc(db,owner,'publish_draft',{resource_id:resource,expected_revision:draft.revision}),/draft conflict/);
+  await db.exec('set role anon');
+  await assert.rejects(()=>db.query('select * from public.fictio_resources'),/permission denied/);
+  await assert.rejects(()=>rpc(db,other,'my_resources'),/permission denied/);
+  assert.deepEqual((await db.query('select public.fictio_resource_public_list() as v')).rows[0].v,[]);
+ }finally{await db.close();}
+});
