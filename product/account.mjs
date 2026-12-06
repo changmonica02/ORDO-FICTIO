@@ -65,8 +65,8 @@ export const account = {
     };
     throw new Error(messages[result?.error] ?? '公開角色卡服務目前無法使用，請稍後重試');
   },
-  async resourceList({category,filter='all',q=''}={}) {
-    const query=new URLSearchParams({filter,...(category?{category}:{}),...(q?{q}:{})});
+  async resourceList({category,filter='all',q='',id,offset=0}={}) {
+    const query=new URLSearchParams({filter,...(category?{category}:{}),...(q?{q}:{}),...(id?{id}:{}),...(offset?{offset:String(offset)}:{})});
     const response=await fetch('/api/fictio-resources?'+query,{cache:'no-store'});
     const result=await response.json().catch(()=>null);
     if(!response.ok||!Array.isArray(result))throw new Error('創作資源庫目前無法載入，請稍後重試');

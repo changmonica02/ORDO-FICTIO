@@ -10,8 +10,8 @@ import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './mode
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
-const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',assets:'素材管理',trash:'垃圾桶'};
-let drive, dataAccess, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = 'edit';
+const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'素材管理',trash:'垃圾桶'};
+let drive, dataAccess, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let external = [], user;
 const driveConnections = new Map();
 let accountGeneration = 0;
@@ -104,7 +104,7 @@ async function connect() {
   }
   if (user) await next.share(account.share,'bind_drive',user.id,{expectedOwner:user.id});
   const access = createCreativeDataAccess(next);
-  const [space, latest] = await Promise.all([access.workspace(),access.loadRevisions()]);
+  const [space, latest] = await Promise.all([access.openWorkspace(),access.listRevisions()]);
   if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
   drive = next;
   dataAccess = access;
@@ -159,7 +159,7 @@ async function refresh() {
   if (!drive) return;
   const client = drive;
   const access = dataAccess;
-  const latest = await access.loadRevisions();
+  const latest = await access.listRevisions();
   if (client !== drive || access !== dataAccess) return;
   // Keep a write acknowledged while this read was in flight.
   const merged = new Map([...records,...latest].map(row => [row.id,row]));
@@ -485,114 +485,176 @@ async function publicationPanel(host,id) {
   }
 }
 
-let resourceCategory='character',resourceFilter='all',resourceQuery='',ownResources=[];
+let resourceCategory='character',resourceFilter='all',resourceQuery='';
 function resourceLibrary(){
- const host=panel(el('h2','公開創作資源'),el('p','依分類瀏覽角色卡與世界觀模板。下載會建立可獨立編輯的私人模板；來源更新不會自動套用。'));
+ const resourceId=location.hash.split('/')[1];
+ const resourceOwner=user?.id;
+ let offset=0,requestNumber=0,administrator=false;
+ const host=panel(el('h2','公開創作資源'));
  const category=el('select',null,{ariaLabel:'資源類別'});
  category.append(el('option','角色卡模板',{value:'character'}),el('option','世界觀模板',{value:'world'}));category.value=resourceCategory;
  const filter=el('select',null,{ariaLabel:'投稿篩選'});
  filter.append(el('option','全部',{value:'all'}),el('option','官方',{value:'official'}),el('option','投稿',{value:'submissions'}));filter.value=resourceFilter;
- const search=el('input',null,{type:'search',placeholder:'搜尋名稱、說明或作者',value:resourceQuery,ariaLabel:'搜尋資源'});
+ const search=el('input',null,{type:'search',placeholder:'搜尋名稱、說明或作者',value:resourceQuery,ariaLabel:'搜尋資源',maxLength:120});
  const list=el('div',null,{className:'stack list'});
  const own=el('div',null,{className:'stack list'});
- const controls=group(category,filter,search,button('搜尋',loadResources));
- const message=el('p','');
- host.append(controls,message,list);
- const myButton=button(user?'管理我的投稿':'登入後管理投稿',async()=>{
+ const controls=group(category,filter,search,button('搜尋',()=>{offset=0;return loadResources();}));
+ const navigation=group();
+ host.append(resourceId?el('a','返回公開資源清單',{href:'#template'}):controls,list,navigation);
+ host.append(el('a','管理私人模板',{href:'#templates'}));
+ const myButton=button(resourceOwner?'管理我的投稿':'登入後管理投稿',async()=>{
   if(!user){app.append(panel(el('h2','登入 ORDO'),accountLogin()));return;}
   await loadOwn();
  });
  host.append(myButton,own);
- category.onchange=()=>{resourceCategory=category.value;loadResources();};
- filter.onchange=()=>{resourceFilter=filter.value;loadResources();};
+ category.onchange=()=>{resourceCategory=category.value;offset=0;void loadResources();};
+ filter.onchange=()=>{resourceFilter=filter.value;offset=0;void loadResources();};
  search.oninput=()=>{resourceQuery=search.value;};
+ search.onkeydown=event=>{if(event.key==='Enter'){offset=0;void loadResources();}};
+ if(resourceOwner)void account.resource('admin_status',{}, {expectedOwner:resourceOwner}).then(result=>{
+  if(!host.isConnected||!result?.admin)return;
+  administrator=true;
+  host.append(button('管理檢舉',async()=>{
+   const reports=await account.resource('admin_reports',{}, {expectedOwner:resourceOwner});
+   const modal=dialog('待處理的檢舉');
+   const reasons={copyright:'著作權',safety:'安全',spam:'垃圾內容',other:'其他'};
+   if(!reports.length)modal.append(el('p','目前沒有待處理的檢舉'));
+   for(const report of reports){
+    const entry=panel(el('a',report.title,{href:'#template/'+report.resource_id}),el('p',reasons[report.reason]??report.reason));
+    entry.querySelector('a').addEventListener('click',()=>modal.close());
+    if(report.details)entry.append(el('p',report.details));
+    for(const [label,dismiss] of [['標記已處理',false],['駁回',true]])entry.append(button(label,async()=>{
+     await account.resource('admin_resolve_report',{report_id:report.id,dismiss},{expectedOwner:resourceOwner});
+     entry.remove();
+    }));
+    entry.append(button('下架投稿',async()=>{
+     if(!confirm('下架此投稿並結束相關檢舉？'))return;
+     await account.resource('admin_takedown',{resource_id:report.resource_id},{expectedOwner:resourceOwner});
+     modal.close();await loadResources();
+    }));
+    modal.append(entry);
+   }
+  }));
+  void loadResources();
+ }).catch(()=>{});
  async function loadResources(){
-  list.replaceChildren(el('p','載入資源…'));message.textContent='';
+  const request=++requestNumber;
+  list.replaceChildren(el('p','載入資源…'));navigation.replaceChildren();
   try{
-   const rows=await account.resourceList({category:resourceCategory,filter:resourceFilter,q:resourceQuery});
-   if(!list.isConnected)return;
+   const rows=await account.resourceList(resourceId?{id:resourceId}:{category:resourceCategory,filter:resourceFilter,q:resourceQuery,offset});
+   if(!list.isConnected||request!==requestNumber)return;
+   if(!resourceId&&offset>0)navigation.append(button('上一頁',()=>{offset=Math.max(0,offset-24);return loadResources();}));
+   if(!resourceId&&rows.length===24&&offset<9976)navigation.append(button('下一頁',()=>{offset+=24;return loadResources();}));
    list.replaceChildren(...(rows.length?rows.map(row=>{
-    const card=panel(el('h3',row.title+(row.official?'・官方':'')),
+    const title=el('h3');
+    title.append(el('a',row.title+(row.official?'・官方':''),{href:'#template/'+row.id}));
+    const card=panel(title,
       el('p',(row.category==='character'?'角色卡':'世界觀')+'・作者 '+row.author_name+'・v'+row.version_number+'・下載 '+row.download_count+' 次'),
       el('p',row.summary||'沒有補充說明'),el('p','包含 '+row.structure_preview.sections+' 個區塊、'+row.structure_preview.tabs+' 個分頁'));
-    if(row.source_resource_id)card.append(el('p','改編自 '+row.source_resource_id+'（發布時授權已記錄）'));
-    const matching=items('template').find(item=>item.templateSourceId===row.id);
+    if(row.source_resource_id)card.append(group(el('span','改編來源'),el('a',row.source_author_name||'原始投稿',{href:'#template/'+row.source_resource_id})));
+    if(administrator)card.append(button(row.official?'取消官方標記':'標示為官方',async()=>{
+     await account.resource('admin_official',{resource_id:row.id,official:!row.official},{expectedOwner:resourceOwner});
+     await loadResources();
+    }));
+    const matching=items('template').find(item=>!item.deleted&&item.templateSourceId===row.id);
     if(matching&&matching.templateSourceVersionId!==row.latest_version_id){
       card.append(button('手動更新私人模板至 v'+row.version_number,async()=>{
        if(!drive)throw new Error('請先連結 Google Drive');
+       if(!resourceOwner)throw new Error('請先登入 ORDO 帳號');
        if(!confirm('以最新發布版本取代這份私人模板？既有角色卡不會變更。'))return;
+       await flush();
        const result=await account.resource('download',{resource_id:row.id,request_id:crypto.randomUUID()},{expectedOwner:user?.id});
+       if(!list.isConnected)return;
        const local=current(matching.id)[0];
-       if(!local)throw new Error('找不到私人模板');
+       if(!local||local.item.deleted)throw new Error('找不到私人模板');
        const data=row.category==='world'?result.payload.world_data:result.payload.character_data;
        if(!data)throw new Error('此資源的資料格式與模板種類不符');
        edit({...local.item,character_data:structuredClone(data),templateSourceVersionId:result.version_id,templateSourceVersionNumber:result.version_number,templateCategory:row.category},[local.id]);
        await flush();say('私人模板已手動更新；已建立的角色卡或世界觀不會變更');render();
       }));
-    }else{
+    }else if(!matching){
      card.append(button(drive?'下載為私人模板':'連結 Drive 後下載',async()=>{
       if(!user)throw new Error('請先登入 ORDO 帳號');
       if(!drive){await connect();return;}
+      await flush();
       const result=await account.resource('download',{resource_id:row.id,request_id:crypto.randomUUID()},{expectedOwner:user.id});
+      if(!list.isConnected)return;
       const sourceData=row.category==='world'?result.payload.world_data:result.payload.character_data;
       if(!sourceData)throw new Error('資源缺少相符的模板結構');
       const item=createItem('template');item.title=row.title;item.templateCategory=row.category;
       item.templateSourceId=row.id;item.templateSourceVersionId=result.version_id;item.templateSourceVersionNumber=result.version_number;
       item.character_data=structuredClone(sourceData);
-      edit(item,[]);await flush();selected=item.id;location.hash='template';say('已建立獨立私人模板副本');
+      edit(item,[]);await flush();selected=item.id;location.hash='templates';say('已建立獨立私人模板副本');
      },true));
     }
     if(user)card.append(button('檢舉投稿',async()=>{
-     const reason=prompt('檢舉原因：copyright（著作權）、safety（安全）、spam（垃圾內容）、other（其他）','other');
-     if(!reason)return;
-     const details=prompt('補充說明（選填）','')??'';
-     if(!['copyright','safety','spam','other'].includes(reason))throw new Error('請使用 copyright、safety、spam 或 other');
-     await account.resource('report',{resource_id:row.id,reason,details},{expectedOwner:user.id});say('檢舉已送出');
+     const modal=dialog('檢舉投稿');
+     const reason=el('select',null,{ariaLabel:'檢舉原因'});
+     for(const [value,label] of [['copyright','著作權'],['safety','安全'],['spam','垃圾內容'],['other','其他']])
+      reason.append(el('option',label,{value}));
+     const details=el('textarea',null,{ariaLabel:'補充說明',maxLength:2000});
+     modal.append(reason,details,button('送出檢舉',async()=>{
+      await account.resource('report',{resource_id:row.id,reason:reason.value,details:details.value},{expectedOwner:resourceOwner});
+      modal.close();say('檢舉已送出');
+     },true));
     }));
     return card;
    }):[el('p','目前沒有符合條件的投稿')]));
-  }catch(error){list.replaceChildren(el('p',error.message));}
+  }catch(error){if(request===requestNumber)list.replaceChildren(el('p',error.message));}
  }
  async function loadOwn(){
   own.replaceChildren(el('p','載入投稿…'));
   try{
-   ownResources=await account.resource('my_resources',{}, {expectedOwner:user.id});
+   const ownResources=await account.resource('my_resources',{}, {expectedOwner:resourceOwner});
    if(!own.isConnected)return;
    own.replaceChildren(el('h3','我的投稿'),...(ownResources.length?ownResources.map(resource=>{
     const card=panel(el('h3',resource.title+'・v'+(resource.version_number??0)),
       el('p',(resource.category==='character'?'角色卡':'世界觀')+'・'+resource.status+'・下載 '+resource.download_count+' 次'),
       el('p',resource.summary||'沒有補充說明'));
-    const local=items('template').find(item=>item.templateSourceId===resource.id);
-    if(local){
-     const base=el('select',null,{ariaLabel:'草稿起點版本'});
-     void account.resource('history',{resource_id:resource.id},{expectedOwner:user.id}).then(history=>{
-      base.replaceChildren(...history.map(version=>el('option','從 v'+version.version_number+' 建立',{value:version.id})));
-      base.value=resource.latest_version_id;
-     }).catch(error=>{base.replaceChildren(el('option',error.message,{value:''}));});
-     card.append(el('p','選擇任一歷史版本作為新草稿起點'),base,button(resource.draft?'覆寫草稿':'從本機模板建立草稿',async()=>{
-      const row=current(local.id)[0];if(!row)throw new Error('找不到私人模板');
-      if(resource.draft&&!confirm('以目前私人模板內容覆寫尚未發布的草稿？'))return;
-      const category=resource.category;
-      const content=snapshotCharacterTemplate(characterDataForItem(row.item));
-      const manifest={category,title:row.item.title||resource.title,summary:resource.summary,remix_allowed:resource.remix_allowed,
-       payload:category==='world'?{world_data:content}:{character_data:content}};
-      const saved=await account.resource('save_draft',{resource_id:resource.id,base_version_id:base.value,manifest,
-       ...(resource.draft?{expected_revision:resource.draft.revision}:{})},{expectedOwner:user.id});
-      resource.draft=saved;await loadOwn();say('草稿已儲存，公開內容尚未變更');
+    if(resource.status!=='takedown'){
+     const local=items('template').find(item=>!item.deleted&&item.templateSourceId===resource.id);
+     card.append(button(resource.remix_allowed?'停用公開改編':'允許公開改編',async()=>{
+      await account.resource('set_remix',{resource_id:resource.id,allowed:!resource.remix_allowed},{expectedOwner:resourceOwner});
+      await loadOwn();void loadResources();
      }));
-     if(resource.draft){
-      card.append(el('p','草稿已自動儲存・修訂 '+resource.draft.revision),
-       button('發布新版',async()=>{
-        if(!confirm('發布此草稿為新版？目前公開版本將切換為新版本。'))return;
-        await account.resource('publish_draft',{resource_id:resource.id,expected_revision:resource.draft.revision},{expectedOwner:user.id});
-        say('新版已發布');await loadOwn();loadResources();
-       },true),
-       button('捨棄草稿',async()=>{
-        if(!confirm('捨棄目前未發布草稿？'))return;
-        await account.resource('discard_draft',{resource_id:resource.id},{expectedOwner:user.id});say('草稿已捨棄');await loadOwn();
-       }));
-     }
-    }else card.append(el('p','此裝置尚無對應的私人模板；下載目前版本後即可編輯並建立草稿。'));
+     card.append(button('建立版本草稿',async()=>{
+      const versions=await account.resource('history',{resource_id:resource.id},{expectedOwner:resourceOwner});
+      const modal=dialog('建立版本草稿');
+      const base=el('select',null,{ariaLabel:'草稿來源'});
+      if(local)base.append(el('option','目前的私人模板',{value:'local'}));
+      for(const version of versions)base.append(el('option','已發布的 v'+version.version_number,{value:version.id}));
+      const title=el('input',null,{ariaLabel:'投稿名稱',value:resource.title,maxLength:120});
+      const summary=el('textarea',null,{ariaLabel:'投稿簡介',value:resource.summary,maxLength:1000});
+      modal.append(base,title,summary,button(resource.draft?'取代草稿':'建立草稿',async()=>{
+       if(resource.draft&&!confirm('取代現有的未發布草稿？'))return;
+       const version=versions.find(row=>row.id===base.value);
+       let payload=version?.payload;
+       if(base.value==='local'&&local){
+        await flush();
+        const item=current(local.id)[0]?.item;
+        if(!item||item.deleted)throw new Error('找不到私人模板');
+        const content=snapshotCharacterTemplate(characterDataForItem(item));
+        payload=resource.category==='world'?{world_data:content}:{character_data:content};
+       }
+       if(!payload||!title.value.trim())throw new Error('請選擇有效版本並填寫投稿名稱');
+       const manifest={category:resource.category,title:title.value.trim(),summary:summary.value,remix_allowed:resource.remix_allowed,payload};
+       await account.resource('save_draft',{resource_id:resource.id,base_version_id:version?.id??resource.latest_version_id,manifest,
+        ...(resource.draft?{expected_revision:resource.draft.revision}:{})},{expectedOwner:resourceOwner});
+       modal.close();await loadOwn();say('草稿已儲存，公開版本維持原狀');
+      },true));
+     }));
+     if(resource.draft)card.append(el('p','未發布草稿・'+resource.draft.manifest.title),
+      button('發布新版',async()=>{
+       if(!confirm('發布此草稿為新版？'))return;
+       await account.resource('publish_draft',{resource_id:resource.id,expected_revision:resource.draft.revision},{expectedOwner:resourceOwner});
+       say('新版已發布');await loadOwn();void loadResources();
+      },true),
+      button('捨棄草稿',async()=>{
+       if(!confirm('捨棄目前未發布草稿？'))return;
+       await account.resource('discard_draft',{resource_id:resource.id,expected_revision:resource.draft.revision},{expectedOwner:resourceOwner});
+       say('草稿已捨棄');await loadOwn();
+      }));
+    }
     if(resource.status==='published')card.append(button('下架投稿',async()=>{
       if(!confirm('下架後投稿將不再出現在公開清單，之後仍可重新上架。'))return;
       await account.resource('withdraw',{resource_id:resource.id},{expectedOwner:user.id});await loadOwn();loadResources();
@@ -674,7 +736,7 @@ function editor(k) {
   showItems();
   const left = panel(search,sort,list);
   if (k==='template') {
-    left.prepend(el('h2','私人角色卡模板'));
+    left.prepend(el('h2','私人模板清單'));
     left.append(el('p','從角色卡的編輯工作區儲存模板。'));
   } else {
     left.insertBefore(group(button('新增'+kinds[k],()=>newEntry(k),true)),list);
@@ -935,7 +997,7 @@ function editor(k) {
       template.character_data=snapshotCharacterTemplate(characterDataForItem(source));
       edit(template,[]);
       await flush();
-      location.hash='template';
+      location.hash='templates';
     }));
     if(active.kind==='world')right.append(button('儲存為私人世界觀模板',async()=>{
       await flush();
@@ -943,7 +1005,7 @@ function editor(k) {
       const template=createItem('template');
       template.title=source.title+'模板';template.templateCategory='world';
       template.character_data=snapshotCharacterTemplate(worldDataForItem(source));
-      edit(template,[]);await flush();location.hash='template';
+      edit(template,[]);await flush();location.hash='templates';
     }));
     if(active.kind==='template')right.append(button(active.templateCategory==='world'?'以此模板建立世界觀':'以此模板建立角色卡',async()=>{
       await flush();
@@ -972,9 +1034,8 @@ function editor(k) {
        author_name:user.user_metadata?.full_name??user.user_metadata?.name??'ORDO 使用者',remix_allowed:remixAllowed,payload,
        ...(source.templateSourceId&&source.templateSourceVersionId?{source_resource_id:source.templateSourceId,source_version_id:source.templateSourceVersionId}:{})},
        {expectedOwner:user.id});
-      source.templateSourceId=result.resource.id;source.templateSourceVersionId=result.version.id;
-      source.templateSourceVersionNumber=result.version.version_number;
-      edit(source,[row.id]);await flush();say('投稿已立即公開');render();
+      edit({...source,templateSourceId:result.resource.id,templateSourceVersionId:result.version.id,
+        templateSourceVersionNumber:result.version.version_number},[row.id]);await flush();say('投稿已立即公開');render();
     },true));
   } else if(active.kind==='novel'||active.kind==='chapter') {
     const novel=active.kind==='novel'?active:current(active.parent)[0]?.item;
@@ -1180,7 +1241,7 @@ function editor(k) {
       template.fields=source.fields.map(({label})=>({id:crypto.randomUUID(),label,value:''}));
       edit(template,[]);
       await flush();
-      location.hash='template';
+      location.hash='templates';
     }));
     if (k==='template') right.append(button('以此模板建立角色卡',async()=>{
       await flush();
@@ -1578,6 +1639,9 @@ function restoreDialog() {
   },true));
 }
 function render() {
+  if(route()==='map'){
+    history.replaceState(null,'','#world');
+  }
   const page=route();
   if(page==='novel'){
     selected=location.hash.slice(1).split('/')[1]||undefined;
@@ -1652,7 +1716,7 @@ function render() {
     app.append(settings);
     return;
   }
-  if (!drive && page==='template') {resourceLibrary();app.append(panel(el('p','連結 Google Drive 後可管理私人模板及下載投稿。'),button('連結 Google Drive',connect,true)));return;}
+  if (!drive && page==='template') {resourceLibrary();if(!location.hash.split('/')[1])app.append(panel(el('p','連結 Google Drive 後可管理私人模板及下載投稿。'),button('連結 Google Drive',connect,true)));return;}
   if (!drive) {app.append(panel(el('p','請先連結 Google Drive 以開啟創作工作區。'),button('連結 Google Drive',connect,true)));return;}
   if (page==='trash') {
     const deleted=items().filter(item=>item.deleted);
@@ -1677,7 +1741,9 @@ function render() {
     app.append(el('h2','素材'));
     void assetsView();
   } else if (page==='assets') void assetsView();
-  else if (Object.hasOwn(kinds,page)) {if(page==='template')resourceLibrary();editor(page);}
+  else if(page==='template')resourceLibrary();
+  else if(page==='templates')editor('template');
+  else if (Object.hasOwn(kinds,page))editor(page);
 }
 window.addEventListener('hashchange',()=>{
   query='';

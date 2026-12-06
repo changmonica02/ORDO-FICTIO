@@ -40,6 +40,8 @@ test('resource publication, immutable history, idempotent private download and w
   const published=await rpc(db,owner,'publish_draft',{resource_id:resource,expected_revision:draft.rows[0].revision});
   assert.equal(published.version.version_number,2);
   assert.equal((await rpc(db,owner,'history',{resource_id:resource})).length,2);
+  const retriedAfterPublication=await rpc(db,other,'download',{resource_id:resource,request_id:request});
+  assert.equal(retriedAfterPublication.version_id,first.version_id);
   await assert.rejects(()=>db.query('update public.fictio_resource_versions set payload=$1::jsonb where id=$2::uuid',[JSON.stringify(payload),published.version.id]),/immutable/);
   const withdrawn=await rpc(db,owner,'withdraw',{resource_id:resource}); assert.equal(withdrawn.status,'withdrawn');
   const republished=await rpc(db,owner,'republish',{resource_id:resource}); assert.equal(republished.status,'published');
@@ -55,5 +57,15 @@ test('public posting creates an independent fork only when source version allows
   const created=await rpc(db,other,'publish_new',{id:fork,category:'world',title:'Fork',summary:'',author_name:'B',remix_allowed:false,source_resource_id:origin,source_version_id:original.version.id,payload:{world_data:{sections:[]}}});
   assert.equal(created.resource.source_resource_id,origin);
   assert.equal(created.resource.source_remix_allowed,true);
+  assert.equal(created.resource.source_author_name,'A');
+  await rpc(db,owner,'set_remix',{resource_id:origin,allowed:false});
+  await assert.rejects(()=>rpc(db,other,'publish_new',{category:'world',title:'Fork 2',summary:'',author_name:'B',source_resource_id:origin,source_version_id:original.version.id,payload:{world_data:{sections:[]}}}),/remix not permitted/);
+  await rpc(db,owner,'delete',{resource_id:origin,confirmed:true});
+  const listed=await db.query("select public.fictio_resource_public_list(p_resource_id=>$1::uuid) as value",[fork]);
+  assert.equal(listed.rows[0].value[0].source_author_name,'A');
+  assert.equal(listed.rows[0].value[0].latest_version_id,created.version.id);
+  await db.exec(await readFile(new URL('../supabase/rollback/20261206140000_fictio_resource_library.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261206140000_fictio_resource_library.sql',import.meta.url),'utf8'));
+  assert.equal((await db.query('select count(*) as total from public.fictio_resources')).rows[0].total,0);
  }finally{await db.close();}
 });

@@ -38,3 +38,13 @@ test('resource delete requires explicit confirmation before reaching database',a
  assert.equal(result.status,409);
  assert.equal(called,false);
 });
+
+test('stable links and pagination resolve through the public catalog RPC',async()=>{
+ const id='33333333-3333-4333-8333-333333333333';
+ const fetcher=async(url,init)=>response(200,JSON.parse(init.body));
+ const detail=await handleResourceRequest({method:'GET',url:'/api/fictio-resources?id='+id},{env,fetcher});
+ assert.equal(detail.body.p_resource_id,id);
+ assert.equal(detail.body.p_limit,1);
+ const page=await handleResourceRequest({method:'GET',url:'/api/fictio-resources?offset=24'},{env,fetcher});
+ assert.equal(page.body.p_offset,24);
+});
