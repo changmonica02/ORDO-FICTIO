@@ -313,7 +313,7 @@ function readWorld(item){
       if(!map?.project){host.append(el('p','世界地圖尚未建立或目前沒有可閱讀的地圖。'));return host;}
       const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
       const status=el('p','正在讀取世界地圖…');
-      host.append(canvas,status);
+      host.append(canvas,status,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title)));
       void requestMap('load',map.project).then(result=>{if(canvas.isConnected)drawMap(canvas,result.drawing,{human:map.project.humanGeography,
           humanLayer:component.mapView?.humanLayer??map.mapDisplay?.humanLayer});})
         .catch(error=>{if(status.isConnected)status.textContent=error.message;});
@@ -1094,7 +1094,7 @@ function editor(k) {
         const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
         const mapStatus=el('p',map.project?'正在讀取世界地圖…':'尚未生成地圖');
         const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
-        host.append(canvas,mapStatus);
+        host.append(canvas,mapStatus,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title)));
         const display=component.mapView??{};
         let view=normalizeMapView(display.view);
         let currentDrawing,layer;
@@ -1141,7 +1141,10 @@ function editor(k) {
         if(mapMode!=='read'&&map.project){
           const controls=el('div',null,{className:'row'});
           layer=el('select',null,{ariaLabel:'顯示方式'});
-          layer.onchange=()=>onChange({...component,mapView:{...display,mode:layer.value}});
+          layer.onchange=()=>{
+            drawOptions.mode=layer.value;drawOptions.humanLayer=null;redraw();
+            onChange({...component,mapView:{...display,view,mode:layer.value,humanLayer:null}});
+          };
           controls.append(layer);
           {
             const month=el('input',null,{type:'number',min:1,max:12,value:(display.month??0)+1,ariaLabel:'氣候月份'});
@@ -1170,7 +1173,7 @@ function editor(k) {
         host.append(details,legend);
         if(mapMode!=='read')host.append(button('開啟世界地圖工作區',()=>switchItem(map.id)));
         if(map.project)void requestMap('load',map.project).then(result=>{
-          if(canvas.isConnected){currentDrawing=result.drawing;updateMapModeSelect(layer,currentDrawing,drawOptions.mode);redraw();}
+          if(canvas.isConnected){currentDrawing=result.drawing;updateMapModeSelect(layer,{...currentDrawing,human:map.project?.humanGeography},drawOptions.mode);redraw();}
         }).catch(error=>{if(mapStatus.isConnected)mapStatus.textContent=error.message;});
         return host;
       },
@@ -1523,7 +1526,10 @@ function editor(k) {
         throw new Error('地圖版本已更新，請重新開啟並確認版本');
       return head[0];
     };
-    const displayDrawing=drawing=>{currentDrawing=drawing;updateMapModeSelect(layer,drawing,drawOptions.mode);};
+    const displayDrawing=drawing=>{
+      currentDrawing=drawing;
+      updateMapModeSelect(layer,{...drawing,human:latest().project?.humanGeography},drawOptions.mode);
+    };
     const redraw=()=>{
       if(!currentDrawing)return;
       const session=heightSession();
@@ -1573,7 +1579,7 @@ function editor(k) {
       const controls=group();
       layer=el('select',null,{ariaLabel:'顯示方式'});
       const month=el('input',null,{type:'number',min:1,max:12,value:drawOptions.month+1,ariaLabel:'氣候月份'});
-      layer.onchange=()=>setMapDisplay({mode:layer.value});controls.append(layer);
+      layer.onchange=()=>setMapDisplay({mode:layer.value,humanLayer:null});controls.append(layer);
       month.onchange=()=>{if(month.checkValidity()&&month.value) setMapDisplay({month:month.valueAsNumber-1});};controls.append(month);
       const style=el('select',null,{ariaLabel:'地圖風格'});
       for(const [value,label] of [['terrain','自然地形'],['antique','古典'],['modern','現代'],['nautical','航海'],['blueprint','藍圖'],['night','夜間']])style.append(el('option',label,{value,selected:drawOptions.style===value}));
@@ -1605,7 +1611,8 @@ function editor(k) {
         const applyHuman=value=>{
           if(recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
           requireCurrentMap();
-          update({project:{...latest().project,humanGeography:value}});redraw();
+          update({project:{...latest().project,humanGeography:value}});
+          updateMapModeSelect(layer,{...currentDrawing,human:value},drawOptions.mode);redraw();
         };
         const humanAction=action=>{
           if(recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
@@ -2183,6 +2190,7 @@ function editor(k) {
       right.append(group(importFile,importButton));
     }
       right.append(mapStatus,canvas,legend);
+    if(mode==='read')right.append(button('全螢幕檢視地圖',()=>openFullMap(canvas,active.title)));
     if(active.project) void requestMap('load',active.project).then(result=>{
       if(right.isConnected&&!candidate){displayDrawing(result.drawing);restoreMapHeight?.(result.drawing);redraw();}
     }).catch(error=>{mapStatus.textContent=error.message;});
@@ -2198,6 +2206,17 @@ function dialog(title) {
   modal.showModal();
   return modal;
 }
+function openFullMap(canvas,title){
+  const placeholder=document.createComment('world map');
+  canvas.replaceWith(placeholder);
+  const modal=dialog(title);
+  modal.classList.add('map-fullscreen');
+  modal.append(canvas);
+  modal.addEventListener('close',()=>{
+    if(placeholder.isConnected)placeholder.replaceWith(canvas);
+  },{once:true});
+}
+
 function showHistory(id) {
   const modal=dialog('版本紀錄');
   for (const row of versions(id).slice().sort((a,b)=>b.savedAt.localeCompare(a.savedAt))) {

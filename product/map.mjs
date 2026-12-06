@@ -3,10 +3,10 @@ import {unwrapRing} from '../src/features/worldMap/globalMapGeometry.ts';
 import {KOPPEN_COLORS,TEMPERATURE_COLORS,RAIN_COLORS,RAIN_LEVELS,TEMPERATURE_LEVELS,koppenName} from '../experiments/spherical-grid/climate-display.mjs';
 
 import {ecosystemDrawBands} from '../src/features/worldMap/ecosystemDrawing.ts';
-import {displayModes,modeAvailable} from '../src/features/worldMap/globalMapDisplay.ts';
+import {displayModes,modeAvailable,elevationLevels,elevationColors,depthLevels,depthColors} from '../src/features/worldMap/globalMapDisplay.ts';
 
 export function availableMapModes(drawing){
-  const supported=['terrain','contours','temperature','precipitation','ecosystems','koppen'];
+  const supported=['terrain','heightmap','contours','temperature','precipitation','ecosystems','koppen','political','culture'];
   return displayModes.filter(([mode])=>supported.includes(mode)&&modeAvailable(mode,drawing));
 }
 
@@ -144,7 +144,20 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
   const climate=drawing.climate;
   const monthIndex=Number.isInteger(month)?Math.max(0,Math.min(11,month)):0;
   const monthData=climate?.months?.[monthIndex];
-  if(['temperature','precipitation','koppen'].includes(mode)&&climate?.rings&&monthData){
+  if(mode==='heightmap'&&drawing.scalarMesh?.cellRings){
+    const {cellRings,heights,tintHeights,oceanMask}=drawing.scalarMesh;
+    const groups=new Map();
+    cellRings.forEach((ring,index)=>{
+      if(!ring?.length)return;
+      const ocean=Boolean(oceanMask?.[index]);
+      const levels=ocean?depthLevels:elevationLevels,palette=ocean?depthColors:elevationColors;
+      const height=tintHeights?.[index]??heights[index];
+      const color=palette[levels.filter(level=>height>=level).length];
+      if(!groups.has(color))groups.set(color,[]);
+      groups.get(color).push(ring);
+    });
+    for(const [color,rings] of groups)regions(rings,color);
+  }else if(['temperature','precipitation','koppen'].includes(mode)&&climate?.rings&&monthData){
     const groups=new Map();
     for(let i=0;i<climate.rings.length;i++){
       let color;
@@ -239,9 +252,10 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
     context.lineWidth=.8;
     context.stroke();
   }
-  if(human&&humanLayer&&drawing.scalarMesh){
+  const visibleHumanLayer=humanLayer??(mode==='political'?'states':mode==='culture'?'cultures':undefined);
+  if(human&&visibleHumanLayer&&drawing.scalarMesh){
     const {points,cellRings}=drawing.scalarMesh;
-    if(humanLayer==='roads'){
+    if(visibleHumanLayer==='roads'){
       context.beginPath();
       for(const road of human.roads){
         const positions=road.cells.map(id=>points[id]).filter(Boolean).map(([x,y,z])=>[
@@ -250,9 +264,9 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
         trace(unwrapRing(positions));
       }
       context.strokeStyle='#a5572b';context.lineWidth=1.8;context.stroke();
-    }else if(cellRings&&Object.hasOwn(assignment,humanLayer)){
-      const owners=human[assignment[humanLayer]]??[];
-      const territories=new Map(human[humanLayer].map(entity=>[entity.id,{color:entity.color,rings:[]}]));
+    }else if(cellRings&&Object.hasOwn(assignment,visibleHumanLayer)){
+      const owners=human[assignment[visibleHumanLayer]]??[];
+      const territories=new Map(human[visibleHumanLayer].map(entity=>[entity.id,{color:entity.color,rings:[]}]));
       owners.forEach((id,index)=>{
         if(id&&cellRings[index])territories.get(id)?.rings.push(cellRings[index]);
       });

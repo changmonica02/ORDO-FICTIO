@@ -119,3 +119,20 @@ test('陸地預覽與確認生成共用一個 Worker 並沿用預覽設定',asyn
     assert.deepEqual(result.project.settings,settings);
   }finally{globalThis.Worker=original;}
 });
+
+test('uses the NEXUS elevation palette and exposes occupied political and cultural display modes',async()=>{
+  const {availableMapModes}=await import('./map.mjs');
+  const fills=[];
+  const context={fillRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){fills.push(this.fillStyle);},stroke(){}};
+  const canvas={width:360,height:180,getContext:()=>context};
+  const ring=[[0,0],[1,0],[1,1]];
+  const drawing={land:[],scalarMesh:{cellRings:[ring,ring],heights:[-10,25],oceanMask:[1,0]},
+    human:{states:[{id:1,color:'#457890'}],state:[0,1],cultures:[{id:1,color:'#885544'}],culture:[0,1]}};
+  assert.ok(availableMapModes(drawing).some(([mode])=>mode==='heightmap'));
+  assert.ok(availableMapModes(drawing).some(([mode])=>mode==='political'));
+  assert.ok(availableMapModes(drawing).some(([mode])=>mode==='culture'));
+  drawMap(canvas,drawing,{mode:'heightmap'});
+  assert.deepEqual(fills,['#669aab','#f5b572']);
+  drawMap(canvas,drawing,{mode:'political',human:drawing.human});
+  assert.equal(fills.at(-1),'#45789088');
+});

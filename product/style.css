@@ -49,3 +49,6 @@ canvas{display:block;width:100%;height:auto;border-radius:.4rem;margin-top:.8rem
 .character-component-dialog{width:min(42rem,calc(100vw - 2rem));max-height:85dvh;overflow:auto}
 
 .character-editor-block-drag .character-editor-block > :not(.character-editor-block-title){display:none}
+
+.map-fullscreen{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box}
+.map-fullscreen canvas{display:block;width:auto;max-width:100%;max-height:calc(100dvh - 8rem);margin-inline:auto;object-fit:contain}
