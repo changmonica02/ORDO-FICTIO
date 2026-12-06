@@ -11,7 +11,27 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
   case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文");detail.append(summary,node("p",section.richText??"","preview"));article.append(detail);break;}
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[])list.append(node("span",tag,"tag"));article.append(list);if(section.richText)article.append(node("p",section.richText,"preview"));break}
-  case "stats": case "radar": {const list=node("ul");for(const stat of section.stats??[]){const max=Number(stat.max)||100,val=Number(stat.value)||0;const row=node("li");row.append(node("span",stat.label+": "+val+" / "+max));const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);list.append(row)}article.append(list);break}
+  case "stats": {const list=node("ul");for(const stat of section.stats??[]){const max=Number(stat.max)||100,val=Number(stat.value)||0;const row=node("li");row.append(node("span",stat.label+": "+val+" / "+max));const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);list.append(row)}article.append(list);break}
+  case "radar": {
+   const stats=(section.stats??[]).filter(item=>item&&String(item.label??"").trim());
+   if(!stats.length){article.append(node("p","尚無雷達圖項目"));break;}
+   const namespace="http://www.w3.org/2000/svg",size=280,center=size/2,radius=92;
+   const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
+   const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
+   svg.append(make("title")).children.at(-1).textContent=section.title||"角色能力雷達圖";
+   for(const fraction of [.25,.5,.75,1])svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid"}));
+   const points=stats.map((stat,index)=>{
+    const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=Number(stat.max)>0?Number(stat.max):100;
+    const value=Math.max(0,Math.min(max,Number(stat.value)||0)),distance=radius*value/max;
+    const x=center+Math.cos(angle)*distance,y=center+Math.sin(angle)*distance;
+    svg.append(make("line",{x1:center,y1:center,x2:center+Math.cos(angle)*radius,y2:center+Math.sin(angle)*radius,class:"radar-axis"}));
+    const labelX=center+Math.cos(angle)*(radius+18),labelY=center+Math.sin(angle)*(radius+18);
+    const label=make("text",{x:labelX,y:labelY,"text-anchor":labelX<center-5?"end":labelX>center+5?"start":"middle",class:"radar-label"});label.textContent=stat.label;svg.append(label);
+    return `${x.toFixed(2)},${y.toFixed(2)}`;
+   });
+   svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
+   const values=node("ul",null,"character-radar-values");for(const stat of stats){const max=Number(stat.max)>0?Number(stat.max):100;values.append(node("li",stat.label+": "+Math.max(0,Math.min(max,Number(stat.value)||0))+" / "+max));}article.append(values);break;
+  }
   case "rating": {for(const rating of section.ratings??[])article.append(node("p",rating.label+"　"+"●".repeat(Math.max(0,Math.min(5,Number(rating.value)||0)))+"○".repeat(5-Math.max(0,Math.min(5,Number(rating.value)||0)))));break}
   case "tendency": {for(const value of section.tendency??[]){const wrap=node("div",null,"tendency");wrap.append(node("span",value.left),node("progress"),node("span",value.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(value.value)||0));article.append(wrap)}break}
   case "statistics": {const table=node("table"),head=node("tr"),headers=section.statisticHeaders??{label:"項目",description:"介紹",value:"數值",unit:"單位"};for(const key of ["label","description","value","unit"])head.append(node("th",headers[key]||({label:"項目",description:"介紹",value:"數值",unit:"單位"})[key]));table.append(head);let total=0;for(const row of section.statistics??[]){const value=Number(row.value??row.count)||0;total+=value;const tr=node("tr");for(const cell of [row.label,row.description,value,row.unit??""])tr.append(node("td",cell??""));table.append(tr)}const totalRow=node("tr");totalRow.append(node("th","合計"),node("td",""),node("td",total),node("td",""));table.append(totalRow);article.append(table);break}

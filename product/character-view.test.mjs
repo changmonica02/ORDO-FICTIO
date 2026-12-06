@@ -31,3 +31,20 @@ test('renders gallery image IDs through the project asset preview adapter',()=>{
   globalThis.document=previous;
  }
 });
+
+test('renders radar components as a plotted polygon with readable values',()=>{
+ const previous=globalThis.document;
+ class Element{
+  constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};this.attributes={};this.classList={add:value=>{this.className=value}};}
+  append(...children){this.children.push(...children);}
+  setAttribute(name,value){this.attributes[name]=String(value);}
+ }
+ globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_namespace,tag)=>new Element(tag)};
+ try{
+  const root=renderCharacterComponent({id:'radar-1',type:'radar',title:'能力',stats:[{label:'力量',value:8,max:10},{label:'敏捷',value:4,max:10},{label:'智力',value:10,max:10}]});
+  const chart=root.children.find(item=>item.tagName==='svg'),polygon=chart.children.find(item=>item.tagName==='polygon');
+  assert.equal(chart.attributes.role,'img');
+  assert.equal(polygon.attributes.points.split(' ').length,3);
+  assert.match(root.children.at(-1).children[0].textContent,/力量: 8 \/ 10/);
+ }finally{globalThis.document=previous;}
+});
