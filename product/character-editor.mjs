@@ -160,9 +160,25 @@ function itemForm(section,mode,onChange,data){
   }
   return host;
 }
-function basicEditor(data,mode,onChange,isWorld=false){
+function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=()=>{}){
   const basic={...(data.basic??{})},host=node('section',null,{className:'character-basic-editor'});
   host.append(node('h2',basic.name||'未命名角色'));
+  if(!isWorld){
+    const photos=assets.filter(file=>file.id&&file.mimeType?.startsWith('image/'));
+    const select=node('select',null,{ariaLabel:'角色照片',disabled:mode!=='use'});
+    select.append(node('option','未設定照片',{value:''}));
+    for(const image of photos)select.append(node('option',image.name||'圖片',{value:image.id}));
+    select.value=basic.avatarAssetId??'';
+    const label=node('label','角色照片',{className:'character-editor-field'});label.append(select);host.append(label);
+    const preview=node('img',null,{className:'character-basic-photo',alt:'角色照片'});
+    const showPhoto=()=>{
+      const image=photos.find(file=>file.id===select.value);
+      preview.hidden=!image;preview.dataset.assetId=image?.id??'';
+      if(image)onAssetPreview(preview,image);
+    };
+    select.onchange=()=>{onChange({...data,basic:{...basic,avatarAssetId:select.value}},false);showPhoto();};
+    host.append(preview);showPhoto();
+  }
   const fields=isWorld?[['name','世界名稱']]:[['name','姓名'],['age','年齡'],['gender','性別'],['race','種族']];
   for(const [key,label] of fields){
     host.append(field(label,basic[key],value=>onChange({...data,basic:{...basic,[key]:value}},key==='name'),{disabled:mode!=='use'}));
@@ -172,7 +188,7 @@ function basicEditor(data,mode,onChange,isWorld=false){
 function cloneBlock(block){
   return {...clone(block),id:crypto.randomUUID(),contents:(block.contents??[]).map(component=>({...clone(component),id:crypto.randomUUID()}))};
 }
-export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWorldMap=()=>null}={}){
+export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWorldMap=()=>null,onAssetPreview=()=>{}}={})
   let activeTab=selectedTabs.get(item.id)??'base';
   const root=node('section',null,{className:'character-editor'});
   const refreshFormulaOutputs=()=>{for(const output of root.querySelectorAll('[data-formula-output]')){const value=evaluateCharacterFormulas(data).get(output.dataset.formulaOutput);output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';}};
@@ -212,7 +228,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
     }
     root.append(tabbar);
     const content=node('div',null,{className:'character-editor-content'});
-    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld));
+    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,item.assets??[],onAssetPreview));
     const blocks=tabSections(data,activeTab);
     if(mode==='layout'){
       content.append(button('＋新增區塊',()=>{

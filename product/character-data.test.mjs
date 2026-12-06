@@ -69,7 +69,7 @@ test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=
 
 test('stores the selected wardrobe folder by Drive ID without leaking it into templates',()=>{
  const source={id:'wardrobe-character',kind:'character',character_data:{
-  blocks_version:1,basic:{name:'衣櫃測試',customFields:[]},
+  blocks_version:1,basic:{name:'衣櫃測試',avatarAssetId:'private-avatar-file-id',customFields:[]},
   basicBlock:{id:'basic',enabled:true},sections:[],tabs:[],
   wardrobe:{selectedOutfitFolderId:'drive-folder-stable-id'},
  }};
@@ -78,6 +78,7 @@ test('stores the selected wardrobe folder by Drive ID without leaking it into te
  const saved=withCharacterData(source,{...data,wardrobe:{selectedOutfitFolderId:'renamed-folder-still-same-id'}});
  assert.equal(saved.character_data.wardrobe.selectedOutfitFolderId,'renamed-folder-still-same-id');
  const template=snapshotCharacterTemplate(characterDataForItem(saved));
+ assert.equal(template.basic.avatarAssetId,undefined);
  assert.equal(template.wardrobe,undefined);
  const copy=instantiateCharacterTemplate(template,'copy-character');
  assert.equal(copy.wardrobe,undefined);

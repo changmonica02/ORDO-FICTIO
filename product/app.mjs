@@ -207,10 +207,23 @@ function linkedItem(item, type) {
   if (item.kind==='chapter') return type.kind==='novel' && type.id===item.parent;
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
 }
+function characterPhotoPreview(image,file){
+  image.dataset.assetId=file.id;
+  if(file.url){image.src=file.url;return;}
+  const client=drive,access=dataAccess;
+  if(!access){image.hidden=true;return;}
+  void access.readAsset(file).then(blob=>{
+    if(client!==drive||!image.isConnected||image.dataset.assetId!==file.id)return;
+    const url=URL.createObjectURL(blob);
+    image.onload=()=>URL.revokeObjectURL(url);
+    image.onerror=()=>URL.revokeObjectURL(url);
+    image.src=url;
+  }).catch(()=>{if(image.isConnected)image.hidden=true;});
+}
 function readCharacter(card) {
   const item={...card,kind:card.kind??'character'};
   const profile=characterDataForItem(item);
-  return panel(renderCharacterEditor(item,profile,{mode:'read'}));
+  return panel(renderCharacterEditor(item,profile,{mode:'read',onAssetPreview:characterPhotoPreview}));
 }
 function readWorld(item){
   return panel(renderCharacterEditor(item,worldDataForItem(item),{
@@ -299,6 +312,16 @@ async function openCharacterWardrobe(item,host,editorMode){
           outfits=[...outfits,created].sort((a,b)=>a.name.localeCompare(b.name,'zh-TW'));
           await saveSelection(created.id);
         },true));
+        if(outfit)controls.push(button('重新命名套裝',async()=>{
+          const name=prompt('重新命名套裝',outfit.name)?.trim();
+          if(!name||name===outfit.name)return;
+          if(outfits.some(folder=>folder.id!==outfit.id&&folder.name.toLocaleLowerCase('zh-TW')===name.toLocaleLowerCase('zh-TW')))
+            throw new Error('此套裝名稱已存在');
+          const updated=await dataAccess.renameFolder(outfit,name,wardrobe.id);
+          outfits=outfits.map(folder=>folder.id===outfit.id?updated:folder)
+            .sort((a,b)=>a.name.localeCompare(b.name,'zh-TW'));
+          await show();
+        }));
         if(outfit)controls.push(button('新增套裝圖片',async()=>{
           const picked=await dataAccess.selectExternalImages(config.pickerKey);
           if(!picked.length||client!==drive||!view.isConnected)return;
@@ -577,6 +600,7 @@ function editor(k) {
     const structuredData=active.kind==='world'?worldDataForItem(active):characterDataForItem(active);
     right.append(renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
+      onAssetPreview:characterPhotoPreview,
       onChange:(data,rename)=>update(active.kind==='world'
         ? {world_data:withWorldData(latest(),data),...(rename?{title:data.basic.name}:{})}
         : {character_data:withCharacterData(latest(),data),...(rename?{title:data.basic.name}:{})}),

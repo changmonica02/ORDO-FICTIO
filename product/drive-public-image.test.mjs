@@ -148,3 +148,18 @@ test('creates and reuses the required character material folders', async () => {
   await client.projectMaterialFolder(item,workspace,{create:true});
   assert.equal(created.length,3);
 });
+
+test('renames an outfit only while it remains in the wardrobe folder',async()=>{
+  const {client,calls}=fixture([]);
+  client.request=async(path,options={})=>{
+    calls.push({path,...options});
+    if(!options.method)return {id:'outfit',name:'舊名',mimeType:'application/vnd.google-apps.folder',parents:['wardrobe'],appProperties:{fictioFolder:'user'}};
+    return {id:'outfit',name:JSON.parse(await options.body.text()).name,mimeType:'application/vnd.google-apps.folder',parents:['wardrobe']};
+  };
+  const folder={id:'outfit',name:'舊名',mimeType:'application/vnd.google-apps.folder',parents:['wardrobe'],appProperties:{fictioFolder:'user'}};
+  const renamed=await client.renameFolder(folder,'新名稱','wardrobe');
+  assert.equal(renamed.name,'新名稱');
+  assert.equal(calls[1].method,'PATCH');
+  assert.equal(JSON.parse(await calls[1].body.text()).name,'新名稱');
+  await assert.rejects(client.renameFolder({...folder,mimeType:'image/png'},'新名稱','wardrobe'),/資料夾/);
+});

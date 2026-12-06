@@ -161,6 +161,16 @@ export class Drive {
     const trashAssets = await this.folder('已刪除素材',trash.id,'trash-assets');
     return {root,assets:root,characterAssets,worldAssets,legacyAssets,trash,trashCharacters,trashWorlds,trashAssets};
   }
+  async renameFolder(folder,name,parent) {
+    const nextName=String(name??'').trim();
+    if (!folder || folder.mimeType!==folderType || !parent || !nextName) throw new Error('套裝資料夾或名稱無效');
+    const path='files/'+encodeURIComponent(folder.id);
+    const current=await this.request(path,{params:{fields:metadata},resource:folder});
+    if (current.trashed || current.mimeType!==folderType || !current.parents?.includes(parent))
+      throw new Error('此資料夾已移出衣櫃，請重新載入');
+    return this.request(path,{method:'PATCH',body:new Blob([JSON.stringify({name:nextName})],{type:'application/json'}),
+      params:{fields:metadata},resource:current});
+  }
   async projectMaterialFolder(item,workspace,{create=false}={}) {
     const key='work-'+item.id;
     const roots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets,workspace.trashCharacters,workspace.trashWorlds,workspace.trash].filter(Boolean);
