@@ -1,7 +1,7 @@
 export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"統計"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 export function normalizeCharacterBlocks(source,documentId){
- const data=structuredClone(source);if(data.blocks_version===1)return stabilizeCharacterFields(data);const seen=new Set();
+ const data=structuredClone(source);if(data.blocks_version===2)return stabilizeCharacterFields(data);const seen=new Set();
  const identity=(value,path)=>{let id=value||`legacy:${documentId}:${path}`;if(seen.has(id))id=`legacy:${documentId}:${path}:${id}`;while(seen.has(id))id+=":duplicate";seen.add(id);return id;};
  const groups=(sections,path)=>{const result=[];sections.forEach((section,index)=>{const key=`${path}:${index}`,id=identity(section.id,key),node={...section,id,...(id!==section.id?{legacy_id:section.id}:{})};
   if(node.type==="group"){const ordinary=[],nested=[];(node.contents??[]).forEach((child,i)=>{if(child.type==="group")nested.push(child);else{const childId=identity(child.id,`${key}:child:${i}`);ordinary.push({...child,id:childId,...(childId!==child.id?{legacy_id:child.id}:{})})}});
@@ -78,7 +78,7 @@ export function stabilizeCharacterFields(data){
   return next;
  };
  const stabilize=blocks=>(blocks??[]).map(block=>({...block,contents:(block.contents??[]).map(stabilizeComponent)}));
- return {...data,fieldDefinitions,fieldValues,sections:stabilize(data.sections),tabs:data.tabs?.map(tab=>({...tab,sections:stabilize(tab.sections)}))??[]};
+ return {...data,blocks_version:2,fieldDefinitions,fieldValues,sections:stabilize(data.sections),tabs:data.tabs?.map(tab=>({...tab,sections:stabilize(tab.sections)}))??[]};
 }
 function evaluateFormulaExpression(source,resolve){
  const tokens=[];let offset=0;

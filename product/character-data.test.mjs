@@ -5,7 +5,7 @@ import {validateCharacterBlocks,evaluateCharacterFormulas,updateCharacterFieldVa
 test("lazily adapts old character fields into the NEXUS block format",()=>{
  const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(old);
- assert.equal(data.blocks_version,1);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
+ assert.equal(data.blocks_version,2);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
  assert.equal(data.sections[0].contents[1].richText,"Story");assert.equal(old.character_data,undefined);
 });
 test("new character profiles use stable IDs and retain unknown profile fields",()=>{
@@ -63,7 +63,7 @@ test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=
  assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],'潮濕');
  assert.equal(data.sections[0].contents[1].richText,'群島分布於霧海。');
  const updated=withWorldData(old,data);
- assert.equal(updated.world_data.blocks_version,1);
+ assert.equal(updated.world_data.blocks_version,2);
  assert.equal(updated.character_data,undefined);
  assert.equal(old.world_data,undefined);
  assert.equal(old.body,'群島分布於霧海。');

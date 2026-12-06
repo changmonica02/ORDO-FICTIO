@@ -2,7 +2,7 @@ import {normalizeCharacterBlocks,validateCharacterBlocks} from "./character-bloc
 
 export function createBlankCharacterData(item){
  const id=item?.id??crypto.randomUUID();
- return {blocks_version:1,layout:"single",basic:{name:String(item?.title??""),customFields:[]},
+ return {blocks_version:2,layout:"single",basic:{name:String(item?.title??""),customFields:[]},
   basicBlock:{id:`basic:${id}`,enabled:true},sections:[],tabs:[]};
 }
 
