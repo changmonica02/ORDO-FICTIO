@@ -18,7 +18,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    const namespace="http://www.w3.org/2000/svg",size=280,center=size/2,radius=92;
    const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
    const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
-   svg.append(make("title")).children.at(-1).textContent=section.title||"角色能力雷達圖";
+   const title=make("title");title.textContent=section.title||"角色能力雷達圖";svg.append(title);
    for(const fraction of [.25,.5,.75,1])svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid"}));
    const points=stats.map((stat,index)=>{
     const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=Number(stat.max)>0?Number(stat.max):100;
