@@ -677,10 +677,47 @@ function editor(k) {
         const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
         host.append(canvas,mapStatus);
         const display=component.mapView??{};
-        const renderMap=drawing=>drawMap(canvas,drawing,{style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,
+        let view=normalizeMapView(display.view);
+        let currentDrawing;
+        const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view,
           relief:display.relief!==false,rivers:display.rivers!==false,lakes:display.lakes!==false,
-          contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries)});
-        const showLegend=drawing=>updateMapLegend(legend,display.mode??'terrain',drawing.climate?.codes??[]);
+          contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries)};
+        const redraw=()=>{if(currentDrawing){drawOptions.view=view;drawMap(canvas,currentDrawing,drawOptions);updateMapLegend(legend,drawOptions.mode,currentDrawing.climate?.codes??[]);}};
+        const saveView=()=>{if(mapMode!=='read')onChange({...component,mapView:{...(component.mapView??{}),view}});};
+        const localPoint=event=>{const rect=canvas.getBoundingClientRect();return[(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];};
+        canvas.style.touchAction='pan-y';canvas.style.cursor='grab';
+        canvas.addEventListener('wheel',event=>{
+          if(!currentDrawing)return;
+          event.preventDefault();const [x,y]=localPoint(event);
+          view=zoomMapView(view,view.zoom*Math.exp(-event.deltaY*0.0015),x,y,canvas.width,canvas.height);redraw();saveView();
+        },{passive:false});
+        let pointer,origin,startView;
+        canvas.addEventListener('pointerdown',event=>{
+          if(event.pointerType==='touch'||event.button!==0||!currentDrawing)return;
+          event.preventDefault();pointer=event.pointerId;origin=[event.clientX,event.clientY];startView=view;
+          canvas.setPointerCapture(pointer);canvas.style.cursor='grabbing';
+        });
+        canvas.addEventListener('pointermove',event=>{
+          if(pointer!==event.pointerId)return;
+          const rect=canvas.getBoundingClientRect();view=panMapView(startView,(event.clientX-origin[0])*canvas.width/rect.width,(event.clientY-origin[1])*canvas.height/rect.height,canvas.width,canvas.height);redraw();
+        });
+        const endPointer=event=>{if(pointer!==event.pointerId)return;pointer=undefined;canvas.style.cursor='grab';if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);saveView();};
+        canvas.addEventListener('pointerup',endPointer);canvas.addEventListener('pointercancel',endPointer);
+        let pinch;
+        const point=touch=>{const rect=canvas.getBoundingClientRect();return[(touch.clientX-rect.left)*canvas.width/rect.width,(touch.clientY-rect.top)*canvas.height/rect.height];};
+        const distance=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+        canvas.addEventListener('touchstart',event=>{
+          if(event.touches.length!==2||!currentDrawing)return;event.preventDefault();
+          const [a,b]=event.touches,pa=point(a),pb=point(b);pinch={view,distance:Math.max(1,distance(a,b)),center:[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2]};
+        },{passive:false});
+        canvas.addEventListener('touchmove',event=>{
+          if(!pinch||event.touches.length!==2)return;event.preventDefault();
+          const [a,b]=event.touches,pa=point(a),pb=point(b),center=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2];
+          const anchored=zoomMapView(pinch.view,pinch.view.zoom*distance(a,b)/pinch.distance,pinch.center[0],pinch.center[1],canvas.width,canvas.height);
+          view=panMapView(anchored,center[0]-pinch.center[0],center[1]-pinch.center[1],canvas.width,canvas.height);redraw();
+        },{passive:false});
+        const endPinch=event=>{if(!pinch||event.touches?.length)return;pinch=undefined;saveView();};
+        canvas.addEventListener('touchend',endPinch);canvas.addEventListener('touchcancel',endPinch);
         if(mapMode!=='read'&&map.project){
           const controls=el('div',null,{className:'row'});
           const layer=el('select',null,{ariaLabel:'顯示方式'});
@@ -714,7 +751,7 @@ function editor(k) {
         host.append(details,legend);
         if(mapMode!=='read')host.append(button('開啟世界地圖工作區',()=>switchItem(map.id)));
         if(map.project)void requestMap('load',map.project).then(result=>{
-          if(canvas.isConnected){renderMap(result.drawing);showLegend(result.drawing);}
+          if(canvas.isConnected){currentDrawing=result.drawing;redraw();}
         }).catch(error=>{if(mapStatus.isConnected)mapStatus.textContent=error.message;});
         return host;
       },
