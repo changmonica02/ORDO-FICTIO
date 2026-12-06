@@ -5,7 +5,7 @@ import {validateCharacterBlocks,evaluateCharacterFormulas,updateCharacterFieldVa
 test("lazily adapts old character fields into the NEXUS block format",()=>{
  const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(old);
- assert.equal(data.blocks_version,2);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
+ assert.equal(data.blocks_version,3);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
  assert.equal(data.sections[0].contents[1].richText,"Story");assert.equal(old.character_data,undefined);
 });
 test("new character profiles use stable IDs and retain unknown profile fields",()=>{
@@ -37,8 +37,11 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  assert.equal(template.basic.customFields[0].value,'');
  assert.equal(template.fieldValues[template.sections[0].contents[0].keyValues[0].fieldId],'');
  assert.equal(template.sections[0].contents[1].formula,'@field * 2');
- assert.equal(template.sections[0].contents[2].stats[0].value,0);
- assert.deepEqual(template.sections[0].contents[3].statistics[0],{id:'table:row:0',label:'金幣',description:'攜帶金額',value:0,count:0,unitWeight:0,unit:'枚'});
+ assert.equal(template.fieldValues[template.sections[0].contents[2].stats[0].fieldId],'');
+ assert.equal(template.sections[0].contents[3].tableColumns.length,4);
+ const sourceRow=template.sections[0].contents[3].statistics[0];
+ assert.equal(Object.keys(sourceRow.cells).length,4);
+ for(const fieldId of Object.values(sourceRow.cells))assert.equal(template.fieldValues[fieldId],'');
  assert.deepEqual(template.sections[0].contents[4].galleryAssetIds,[]);
  const character=instantiateCharacterTemplate(template,'new-character');
  assert.equal(character.isTemplate,false);
@@ -47,7 +50,7 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  const copiedField=character.sections[0].contents[0].keyValues[0];
  const copiedFormula=character.sections[0].contents[1];
  assert.notEqual(copiedField.id,'field');
- assert.equal(copiedFormula.formula,'@'+copiedField.id+' * 2');
+ assert.equal(copiedFormula.formula,'@{'+copiedField.fieldId+'} * 2');
  const valued=updateCharacterFieldValue(character,copiedField.fieldId,'5');
  assert.equal(evaluateCharacterFormulas(valued).get(copiedFormula.id).value,10);
  assert.notEqual(character.tabs[0].id,template.tabs[0].id);
@@ -63,7 +66,7 @@ test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=
  assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],'潮濕');
  assert.equal(data.sections[0].contents[1].richText,'群島分布於霧海。');
  const updated=withWorldData(old,data);
- assert.equal(updated.world_data.blocks_version,2);
+ assert.equal(updated.world_data.blocks_version,3);
  assert.equal(updated.character_data,undefined);
  assert.equal(old.world_data,undefined);
  assert.equal(old.body,'群島分布於霧海。');
@@ -84,4 +87,25 @@ test('stores the selected wardrobe folder by Drive ID without leaking it into te
  assert.equal(template.wardrobe,undefined);
  const copy=instantiateCharacterTemplate(template,'copy-character');
  assert.equal(copy.wardrobe,undefined);
+});
+
+
+test('範本會重建表格、欄列、欄位 ID 並將公式重新接回空值',()=>{
+ const data={blocks_version:3,basic:{name:""},basicBlock:{id:"basic",enabled:true},
+  fieldDefinitions:{hp:{id:"hp",label:"生命",type:"number",max:100},cell:{id:"cell",label:"值",type:"number",tableId:"table-id",rowId:"row-id",columnId:"column-id"}},
+  fieldValues:{hp:80,cell:12},sections:[{id:"block",type:"group",contents:[
+   {id:"stats",type:"stats",stats:[{id:"stat-entry",fieldId:"hp"}]},
+   {id:"table-component",type:"statistics",tableId:"table-id",tableColumns:[{id:"column-id",label:"數值",type:"number"}],statistics:[{id:"row-id",cells:{"column-id":"cell"}}]},
+   {id:"formula",type:"formula",formula:"@{hp} + @{cell}"},
+  ]}],tabs:[]};
+ const template=snapshotCharacterTemplate(data),copy=instantiateCharacterTemplate(template,"copy");
+ const stats=copy.sections[0].contents[0].stats[0],table=copy.sections[0].contents[1],row=table.statistics[0];
+ assert.notEqual(stats.fieldId,"hp");
+ assert.notEqual(table.tableId,"table-id");
+ assert.notEqual(table.tableColumns[0].id,"column-id");
+ assert.notEqual(row.id,"row-id");
+ assert.equal(copy.sections[0].contents[2].formula,"@{"+stats.fieldId+"} + @{"+row.cells[table.tableColumns[0].id]+"}");
+ assert.equal(copy.fieldValues[stats.fieldId],"");
+ assert.equal(copy.fieldValues[row.cells[table.tableColumns[0].id]],"");
+ assert.equal(validateCharacterBlocks(copy),undefined);
 });

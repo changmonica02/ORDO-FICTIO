@@ -14,7 +14,7 @@ const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=fals
   input.value=value??'';
   if(min!==undefined)input.min=min;
   if(max!==undefined)input.max=max;
-  input.oninput=()=>onChange(tag==='input'&&type==='number'?(input.value===''?0:Number(input.value)):input.value);
+  input.oninput=()=>onChange(tag==='input'&&type==='number'?(input.value===''?'':Number(input.value)):input.value);
   wrap.append(input);
   return wrap;
 };
@@ -54,31 +54,40 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
     onChange({...section,[key]:list});
   };
   const add=(key,value)=>onChange({...section,[key]:[...(section[key]??[]),value]});
+  const addField=(key,label,type,value='',extra={})=>{const id=crypto.randomUUID();fieldActions.onCreateField?.(id,label,type,value,extra);add(key,{id,fieldId:id});};
+  const archiveField=fieldId=>fieldActions.onArchiveFields?.([fieldId]);
   const remove=(key,index)=>onChange({...section,[key]:section[key].filter((_,i)=>i!==index)});
   const row=(children,removeAction)=>{const wrap=node('div',null,{className:'character-editor-row'});wrap.append(...children);if(structural)wrap.append(button('移除',removeAction));host.append(wrap)};
   switch(section.type){
     case 'formula':{
-      host.append(field('公式（使用 @欄位 ID）',section.formula??'',value=>onChange({...section,formula:value}),{tag:'textarea',disabled:!structural}));
+      host.append(field('公式（使用 @{欄位 ID}）',section.formula??'',value=>onChange({...section,formula:value}),{tag:'textarea',disabled:!structural}));
       if(structural){
-        const references=[];
-        const visit=blocks=>{for(const block of blocks??[])for(const component of block.contents??[]){for(const key of ['keyValues','stats','statistics'])for(const entry of component[key]??[])if(entry.id){const id=entry.fieldId??entry.id;references.push({id,label:data.fieldDefinitions?.[id]?.label??entry.key??entry.label??component.title??'欄位'});}if(component.contents)visit([{contents:component.contents}]);}};
-        visit(data.sections);for(const tab of data.tabs??[])visit(tab.sections);
-        const select=node('select',null,{ariaLabel:'公式欄位參照'});select.append(node('option','選取欄位',{value:''}));
+        const references=Object.values(data.fieldDefinitions??{}).filter(definition=>definition.type==='number'&&!definition.orphaned).map(definition=>({id:definition.id,label:definition.label}));
+        const collectFormulas=blocks=>{for(const block of blocks??[])for(const component of block.contents??[]){if(component.type==='formula')references.push({id:component.id,label:(component.title||'公式')+'（公式）'});if(component.contents)collectFormulas([{contents:component.contents}]);}};
+        collectFormulas(data.sections);for(const tab of data.tabs??[])collectFormulas(tab.sections);
+        const select=node('select',null,{ariaLabel:'公式欄位參照'});select.append(node('option','選取數值欄位或公式',{value:''}));
         for(const ref of references)select.append(node('option',ref.label+'（'+ref.id+'）',{value:ref.id}));
-        host.append(group(select,button('插入參照',()=>{if(!select.value)return;const current=section.formula??'';onChange({...section,formula:(current&&current!=='0'?current+' + ':'')+'@'+select.value});})));
+        host.append(group(select,button('插入參照',()=>{if(!select.value)return;const current=section.formula??'';onChange({...section,formula:(current&&current!=='0'?current+' + ':'')+'@{'+select.value+'}'});})));
       }
       break;
     }
     case 'key_value':
       (section.keyValues??[]).forEach((entry,i)=>{
-        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.key??'欄位'};
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.key??'欄位',type:'text'};
+        const changeType=type=>fieldActions.onDefinitionChange?.(id,{type});
+        const typeSelect=node('select',null,{disabled:!structural,ariaLabel:'欄位資料類型'});
+        for(const [value,label] of [['text','短文字'],['long_text','長文字'],['number','數值']])typeSelect.append(node('option',label,{value}));
+        typeSelect.value=definition.type??'text';typeSelect.onchange=()=>changeType(typeSelect.value);
+        const valueField=field('內容',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:entry.value,v=>fieldActions.onValueChange?.(id,v),{
+          tag:definition.type==='long_text'?'textarea':'input',type:definition.type==='number'?'number':'text',disabled:structural
+        });
         row([
           field('欄位名稱',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
-          ...(structural?[node('code',id??'未設定識別碼')]:[]),
-          field('內容',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:entry.value,v=>fieldActions.onValueChange?.(id,v),{disabled:structural})
-        ],()=>remove('keyValues',i));
+          ...(structural?[typeSelect,node('code',id??'未設定識別碼')]:[]),
+          valueField
+        ],()=>{archiveField(id);remove('keyValues',i)});
       });
-      if(structural)host.append(button('新增欄位',()=>add('keyValues',{id:crypto.randomUUID(),key:'新欄位',value:''})));
+      if(structural)host.append(button('新增欄位',()=>addField('keyValues','新欄位','text','')));
       break;
     case 'rich_text':
       host.append(field('文字內容',section.richText,v=>onChange({...section,richText:v}),{tag:'textarea',disabled:structural}));break;
@@ -87,13 +96,16 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       if(section.richText!==undefined)host.append(field('補充文字',section.richText,v=>onChange({...section,richText:v}),{tag:'textarea',disabled:structural}));
       break;
     case 'stats':case 'radar':
-      (section.stats??[]).forEach((stat,i)=>row([
-        field('項目',stat.label,v=>updateList('stats',i,{...stat,label:v}),{disabled:!structural}),
-        ...(structural?[node('code',stat.id??'未設定識別碼')]:[]),
-        field('數值',stat.value,v=>updateList('stats',i,{...stat,value:v}),{type:'number',disabled:structural}),
-        field('上限',stat.max,v=>updateList('stats',i,{...stat,max:v}),{type:'number',min:1,disabled:!structural})
-      ],()=>remove('stats',i)));
-      if(structural)host.append(button('新增分數',()=>add('stats',{id:crypto.randomUUID(),label:'新項目',value:0,max:100})));
+      (section.stats??[]).forEach((stat,i)=>{
+        const id=stat.fieldId??stat.id,definition=data.fieldDefinitions?.[id]??{label:stat.label??'項目',max:stat.max??100};
+        row([
+          field('項目',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
+          ...(structural?[node('code',id??'未設定識別碼')]:[]),
+          field('數值',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:stat.value,v=>fieldActions.onValueChange?.(id,v),{type:'number',disabled:structural}),
+          field('上限',definition.max??100,v=>fieldActions.onDefinitionChange?.(id,{max:Number(v)}),{type:'number',min:1,disabled:!structural})
+        ],()=>{archiveField(id);remove('stats',i)});
+      });
+      if(structural)host.append(button('新增分數',()=>addField('stats','新項目','number',0,{max:100,unit:''})));
       break;
     case 'rating':
       (section.ratings??[]).forEach((entry,i)=>row([
@@ -110,23 +122,62 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       ],()=>remove('tendency',i)));
       if(structural)host.append(button('新增偏向',()=>add('tendency',{left:'左',right:'右',value:50})));
       break;
-    case 'statistics':
+    case 'statistics':{
+      const columns=section.tableColumns??[],rows=section.statistics??[];
+      const tableRowView=children=>{const wrap=node('div',null,{className:'character-editor-row'});wrap.append(...children);host.append(wrap);};
       if(structural){
-        const headers=section.statisticHeaders??{label:'項目',description:'介紹',value:'數值',unit:'單位'};
-        for(const [key,title] of [['label','項目欄標題'],['description','介紹欄標題'],['value','數值欄標題'],['unit','單位欄標題']]){
-          host.append(field(title,headers[key],value=>onChange({...section,statisticHeaders:{...headers,[key]:value}})));
-        }
+        host.append(node('h4','表格欄位'));
+        columns.forEach((column,index)=>{
+          const typeSelect=node('select',null,{ariaLabel:'表格欄位類型'});
+          for(const [value,label] of [['text','短文字'],['long_text','長文字'],['number','數值']])typeSelect.append(node('option',label,{value}));
+          typeSelect.value=column.type;typeSelect.onchange=()=>{
+            const nextType=typeSelect.value;
+            if(nextType==="number"&&rows.some(row=>{const id=row.cells?.[column.id],value=data.fieldValues?.[id];return value!==undefined&&value!==""&&!Number.isFinite(Number(value));})){
+              alert("欄內已有非數值內容，請先清除或修正儲存格，再變更為數值欄。");typeSelect.value=column.type;return;
+            }
+            for(const row of rows)fieldActions.onColumnTypeChange?.(row.cells?.[column.id],nextType,column.unit??"");
+            onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,type:nextType}:item)});
+          };
+          const fields=[field('欄名',column.label,value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{label:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,label:value}:item)});}),typeSelect];
+          if(column.type==='number')fields.push(field('單位',column.unit??'',value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{unit:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,unit:value}:item)});}));
+          fields.push(button('移除欄',()=>{
+            for(const row of rows)archiveField(row.cells?.[column.id]);
+            onChange({...section,tableColumns:columns.filter(item=>item.id!==column.id),statistics:rows.map(row=>{const cells={...(row.cells??{})};delete cells[column.id];return {...row,cells}})});
+          }));
+          tableRowView(fields);
+        });
+        const addColumn=node('select',null,{ariaLabel:'新增表格欄類型'});
+        addColumn.append(node('option','選擇欄位類型',{value:''}));
+        for(const [value,label] of [['text','短文字'],['long_text','長文字'],['number','數值']])addColumn.append(node('option',label,{value}));
+        host.append(group(addColumn,button('新增欄',()=>{
+          if(!addColumn.value)return;
+          const id=crypto.randomUUID(),column={id,label:addColumn.value==='number'?'數值':addColumn.value==='long_text'?'長文字':'短文字',type:addColumn.value},statistics=rows.map(tableRow=>{
+            const fieldId=crypto.randomUUID();fieldActions.onCreateField?.(fieldId,column.label,column.type,column.type==='number'?0:'',{tableId:section.tableId,rowId:tableRow.id,columnId:id,...(column.unit?{unit:column.unit}:{})});
+            return {...tableRow,cells:{...(tableRow.cells??{}),[id]:fieldId}};
+          });
+          onChange({...section,tableColumns:[...columns,column],statistics});
+        })));
       }
-      (section.statistics??[]).forEach((entry,i)=>row([
-        field('項目',entry.label,v=>updateList('statistics',i,{...entry,label:v}),{disabled:!structural}),
-        ...(structural?[node('code',entry.id??'未設定識別碼')]:[]),
-        field('介紹',entry.description,v=>updateList('statistics',i,{...entry,description:v}),{disabled:!structural}),
-        field('數量',entry.count,v=>updateList('statistics',i,{...entry,count:v}),{type:'number',disabled:structural}),
-        field('單位重量',entry.unitWeight,v=>updateList('statistics',i,{...entry,unitWeight:v}),{type:'number',disabled:structural}),
-        field('單位',entry.unit,v=>updateList('statistics',i,{...entry,unit:v}),{disabled:!structural})
-      ],()=>remove('statistics',i)));
-      if(structural)host.append(button('新增統計列',()=>add('statistics',{id:crypto.randomUUID(),label:'新項目',description:'',value:0,count:0,unitWeight:0,unit:''})));
+      rows.forEach((tableRow,rowIndex)=>{
+        const cells=[];
+        for(const column of columns){
+          const id=tableRow.cells?.[column.id],definition=data.fieldDefinitions?.[id]??{},value=Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:'';
+          cells.push(field(column.label,value,v=>fieldActions.onValueChange?.(id,v),{tag:column.type==='long_text'?'textarea':'input',type:column.type==='number'?'number':'text',disabled:structural}));
+        }
+        const operations=[];
+        if(structural)operations.push(button('移除列',()=>{
+          for(const id of Object.values(tableRow.cells??{}))archiveField(id);
+          onChange({...section,statistics:rows.filter(item=>item.id!==tableRow.id)});
+        }));
+        tableRowView([...cells,...operations]);
+      });
+      if(structural)host.append(button('新增列',()=>{
+        const id=crypto.randomUUID(),cells={};
+        for(const column of columns){const fieldId=crypto.randomUUID();cells[column.id]=fieldId;fieldActions.onCreateField?.(fieldId,column.label,column.type,column.type==='number'?0:'',{tableId:section.tableId,rowId:id,columnId:column.id,...(column.unit?{unit:column.unit}:{})});}
+        add('statistics',{id,cells});
+      }));
       break;
+    }
     case 'relations':
       (section.relations??[]).forEach((entry,i)=>row([
         field('對象',entry.targetName,v=>updateList('relations',i,{...entry,targetName:v}),{disabled:!structural}),
@@ -295,7 +346,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         if(mode==='use'||mode==='layout'){
           card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[],{
             onValueChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value)),
-            onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch))
+            onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch)),
+            onCreateField:(id,label,type,value,extra={})=>commit({...data,fieldDefinitions:{...(data.fieldDefinitions??{}),[id]:{id,label,type,...extra}},fieldValues:{...(data.fieldValues??{}),[id]:value}}),
+            onArchiveFields:ids=>commit({...data,fieldDefinitions:{...(data.fieldDefinitions??{}),...Object.fromEntries(ids.filter(Boolean).map(id=>[id,{...data.fieldDefinitions?.[id],orphaned:true}]))}}),
+            onColumnTypeChange:(id,type,unit)=>{if(!id||!data.fieldDefinitions?.[id])return;const old=data.fieldValues?.[id],value=old===''||old===undefined?(type==='number'?0:''):(type==='number'?Number(old):String(old));commit({...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{...data.fieldDefinitions[id],type,unit}},fieldValues:{...data.fieldValues,[id]:value}})}
           }));
         }
         if(mode==='layout'){
@@ -314,7 +368,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
           controls.append(button('↑',()=>{const next=clone(data),all=tabSections(next,activeTab),items=all.find(x=>x.id===block.id).contents;if(index>0)[items[index-1],items[index]]=[items[index],items[index-1]];commit(next);render();}),
             button('↓',()=>{const next=clone(data),all=tabSections(next,activeTab),items=all.find(x=>x.id===block.id).contents;if(index<items.length-1)[items[index+1],items[index]]=[items[index],items[index+1]];commit(next);render();}),
             button('刪除元件',()=>{if(!confirm('刪除此元件？'))return;commit(withBlocks(data,blocks.map(x=>({...x,contents:(x.contents??[]).filter(item=>item.id!==component.id)})),activeTab));render();}));
-          controls.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next))));
           card.append(controls);
           card.style.position='relative';
           const resizeHandle=button('↘',()=>{});

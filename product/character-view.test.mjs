@@ -64,3 +64,23 @@ test('renders separated character field definitions and values by stable field I
   assert.equal(root.children[0].children[1].textContent,'72');
  }finally{globalThis.document=previous;}
 });
+
+
+test('以分離欄位資料繪製統計、雷達及數值型別內容',()=>{
+ const previous=globalThis.document;
+ class Element{
+  constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};this.attributes={};this.classList={add:value=>{this.className=value}};}
+  append(...children){this.children.push(...children);}
+  setAttribute(name,value){this.attributes[name]=String(value);}
+ }
+ globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_namespace,tag)=>new Element(tag)};
+ try{
+  const table=renderCharacterComponent({id:'table',type:'statistics',tableColumns:[{id:'item',label:'項目',type:'text'},{id:'value',label:'數量',type:'number',unit:'枚'}],statistics:[{id:'r1',cells:{item:'item-r1',value:'value-r1'}},{id:'r2',cells:{item:'item-r2',value:'value-r2'}}]},new Map(),{
+   fieldDefinitions:{'item-r1':{id:'item-r1',label:'項目',type:'text'},'value-r1':{id:'value-r1',label:'數量',type:'number'},'item-r2':{id:'item-r2',label:'項目',type:'text'},'value-r2':{id:'value-r2',label:'數量',type:'number'}},
+   fieldValues:{'item-r1':'藥水','value-r1':2,'item-r2':'藥草','value-r2':3}
+  });
+  const renderedTable=table.children.find(child=>child.tagName==='table');
+  assert.equal(renderedTable.children[1].children[1].textContent,'2 枚');
+  assert.equal(renderedTable.children.at(-1).children[1].textContent,'5 枚');
+ }finally{globalThis.document=previous;}
+});

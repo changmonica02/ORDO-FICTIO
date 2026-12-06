@@ -44,13 +44,55 @@ test("separates key-value field definitions from character values and preserves 
  const source={blocks_version:1,basic:{name:""},sections:[{id:"block",type:"group",contents:[{id:"fields",type:"key_value",keyValues:[{id:"hp",key:"生命",value:"75"}]},{id:"formula",type:"formula",formula:"@hp / 3"}]}]};
  const data=stabilizeCharacterFields(source);
  assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp"}]);
- assert.deepEqual(data.fieldDefinitions.hp,{id:"hp",label:"生命",type:"text"});
+ assert.deepEqual(data.fieldDefinitions.hp,{id:"hp",label:"生命",type:"number"});
  assert.equal(data.fieldValues.hp,"75");
  assert.equal(evaluateCharacterFormulas(data).get("formula").value,25);
  const renamed=updateCharacterFieldDefinition(data,"hp",{label:"體力"});
  const changed=updateCharacterFieldValue(renamed,"hp","90");
  assert.equal(changed.fieldDefinitions.hp.label,"體力");
- assert.equal(changed.fieldValues.hp,"90");
+ assert.equal(changed.fieldValues.hp,90);
  assert.equal(evaluateCharacterFormulas(changed).get("formula").value,30);
  assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp"}]);
+});
+
+
+test("公式只允許數值欄位、明確函式白名單與穩定 ID 參照",()=>{
+ const data=stabilizeCharacterFields({blocks_version:1,basic:{name:""},sections:[{id:"b",type:"group",contents:[
+  {id:"a",type:"key_value",keyValues:[{id:"field-a",key:"A",value:"8"}]},
+  {id:"b-field",type:"key_value",keyValues:[{id:"field-b",key:"B",value:"4"}]},
+  {id:"avg",type:"formula",formula:"AVG(@{field-a}, @{field-b} * 2)"},
+  {id:"sum",type:"formula",formula:"SUM(@{field-a}, @{field-b}, 3)"},
+  {id:"divzero",type:"formula",formula:"1 / 0"},
+  {id:"unsafe",type:"formula",formula:"globalThis.alert(1)"},
+ ]}]});
+ const result=evaluateCharacterFormulas(data);
+ assert.equal(result.get("avg").value,8);
+ assert.equal(result.get("sum").value,15);
+ assert.match(result.get("divzero").error,/除以 0/);
+ assert.match(result.get("unsafe").error,/不支援/);
+ const textOnly=stabilizeCharacterFields({blocks_version:3,basic:{name:""},sections:[{id:"b",type:"group",contents:[
+  {id:"field",type:"key_value",keyValues:[{id:"text-field",fieldId:"text-field"}]},
+  {id:"formula",type:"formula",formula:"@{text-field} + 1"},
+ ]}],fieldDefinitions:{"text-field":{id:"text-field",label:"文字",type:"text"}},fieldValues:{"text-field":"8"}});
+ assert.match(evaluateCharacterFormulas(textOnly).get("formula").error,/不是數值/);
+});
+
+test("角色值與自訂表格儲存格都使用穩定欄位並驗證列欄 ID",()=>{
+ const source={blocks_version:2,basic:{name:""},fieldDefinitions:{},fieldValues:{},sections:[{id:"b",type:"group",contents:[
+  {id:"stats",type:"radar",stats:[{id:"str",label:"力量",value:8,max:10}]},
+  {id:"table",type:"statistics",statistics:[{id:"r1",label:"金幣",description:"錢包",count:12,unit:"枚"}]},
+ ]}]};
+ const data=normalizeCharacterBlocks(source,"char");
+ const radar=data.sections[0].contents[0],table=data.sections[0].contents[1];
+ assert.equal(data.blocks_version,3);
+ assert.deepEqual(radar.stats[0],{id:"str",fieldId:"str"});
+ assert.equal(data.fieldDefinitions.str.type,"number");
+ const row=table.statistics[0],valueColumn=table.tableColumns.find(column=>column.type==="number");
+ const valueId=row.cells[valueColumn.id];
+ assert.equal(data.fieldValues[valueId],12);
+ assert.equal(data.fieldDefinitions[valueId].tableId,table.tableId);
+ assert.equal(valueColumn.unit,"枚");
+ assert.equal(validateCharacterBlocks(data),undefined);
+ const invalid=structuredClone(data);invalid.sections[0].contents[1].statistics[0].cells[valueColumn.id]="missing";
+ assert.throws(()=>validateCharacterBlocks(invalid),/引用不存在/);
 });

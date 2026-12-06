@@ -2,7 +2,7 @@ import {normalizeCharacterBlocks,validateCharacterBlocks} from "./character-bloc
 
 export function createBlankCharacterData(item){
  const id=item?.id??crypto.randomUUID();
- return {blocks_version:2,layout:"single",basic:{name:String(item?.title??""),customFields:[]},
+ return {blocks_version:3,layout:"single",basic:{name:String(item?.title??""),customFields:[]},
   basicBlock:{id:`basic:${id}`,enabled:true},sections:[],tabs:[]};
 }
 
@@ -36,18 +36,20 @@ export function snapshotCharacterTemplate(source){
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
   if(section.size)next.size=structuredClone(section.size);
+  if(section.tableId)next.tableId=section.tableId;
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
   if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.type==='formula')next.formula=section.formula??'0';
   if(section.richText!==undefined)next.richText='';
   if(section.tags)next.tags=[];
-  if(section.stats)next.stats=section.stats.map(item=>({id:item.id,label:item.label,value:0,max:item.max}));
+  if(section.stats)next.stats=section.stats.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.ratings)next.ratings=section.ratings.map(item=>({label:item.label,value:0}));
   if(section.relations)next.relations=[];
   if(section.palette)next.palette=section.palette.map(item=>({label:item.label,color:''}));
   if(section.tendency)next.tendency=section.tendency.map(item=>({left:item.left,right:item.right,value:0}));
-  if(section.statistics)next.statistics=section.statistics.map(item=>({id:item.id,label:item.label,description:item.description,value:0,count:0,unitWeight:0,unit:item.unit??''}));
+  if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column}));
+  if(section.statistics)next.statistics=section.statistics.map(item=>({id:item.id,cells:{...(item.cells??{})}}));
   if(section.gallery)next.gallery=[];
   if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
   if(section.galleryAssetIds)next.galleryAssetIds=[];
@@ -63,25 +65,29 @@ export function snapshotCharacterTemplate(source){
 export function instantiateCharacterTemplate(source,itemId){
  const clean=snapshotCharacterTemplate(source),idMap=new Map();
  const newId=id=>{if(!id)return crypto.randomUUID();if(idMap.has(id))return idMap.get(id);const next=crypto.randomUUID();idMap.set(id,next);return next};
+ for(const id of Object.keys(clean.fieldDefinitions??{}))newId(id);
  const instantiate=section=>{
   const next={...section,id:newId(section.id)};
-  for(const key of ['keyValues','stats','statistics'])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.fieldId?{fieldId:newId(entry.fieldId)}:{})}));
+  if(section.tableId)next.tableId=newId(section.tableId);
+  if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column,id:newId(column.id)}));
+  for(const key of ["keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
+  if(section.statistics)next.statistics=section.statistics.map(row=>({id:newId(row.id),cells:Object.fromEntries(Object.entries(row.cells??{}).map(([columnId,fieldId])=>[newId(columnId),newId(fieldId)]))}));
   if(section.contents)next.contents=section.contents.map(instantiate);
   return next;
  };
  const sections=clean.sections.map(instantiate);
  const tabs=clean.tabs.map(tab=>({...tab,id:newId(tab.id),sections:tab.sections.map(instantiate)}));
  const remap=section=>{
-  if(section.type==='formula'&&typeof section.formula==='string')section.formula=section.formula.replace(/@([A-Za-z0-9_:-]+)/g,(match,id)=>'@'+(idMap.get(id)??id));
+  if(section.type==="formula"&&typeof section.formula==="string")section.formula=section.formula.replace(/@\{([^{}]+)\}|@([A-Za-z0-9_:-]+)/g,(match,braced,bare)=>"@{"+(idMap.get(braced??bare)??(braced??bare))+"}");
   for(const child of section.contents??[])remap(child);
  };
  for(const block of sections)for(const child of block.contents??[])remap(child);
  for(const tab of tabs)for(const block of tab.sections)for(const child of block.contents??[])remap(child);
- const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId}]}));
- const fieldValues=Object.fromEntries(Object.entries(clean.fieldValues??{}).map(([id,value])=>[newId(id),value]));
+ const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
+ const fieldValues=Object.fromEntries(Object.keys(fieldDefinitions).map(id=>[id,""]));
  return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
-  basic:{...clean.basic,name:'',customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
-  basicBlock:clean.basicBlock?{...clean.basicBlock,id:'basic:'+itemId}:undefined,sections,tabs};
+  basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
+  basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
 }
 /** World documents share the NEXUS page/block engine but keep a distinct FICTIO field. */
 export function worldDataForItem(item){
@@ -105,3 +111,4 @@ export function withWorldData(item,data){
  validateCharacterBlocks(data);
  return {...item,world_data:structuredClone(data)};
 }
+
