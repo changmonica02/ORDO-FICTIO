@@ -292,12 +292,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         if(component.size?.height)card.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
         card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data),{assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}));
-        if(mode==='use'){
+        if(mode==='use'||mode==='layout'){
           card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[],{
             onValueChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value)),
-            onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch))
+            onDefinitionChange:(id,patch)=>commit(updateCharacterField(data,id,patch))
           }));
-        }else if(mode==='layout'){
+        }
+        if(mode==='layout'){
           const controls=node('div',null,{className:'character-editor-controls'});
           const componentHandle=button('拖曳元件',()=>{});
           touchReorder(componentHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-component');const targetBlock=target?.closest('.character-editor-block');const targetBlockId=targetBlock?.dataset.blockId;if(targetBlockId){commit(moveCharacterComponent(data,component.id,targetBlockId,target?.dataset.componentId,activeTab));render();}});
