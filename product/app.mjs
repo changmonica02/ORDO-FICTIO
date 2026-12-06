@@ -694,7 +694,11 @@ function editor(k) {
       location.hash='character';
     },true));
   } else if(active.kind==='novel'||active.kind==='chapter') {
-    const openNovelItem=async id=>{await flush();selected=id;render();};
+    const openNovelItem=async id=>{
+      await flush();selected=id;
+      const target='#novel/'+id;
+      if(location.hash===target)render();else location.hash=target;
+    };
     const novel=active.kind==='novel'?active:current(active.parent)[0]?.item;
     if(!novel){right.append(el('p','找不到所屬小說'));app.append(workspace);return;}
     const settings=normalizeNovelSettings(novel.novel_settings);
@@ -1135,6 +1139,11 @@ function restoreDialog() {
 }
 function render() {
   const page=route();
+  if(page==='novel'){
+    const pathItem=location.hash.slice(1).split('/')[1];
+    if(pathItem)selected=pathItem;
+    else if(current(selected)[0]?.item.kind==='chapter')selected=current(selected)[0].item.parent;
+  }
   if(page==='share') {
     app.replaceChildren(el('h1','公開角色卡'),el('p','正在讀取…'));
     const slug=location.hash.split('/')[1]??'';
@@ -1224,7 +1233,15 @@ function render() {
   } else if (page==='assets') void assetsView();
   else if (Object.hasOwn(kinds,page)) editor(page);
 }
-window.addEventListener('hashchange',()=>{query='';render();});
+window.addEventListener('hashchange',()=>{
+  query='';
+  if(route()==='novel'){
+    const itemId=location.hash.slice(1).split('/')[1];
+    if(itemId)selected=itemId;
+    else if(current(selected)[0]?.item.kind==='chapter')selected=current(selected)[0].item.parent;
+  }
+  render();
+});
 function refreshOnReturn() { void refresh().catch(error=>say(error.message)); }
 window.addEventListener('focus',refreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') refreshOnReturn();});
