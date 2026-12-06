@@ -39,9 +39,33 @@ export function chapterNeighbors(chapters,id){
  return {previous:index>0?chapters[index-1]:null,next:index>=0&&index<chapters.length-1?chapters[index+1]:null};
 }
 export function wordCount(text=''){const value=String(text);const cjk=(value.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)??[]).length;const latin=(value.match(/[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*/g)??[]).length;return cjk+latin}
+export function parseNovelBody(text=''){
+ const blocks=[];let paragraph;
+ for(const line of String(text).split(/\r?\n/)){
+  if(!line.trim()){paragraph=undefined;continue;}
+  const heading=/^(#{1,2})\s+(.+)$/.exec(line.trim());
+  if(heading){blocks.push({type:heading[1].length===1?'h1':'h2',text:heading[2]});paragraph=undefined;continue;}
+  if(paragraph)paragraph.text+='\n'+line;
+  else{paragraph={type:'paragraph',text:line};blocks.push(paragraph);}
+ }
+ return blocks.map(block=>{
+  const value=block.text;
+  const segments=[];let cursor=0;
+  const inline=/\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g;
+  for(const match of value.matchAll(inline)){
+   if(match.index>cursor)segments.push({type:'text',text:value.slice(cursor,match.index)});
+   segments.push({type:match[1]?'strong':'em',text:match[1]??match[2]});
+   cursor=match.index+match[0].length;
+  }
+  if(cursor<value.length)segments.push({type:'text',text:value.slice(cursor)});
+  if(!segments.length)segments.push({type:'text',text:value});
+  return {type:block.type,segments};
+ });
+}
 export function novelReaderStyle(settings){
  const value=normalizeNovelSettings(settings),theme=THEMES[value.theme];
  return {backgroundColor:theme.background,color:theme.color,fontSize:value.fontSize+'px',
   lineHeight:String(value.lineHeight),fontFamily:value.fontFamily==='serif'?'serif':value.fontFamily==='kai'?'serif':'system-ui,sans-serif',
   textIndent:value.paragraphIndent?'2em':'0'};
 }
+

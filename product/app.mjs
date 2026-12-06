@@ -4,7 +4,7 @@ import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
-import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
+import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
 import {requestMap,drawMap} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
@@ -349,9 +349,44 @@ async function openCharacterWardrobe(item,host,editorMode){
 function novelReader(item,settings){
   const article=el('article',null,{className:'novel-reading'});
   const style=novelReaderStyle(settings),indent=style.textIndent;delete style.textIndent;Object.assign(article.style,style);
-  for(const paragraph of String(item.body??'').split(/\\n{2,}/).filter(value=>value.trim())){const block=el('p',paragraph);block.style.textIndent=indent;article.append(block);}
+  article.style.whiteSpace='pre-wrap';
+  for(const paragraph of parseNovelBody(item.body??'')){
+    const block=el(paragraph.type==='paragraph'?'p':paragraph.type,null);
+    if(paragraph.type==='paragraph')block.style.textIndent=indent;
+    for(const segment of paragraph.segments){
+      if(segment.type==='text')block.append(document.createTextNode(segment.text));
+      else{const mark=el(segment.type);mark.textContent=segment.text;block.append(mark);}
+    }
+    article.append(block);
+  }
   if(settings.showWordCount)article.append(el('small',wordCount(item.body??'')+' 字'));
   return article;
+}
+function novelBodyEditor(label,value,change){
+  const section=el('section',null,{className:'novel-body-editor'});
+  section.append(el('h3',label));
+  const textarea=el('textarea',null,{value,ariaLabel:label});
+  const toolbar=group();
+  const insert=(before,after='')=>{
+    const start=textarea.selectionStart,end=textarea.selectionEnd,selection=textarea.value.slice(start,end);
+    textarea.setRangeText(before+selection+after,start,end,'end');
+    const innerStart=start+before.length;
+    textarea.setSelectionRange(innerStart,innerStart+selection.length);
+    change(textarea.value);textarea.focus();
+  };
+  for(const [name,before,after] of [['粗體','**','**'],['斜體','*','*']])toolbar.append(button(name,()=>insert(before,after)));
+  for(const level of [1,2])toolbar.append(button('標題 '+level,()=>{
+    const start=textarea.selectionStart;
+    const lineStart=textarea.value.lastIndexOf('\n',Math.max(0,start-1))+1;
+    const nextLine=textarea.value.indexOf('\n',start);
+    const lineEnd=nextLine<0?textarea.value.length:nextLine;
+    const line=textarea.value.slice(lineStart,lineEnd).replace(/^#{1,2}\s*/,'');
+    textarea.setRangeText('#'.repeat(level)+' '+line,lineStart,lineEnd,'select');
+    change(textarea.value);textarea.focus();
+  }));
+  textarea.oninput=()=>change(textarea.value);
+  section.append(toolbar,textarea);
+  return section;
 }
 
 function accountLogin() {
@@ -810,7 +845,7 @@ function editor(k) {
             await flush();selected=chapter.id;render();
           },true));
         }else{
-          right.append(input('正文',active.body,body=>update({body}),'textarea'),
+          right.append(novelBodyEditor('小說正文',active.body,body=>update({body})),
             button('啟用章節工作區',async()=>{
               await flush();
               let root=current(novel.id)[0].item;
@@ -835,7 +870,7 @@ function editor(k) {
         right.append(novelReader(active,settings),settingsPanel());
       }else{
         right.append(input('章節名稱',active.title,title=>update({title})),
-          input('章節正文',active.body,body=>update({body}),'textarea'),
+          novelBodyEditor('章節正文',active.body,body=>update({body})),
           el('p',wordCount(active.body)+' 字'));
       }
       if(index<0)right.append(el('p','此章節尚未列入目錄，請回小說總覽檢查章節排序。'));
