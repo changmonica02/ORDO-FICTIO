@@ -62,8 +62,8 @@ export function snapshotCharacterTemplate(source){
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
   sections:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
 }
-export function instantiateCharacterTemplate(source,itemId){
- const clean=snapshotCharacterTemplate(source),idMap=new Map();
+export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
+ const clean=snapshotCharacterTemplate(source);
  const newId=id=>{if(!id)return crypto.randomUUID();if(idMap.has(id))return idMap.get(id);const next=crypto.randomUUID();idMap.set(id,next);return next};
  for(const id of Object.keys(clean.fieldDefinitions??{}))newId(id);
  const instantiate=section=>{

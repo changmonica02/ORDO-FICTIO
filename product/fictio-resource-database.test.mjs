@@ -11,7 +11,7 @@ const payload={blocks_version:3,sections:[],tabs:[]};
 async function database(){
  const db=new PGlite();
  await db.exec('create role anon; create role authenticated; create role service_role;');
- await db.exec(await readFile(new URL('../supabase/migrations/20261206140000_fictio_resource_library.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261206120509_fictio_resource_library.sql',import.meta.url),'utf8'));
  return db;
 }
 async function rpc(db,who,operation,body={}){
@@ -64,8 +64,8 @@ test('public posting creates an independent fork only when source version allows
   const listed=await db.query("select public.fictio_resource_public_list(p_resource_id=>$1::uuid) as value",[fork]);
   assert.equal(listed.rows[0].value[0].source_author_name,'A');
   assert.equal(listed.rows[0].value[0].latest_version_id,created.version.id);
-  await db.exec(await readFile(new URL('../supabase/rollback/20261206140000_fictio_resource_library.sql',import.meta.url),'utf8'));
-  await db.exec(await readFile(new URL('../supabase/migrations/20261206140000_fictio_resource_library.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/rollback/20261206120509_fictio_resource_library.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261206120509_fictio_resource_library.sql',import.meta.url),'utf8'));
   assert.equal((await db.query('select count(*) as total from public.fictio_resources')).rows[0].total,0);
  }finally{await db.close();}
 });

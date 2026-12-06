@@ -40,3 +40,9 @@ canvas{display:block;width:100%;height:auto;border-radius:.4rem;margin-top:.8rem
  .novel-mobile-toc{display:inline-flex}
  .novel-mobile-toc-dialog{max-height:80dvh;overflow:auto}
 }
+
+.resource-draft-editor {
+  width: min(68rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+}

@@ -4,8 +4,10 @@ import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
+import {instantiateBoundCharacter,updateBoundCharacter} from './character-template-update.mjs';
+import {createResourceDraftAutosave} from './resource-draft.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
-import {requestMap,drawMap,normalizeMapView,panMapView,zoomMapView,mapLegendItems,availableMapModes} from './map.mjs';
+import {requestMap,drawMap,normalizeMapView,panMapView,zoomMapView,centerMapView,mapLegendItems,availableMapModes} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
 const app = document.querySelector('#app');
@@ -485,6 +487,79 @@ async function publicationPanel(host,id) {
   }
 }
 
+let activeResourceDraft;
+
+function openResourceDraft(resource, owner, reload) {
+ const draft=resource.draft;
+ const field=resource.category==='world'?'world_data':'character_data';
+ const key='fictio:resource-draft:'+owner+':'+resource.id;
+ let savedLocally;
+ try{savedLocally=JSON.parse(sessionStorage.getItem(key));}catch{}
+ let manifest=draft.manifest;
+ if(savedLocally?.revision===draft.revision&&savedLocally.manifest?.category===resource.category)
+  manifest=savedLocally.manifest;
+ // Keep a stale local revision available for export, without sending it against a newer server revision.
+ const stale=Boolean(savedLocally&&savedLocally.revision!==draft.revision);
+ const editorItem={...createItem('template'),id:resource.id,title:manifest.title,
+  templateCategory:resource.category,character_data:manifest.payload[field]??manifest.payload};
+ const structure=characterDataForItem(editorItem);
+ const modal=dialog('編輯未發布草稿');
+ modal.classList.add('resource-draft-editor');
+ const status=el('p','正在編輯未發布草稿',{role:'status'});
+ const retry=button('重試儲存',()=>autosave.flush());
+ retry.hidden=true;
+ const autosave=createResourceDraftAutosave(draft,{
+  write:(revision, snapshot)=>account.resource('save_draft',{
+   resource_id:resource.id,base_version_id:draft.base_version_id,expected_revision:revision,manifest:snapshot,
+  },{expectedOwner:owner}),
+  change:(phase, snapshot)=>{
+   const messages={dirty:'有尚未儲存的修改',saving:'正在儲存草稿…',saved:'草稿已儲存',failed:'草稿尚未儲存'};
+   status.textContent=messages[phase];
+   retry.hidden=phase!=='failed';
+   try {
+    if(phase==='saved')sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key,JSON.stringify(snapshot));
+   } catch{}
+  },
+  failure:error=>{status.textContent='草稿尚未儲存。'+error.message;},
+ });
+ activeResourceDraft=autosave;
+ const close=async()=>{
+  try{await autosave.flush();modal.close();}
+  catch(error){status.textContent='草稿尚未儲存。'+error.message;}
+ };
+ modal.querySelector('button').onclick=close;
+ modal.addEventListener('cancel',event=>{event.preventDefault();void close();});
+ modal.addEventListener('close',()=>{
+  if(activeResourceDraft===autosave)activeResourceDraft=undefined;
+  if(user?.id===owner)void reload();
+ },{once:true});
+ const update=changes=>{
+  manifest={...manifest,...changes};
+  autosave.update(manifest);
+ };
+ const title=input('投稿名稱',manifest.title,title=>update({title}));
+ title.querySelector('input').maxLength=120;
+ const summary=input('投稿簡介',manifest.summary,summary=>update({summary}),'textarea');
+ summary.querySelector('textarea').maxLength=1000;
+ const content=renderCharacterEditor(editorItem,structure,{mode:'layout',onChange:data=>{
+  update({payload:{[field]:snapshotCharacterTemplate(data)}});
+ }});
+ modal.append(status,retry);
+ if(stale){
+  status.textContent='此裝置有未儲存的舊草稿，請先下載或捨棄，再編輯雲端版本。';
+  modal.append(button('下載此裝置的草稿',()=>download(resource.id+'-draft.json',savedLocally.manifest)),
+   button('捨棄此裝置的舊草稿',()=>{
+    if(!confirm('捨棄此裝置尚未儲存的修改？'))return;
+    try{sessionStorage.removeItem(key);}catch{}
+    modal.close();openResourceDraft(resource,owner,reload);
+   }));
+  return;
+ }
+ modal.append(title,summary,content,button('儲存並關閉',close,true));
+ if(savedLocally?.revision===draft.revision)autosave.update(manifest);
+}
+
 let resourceCategory='character',resourceFilter='all',resourceQuery='';
 function resourceLibrary(){
  const resourceId=location.hash.split('/')[1];
@@ -569,7 +644,7 @@ function resourceLibrary(){
        if(!local||local.item.deleted)throw new Error('找不到私人模板');
        const data=row.category==='world'?result.payload.world_data:result.payload.character_data;
        if(!data)throw new Error('此資源的資料格式與模板種類不符');
-       edit({...local.item,character_data:structuredClone(data),templateSourceVersionId:result.version_id,templateSourceVersionNumber:result.version_number,templateCategory:row.category},[local.id]);
+       edit({...local.item,character_data:structuredClone(data),templateSourceSnapshot:structuredClone(data),templateSourceVersionId:result.version_id,templateSourceVersionNumber:result.version_number,templateCategory:row.category},[local.id]);
        await flush();say('私人模板已手動更新；已建立的角色卡或世界觀不會變更');render();
       }));
     }else if(!matching){
@@ -583,7 +658,7 @@ function resourceLibrary(){
       if(!sourceData)throw new Error('資源缺少相符的模板結構');
       const item=createItem('template');item.title=row.title;item.templateCategory=row.category;
       item.templateSourceId=row.id;item.templateSourceVersionId=result.version_id;item.templateSourceVersionNumber=result.version_number;
-      item.character_data=structuredClone(sourceData);
+      item.character_data=structuredClone(sourceData);item.templateSourceSnapshot=structuredClone(sourceData);
       edit(item,[]);await flush();selected=item.id;location.hash='templates';say('已建立獨立私人模板副本');
      },true));
     }
@@ -644,6 +719,7 @@ function resourceLibrary(){
       },true));
      }));
      if(resource.draft)card.append(el('p','未發布草稿・'+resource.draft.manifest.title),
+      button('編輯草稿',()=>openResourceDraft(resource,resourceOwner,loadOwn)),
       button('發布新版',async()=>{
        if(!confirm('發布此草稿為新版？'))return;
        await account.resource('publish_draft',{resource_id:resource.id,expected_revision:resource.draft.revision},{expectedOwner:resourceOwner});
@@ -990,6 +1066,26 @@ function editor(k) {
       if(!target.parents?.some(parent=>[folders.characterAssets.id,folders.worldAssets.id,folders.legacyAssets?.id].filter(Boolean).includes(parent)))throw new Error('素材資料夾目前位於垃圾桶');
       folder=target.id;location.hash='assets';
     }),button('從 Drive 選取參考圖片',()=>pickImages())));
+    if(active.kind==='character'&&active.templateBinding&&user){
+      right.append(button('檢查原模板更新',async()=>{
+       await flush();
+       const owner=user?.id,client=drive,access=dataAccess;
+       const [saved]=current(active.id);
+       if(!owner||!saved||saved.item.deleted||current(active.id).length!==1)throw new Error('請先確認角色卡版本');
+       const binding=saved.item.templateBinding;
+       const [entry]=await account.resourceList({id:binding.resourceId});
+       if(!entry||entry.version_number<=binding.versionNumber){say('目前沒有可套用的新版');return;}
+       if(!confirm('套用模板 v'+entry.version_number+'？角色資料會保留，目前版本可於版本紀錄還原。'))return;
+       const release=await account.resource('download',{resource_id:binding.resourceId,request_id:crypto.randomUUID()},{expectedOwner:owner});
+       if(!right.isConnected||drive!==client||dataAccess!==access||user?.id!==owner)return;
+       if(draft||current(active.id).length!==1||current(active.id)[0]?.id!==saved.id)
+        throw new Error('角色卡在下載期間已修改，請重新檢查更新');
+       if(release.version_id!==entry.latest_version_id)throw new Error('模板版本已變更，請重新確認');
+       edit(updateBoundCharacter(saved.item,binding.resourceId,release),[saved.id]);
+       await flush();
+       say('模板已更新，可從版本紀錄還原');render();
+      }));
+    }
     if(active.kind==='character') right.append(button('儲存為私人模板',async()=>{
       await flush();
       const source=current(active.id)[0].item;
@@ -1017,8 +1113,7 @@ function editor(k) {
        world.world_data.basic.name=world.title;edit(world,[]);await flush();location.hash='world';
       }else{
        const character=createItem('character');character.title='未命名角色卡';
-       character.character_data=instantiateCharacterTemplate(characterDataForItem(source),character.id);
-       character.character_data.basic.name=character.title;edit(character,[]);await flush();location.hash='character';
+       edit(instantiateBoundCharacter(character,source),[]);await flush();location.hash='character';
       }
     },true));
     if(active.kind==='template'&&user)right.append(button('投稿至創作資源庫',async()=>{
@@ -1466,6 +1561,49 @@ function editor(k) {
           canvas.style.touchAction=operation.value==='browse'?'pan-y':'none';
         };
       }
+      if(active.project?.naturalGeography?.rivers?.length)right.append(button('河流資料',()=>{
+        if(candidate||recalculating||editingHeight)throw new Error('請先完成目前的地圖操作');
+        const modal=dialog('河流資料');
+        const list=el('select',null,{ariaLabel:'選擇河流'});
+        const details=panel();
+        const rivers=latest().project.naturalGeography.rivers;
+        for(const river of rivers)list.append(el('option',river.name,{value:river.id}));
+        const showRiver=()=>{
+          const river=latest().project.naturalGeography.rivers.find(row=>row.id===list.value);
+          if(!river){details.replaceChildren(el('p','找不到河流，請重新開啟'));return;}
+          let name=river.name,notes=river.notes;
+          const title=input('河流名稱',name,value=>{name=value;});
+          title.firstElementChild.maxLength=160;
+          const note=input('備註',notes,value=>{notes=value;},'textarea');
+          note.firstElementChild.maxLength=10000;
+          details.replaceChildren(title,note,group(button('定位至地圖',()=>{
+            const coordinate=river.geometry[Math.floor(river.geometry.length/2)];
+            setMapDisplay({view:centerMapView(coordinate,Math.max(drawOptions.view.zoom,3),canvas.width,canvas.height),rivers:true});
+            modal.close();canvas.scrollIntoView({block:'nearest'});
+          }),button('儲存河流資料',async()=>{
+            if(recalculating||editingHeight||!name.trim())throw new Error('請填寫名稱並等待目前操作完成');
+            recalculating=true;
+            const operationStatus=el('p','正在儲存河流資料…');
+            details.append(operationStatus);
+            try{
+              await flush();
+              const base=latest().project;
+              const heads=current(active.id);
+              const storedRiver=base.naturalGeography.rivers.find(row=>row.id===river.id);
+              if(heads.length!==1||storedRiver!==river&&(storedRiver?.name!==river.name||storedRiver?.notes!==river.notes))
+                throw new Error('河流已更新，請重新開啟資料後再試');
+              const result=await requestMap('editNatural',base,undefined,{patch:{id:river.id,name:name.trim(),notes}});
+              if(!modal.open||!right.isConnected)return;
+              if(latest().project!==base||current(active.id)[0]?.id!==heads[0].id)
+                throw new Error('地圖版本已更新，請重新開啟後再試');
+              update({project:result.project});displayDrawing(result.drawing);redraw();await flush();
+              list.selectedOptions[0].textContent=name.trim();showRiver();say('河流資料已儲存');
+            }catch(error){operationStatus.textContent=error.message;}
+            finally{recalculating=false;}
+          },true)));
+        };
+        list.onchange=showRiver;modal.append(list,details);showRiver();
+      }));
       if(active.project?.climateVersion===2)right.append(button('重新計算自然環境',async()=>{
         if(candidate||recalculating||editingHeight)throw new Error('請先完成目前的地圖操作');
         recalculating=true;
@@ -1783,8 +1921,8 @@ window.addEventListener('offline',()=>{
   preserveDraft();
   if (draft) say('網路已中斷，未儲存的修改已保留');
 });
-window.addEventListener('online',()=>{void refresh().then(flush).catch(error=>say(error.message));});
-window.addEventListener('beforeunload',event=>{if(draft){event.preventDefault();event.returnValue='';}});
+window.addEventListener('online',()=>{void refresh().then(flush).catch(error=>say(error.message));void activeResourceDraft?.flush().catch(error=>say(error.message));});
+window.addEventListener('beforeunload',event=>{if(draft||activeResourceDraft?.hasChanges()){event.preventDefault();event.returnValue='';}});
 render();
 if (account.enabled) {
   const syncAccount = () => {

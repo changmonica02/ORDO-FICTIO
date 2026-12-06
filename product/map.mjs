@@ -19,6 +19,10 @@ export function normalizeMapView(view={},width=960,height=480){
     y:Number.isFinite(view.y)?Math.max(-maxY,Math.min(maxY,view.y)):0};
 }
 
+export function centerMapView([longitude,latitude],zoom,width=960,height=480){
+  return normalizeMapView({zoom,x:-longitude*width*zoom/360,y:latitude*height*zoom/180},width,height);
+}
+
 export function panMapView(view,dx,dy,width=960,height=480){
   const current=normalizeMapView(view,width,height);
   return normalizeMapView({...current,x:current.x+dx,y:current.y+dy},width,height);
