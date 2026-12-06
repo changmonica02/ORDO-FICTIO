@@ -32,12 +32,13 @@ export function withCharacterData(item,data){
 }
 
 export function snapshotCharacterTemplate(source){
+ const normalized=normalizeCharacterBlocks(source,source.id??"template");
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
   if(section.size)next.size=structuredClone(section.size);
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
-  if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,key:item.key,value:''}));
+  if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.type==='formula')next.formula=section.formula??'0';
   if(section.richText!==undefined)next.richText='';
   if(section.tags)next.tags=[];
@@ -53,16 +54,18 @@ export function snapshotCharacterTemplate(source){
   for(const key of ['externalLinks','music'])if(section[key])next[key]=section[key].map(item=>({label:item.label,url:''}));
   return next;
  };
- return {isTemplate:true,blocks_version:source.blocks_version,basicBlock:source.basicBlock?{...source.basicBlock}:undefined,
-  layout:source.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(source.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
-  sections:(source.sections??[]).map(structure),tabs:source.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
+ const definitions=structuredClone(normalized.fieldDefinitions??{});
+ const fieldValues=Object.fromEntries(Object.keys(definitions).map(id=>[id,""]));
+ return {isTemplate:true,blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
+  layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
+  sections:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
 }
 export function instantiateCharacterTemplate(source,itemId){
  const clean=snapshotCharacterTemplate(source),idMap=new Map();
- const newId=id=>{const next=crypto.randomUUID();if(id)idMap.set(id,next);return next};
+ const newId=id=>{if(!id)return crypto.randomUUID();if(idMap.has(id))return idMap.get(id);const next=crypto.randomUUID();idMap.set(id,next);return next};
  const instantiate=section=>{
   const next={...section,id:newId(section.id)};
-  for(const key of ['keyValues','stats','statistics'])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id)}));
+  for(const key of ['keyValues','stats','statistics'])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.fieldId?{fieldId:newId(entry.fieldId)}:{})}));
   if(section.contents)next.contents=section.contents.map(instantiate);
   return next;
  };
@@ -74,7 +77,9 @@ export function instantiateCharacterTemplate(source,itemId){
  };
  for(const block of sections)for(const child of block.contents??[])remap(child);
  for(const tab of tabs)for(const block of tab.sections)for(const child of block.contents??[])remap(child);
- return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,
+ const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId}]}));
+ const fieldValues=Object.fromEntries(Object.entries(clean.fieldValues??{}).map(([id,value])=>[newId(id),value]));
+ return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
   basic:{...clean.basic,name:'',customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:'basic:'+itemId}:undefined,sections,tabs};
 }

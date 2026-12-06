@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {characterDataForItem,createBlankCharacterData,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from "./character-data.mjs";
-import {validateCharacterBlocks,evaluateCharacterFormulas} from "./character-blocks.mjs";
+import {validateCharacterBlocks,evaluateCharacterFormulas,updateCharacterFieldValue} from "./character-blocks.mjs";
 test("lazily adapts old character fields into the NEXUS block format",()=>{
  const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(old);
- assert.equal(data.blocks_version,1);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.sections[0].contents[0].keyValues[0].value,"170");
+ assert.equal(data.blocks_version,1);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
  assert.equal(data.sections[0].contents[1].richText,"Story");assert.equal(old.character_data,undefined);
 });
 test("new character profiles use stable IDs and retain unknown profile fields",()=>{
@@ -35,7 +35,7 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  assert.equal(template.basic.name,'');
  assert.equal(template.basic.avatarUrl,'');
  assert.equal(template.basic.customFields[0].value,'');
- assert.equal(template.sections[0].contents[0].keyValues[0].value,'');
+ assert.equal(template.fieldValues[template.sections[0].contents[0].keyValues[0].fieldId],'');
  assert.equal(template.sections[0].contents[1].formula,'@field * 2');
  assert.equal(template.sections[0].contents[2].stats[0].value,0);
  assert.deepEqual(template.sections[0].contents[3].statistics[0],{id:'table:row:0',label:'金幣',description:'攜帶金額',value:0,count:0,unitWeight:0,unit:'枚'});
@@ -48,8 +48,8 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  const copiedFormula=character.sections[0].contents[1];
  assert.notEqual(copiedField.id,'field');
  assert.equal(copiedFormula.formula,'@'+copiedField.id+' * 2');
- copiedField.value='5';
- assert.equal(evaluateCharacterFormulas(character).get(copiedFormula.id).value,10);
+ const valued=updateCharacterFieldValue(character,copiedField.fieldId,'5');
+ assert.equal(evaluateCharacterFormulas(valued).get(copiedFormula.id).value,10);
  assert.notEqual(character.tabs[0].id,template.tabs[0].id);
  assert.equal(character.basic.name,'');
  assert.equal(character.world_id,null);
@@ -60,7 +60,7 @@ test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=
  const old={id:'world-1',kind:'world',title:'霧海群島',body:'群島分布於霧海。',fields:[{id:'f1',label:'氣候',value:'潮濕'}]};
  const data=worldDataForItem(old);
  assert.equal(data.basic.name,'霧海群島');
- assert.equal(data.sections[0].contents[0].keyValues[0].value,'潮濕');
+ assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],'潮濕');
  assert.equal(data.sections[0].contents[1].richText,'群島分布於霧海。');
  const updated=withWorldData(old,data);
  assert.equal(updated.world_data.blocks_version,1);
