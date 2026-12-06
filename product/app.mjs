@@ -5,7 +5,7 @@ import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
-import {requestMap,drawMap} from './map.mjs';
+import {requestMap,drawMap,normalizeMapView,panMapView,zoomMapView} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
 const app = document.querySelector('#app');
@@ -955,11 +955,12 @@ function editor(k) {
     const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖'});
     const mapStatus=el('p','');
     const display=active.mapDisplay??{};
-    const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,relief:display.relief!==false,
+    const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view:normalizeMapView(display.view),relief:display.relief!==false,
       rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries)};
     let currentDrawing;
     const redraw=()=>{if(currentDrawing)drawMap(canvas,currentDrawing,drawOptions);};
     const setMapDisplay=changes=>{Object.assign(drawOptions,changes);update({mapDisplay:{...latest().mapDisplay,...changes}});redraw();};
+    const resetView=button('重設地圖視角',()=>setMapDisplay({view:{zoom:1,x:0,y:0}}));
     const seed=el('input',null,{type:'number',min:0,max:4294967295,ariaLabel:'地圖種子',
       value:active.project?.settings?.seed??crypto.getRandomValues(new Uint32Array(1))[0]});
     const land=el('select',null,{ariaLabel:'星球類型'});
@@ -1011,8 +1012,10 @@ function editor(k) {
         const wrap=el('label',label);wrap.append(control);controls.append(wrap);
         control.onchange=()=>setMapDisplay({[key]:control.checked});
       }
-      right.append(controls);
+      right.append(controls,resetView);
       if(active.project){
+        const operation=el('select',null,{ariaLabel:'地圖操作模式'});
+        operation.append(el('option','平移與縮放',{value:'browse'}),el('option','編輯高度',{value:'height'}));
         const tool=el('select',null,{ariaLabel:'高度工具'});
         for(const [value,label] of [['raise','強制抬升'],['lower','強制降低'],['raiseGradient','漸層抬升'],['lowerGradient','漸層降低'],['smooth','平滑'],['noise','擾動'],['line','直線']])tool.append(el('option',label,{value}));
         const radius=el('input',null,{type:'number',min:1,max:30,step:1,value:5,ariaLabel:'筆刷半徑（度）'});
@@ -1021,27 +1024,58 @@ function editor(k) {
         editMode.append(el('option','保留海岸',{value:'preserve'}),el('option','自由變更海陸',{value:'free'}));
         const target=el('select',null,{ariaLabel:'保留模式編輯目標'});
         target.append(el('option','陸地',{value:'land'}),el('option','海洋',{value:'ocean'}));
-        const toolControls=group(tool,radius,strength,editMode,target);
-        right.append(el('p','在地圖上拖曳以編輯高度；保留模式固定海岸，自由模式可改變海陸。'),toolControls);
-        canvas.style.touchAction='none';canvas.style.cursor='crosshair';
+        const toolControls=group(operation,tool,radius,strength,editMode,target);
+        right.append(el('p','平移模式可拖曳地圖，使用滾輪縮放；高度模式可在地圖上拖曳編輯。'),toolControls);
+        canvas.style.touchAction='none';canvas.style.cursor='grab';
+        let panPointer,panOrigin,panViewStart;
+        const localPoint=event=>{
+          const rect=canvas.getBoundingClientRect();
+          return [(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];
+        };
+        canvas.addEventListener('wheel',event=>{
+          if(operation.value!=='browse'||!currentDrawing)return;
+          event.preventDefault();
+          const [x,y]=localPoint(event);
+          setMapDisplay({view:zoomMapView(drawOptions.view,drawOptions.view.zoom*Math.exp(-event.deltaY*0.0015),x,y,canvas.width,canvas.height)});
+        },{passive:false});
+        canvas.addEventListener('pointerdown',event=>{
+          if(operation.value!=='browse'||event.button!==0||!currentDrawing)return;
+          event.preventDefault();panPointer=event.pointerId;panOrigin=[event.clientX,event.clientY];panViewStart=drawOptions.view;
+          canvas.setPointerCapture(panPointer);canvas.style.cursor='grabbing';
+        });
+        canvas.addEventListener('pointermove',event=>{
+          if(panPointer!==event.pointerId)return;
+          const rect=canvas.getBoundingClientRect(),dx=(event.clientX-panOrigin[0])*canvas.width/rect.width,dy=(event.clientY-panOrigin[1])*canvas.height/rect.height;
+          drawOptions.view=panMapView(panViewStart,dx,dy,canvas.width,canvas.height);redraw();
+        });
+        const endPan=event=>{
+          if(panPointer!==event.pointerId)return;
+          panPointer=undefined;canvas.style.cursor='grab';
+          if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+          update({mapDisplay:{...latest().mapDisplay,view:drawOptions.view}});
+        };
+        canvas.addEventListener('pointerup',endPan);canvas.addEventListener('pointercancel',endPan);
         let points=[],pointerId;
         const mapPoint=event=>{
           const rect=canvas.getBoundingClientRect();
-          const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height;
-          return [Math.max(-180,Math.min(180,x*360-180)),Math.max(-90,Math.min(90,90-y*180))];
+          const x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height;
+          const view=drawOptions.view;
+          const sourceX=(x-canvas.width/2-view.x)/view.zoom+canvas.width/2;
+          const sourceY=(y-canvas.height/2-view.y)/view.zoom+canvas.height/2;
+          return [Math.max(-180,Math.min(180,sourceX/canvas.width*360-180)),Math.max(-90,Math.min(90,90-sourceY/canvas.height*180))];
         };
         canvas.addEventListener('pointerdown',event=>{
-          if(event.button!==0)return;
+          if(operation.value!=='height'||event.button!==0)return;
           if(!latest().project){mapStatus.textContent='請先生成或匯入地圖';return;}
           event.preventDefault();pointerId=event.pointerId;points=[mapPoint(event)];canvas.setPointerCapture(pointerId);
         });
         canvas.addEventListener('pointermove',event=>{
-          if(pointerId!==event.pointerId||tool.value==='line')return;
+          if(operation.value!=='height'||pointerId!==event.pointerId||tool.value==='line')return;
           const next=mapPoint(event),previous=points.at(-1);
           if(Math.hypot((next[0]-previous[0])*Math.cos(next[1]*Math.PI/180),next[1]-previous[1])>0.7)points.push(next);
         });
         canvas.addEventListener('pointerup',async event=>{
-          if(pointerId!==event.pointerId)return;
+          if(operation.value!=='height'||pointerId!==event.pointerId)return;
           const end=mapPoint(event);if(points.length===1||tool.value==='line')points.push(end);
           const selected=points.length<=256?points:points.filter((_,index)=>index%Math.ceil((points.length-1)/255)===0);
           if(selected.at(-1)!==points.at(-1))selected.push(points.at(-1));
@@ -1059,6 +1093,7 @@ function editor(k) {
           }catch(error){mapStatus.textContent=error.message;}
         });
         canvas.addEventListener('pointercancel',event=>{if(pointerId===event.pointerId){pointerId=undefined;points=[];}});
+        operation.onchange=()=>{canvas.style.cursor=operation.value==='browse'?'grab':'crosshair';};
       }
       right.append(
         ...(active.project?[button('匯出地圖備份',()=>download((active.title||'世界地圖')+'.json',{schema:1,project:active.project}))]:[]));

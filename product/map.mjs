@@ -2,6 +2,26 @@ let sequence=0;
 let worker;
 const pending=new Map();
 
+export function normalizeMapView(view={},width=960,height=480){
+  const zoom=Number.isFinite(view.zoom)?Math.max(1,Math.min(8,view.zoom)):1;
+  const maxX=width*(zoom-1)/2,maxY=height*(zoom-1)/2;
+  return {zoom,x:Number.isFinite(view.x)?Math.max(-maxX,Math.min(maxX,view.x)):0,
+    y:Number.isFinite(view.y)?Math.max(-maxY,Math.min(maxY,view.y)):0};
+}
+
+export function panMapView(view,dx,dy,width=960,height=480){
+  const current=normalizeMapView(view,width,height);
+  return normalizeMapView({...current,x:current.x+dx,y:current.y+dy},width,height);
+}
+
+export function zoomMapView(view,zoom,x=480,y=240,width=960,height=480){
+  const current=normalizeMapView(view,width,height);
+  const nextZoom=Math.max(1,Math.min(8,Number.isFinite(zoom)?zoom:current.zoom));
+  const ratio=nextZoom/current.zoom;
+  return normalizeMapView({zoom:nextZoom,x:x-(x-current.x-width/2)*ratio-width/2,
+    y:y-(y-current.y-height/2)*ratio-height/2},width,height);
+}
+
 function mapWorker() {
   if(worker) return worker;
   worker=new Worker('/global-map-worker.js');
@@ -44,9 +64,10 @@ export function requestMap(action,value,onProgress=()=>{},options={}) {
   });
 }
 
-export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false}={}) {
+export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,view}={}) {
   const context=canvas.getContext('2d');
   const width=canvas.width,height=canvas.height;
+  const viewport=normalizeMapView(view,width,height);
   const palettes={
     terrain:{sea:'#b8d3d1',land:'#d8c490',coast:'#766248',river:'#397ca5',lake:'#78afc1'},
     antique:{sea:'#d6c9a4',land:'#e7d9b0',coast:'#796b4d',river:'#587f82',lake:'#7c9d9d'},
@@ -58,7 +79,10 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
   const colors=palettes[style]??palettes.terrain;
   context.fillStyle=colors.sea;
   context.fillRect(0,0,width,height);
-  const point=([longitude,latitude])=>[(longitude+180)/360*width,(90-latitude)/180*height];
+  const point=([longitude,latitude])=>{
+    const x=(longitude+180)/360*width,y=(90-latitude)/180*height;
+    return [(x-width/2)*viewport.zoom+width/2+viewport.x,(y-height/2)*viewport.zoom+height/2+viewport.y];
+  };
   function regions(paths,color) {
     if(!paths?.length)return;
     context.beginPath();

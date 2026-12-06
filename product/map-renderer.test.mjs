@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drawMap,requestMap} from './map.mjs';
+import {drawMap,requestMap,normalizeMapView,panMapView,zoomMapView} from './map.mjs';
+
+test('地圖視角縮放錨定游標並限制平移不露出空白',()=>{
+  const initial={zoom:1,x:0,y:0};
+  const zoomed=zoomMapView(initial,2,120,80,360,180);
+  const before=[(120-180)/1+180,(80-90)/1+90];
+  const after=[(120-180-zoomed.x)/zoomed.zoom+180,(80-90-zoomed.y)/zoomed.zoom+90];
+  assert.deepEqual(after,before);
+  assert.deepEqual(panMapView(zoomed,500,-500,360,180),{zoom:2,x:180,y:-90});
+  assert.deepEqual(normalizeMapView({zoom:20,x:-9999,y:9999},360,180),{zoom:8,x:-1260,y:630});
+  assert.deepEqual(zoomMapView(zoomed,0,120,80,360,180).zoom,1);
+});
 
 test('地圖顯示可切換風格、地形色帶、河流與湖泊',()=>{
   const calls=[];
