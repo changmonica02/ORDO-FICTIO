@@ -65,7 +65,7 @@ export function parseNovelBody(text=''){
 export function novelReaderStyle(settings){
  const value=normalizeNovelSettings(settings),theme=THEMES[value.theme];
  return {backgroundColor:theme.background,color:theme.color,fontSize:value.fontSize+'px',
-  lineHeight:String(value.lineHeight),fontFamily:value.fontFamily==='serif'?'serif':value.fontFamily==='kai'?'serif':'system-ui,sans-serif',
+  lineHeight:String(value.lineHeight),fontFamily:value.fontFamily==='serif'?'serif':value.fontFamily==='kai'?'"DFKai-SB", KaiTi, "Kaiti TC", STKaiti, serif':'system-ui,sans-serif',
   textIndent:value.paragraphIndent?'2em':'0'};
 }
 

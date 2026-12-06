@@ -20,6 +20,10 @@ export function cloneSubtree(items, rootId) {
     copy.parent = ids.get(source.parent) ?? source.parent ?? null;
     copy.deleted = false;
     if (Array.isArray(copy.links)) copy.links = copy.links.map(id => ids.get(id) ?? id);
+    if (copy.kind === 'novel' && Array.isArray(copy.novel_settings?.chapterOrder)) {
+      copy.novel_settings.chapterOrder = copy.novel_settings.chapterOrder.flatMap(id => ids.has(id) ? [ids.get(id)] : []);
+    }
+    if (copy.kind === 'chapter' && ids.has(copy.migrationSourceId)) copy.migrationSourceId = ids.get(copy.migrationSourceId);
     if (source.id === rootId) copy.title = source.title ? source.title+' 副本' : '未命名副本';
     return copy;
   });

@@ -7,6 +7,8 @@ test('複製作品會建立新識別並重對內部子項與引用',()=>{
   const root={...createItem('novel'),title:'作品'};
   const chapter={...createItem('chapter',root.id),title:'章節'};
   const external=createItem('character');
+  root.novel_settings={chapterOrder:[external.id,chapter.id]};
+  chapter.migrationSourceId=root.id;
   root.links=[chapter.id,external.id];
   chapter.links=[root.id];
   const copies=cloneSubtree([external,chapter,root],root.id);
@@ -15,6 +17,8 @@ test('複製作品會建立新識別並重對內部子項與引用',()=>{
   assert.notEqual(copyChapter.id,chapter.id);
   assert.equal(copyRoot.title,'作品 副本');
   assert.equal(copyChapter.parent,copyRoot.id);
+  assert.deepEqual(copyRoot.novel_settings.chapterOrder,[copyChapter.id]);
+  assert.equal(copyChapter.migrationSourceId,copyRoot.id);
   assert.deepEqual(copyRoot.links,[copyChapter.id,external.id]);
   assert.deepEqual(copyChapter.links,[copyRoot.id]);
   assert.equal(copyRoot.deleted,false);

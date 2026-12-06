@@ -214,6 +214,16 @@ async function switchItem(id) {
   mode = 'edit';
   render();
 }
+function showNovelRoute(item,{replace=false,fromOverview=false}={}) {
+  const target=item ? '#novel/'+item.id : '#novel';
+  if(location.hash!==target){
+    const state=fromOverview ? {novelOverview:item.parent} : null;
+    if(replace)history.replaceState(state,'',target);
+    else history.pushState(state,'',target);
+  }
+  selected=item?.id;
+  render();
+}
 function linkedItem(item, type) {
   if (item.kind==='chapter') return type.kind==='novel' && type.id===item.parent;
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
@@ -388,7 +398,7 @@ function novelBodyEditor(label,value,change){
   for(const [name,before,after] of [['粗體','**','**'],['斜體','*','*']])toolbar.append(button(name,()=>insert(before,after)));
   for(const level of [1,2])toolbar.append(button('標題 '+level,()=>{
     const start=textarea.selectionStart;
-    const lineStart=textarea.value.lastIndexOf('\n',Math.max(0,start-1))+1;
+    const lineStart=start===0?0:textarea.value.lastIndexOf('\n',start-1)+1;
     const nextLine=textarea.value.indexOf('\n',start);
     const lineEnd=nextLine<0?textarea.value.length:nextLine;
     const line=textarea.value.slice(lineStart,lineEnd).replace(/^#{1,2}\s*/,'');
@@ -608,7 +618,8 @@ function editor(k) {
     item.title = '未命名'+kinds[kind];
     edit(item,[]);
     mode = 'edit';
-    render();
+    if(kind==='novel')showNovelRoute(item);
+    else render();
   };
   const duplicateItem = async source => {
     await flush();
@@ -633,9 +644,15 @@ function editor(k) {
     selected=copies[0].id;
     mode='edit';
     say('已建立完整且獨立的副本');
-    render();
+    if(copies[0].kind==='novel')showNovelRoute(copies[0]);
+    else render();
   };
-  const rows = entries => entries.map(item=>group(button(item.title,()=>switchItem(item.id)),
+  const rows = entries => entries.map(item=>group(button(item.title,async()=>{
+    if(item.kind!=='novel'){await switchItem(item.id);return;}
+    await flush();
+    mode='read';
+    showNovelRoute(item,{replace:active?.kind==='novel'});
+  }),
     button('複製',()=>duplicateItem(item))));
   const list = el('div',null,{className:'stack list'});
   const sort = el('select',null,{ariaLabel:'排序'});
@@ -658,6 +675,16 @@ function editor(k) {
   }
   const right = panel();
   const workspace = el('div',null,{className:'workspace'});
+  if(k==='novel'){
+    workspace.classList.add('novel-workspace');
+    if(active && !active.deleted && ['novel','chapter'].includes(active.kind)){
+      workspace.classList.add('novel-workspace-open');
+      right.append(button('返回小說清單',async()=>{
+        await flush();
+        showNovelRoute(null,{replace:true});
+      }));
+    }
+  }
   workspace.append(left,right);
   if (!active || active.deleted || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k) && !(k==='world'&&active.kind==='map'&&current(active.parent)[0]?.item.kind==='world'))) {
     right.append(el('p',k==='template'?'從清單開啟私人模板。':'從清單開啟'+kinds[k]+'，或新增一個項目。'));
@@ -731,12 +758,14 @@ function editor(k) {
       update({deleted:true});
       await flush();
       try {
-        await dataAccess.relocateProjectFolder(active,folders,true);
+        await dataAccess.moveProjectMaterialFolder(active,folders,true);
       } catch (error) {
         say('作品已移至垃圾桶。素材資料夾待處理。'+error.message);
       }
       selected=undefined;
-      render();
+      if(active.kind==='novel')showNovelRoute(null,{replace:true});
+      else if(active.kind==='chapter')showNovelRoute(current(active.parent)[0]?.item,{replace:true});
+      else render();
     })));
   if (active.kind==='character' && user) {
     const sharing=panel();
@@ -943,23 +972,28 @@ function editor(k) {
       edit(source,[row.id]);await flush();say('投稿已立即公開');render();
     },true));
   } else if(active.kind==='novel'||active.kind==='chapter') {
-    const openNovelItem=async id=>{
-      await flush();selected=id;
-      const target='#novel/'+id;
-      if(location.hash===target)render();else location.hash=target;
-    };
     const novel=active.kind==='novel'?active:current(active.parent)[0]?.item;
-    if(!novel){right.append(el('p','找不到所屬小說'));app.append(workspace);return;}
+    if(!novel||novel.deleted){right.append(el('p','找不到所屬小說'));app.append(workspace);return;}
+    const openChapter=async chapter=>{
+      await flush();
+      const switching=active.kind==='chapter';
+      const fromOverview=!switching||history.state?.novelOverview===novel.id;
+      showNovelRoute(chapter,{replace:switching,fromOverview});
+    };
     const settings=normalizeNovelSettings(novel.novel_settings);
     const chapters=orderedNovelChapters(novel,items('chapter'));
+    let savingSettings=false;
     const persistSettings=async changes=>{
-      await flush();
-      const row=current(novel.id)[0];
-      if(!row)throw new Error('小說已不存在');
-      edit({...row.item,novel_settings:{...normalizeNovelSettings(row.item.novel_settings),...changes}},[row.id]);
-      await flush();
-      selected=active.id;
-      render();
+      savingSettings=true;
+      try{
+        await flush();
+        const row=current(novel.id)[0];
+        if(!row||row.item.deleted)throw new Error('小說已不存在');
+        const savedSettings=normalizeNovelSettings(row.item.novel_settings);
+        edit({...row.item,novel_settings:{...savedSettings,...changes}},[row.id]);
+        await flush();
+        if(right.isConnected)render();
+      }finally{savingSettings=false;}
     };
     const settingsPanel=()=>{
       const detail=el('details',null,{className:'novel-settings'});
@@ -981,7 +1015,10 @@ function editor(k) {
         control.onchange=()=>void persistSettings({settingsCollapsed:false,[key]:control.checked}).catch(error=>say(error.message));
         wrap.append(control);detail.append(wrap);
       }
-      detail.ontoggle=()=>{if(detail.open!==!settings.settingsCollapsed)void persistSettings({settingsCollapsed:!detail.open}).catch(error=>say(error.message));};
+      detail.ontoggle=()=>{
+        if(detail.isConnected&&!savingSettings&&detail.open!==!settings.settingsCollapsed)
+          void persistSettings({settingsCollapsed:!detail.open}).catch(error=>say(error.message));
+      };
       return detail;
     };
     if(active.kind==='novel'){
@@ -990,20 +1027,34 @@ function editor(k) {
       const coverPreview=el('img',null,{className:'novel-cover',alt:(active.title||'小說')+'封面'});
       if(savedCover){characterPhotoPreview(coverPreview,savedCover);right.append(coverPreview);}
       if(mode==='read'){
-        if(settings.synopsis)right.append(panel(el('h3','作品概述'),el('p',settings.synopsis,{className:'preview'})));
+        right.append(panel(el('h3','作品概述'),el('p',settings.synopsis||'尚未填寫概述',{className:'preview'})));
         if(settings.chaptersEnabled){
           right.append(el('p',chapters.length+' 章'+(settings.showWordCount?'，共 '+chapters.reduce((sum,item)=>sum+wordCount(item.body),0)+' 字':'')));
           const toc=el('details',null,{className:'novel-toc'});
           toc.open=settings.tocExpanded;
           toc.append(el('summary','章節目錄'));
-          for(const chapter of chapters)toc.append(group(button(chapter.title,()=>openNovelItem(chapter.id)),el('span',wordCount(chapter.body)+' 字')));
-          right.append(toc);
+          const chapterList=container=>{
+            for(const chapter of chapters)container.append(group(button(chapter.title,async()=>{
+              await openChapter(chapter);
+              if(container.tagName==='DIALOG')container.close();
+            }),...(settings.showWordCount?[el('span',wordCount(chapter.body)+' 字')]:[])));
+          };
+          chapterList(toc);
+          toc.ontoggle=()=>{
+            if(toc.isConnected&&!savingSettings&&toc.open!==settings.tocExpanded)
+              void persistSettings({tocExpanded:toc.open}).catch(error=>say(error.message));
+          };
+          const mobileToc=button('開啟章節目錄',()=>{
+            const modal=dialog('章節目錄');
+            modal.classList.add('novel-mobile-toc-dialog');
+            chapterList(modal);
+          });
+          mobileToc.classList.add('novel-mobile-toc');
+          right.append(toc,mobileToc);
         }else{
-          right.append(el('p',wordCount(active.body)+(settings.showWordCount?' 字':''),{className:'novel-word-count'}));
-          right.append(novelReader(active,settings));
+          right.append(el('p','單篇正文'),novelReader(active,settings));
         }
         right.append(settingsPanel());
-        if(!settings.chaptersEnabled)right.append(el('p','章節工作區尚未啟用；目前正文仍完整保留。'));
       }else{
         right.append(input('小說名稱',active.title,title=>update({title})),
           input('作品概述',settings.synopsis,value=>update({novel_settings:{...settings,synopsis:value}}),'textarea'));
@@ -1036,27 +1087,27 @@ function editor(k) {
           right.append(el('p',chapters.length+' 章'+(settings.showWordCount?' · '+chapters.reduce((sum,item)=>sum+wordCount(item.body),0)+' 字':'')));
           for(let index=0;index<chapters.length;index++){
             const chapter=chapters[index];
-            const controls=[button(chapter.title,()=>openNovelItem(chapter.id))];
+            const controls=[button(chapter.title,()=>openChapter(chapter))];
             if(index>0)controls.push(button('上移',async()=>{const ids=chapters.map(item=>item.id);[ids[index-1],ids[index]]=[ids[index],ids[index-1]];await persistSettings({chapterOrder:ids});}));
             if(index<chapters.length-1)controls.push(button('下移',async()=>{const ids=chapters.map(item=>item.id);[ids[index+1],ids[index]]=[ids[index],ids[index+1]];await persistSettings({chapterOrder:ids});}));
             controls.push(button('重新命名',async()=>{const title=prompt('章節名稱',chapter.title)?.trim();if(!title)return;await flush();edit({...current(chapter.id)[0].item,title},current(chapter.id).map(row=>row.id));await flush();render();}));
             controls.push(button('刪除',async()=>{
               if(!confirm('刪除此章節？可以從版本紀錄還原。'))return;
               await flush();const row=current(chapter.id)[0];edit({...row.item,deleted:true},[row.id]);await flush();
-              await persistSettings({chapterOrder:chapters.filter(item=>item.id!==chapter.id).map(item=>item.id)});selected=novel.id;render();
+              await persistSettings({chapterOrder:chapters.filter(item=>item.id!==chapter.id).map(item=>item.id)});
             }));
             right.append(group(...controls));
           }
           right.append(button('新增章節',async()=>{
             await flush();
-            const root=current(novel.id)[0],chapter=createItem('chapter',novel.id);
+            const chapter=createItem('chapter',novel.id);
             chapter.title='第'+(chapters.length+1)+'章';
             chapter.sort_order=chapters.length;
             edit(chapter,[]);await flush();
             const latest=current(novel.id)[0];
             const order=orderedNovelChapters(latest.item,items('chapter')).map(item=>item.id);
             edit({...latest.item,novel_settings:{...normalizeNovelSettings(latest.item.novel_settings),chapterOrder:order}},[latest.id]);
-            await flush();selected=chapter.id;render();
+            await flush();await openChapter(chapter);
           },true));
         }else{
           right.append(novelBodyEditor('小說正文',active.body,body=>update({body})),
@@ -1070,22 +1121,35 @@ function editor(k) {
               }
               const latest=current(root.id)[0];
               edit({...latest.item,body:'',novel_settings:{...normalizeNovelSettings(latest.item.novel_settings),chaptersEnabled:true,chapterOrder:[chapter.id]}},[latest.id]);
-              await flush();selected=chapter.id;render();
+              await flush();await openChapter(chapter);
             },true));
         }
       }
     }else{
-      const index=chapters.findIndex(item=>item.id===active.id),neighbor=chapterNeighbors(chapters,active.id);
-      right.append(group(...[button('返回小說總覽',()=>openNovelItem(novel.id)),
-        neighbor.previous?button('上一章：'+neighbor.previous.title,()=>openNovelItem(neighbor.previous.id)):null,
-        neighbor.next?button('下一章：'+neighbor.next.title,()=>openNovelItem(neighbor.next.id)):null].filter(Boolean)),
-        el('h2',active.title||'未命名章節'));
+      const index=chapters.findIndex(item=>item.id===active.id);
+      const {previous,next}=chapterNeighbors(chapters,active.id);
+      const chapterNavigation=()=>{
+        const select=el('select',null,{ariaLabel:'選擇章節'});
+        select.append(...chapters.map(chapter=>el('option',chapter.title||'未命名章節',{value:chapter.id})));
+        select.value=active.id;
+        select.onchange=()=>{
+          const target=chapters.find(chapter=>chapter.id===select.value);
+          if(target)void openChapter(target).catch(error=>{select.value=active.id;say(error.message);});
+        };
+        const previousButton=previous?button('上一章',()=>openChapter(previous)):el('button','上一章',{disabled:true,type:'button'});
+        const nextButton=next?button('下一章',()=>openChapter(next)):el('button','下一章',{disabled:true,type:'button'});
+        return group(previousButton,select,nextButton);
+      };
+      right.append(button('返回小說總覽',async()=>{
+        await flush();
+        if(history.state?.novelOverview===novel.id)history.back();
+        else showNovelRoute(novel,{replace:true});
+      }),chapterNavigation(),el('h2',active.title||'未命名章節'));
       if(mode==='read'){
-        right.append(novelReader(active,settings),settingsPanel());
+        right.append(novelReader(active,settings),chapterNavigation(),settingsPanel());
       }else{
         right.append(input('章節名稱',active.title,title=>update({title})),
-          novelBodyEditor('章節正文',active.body,body=>update({body})),
-          el('p',wordCount(active.body)+' 字'));
+          novelBodyEditor('章節正文',active.body,body=>update({body})),chapterNavigation());
       }
       if(index<0)right.append(el('p','此章節尚未列入目錄，請回小說總覽檢查章節排序。'));
     }
@@ -1513,9 +1577,7 @@ function restoreDialog() {
 function render() {
   const page=route();
   if(page==='novel'){
-    const pathItem=location.hash.slice(1).split('/')[1];
-    if(pathItem)selected=pathItem;
-    else if(current(selected)[0]?.item.kind==='chapter')selected=current(selected)[0].item.parent;
+    selected=location.hash.slice(1).split('/')[1]||undefined;
   }
   if(page==='share') {
     app.replaceChildren(el('h1','公開角色卡'),el('p','正在讀取…'));
@@ -1546,8 +1608,15 @@ function render() {
       const recent=items().filter(item=>!item.deleted && ['character','world','novel'].includes(item.kind))
         .sort((a,b)=>current(b.id)[0].savedAt.localeCompare(current(a.id)[0].savedAt)).slice(0,8);
       if(recent.length) app.append(panel(el('h2','最近更新'),group(...recent.map(item=>button(item.title,async()=>{
-        await switchItem(item.id);
-        location.hash=item.kind;
+        if(item.kind==='novel'){
+          await flush();
+          mode='read';
+          history.pushState(null,'','#novel');
+          showNovelRoute(item);
+        }else{
+          await switchItem(item.id);
+          location.hash=item.kind;
+        }
       })))));
     }
     return;
@@ -1589,7 +1658,7 @@ function render() {
       await refresh();
       const latest=current(item.id);
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
-      await dataAccess.relocateProjectFolder(latest[0].item,folders,false);
+      await dataAccess.moveProjectMaterialFolder(latest[0].item,folders,false);
       edit({...latest[0].item,deleted:false},[latest[0].id]);
       await flush();
       render();
@@ -1598,7 +1667,7 @@ function render() {
       await refresh();
       const latest=current(item.id);
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
-      await dataAccess.relocateProjectFolder(latest[0].item,folders,true);
+      await dataAccess.moveProjectMaterialFolder(latest[0].item,folders,true);
       say('作品素材位置已確認');
       render();
     }))):[el('p','垃圾桶沒有創作項目')])));
@@ -1609,11 +1678,6 @@ function render() {
 }
 window.addEventListener('hashchange',()=>{
   query='';
-  if(route()==='novel'){
-    const itemId=location.hash.slice(1).split('/')[1];
-    if(itemId)selected=itemId;
-    else if(current(selected)[0]?.item.kind==='chapter')selected=current(selected)[0].item.parent;
-  }
   render();
 });
 function refreshOnReturn() { void refresh().catch(error=>say(error.message)); }

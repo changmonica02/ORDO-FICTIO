@@ -5,6 +5,7 @@ test('normalizes persistent novel reading preferences to the supported range',()
  const settings=normalizeNovelSettings({theme:'dark',fontSize:40,lineHeight:1,fontFamily:'sans',chapterOrder:['a','a',3]});
  assert.equal(settings.fontSize,26);assert.equal(settings.lineHeight,1.6);assert.deepEqual(settings.chapterOrder,['a']);
  assert.equal(novelReaderStyle(settings).backgroundColor,'#242424');
+ assert.match(novelReaderStyle({fontFamily:'kai'}).fontFamily,/KaiTi/);
 });
 test('uses stable chapter ordering and returns adjacent chapters',()=>{
  const novel={id:'n',novel_settings:{chapterOrder:['b','a']}};
