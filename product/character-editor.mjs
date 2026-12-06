@@ -295,7 +295,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         if(mode==='use'||mode==='layout'){
           card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[],{
             onValueChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value)),
-            onDefinitionChange:(id,patch)=>commit(updateCharacterField(data,id,patch))
+            onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch))
           }));
         }
         if(mode==='layout'){
