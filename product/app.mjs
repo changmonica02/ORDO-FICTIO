@@ -1040,7 +1040,7 @@ function editor(k) {
         target.append(el('option','陸地',{value:'land'}),el('option','海洋',{value:'ocean'}));
         const toolControls=group(operation,tool,radius,strength,editMode,target);
         right.append(el('p','平移模式可拖曳地圖，使用滾輪縮放；高度模式可在地圖上拖曳編輯。'),toolControls);
-        canvas.style.touchAction='none';canvas.style.cursor='grab';
+        canvas.style.touchAction='pan-y';canvas.style.cursor='grab';
         let panPointer,panOrigin,panViewStart;
         const localPoint=event=>{
           const rect=canvas.getBoundingClientRect();
@@ -1053,7 +1053,7 @@ function editor(k) {
           setMapDisplay({view:zoomMapView(drawOptions.view,drawOptions.view.zoom*Math.exp(-event.deltaY*0.0015),x,y,canvas.width,canvas.height)});
         },{passive:false});
         canvas.addEventListener('pointerdown',event=>{
-          if(operation.value!=='browse'||event.button!==0||!currentDrawing)return;
+          if(operation.value!=='browse'||event.pointerType==='touch'||event.button!==0||!currentDrawing)return;
           event.preventDefault();panPointer=event.pointerId;panOrigin=[event.clientX,event.clientY];panViewStart=drawOptions.view;
           canvas.setPointerCapture(panPointer);canvas.style.cursor='grabbing';
         });
@@ -1069,6 +1069,34 @@ function editor(k) {
           update({mapDisplay:{...latest().mapDisplay,view:drawOptions.view}});
         };
         canvas.addEventListener('pointerup',endPan);canvas.addEventListener('pointercancel',endPan);
+        let pinchStart;
+        const touchPoint=touch=>{
+          const rect=canvas.getBoundingClientRect();
+          return [(touch.clientX-rect.left)*canvas.width/rect.width,(touch.clientY-rect.top)*canvas.height/rect.height];
+        };
+        const touchDistance=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+        canvas.addEventListener('touchstart',event=>{
+          if(operation.value!=='browse'||event.touches.length!==2||!currentDrawing)return;
+          event.preventDefault();
+          const [a,b]=event.touches,pa=touchPoint(a),pb=touchPoint(b);
+          pinchStart={view:drawOptions.view,distance:Math.max(1,touchDistance(a,b)),center:[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2]};
+        },{passive:false});
+        canvas.addEventListener('touchmove',event=>{
+          if(!pinchStart||operation.value!=='browse'||event.touches.length!==2)return;
+          event.preventDefault();
+          const [a,b]=event.touches,pa=touchPoint(a),pb=touchPoint(b),center=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2];
+          const zoom=pinchStart.view.zoom*touchDistance(a,b)/pinchStart.distance;
+          const anchored=zoomMapView(pinchStart.view,zoom,pinchStart.center[0],pinchStart.center[1],canvas.width,canvas.height);
+          drawOptions.view=panMapView(anchored,center[0]-pinchStart.center[0],center[1]-pinchStart.center[1],canvas.width,canvas.height);
+          redraw();
+        },{passive:false});
+        const endPinch=event=>{
+          if(!pinchStart)return;
+          if(event.touches?.length>0)return;
+          pinchStart=undefined;
+          update({mapDisplay:{...latest().mapDisplay,view:drawOptions.view}});
+        };
+        canvas.addEventListener('touchend',endPinch);canvas.addEventListener('touchcancel',endPinch);
         let points=[],pointerId;
         const mapPoint=event=>{
           const rect=canvas.getBoundingClientRect();
@@ -1107,7 +1135,10 @@ function editor(k) {
           }catch(error){mapStatus.textContent=error.message;}
         });
         canvas.addEventListener('pointercancel',event=>{if(pointerId===event.pointerId){pointerId=undefined;points=[];}});
-        operation.onchange=()=>{canvas.style.cursor=operation.value==='browse'?'grab':'crosshair';};
+        operation.onchange=()=>{
+          canvas.style.cursor=operation.value==='browse'?'grab':'crosshair';
+          canvas.style.touchAction=operation.value==='browse'?'pan-y':'none';
+        };
       }
       right.append(
         ...(active.project?[button('匯出地圖備份',()=>download((active.title||'世界地圖')+'.json',{schema:1,project:active.project}))]:[]));
