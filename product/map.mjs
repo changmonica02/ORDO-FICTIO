@@ -31,7 +31,7 @@ function mapWorker() {
   return worker;
 }
 
-export function requestMap(action,value,onProgress=()=>{}) {
+export function requestMap(action,value,onProgress=()=>{},options={}) {
   return new Promise((resolve,reject)=>{
     const id=++sequence;
     const timer=setTimeout(()=>{
@@ -39,7 +39,7 @@ export function requestMap(action,value,onProgress=()=>{}) {
       reject(new Error('地圖作業逾時'));
     },120000);
     pending.set(id,{action,resolve:value=>{clearTimeout(timer);pending.delete(id);resolve(value);},reject,onProgress,timer});
-    try{mapWorker().postMessage({id,action,language:'zh-TW',...(['generate','preview'].includes(action)?{settings:value}:{project:value})});}
+    try{mapWorker().postMessage({id,action,language:'zh-TW',...(['generate','preview'].includes(action)?{settings:value}:{project:value}),...options});}
     catch(error){clearTimeout(timer);pending.delete(id);reject(error instanceof Error?error:new Error(String(error)));}
   });
 }

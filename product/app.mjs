@@ -994,7 +994,56 @@ function editor(k) {
         const wrap=el('label',label);wrap.append(control);controls.append(wrap);
         control.onchange=()=>setMapDisplay({[key]:control.checked});
       }
-      right.append(controls,
+      right.append(controls);
+      if(active.project){
+        const tool=el('select',null,{ariaLabel:'高度工具'});
+        for(const [value,label] of [['raise','強制抬升'],['lower','強制降低'],['raiseGradient','漸層抬升'],['lowerGradient','漸層降低'],['smooth','平滑'],['noise','擾動'],['line','直線']])tool.append(el('option',label,{value}));
+        const radius=el('input',null,{type:'number',min:1,max:30,step:1,value:5,ariaLabel:'筆刷半徑（度）'});
+        const strength=el('input',null,{type:'number',min:0.1,max:100,step:0.1,value:20,ariaLabel:'筆刷強度'});
+        const editMode=el('select',null,{ariaLabel:'地形編輯模式'});
+        editMode.append(el('option','保留海岸',{value:'preserve'}),el('option','自由變更海陸',{value:'free'}));
+        const target=el('select',null,{ariaLabel:'保留模式編輯目標'});
+        target.append(el('option','陸地',{value:'land'}),el('option','海洋',{value:'ocean'}));
+        const toolControls=group(tool,radius,strength,editMode,target);
+        right.append(el('p','在地圖上拖曳以編輯高度；保留模式固定海岸，自由模式可改變海陸。'),toolControls);
+        canvas.style.touchAction='none';canvas.style.cursor='crosshair';
+        let points=[],pointerId;
+        const mapPoint=event=>{
+          const rect=canvas.getBoundingClientRect();
+          const x=(event.clientX-rect.left)/rect.width,y=(event.clientY-rect.top)/rect.height;
+          return [Math.max(-180,Math.min(180,x*360-180)),Math.max(-90,Math.min(90,90-y*180))];
+        };
+        canvas.addEventListener('pointerdown',event=>{
+          if(event.button!==0)return;
+          if(!latest().project){mapStatus.textContent='請先生成或匯入地圖';return;}
+          event.preventDefault();pointerId=event.pointerId;points=[mapPoint(event)];canvas.setPointerCapture(pointerId);
+        });
+        canvas.addEventListener('pointermove',event=>{
+          if(pointerId!==event.pointerId||tool.value==='line')return;
+          const next=mapPoint(event),previous=points.at(-1);
+          if(Math.hypot((next[0]-previous[0])*Math.cos(next[1]*Math.PI/180),next[1]-previous[1])>0.7)points.push(next);
+        });
+        canvas.addEventListener('pointerup',async event=>{
+          if(pointerId!==event.pointerId)return;
+          const end=mapPoint(event);if(points.length===1||tool.value==='line')points.push(end);
+          const selected=points.length<=256?points:points.filter((_,index)=>index%Math.ceil((points.length-1)/255)===0);
+          if(selected.at(-1)!==points.at(-1))selected.push(points.at(-1));
+          pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
+          if(!radius.checkValidity()||!strength.checkValidity()){mapStatus.textContent='筆刷半徑需為 1～30 度，強度需為 0.1～100。';return;}
+          const latestProject=latest().project;
+          const brush={radius:radius.valueAsNumber,strength:strength.valueAsNumber,tool:tool.value,mode:editMode.value,target:target.value};
+          try{
+            mapStatus.textContent='正在更新地形…';
+            const result=tool.value==='line'
+              ?await requestMap('editHeight',latestProject,undefined,{brush:{...brush,longitude:selected[0][0],latitude:selected[0][1],end:selected.at(-1)}})
+              :await requestMap('editHeight',latestProject,undefined,{stroke:{brush,points:selected}});
+            if(!right.isConnected)return;
+            currentDrawing=result.drawing;update({project:result.project});redraw();await flush();mapStatus.textContent='地形修改已儲存';
+          }catch(error){mapStatus.textContent=error.message;}
+        });
+        canvas.addEventListener('pointercancel',event=>{if(pointerId===event.pointerId){pointerId=undefined;points=[];}});
+      }
+      right.append(
         ...(active.project?[button('匯出地圖備份',()=>download((active.title||'世界地圖')+'.json',{schema:1,project:active.project}))]:[]));
       const importFile=el('input',null,{type:'file',accept:'application/json,.json',ariaLabel:'匯入地圖備份'});
       const importButton=button('匯入地圖備份',async()=>{
