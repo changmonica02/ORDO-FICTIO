@@ -1,5 +1,13 @@
 import {KOPPEN_COLORS,TEMPERATURE_COLORS,RAIN_COLORS,RAIN_LEVELS,TEMPERATURE_LEVELS,koppenName} from '../experiments/spherical-grid/climate-display.mjs';
 
+import {ecosystemDrawBands} from '../src/features/worldMap/ecosystemDrawing.ts';
+import {displayModes,modeAvailable} from '../src/features/worldMap/globalMapDisplay.ts';
+
+export function availableMapModes(drawing){
+  const supported=['terrain','contours','temperature','precipitation','ecosystems','koppen'];
+  return displayModes.filter(([mode])=>supported.includes(mode)&&modeAvailable(mode,drawing));
+}
+
 let sequence=0;
 let worker;
 const pending=new Map();
@@ -24,12 +32,16 @@ export function zoomMapView(view,zoom,x=480,y=240,width=960,height=480){
     y:y-(y-current.y-height/2)*ratio-height/2},width,height);
 }
 
-export function mapLegendItems(mode,codes=[]){
+export function mapLegendItems(mode,codes=[],ecosystems){
   if(mode==='temperature')return TEMPERATURE_COLORS.map((color,index)=>({color,label:index===0?`＜${TEMPERATURE_LEVELS[0]} °C`:
     index===TEMPERATURE_LEVELS.length?`≥${TEMPERATURE_LEVELS.at(-1)} °C`:`${TEMPERATURE_LEVELS[index-1]}～＜${TEMPERATURE_LEVELS[index]} °C`}));
   if(mode==='precipitation')return RAIN_COLORS.map((color,index)=>({color,label:index===0?`＜${RAIN_LEVELS[0]} mm/月`:
     index===RAIN_LEVELS.length?`≥${RAIN_LEVELS.at(-1)} mm/月`:`${RAIN_LEVELS[index-1]}～＜${RAIN_LEVELS[index]} mm/月`}));
   if(mode==='koppen')return codes.map((code,index)=>({color:KOPPEN_COLORS[index]??'#777',label:`${code}｜${koppenName(code,true)} / ${koppenName(code,false)}`}));
+  if(mode==='ecosystems'&&ecosystems){
+    const catalog=ecosystems.habitatCatalog??ecosystems.catalog;
+    return catalog.map(([,english,chinese,color])=>({color,label:chinese+' / '+english}));
+  }
   return [];
 }
 
@@ -75,7 +87,7 @@ export function requestMap(action,value,onProgress=()=>{},options={}) {
   });
 }
 
-export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,view}={}) {
+export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,currents=false,view}={}) {
   const context=canvas.getContext('2d');
   const width=canvas.width,height=canvas.height;
   const viewport=normalizeMapView(view,width,height);
@@ -90,24 +102,42 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
   const colors=palettes[style]??palettes.terrain;
   context.fillStyle=colors.sea;
   context.fillRect(0,0,width,height);
-  const point=([longitude,latitude])=>{
-    const x=(longitude+180)/360*width,y=(90-latitude)/180*height;
+  const point=([longitude,latitude],shift=0)=>{
+    const x=(longitude+shift+180)/360*width,y=(90-latitude)/180*height;
     return [(x-width/2)*viewport.zoom+width/2+viewport.x,(y-height/2)*viewport.zoom+height/2+viewport.y];
   };
-  function regions(paths,color) {
-    if(!paths?.length)return;
-    context.beginPath();
-    for (const ring of paths) {
-      ring.forEach((position,index)=>{
-        const [x,y]=point(position);
-        if(index===0) context.moveTo(x,y); else context.lineTo(x,y);
+  function trace(path,closed=false) {
+    if(!path.length)return;
+    const shifts=[0];
+    if(path.some(([longitude])=>longitude < -180))shifts.push(360);
+    if(path.some(([longitude])=>longitude > 180))shifts.push(-360);
+    for(const shift of shifts){
+      path.forEach((position,index)=>{
+        const [x,y]=point(position,shift);
+        if(index===0)context.moveTo(x,y);
+        else context.lineTo(x,y);
       });
-      context.closePath();
+      if(closed)context.closePath();
     }
+  }
+  function areaPath(paths,inverse=false) {
+    context.beginPath();
+    if(inverse)context.rect(0,0,width,height);
+    for(const ring of paths)trace(ring,true);
+  }
+  function regions(paths,color,inverse=false) {
+    if(!paths?.length&&!inverse)return;
+    areaPath(paths??[],inverse);
     context.fillStyle=color;
     context.fill('evenodd');
   }
-  const climate=drawing.climate,monthData=climate?.months?.[Math.max(0,Math.min(11,month))];
+  const surface=drawing.surface;
+  const coastline=surface?.coast??(Array.isArray(drawing.coast)?drawing.coast:[]);
+  const land=surface?.land??drawing.land;
+  const landInverse=surface?.inverse??false;
+  const climate=drawing.climate;
+  const monthIndex=Number.isInteger(month)?Math.max(0,Math.min(11,month)):0;
+  const monthData=climate?.months?.[monthIndex];
   if(['temperature','precipitation','koppen'].includes(mode)&&climate?.rings&&monthData){
     const groups=new Map();
     for(let i=0;i<climate.rings.length;i++){
@@ -122,41 +152,85 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
       if(!groups.has(color))groups.set(color,[]);groups.get(color).push(ring);
     }
     for(const [color,rings] of groups)regions(rings,color);
+  }else if(mode==='ecosystems'&&drawing.natural?.ecosystems){
+    const bands=ecosystemDrawBands(drawing.natural);
+    for(const realm of ['land','sea']){
+      context.save();
+      areaPath(land,realm==='land'?landInverse:!landInverse);
+      context.clip('evenodd');
+      for(const band of bands.filter(value=>value.clip===realm))regions(band.rings,band.color,band.inverse);
+      context.restore();
+    }
   }else{
-    regions(drawing.land,colors.land);
-    if(relief)for(const layer of drawing.relief??[]) regions(layer.rings,layer.color);
+    if(relief)for(const layer of (drawing.relief??[]).slice(0,6))regions(layer.rings,layer.color);
+    regions(land,colors.land,landInverse);
+    if(relief&&drawing.relief?.length>6){
+      context.save();
+      areaPath(land,landInverse);
+      context.clip('evenodd');
+      for(const layer of drawing.relief.slice(6))regions(layer.rings,layer.color);
+      context.restore();
+    }
+  }
+  if(currents&&climate?.arrows?.length&&surface){
+    context.save();
+    areaPath(land,!landInverse);
+    context.clip('evenodd');
+    context.strokeStyle=style==='night'||style==='blueprint'?'#d1eef8':'#164b68';
+    context.lineWidth=1;
+    context.beginPath();
+    for(const {line} of climate.arrows){
+      for(const shift of [-360,0,360]){
+        const [x,y]=point(line[0],shift),[endX,endY]=point(line[1],shift);
+        if(Math.max(x,endX)<0||Math.min(x,endX)>width||Math.max(y,endY)<0||Math.min(y,endY)>height)continue;
+        const angle=Math.atan2(endY-y,endX-x),length=Math.min(3,Math.hypot(endX-x,endY-y)*.45);
+        context.moveTo(x,y);
+        context.lineTo(endX,endY);
+        context.lineTo(endX-length*Math.cos(angle-.55),endY-length*Math.sin(angle-.55));
+        context.moveTo(endX,endY);
+        context.lineTo(endX-length*Math.cos(angle+.55),endY-length*Math.sin(angle+.55));
+      }
+    }
+    context.stroke();
+    context.restore();
   }
   if(plates)for(const plate of drawing.plates??[])regions(plate.rings,plate.color);
   if(lakes)for(const lake of drawing.natural?.lakes??[]) regions(lake.rings,colors.lake);
   if(rivers){
-    context.beginPath();
-    for(const river of drawing.natural?.rivers??[]) for(const line of river.lines??[]){
-      line.forEach((position,index)=>{const [x,y]=point(position);if(index===0)context.moveTo(x,y);else context.lineTo(x,y);});
+    const segments=new Map();
+    for(const river of drawing.natural?.rivers??[]){
+      river.lines?.forEach((line,index)=>{
+        const flow=river.segmentFlows?.[monthIndex]?.[index]??river.monthly?.[monthIndex];
+        const width=Number.isFinite(flow)?Math.min(4,Math.max(.6,Math.round(Math.log10(1+Math.max(0,flow))*2)*.5)) : 1.15;
+        if(!segments.has(width))segments.set(width,[]);
+        segments.get(width).push(line);
+      });
     }
     context.strokeStyle=colors.river;
-    context.lineWidth=1.15;
     context.lineCap='round';
     context.lineJoin='round';
-    context.stroke();
+    for(const [width,lines] of segments){
+      context.beginPath();
+      for(const line of lines)trace(line);
+      context.lineWidth=width;
+      context.stroke();
+    }
   }
   if(contours||mode==='contours'){
     context.beginPath();
-    for(const contour of drawing.contours??[])for(const line of contour.lines??[])
-      line.forEach((position,index)=>{const [x,y]=point(position);if(index===0)context.moveTo(x,y);else context.lineTo(x,y);});
+    for(const contour of drawing.contours??[])for(const line of contour.lines??[])trace(line);
     context.strokeStyle=style==='blueprint'?'#8bd4e8':'#665e4f';context.lineWidth=.6;context.stroke();
   }
   if(boundaries){
     context.beginPath();
-    for(const line of drawing.plateBoundaries??[])
-      line.forEach((pointValue,index)=>{const [x,y]=point(pointValue);if(index===0)context.moveTo(x,y);else context.lineTo(x,y);});
+    for(const line of drawing.plateBoundaries??[])trace(line);
     context.strokeStyle=style==='blueprint'?'#e99c7b':'#9d5949';context.lineWidth=1;context.stroke();
   }
-  if(drawing.coast?.coast?.length){
+  if(coastline.length){
     context.beginPath();
-    for(const line of drawing.coast.coast)line.forEach((position,index)=>{const [x,y]=point(position);if(index===0)context.moveTo(x,y);else context.lineTo(x,y);});
+    for(const line of coastline)trace(line);
     context.strokeStyle=colors.coast;
-    context.lineWidth=0.8;
+    context.lineWidth=.8;
     context.stroke();
   }
 }
-

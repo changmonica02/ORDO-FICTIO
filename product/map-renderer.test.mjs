@@ -68,6 +68,28 @@ test('地圖依月份顯示氣候色帶及高度等高線／板塊圖層',()=>{
   assert.ok(strokes.includes('#9d5949'));
 });
 
+test('生態使用正式岸線裁切，海岸與洋流在換日線兩側均可繪製',()=>{
+  const calls=[];
+  const context={
+    fillRect(){},beginPath(){},moveTo(...position){calls.push(['move',...position]);},lineTo(){},closePath(){},rect(){},
+    fill(){calls.push(['fill',this.fillStyle]);},clip(rule){calls.push(['clip',rule]);},
+    stroke(){calls.push(['stroke',this.strokeStyle]);},save(){},restore(){},
+  };
+  const ring=[[179,0],[181,0],[181,1],[179,1]];
+  const coast=[[179,0],[181,1]];
+  const ecosystems={landRegions:[{color:'#a23',rings:[ring]}],seaRegions:[{color:'#238',rings:[ring]}],
+    catalog:[['T1','Forest','森林','#a23']]};
+  const drawing={land:[ring],surface:{land:[ring],coast:[coast],inverse:false},
+    natural:{ecosystems},climate:{arrows:[{line:coast}]}};
+  drawMap({width:360,height:180,getContext:()=>context},drawing,{mode:'ecosystems',currents:true});
+  assert.equal(calls.filter(([name])=>name==='clip').length,3);
+  assert.ok(calls.some(([name,color])=>name==='fill'&&color==='#a23'));
+  assert.ok(calls.some(([name,color])=>name==='stroke'&&color==='#164b68'));
+  assert.ok(calls.some(([name,color])=>name==='stroke'&&color==='#766248'));
+  assert.ok(calls.some(([name,x])=>name==='move'&&x<0));
+  assert.deepEqual(mapLegendItems('ecosystems',[],ecosystems),[{color:'#a23',label:'森林 / Forest'}]);
+});
+
 test('陸地預覽與確認生成共用一個 Worker 並沿用預覽設定',async()=>{
   const original=globalThis.Worker;
   const instances=[];
