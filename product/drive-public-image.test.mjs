@@ -76,20 +76,21 @@ test('creates separate stable roots and keeps the legacy root discoverable',asyn
   assert.equal(workspace.assets.id,'root');
   assert.equal(workspace.characterAssets.id,'character-assets');
   assert.equal(workspace.worldAssets.id,'world-assets');
+  assert.equal(workspace.novelAssets.id,'novel-assets');
   assert.equal(workspace.legacyAssets.id,'legacy-assets');
   assert.equal(workspace.trash.id,'trash');
   assert.equal(workspace.trashCharacters.id,'trash-characters');
   assert.equal(workspace.trashWorlds.id,'trash-worlds');
   assert.equal(workspace.trashAssets.id,'trash-assets');
   assert.deepEqual(created.map(({name,key})=>[name,key]),[
-    ['FICTIO','root'],['角色素材','character-assets'],['世界觀素材','world-assets'],['垃圾桶','trash'],
+    ['FICTIO','root'],['角色素材','character-assets'],['世界觀素材','world-assets'],['小說素材','novel-assets'],['垃圾桶','trash'],
     ['已刪除角色','trash-characters'],['已刪除世界觀','trash-worlds'],['已刪除素材','trash-assets'],
   ]);
 });
 test('creates new project folders in their matching category root',async()=>{
-  for(const [kind,parentId] of [['character','character-assets'],['world','world-assets'],['novel','world-assets']]) {
+  for(const [kind,parentId] of [['character','character-assets'],['world','world-assets'],['novel','novel-assets']]) {
     const client=new Drive('test');
-    const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'},legacyAssets:null,trash:{id:'trash'}};
+    const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'},novelAssets:{id:'novel-assets'},legacyAssets:null,trash:{id:'trash'}};
     client.list=async()=>[];
     const created=[];
     client.folder=async(name,parent,key)=>{const folder={name,parent,key};created.push(folder);return {id:'folder-'+created.length,...folder};};
@@ -114,6 +115,20 @@ test('moves legacy project folders to trash and restores them into the current c
   await client.relocateProjectFolder(item,workspace,false);
   assert.deepEqual(moves.map(move=>[move.params.addParents,move.params.removeParents]),[
     ['trash-worlds','legacy-assets'],['world-assets','trash-worlds'],
+  ]);
+});
+test('moves novel covers to the asset trash and restores them into the novel root',async()=>{
+  const client=new Drive('test');
+  const workspace={characterAssets:{id:'character-assets'},worldAssets:{id:'world-assets'},novelAssets:{id:'novel-assets'},legacyAssets:null,trash:{id:'trash'},trashCharacters:{id:'trash-characters'},trashWorlds:{id:'trash-worlds'},trashAssets:{id:'trash-assets'}};
+  const item={id:'novel-1',kind:'novel'};
+  let parents=['novel-assets'];
+  client.projectMaterialFolder=async()=>({id:'novel-folder',parents});
+  const moves=[];
+  client.request=async(path,options)=>{moves.push({path,params:options.params});parents=[options.params.addParents];};
+  await client.relocateProjectFolder(item,workspace,true);
+  await client.relocateProjectFolder(item,workspace,false);
+  assert.deepEqual(moves.map(move=>[move.params.addParents,move.params.removeParents]),[
+    ['trash-assets','novel-assets'],['novel-assets','trash-assets'],
   ]);
 });
 test('does not move a project folder from an unknown Drive parent',async()=>{
