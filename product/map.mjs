@@ -1,3 +1,5 @@
+import {assignment} from '../src/features/worldMap/humanGeography.ts';
+import {unwrapRing} from '../src/features/worldMap/globalMapGeometry.ts';
 import {KOPPEN_COLORS,TEMPERATURE_COLORS,RAIN_COLORS,RAIN_LEVELS,TEMPERATURE_LEVELS,koppenName} from '../experiments/spherical-grid/climate-display.mjs';
 
 import {ecosystemDrawBands} from '../src/features/worldMap/ecosystemDrawing.ts';
@@ -91,7 +93,7 @@ export function requestMap(action,value,onProgress=()=>{},options={}) {
   });
 }
 
-export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,currents=false,view,heightDraft,riverDraft}={}) {
+export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,currents=false,view,heightDraft,riverDraft,human,humanLayer}={}) {
   const context=canvas.getContext('2d');
   const width=canvas.width,height=canvas.height;
   const viewport=normalizeMapView(view,width,height);
@@ -236,6 +238,26 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
     context.strokeStyle=colors.coast;
     context.lineWidth=.8;
     context.stroke();
+  }
+  if(human&&humanLayer&&drawing.scalarMesh){
+    const {points,cellRings}=drawing.scalarMesh;
+    if(humanLayer==='roads'){
+      context.beginPath();
+      for(const road of human.roads){
+        const positions=road.cells.map(id=>points[id]).filter(Boolean).map(([x,y,z])=>[
+          Math.atan2(y,x)*180/Math.PI,Math.atan2(z,Math.hypot(x,y))*180/Math.PI,
+        ]);
+        trace(unwrapRing(positions));
+      }
+      context.strokeStyle='#a5572b';context.lineWidth=1.8;context.stroke();
+    }else if(cellRings&&Object.hasOwn(assignment,humanLayer)){
+      const owners=human[assignment[humanLayer]]??[];
+      const territories=new Map(human[humanLayer].map(entity=>[entity.id,{color:entity.color,rings:[]}]));
+      owners.forEach((id,index)=>{
+        if(id&&cellRings[index])territories.get(id)?.rings.push(cellRings[index]);
+      });
+      for(const territory of territories.values())regions(territory.rings,territory.color+'88');
+    }
   }
   if(heightDraft&&drawing.scalarMesh?.cellRings){
     const raised=[],lowered=[];

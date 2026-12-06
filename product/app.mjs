@@ -12,6 +12,7 @@ import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,p
 import {applyHeightSession,heightSessionDrawing} from '../src/features/worldMap/heightSession.ts';
 import {unwrapRing} from '../src/features/worldMap/globalMapGeometry.ts';
 import {patchSessionRiver,deleteSessionRiver,addSessionRiver} from '../src/features/worldMap/riverSession.ts';
+import {changeHumanGeography,emptyHuman,humanLayerLabels} from './map-human.mjs';
 import {requestMap,drawMap,normalizeMapView,panMapView,zoomMapView,centerMapView,mapLegendItems,availableMapModes} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree,remapWorldMapBlocks} from './model.mjs';
 
@@ -313,7 +314,8 @@ function readWorld(item){
       const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
       const status=el('p','正在讀取世界地圖…');
       host.append(canvas,status);
-      void requestMap('load',map.project).then(result=>{if(canvas.isConnected)drawMap(canvas,result.drawing);})
+      void requestMap('load',map.project).then(result=>{if(canvas.isConnected)drawMap(canvas,result.drawing,{human:map.project.humanGeography,
+          humanLayer:component.mapView?.humanLayer??map.mapDisplay?.humanLayer});})
         .catch(error=>{if(status.isConnected)status.textContent=error.message;});
       return host;
     },
@@ -618,6 +620,28 @@ function openResourceDraft(resource, owner, reload) {
 }
 
 let resourceCategory='character',resourceFilter='all',resourceQuery='';
+// DOM adapter for NEXUS TemplateStructurePreview.
+function resourceStructure(data){
+  const sections=items=>{
+    const list=el('ul',null);
+    for(const item of items??[]){
+      const row=el('li',null);
+      row.append(el('span',item.title+' '),el('small',item.type));
+      if(item.contents?.length)row.append(sections(item.contents));
+      list.append(row);
+    }
+    return list;
+  };
+  return group(sections(data.sections),...(data.tabs??[]).map(tab=>panel(el('h3',tab.title),sections(tab.sections))));
+}
+
+function showResourceStructure(title,payload,category){
+  const data=category==='world'?payload?.world_data:payload?.character_data;
+  if(!data||!Array.isArray(data.sections))throw new Error('此版本缺少可預覽的模板結構');
+  const modal=dialog(title);
+  modal.append(resourceStructure(data));
+}
+
 function resourceLibrary(){
  const resourceId=location.hash.split('/')[1];
  const resourceOwner=user?.id;
@@ -775,7 +799,17 @@ function resourceLibrary(){
       for(const version of versions)base.append(el('option','已發布的 v'+version.version_number,{value:version.id}));
       const title=el('input',null,{ariaLabel:'投稿名稱',value:resource.title,maxLength:120});
       const summary=el('textarea',null,{ariaLabel:'投稿簡介',value:resource.summary,maxLength:1000});
-      modal.append(base,title,summary,button(resource.draft?'取代草稿':'建立草稿',async()=>{
+      modal.append(base,button('預覽所選模板結構',()=>{
+       if(base.value==='local'&&local){
+        const item=current(local.id)[0]?.item;
+        if(!item||item.deleted)throw new Error('找不到私人模板');
+        const data=snapshotCharacterTemplate(characterDataForItem(item));
+        showResourceStructure('私人模板結構',resource.category==='world'?{world_data:data}:{character_data:data},resource.category);
+        return;
+       }
+       const version=versions.find(row=>row.id===base.value);
+       if(version)showResourceStructure('預覽 v'+version.version_number,version.payload,resource.category);
+      }),title,summary,button(resource.draft?'取代草稿':'建立草稿',async()=>{
        if(resource.draft&&!confirm('取代現有的未發布草稿？'))return;
        const version=versions.find(row=>row.id===base.value);
        let payload=version?.payload;
@@ -1066,7 +1100,8 @@ function editor(k) {
         let currentDrawing,layer;
         const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view,
           relief:display.relief!==false,rivers:display.rivers!==false,lakes:display.lakes!==false,
-          contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents)};
+          contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents),humanLayer:display.humanLayer??map.mapDisplay?.humanLayer,
+          human:map.project?.humanGeography};
         const redraw=()=>{if(currentDrawing){drawOptions.view=view;drawMap(canvas,currentDrawing,drawOptions);updateMapLegend(legend,drawOptions.mode,currentDrawing);}};
         const saveView=()=>{if(mapMode!=='read')onChange({...component,mapView:{...(component.mapView??{}),view}});};
         const localPoint=event=>{const rect=canvas.getBoundingClientRect();return[(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];};
@@ -1472,7 +1507,7 @@ function editor(k) {
     const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
     const display=active.mapDisplay??{};
     const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view:normalizeMapView(display.view),relief:display.relief!==false,
-      rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents)};
+      rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents),humanLayer:display.humanLayer};
     let currentDrawing,layer,restoreMapHeight,staleHeight=false,recalculating=false,editingHeight=false;
     const heightCheckpoint=mapCheckpoint('height',active.id);
     const heightSession=()=>heightSessions.get(active.id);
@@ -1494,7 +1529,8 @@ function editor(k) {
       const session=heightSession();
       const heightDraft=session&&session.base!==session.value
         ?{before:session.base.project.terrain.heights,after:session.value.project.terrain.heights}:undefined;
-      drawMap(canvas,heightDraft?session.value.drawing:currentDrawing,{...drawOptions,heightDraft});
+      drawMap(canvas,heightDraft?session.value.drawing:currentDrawing,{...drawOptions,heightDraft,
+        human:!candidate?latest().project?.humanGeography:undefined});
       updateMapLegend(legend,drawOptions.mode,currentDrawing);
     };
     const setMapDisplay=changes=>{Object.assign(drawOptions,changes);update({mapDisplay:{...latest().mapDisplay,...changes}});redraw();};
@@ -1528,7 +1564,7 @@ function editor(k) {
           progress=>{mapStatus.textContent='正在生成地圖 '+Math.round(progress.fraction*100)+'%';});
         if(!right.isConnected)return;
         displayDrawing(result.drawing);redraw();update({project:result.project});
-        await flush();mapStatus.textContent='地圖已儲存';candidate=null;confirmGenerate.hidden=true;
+        await flush();candidate=null;render();
       } finally {confirmGenerate.disabled=false;}
     },true);
     confirmGenerate.hidden=true;
@@ -1551,7 +1587,7 @@ function editor(k) {
       right.append(controls,resetView);
       if(active.project){
         const operation=el('select',null,{ariaLabel:'地圖操作模式'});
-        operation.append(el('option','平移與縮放',{value:'browse'}),el('option','編輯高度',{value:'height'}));
+        operation.append(el('option','平移與縮放',{value:'browse'}),el('option','編輯高度',{value:'height'}),el('option','編輯人文地理',{value:'human'}));
         const tool=el('select',null,{ariaLabel:'高度工具'});
         for(const [value,label] of [['raise','強制抬升'],['lower','強制降低'],['raiseGradient','漸層抬升'],['lowerGradient','漸層降低'],['smooth','平滑'],['noise','擾動'],['line','直線']])tool.append(el('option',label,{value}));
         const radius=el('input',null,{type:'number',min:1,max:30,step:1,value:5,ariaLabel:'筆刷半徑（度）'});
@@ -1560,7 +1596,87 @@ function editor(k) {
         editMode.append(el('option','保留海岸',{value:'preserve'}),el('option','自由變更海陸',{value:'free'}));
         const target=el('select',null,{ariaLabel:'保留模式編輯目標'});
         target.append(el('option','陸地',{value:'land'}),el('option','海洋',{value:'ocean'}));
-        const toolControls=group(operation,tool,radius,strength,editMode,target);
+        const humanControls=panel();
+        humanControls.hidden=true;
+        let humanLayer=Object.hasOwn(humanLayerLabels,display.humanLayer)?display.humanLayer:'states';
+        let humanMode='view',humanSelected=0,roadStart,humanRadius=2;
+        const humanUndo=[],humanRedo=[];
+        const currentHuman=()=>latest().project?.humanGeography??emptyHuman();
+        const applyHuman=value=>{
+          if(recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
+          requireCurrentMap();
+          update({project:{...latest().project,humanGeography:value}});redraw();
+        };
+        const humanAction=action=>{
+          if(recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
+          requireCurrentMap();
+          const previous=currentHuman();
+          const result=changeHumanGeography(previous,currentDrawing,humanLayer,action);
+          if(result.value!==previous){
+            applyHuman(result.value);
+            humanUndo.push(previous);if(humanUndo.length>12)humanUndo.shift();humanRedo.length=0;
+          }
+          roadStart=result.roadStart;humanSelected=result.selected;
+          mapStatus.textContent=roadStart===undefined?'':'請點選道路終點';
+          showHumanControls();
+        };
+        const showHumanControls=()=>{
+          const layer=el('select',null,{ariaLabel:'人文圖層'});
+          for(const [value,name] of Object.entries(humanLayerLabels))layer.append(el('option',name,{value,selected:value===humanLayer}));
+          layer.onchange=()=>{
+            humanLayer=layer.value;humanMode='view';humanSelected=0;roadStart=undefined;
+            if(drawOptions.humanLayer!==humanLayer)setMapDisplay({humanLayer});
+            showHumanControls();
+          };
+          const action=el('select',null,{ariaLabel:'人文操作'});
+          const tools=[['view','檢視'],['add',humanLayer==='roads'?'繪製道路（點選起終點）':'新增中心（點選陸地）']];
+          if(humanLayer!=='roads')tools.push(['paint','繪製領域'],['erase','擦除領域']);
+          for(const [value,name] of tools)action.append(el('option',name,{value,selected:value===humanMode}));
+          action.onchange=()=>{humanMode=action.value;roadStart=undefined;updateMapPointer();};
+          const list=el('select',null,{ariaLabel:'人文項目'});
+          list.append(el('option','選擇項目',{value:''}));
+          for(const item of currentHuman()[humanLayer])list.append(el('option',item.name,{value:String(item.id),selected:item.id===humanSelected}));
+          list.onchange=()=>{humanSelected=Number(list.value);showHumanControls();};
+          const history=(from,to)=>{
+            const value=from.at(-1);
+            if(!value)return;
+            const previous=currentHuman();
+            applyHuman(value);from.pop();to.push(previous);showHumanControls();
+          };
+          humanControls.replaceChildren(group(layer,action,list),
+            group(button('復原人文編輯',()=>history(humanUndo,humanRedo)),button('重做人文編輯',()=>history(humanRedo,humanUndo))));
+          if(humanLayer!=='roads'){
+            const radiusControl=el('input',null,{type:'number',ariaLabel:'人文筆刷半徑',min:0.5,max:10,step:0.5,value:humanRadius});
+            radiusControl.onchange=()=>{if(radiusControl.checkValidity()&&radiusControl.value)humanRadius=radiusControl.valueAsNumber;};
+            const count=el('input',null,{type:'number',ariaLabel:'生成數量',min:1,max:128,value:12});
+            humanControls.append(group(radiusControl,count,button('生成並取代本層',()=>{
+              if(!count.checkValidity()||!count.value)return;
+              if(confirm('要取代此人文圖層嗎？可使用復原。'))humanAction({type:'generate',count:count.valueAsNumber});
+            }),button('重新推演領域',()=>humanAction({type:'expand',id:humanSelected}))));
+          }
+          const item=currentHuman()[humanLayer].find(entity=>entity.id===humanSelected);
+          if(item){
+            const name=el('input',null,{value:item.name,maxLength:100,ariaLabel:'人文項目名稱'});
+            name.onchange=()=>{
+              try{if(name.value.trim())humanAction({type:'rename',id:item.id,value:name.value.trim()});else name.value=item.name;}
+              catch(error){mapStatus.textContent=error.message;}
+            };
+            const controls=group(name,button('刪除人文項目',()=>{
+              if(confirm('要刪除此人文項目嗎？可使用復原。'))humanAction({type:'remove',id:item.id});
+            }));
+            if(item.color){
+              const color=el('input',null,{type:'color',value:item.color,ariaLabel:'領域顏色'});
+              color.onchange=()=>{
+                try{humanAction({type:'color',id:item.id,value:color.value});}
+                catch(error){mapStatus.textContent=error.message;}
+              };
+              controls.append(color);
+            }
+            humanControls.append(controls);
+          }
+        };
+        const heightTools=group(tool,radius,strength,editMode,target);
+        const toolControls=group(operation,heightTools);
         const moveHeightHistory=direction=>{
           if(editingHeight)return;
           const session=heightSession();
@@ -1636,21 +1752,26 @@ function editor(k) {
         };
         restoreMapHeight=onMapLoaded;
         updateHeightActions();
-        right.append(el('p','平移模式可拖曳地圖，使用滾輪縮放；高度模式可在地圖上拖曳編輯。'),toolControls,heightActions);
-        canvas.style.touchAction='pan-y';canvas.style.cursor='grab';
+        right.append(el('p','平移模式可拖曳地圖，使用滾輪縮放；高度模式可在地圖上拖曳編輯。'),toolControls,heightActions,humanControls);
+        const canBrowse=()=>operation.value==='browse'||(operation.value==='human'&&humanMode==='view');
+        const updateMapPointer=()=>{
+          canvas.style.cursor=canBrowse()?'grab':'crosshair';
+          canvas.style.touchAction=canBrowse()?'pan-y':'none';
+        };
+        updateMapPointer();
         let panPointer,panOrigin,panViewStart;
         const localPoint=event=>{
           const rect=canvas.getBoundingClientRect();
           return [(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];
         };
         canvas.addEventListener('wheel',event=>{
-          if(operation.value!=='browse'||!currentDrawing)return;
+          if(!canBrowse()||!currentDrawing)return;
           event.preventDefault();
           const [x,y]=localPoint(event);
           setMapDisplay({view:zoomMapView(drawOptions.view,drawOptions.view.zoom*Math.exp(-event.deltaY*0.0015),x,y,canvas.width,canvas.height)});
         },{passive:false});
         canvas.addEventListener('pointerdown',event=>{
-          if(operation.value!=='browse'||event.pointerType==='touch'||event.button!==0||!currentDrawing)return;
+          if(!canBrowse()||event.pointerType==='touch'||event.button!==0||!currentDrawing)return;
           event.preventDefault();panPointer=event.pointerId;panOrigin=[event.clientX,event.clientY];panViewStart=drawOptions.view;
           canvas.setPointerCapture(panPointer);canvas.style.cursor='grabbing';
         });
@@ -1673,13 +1794,13 @@ function editor(k) {
         };
         const touchDistance=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
         canvas.addEventListener('touchstart',event=>{
-          if(operation.value!=='browse'||event.touches.length!==2||!currentDrawing)return;
+          if(!canBrowse()||event.touches.length!==2||!currentDrawing)return;
           event.preventDefault();
           const [a,b]=event.touches,pa=touchPoint(a),pb=touchPoint(b);
           pinchStart={view:drawOptions.view,distance:Math.max(1,touchDistance(a,b)),center:[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2]};
         },{passive:false});
         canvas.addEventListener('touchmove',event=>{
-          if(!pinchStart||operation.value!=='browse'||event.touches.length!==2)return;
+          if(!pinchStart||!canBrowse()||event.touches.length!==2)return;
           event.preventDefault();
           const [a,b]=event.touches,pa=touchPoint(a),pb=touchPoint(b),center=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2];
           const zoom=pinchStart.view.zoom*touchDistance(a,b)/pinchStart.distance;
@@ -1694,7 +1815,7 @@ function editor(k) {
           update({mapDisplay:{...latest().mapDisplay,view:drawOptions.view}});
         };
         canvas.addEventListener('touchend',endPinch);canvas.addEventListener('touchcancel',endPinch);
-        let points=[],pointerId;
+        let points=[],pointerId,strokeOperation;
         const mapPoint=event=>{
           const rect=canvas.getBoundingClientRect();
           const x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height;
@@ -1703,22 +1824,7 @@ function editor(k) {
           const sourceY=(y-canvas.height/2-view.y)/view.zoom+canvas.height/2;
           return [Math.max(-180,Math.min(180,sourceX/canvas.width*360-180)),Math.max(-90,Math.min(90,90-sourceY/canvas.height*180))];
         };
-        canvas.addEventListener('pointerdown',event=>{
-          if(operation.value!=='height'||event.button!==0)return;
-          if(!latest().project){mapStatus.textContent='請先生成或匯入地圖';return;}
-          event.preventDefault();pointerId=event.pointerId;points=[mapPoint(event)];canvas.setPointerCapture(pointerId);
-        });
-        canvas.addEventListener('pointermove',event=>{
-          if(operation.value!=='height'||pointerId!==event.pointerId||tool.value==='line')return;
-          const next=mapPoint(event),previous=points.at(-1);
-          if(Math.hypot((next[0]-previous[0])*Math.cos(next[1]*Math.PI/180),next[1]-previous[1])>0.7)points.push(next);
-        });
-        canvas.addEventListener('pointerup',event=>{
-          if(pointerId!==event.pointerId)return;
-          const end=mapPoint(event);if(points.length===1||tool.value==='line')points.push(end);
-          const selected=points.length<=256?points:points.filter((_,index)=>index%Math.ceil((points.length-1)/255)===0);
-          if(selected.at(-1)!==points.at(-1))selected.push(points.at(-1));
-          pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
+        const stageHeight=selected=>{
           if(!radius.checkValidity()||!strength.checkValidity()){mapStatus.textContent='筆刷半徑需為 1～30 度，強度需為 0.1～100。';return;}
           if(recalculating||editingHeight){mapStatus.textContent='正在處理地形與自然環境';return;}
           if(staleHeight){mapStatus.textContent='請保留或捨棄此裝置的舊高度草稿後再編輯';return;}
@@ -1739,6 +1845,58 @@ function editor(k) {
             mapStatus.textContent='高度草稿尚未儲存，自然環境待重算';
             redraw();updateHeightActions();
           }catch(error){mapStatus.textContent=error.message;}
+        };
+        const longitude=el('input',null,{type:'number',value:0,min:-180,max:180,step:'any',required:true,ariaLabel:'筆刷經度'});
+        const latitude=el('input',null,{type:'number',value:0,min:-90,max:90,step:'any',required:true,ariaLabel:'筆刷緯度'});
+        const coordinates=el('details',null);
+        const coordinateForm=el('form',null);
+        let lineStart;
+        tool.onchange=()=>{
+          lineStart=undefined;
+          strength.min=tool.value==='line'?-100:0.1;
+          if(tool.value!=='line'&&strength.valueAsNumber<0)strength.value=Math.abs(strength.valueAsNumber);
+        };
+        coordinateForm.append(longitude,latitude,el('button','套用至座標',{type:'submit'}));
+        coordinateForm.onsubmit=event=>{
+          event.preventDefault();
+          if(!longitude.checkValidity()||!latitude.checkValidity()||!radius.checkValidity()||!strength.checkValidity())return;
+          const point=[longitude.valueAsNumber,latitude.valueAsNumber];
+          if(tool.value==='line'&&!lineStart){
+            lineStart=point;mapStatus.textContent='已設定直線起點，請輸入終點';return;
+          }
+          stageHeight(lineStart?[lineStart,point]:[point]);
+          lineStart=undefined;
+        };
+        coordinates.append(el('summary','以座標套用高度筆刷'),coordinateForm);
+        heightTools.append(coordinates);
+        canvas.addEventListener('pointerdown',event=>{
+          if(!['height','human'].includes(operation.value)||event.button!==0)return;
+          if(operation.value==='human'&&humanMode==='view')return;
+          if(!latest().project){mapStatus.textContent='請先生成或匯入地圖';return;}
+          event.preventDefault();strokeOperation=operation.value;pointerId=event.pointerId;points=[mapPoint(event)];canvas.setPointerCapture(pointerId);
+        });
+        canvas.addEventListener('pointermove',event=>{
+          if(pointerId!==event.pointerId||(strokeOperation==='height'&&tool.value==='line'))return;
+          const next=mapPoint(event),previous=points.at(-1);
+          if(Math.hypot((next[0]-previous[0])*Math.cos(next[1]*Math.PI/180),next[1]-previous[1])>0.7)points.push(next);
+        });
+        canvas.addEventListener('pointerup',event=>{
+          if(pointerId!==event.pointerId)return;
+          const end=mapPoint(event);
+          if(strokeOperation==='human'){
+            pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
+            try{
+              if(candidate||recalculating||editingHeight||hasHeightDraft())throw new Error('請先完成目前的地圖操作');
+              if(humanMode==='add')humanAction({type:'add',point:end,start:roadStart});
+              else humanAction({type:'paint',points:[...points,end],radius:humanRadius,id:humanMode==='erase'?0:humanSelected});
+            }catch(error){mapStatus.textContent=error.message;}
+            return;
+          }
+          if(points.length===1||tool.value==='line')points.push(end);
+          const selected=points.length<=256?points:points.filter((_,index)=>index%Math.ceil((points.length-1)/255)===0);
+          if(selected.at(-1)!==points.at(-1))selected.push(points.at(-1));
+          pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
+          stageHeight(selected);
         });
         canvas.addEventListener('pointercancel',event=>{if(pointerId===event.pointerId){pointerId=undefined;points=[];}});
         canvas.addEventListener('keydown',event=>{
@@ -1747,8 +1905,13 @@ function editor(k) {
         });
         canvas.tabIndex=0;
         operation.onchange=()=>{
-          canvas.style.cursor=operation.value==='browse'?'grab':'crosshair';
-          canvas.style.touchAction=operation.value==='browse'?'pan-y':'none';
+          humanControls.hidden=operation.value!=='human';
+          heightTools.style.display=operation.value==='human'?'none':'';
+          if(operation.value==='human'){
+            if(drawOptions.humanLayer!==humanLayer)setMapDisplay({humanLayer});
+            showHumanControls();
+          }
+          updateMapPointer();
         };
       }
       if(active.project?.naturalGeography)right.append(button('編輯河流',async()=>{
@@ -1814,7 +1977,7 @@ function editor(k) {
           if(river&&!newRiver)previewView=centerMapView(river.geometry[Math.floor(river.geometry.length/2)],3,map.width,map.height);
           else previewView=normalizeMapView({},map.width,map.height);
           details.replaceChildren();
-          map.onclick=null;
+          map.onclick=map.onpointerdown=map.onpointermove=map.onpointerup=map.onpointercancel=null;
           previewRivers();
           if(!river&&!newRiver)return;
           let name=river?.name??'',notes=river?.notes??'';
@@ -1843,17 +2006,54 @@ function editor(k) {
             previewRivers();
           };
           pointList.onchange=()=>{selectedPoint=Number(pointList.value);previewRivers();};
-          map.onclick=event=>{
-            if(selectedPoint<0&&!creating)return;
-            if(river&&((selectedPoint===0&&river.sourceLakeId)||
-              (selectedPoint===planned.length-1&&(river.parentId||river.mouthLakeId)))){
-              riverStatus.textContent='這個端點與下游河流或湖泊相連，無法直接移動';return;
-            }
+          const screenPoint=event=>{
             const rect=map.getBoundingClientRect();
-            const x=(event.clientX-rect.left)*map.width/rect.width,y=(event.clientY-rect.top)*map.height/rect.height;
+            return [(event.clientX-rect.left)*map.width/rect.width,(event.clientY-rect.top)*map.height/rect.height];
+          };
+          const mapCoordinate=([x,y])=>{
             const sourceX=(x-map.width/2-previewView.x)/previewView.zoom+map.width/2;
             const sourceY=(y-map.height/2-previewView.y)/previewView.zoom+map.height/2;
-            const point=[Math.max(-180,Math.min(180,sourceX/map.width*360-180)),Math.max(-90,Math.min(90,90-sourceY/map.height*180))];
+            return [Math.max(-180,Math.min(180,sourceX/map.width*360-180)),Math.max(-90,Math.min(90,90-sourceY/map.height*180))];
+          };
+          const pointLocked=index=>river&&((index===0&&river.sourceLakeId)||(index===planned.length-1&&(river.parentId||river.mouthLakeId)));
+          let drag,suppressClick=false;
+          map.style.touchAction=newRiver?'pan-y':'none';
+          map.onpointerdown=event=>{
+            suppressClick=false;
+            if(recalculating||applied||newRiver||event.button!==0)return;
+            const [x,y]=screenPoint(event);
+            const index=planned.findIndex(([longitude,latitude])=>{
+              const px=((longitude+180)/360*map.width-map.width/2)*previewView.zoom+map.width/2+previewView.x;
+              const py=((90-latitude)/180*map.height-map.height/2)*previewView.zoom+map.height/2+previewView.y;
+              return Math.hypot(px-x,py-y)<12;
+            });
+            if(index<0)return;
+            suppressClick=true;selectedPoint=index;updatePoints();
+            if(pointLocked(index)){
+              riverStatus.textContent='這個端點與下游河流或湖泊相連，無法直接移動';return;
+            }
+            drag={pointerId:event.pointerId,index,start:[...planned[index]],moved:false};
+            map.setPointerCapture(event.pointerId);
+          };
+          map.onpointermove=event=>{
+            if(drag?.pointerId!==event.pointerId)return;
+            planned[drag.index]=mapCoordinate(screenPoint(event));drag.moved=true;previewRivers();
+          };
+          const endDrag=(event,cancel)=>{
+            if(drag?.pointerId!==event.pointerId)return;
+            if(cancel)planned[drag.index]=drag.start;
+            else if(drag.moved)stageRiver({geometry:planned});
+            drag=undefined;updatePoints();
+          };
+          map.onpointerup=event=>endDrag(event,false);
+          map.onpointercancel=event=>endDrag(event,true);
+          map.onclick=event=>{
+            if(suppressClick){suppressClick=false;return;}
+            if(recalculating||applied||(selectedPoint<0&&!creating))return;
+            if(pointLocked(selectedPoint)){
+              riverStatus.textContent='這個端點與下游河流或湖泊相連，無法直接移動';return;
+            }
+            const point=mapCoordinate(screenPoint(event));
             if(selectedPoint<0){
               if(planned.length>=1000)return;
               planned.push(point);
@@ -1978,7 +2178,7 @@ function editor(k) {
         if(data.schema!==1||!data.project)throw new Error('備份格式無法識別');
         const result=await requestMap('load',data.project);
         if(!right.isConnected)return;
-        displayDrawing(result.drawing);update({project:result.project});redraw();await flush();mapStatus.textContent='地圖備份已匯入';
+        displayDrawing(result.drawing);update({project:result.project});await flush();render();
       });
       right.append(group(importFile,importButton));
     }
