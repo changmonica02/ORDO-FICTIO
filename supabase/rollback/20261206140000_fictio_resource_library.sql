@@ -5,6 +5,7 @@ drop function if exists public.guard_fictio_resource_version();
 drop table if exists public.fictio_resource_downloads;
 drop table if exists public.fictio_resource_reports;
 drop table if exists public.fictio_resource_drafts;
+alter table if exists public.fictio_resources drop constraint if exists fictio_resources_latest_version_fk;
 drop table if exists public.fictio_resource_versions;
 drop table if exists public.fictio_resources;
 drop table if exists public.fictio_resource_admins;

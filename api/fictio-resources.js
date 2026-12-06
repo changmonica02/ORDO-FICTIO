@@ -2,7 +2,7 @@ import {verifiedOwner,previewWriterHeaders} from './public-character-card.js';
 
 const project='https://nfhhrrszncltxiuwyxty.supabase.co';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const operations=new Set(['publish_new','save_draft','discard_draft','publish_draft','download','history','withdraw','republish','delete','report','admin_takedown','admin_official','admin_reports','admin_resolve_report']);
+const operations=new Set(['publish_new','save_draft','discard_draft','publish_draft','download','history','my_resources','withdraw','republish','delete','report','admin_takedown','admin_official','admin_reports','admin_resolve_report']);
 function jsonObject(value){return value&&typeof value==='object'&&!Array.isArray(value);}
 function validTemplate(payload,category){
  if(!jsonObject(payload)||Buffer.byteLength(JSON.stringify(payload))>512_000)return false;
@@ -41,7 +41,7 @@ export async function handleResourceRequest(req,{env=process.env,fetcher=fetch,o
   if(!['character','world'].includes(p.category)||typeof p.title!=='string'||p.title.trim().length<1||p.title.trim().length>120||
     typeof p.summary!=='string'||p.summary.length>1000||typeof p.author_name!=='string'||p.author_name.trim().length<1||p.author_name.trim().length>80||
     typeof p.remix_allowed!=='boolean'||!validTemplate(p.payload,p.category))return responseError(400,'input');
-  if(p.source_resource_id!==undefined&&!uuid.test(p.source_resource_id)||p.source_version_id!==undefined&&!uuid.test(p.source_version_id))return responseError(400,'input');
+  if((p.source_resource_id!==undefined&&!uuid.test(p.source_resource_id))||(p.source_version_id!==undefined&&!uuid.test(p.source_version_id))||Boolean(p.source_resource_id)!==Boolean(p.source_version_id))return responseError(400,'input');
  }
  if(['save_draft','publish_draft','download','history','withdraw','republish','delete','report','admin_takedown','admin_official','admin_resolve_report'].includes(body.operation)&&
     !uuid.test(body.payload.resource_id??''))return responseError(400,'input');

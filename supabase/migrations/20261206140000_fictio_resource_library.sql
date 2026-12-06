@@ -78,8 +78,10 @@ begin
   if p_payload->>'category' not in('character','world') or jsonb_typeof(p_payload->'payload')<>'object' then raise exception 'invalid template'; end if;
   if p_payload->>'source_resource_id' is not null then
    select * into source_r from public.fictio_resources where id=(p_payload->>'source_resource_id')::uuid and status='published';
-   select * into source_v from public.fictio_resource_versions where id=source_r.latest_version_id and source_r.latest_version_id is not null;
-   if not found or source_r.remix_allowed is not true or (p_payload->>'source_version_id')::uuid is distinct from source_v.id then raise exception 'remix not permitted'; end if;
+   if p_payload->>'source_version_id' is null then raise exception 'remix source version required'; end if;
+   select * into source_v from public.fictio_resource_versions where id=(p_payload->>'source_version_id')::uuid and resource_id=source_r.id;
+   if not found or source_v.remix_allowed_snapshot is not true then raise exception 'remix not permitted'; end if;
+  elsif p_payload->>'source_version_id' is not null then raise exception 'remix source is incomplete';
   end if;
   insert into public.fictio_resources(id,owner_id,category,title,summary,author_name,remix_allowed,source_resource_id,source_version_id,source_remix_allowed)
   values(new_id,p_owner,p_payload->>'category',btrim(p_payload->>'title'),coalesce(p_payload->>'summary',''),btrim(p_payload->>'author_name'),
@@ -98,6 +100,7 @@ begin
   if jsonb_typeof(manifest)<>'object' or jsonb_typeof(manifest->'payload')<>'object'
    or length(btrim(coalesce(manifest->>'title',''))) not between 1 and 120
    or length(coalesce(manifest->>'summary',''))>1000 or manifest->>'category'<>r.category then raise exception 'invalid draft'; end if;
+  if p_payload->>'base_version_id' is not null and not exists(select 1 from public.fictio_resource_versions where id=(p_payload->>'base_version_id')::uuid and resource_id=r.id) then raise exception 'invalid base version'; end if;
   select * into d from public.fictio_resource_drafts where resource_id=r.id for update;
   if found and p_payload->>'expected_revision' is not null and d.revision<>(p_payload->>'expected_revision')::bigint then raise exception 'draft conflict'; end if;
   insert into public.fictio_resource_drafts(resource_id,owner_id,base_version_id,manifest,revision)
@@ -130,6 +133,16 @@ begin
    values(p_owner,(p_payload->>'request_id')::uuid,r.id,v.id) on conflict(owner_id,request_id) do nothing;
   if found then update public.fictio_resources set download_count=download_count+1 where id=r.id returning * into r; end if;
   return jsonb_build_object('resource_id',r.id,'version_id',v.id,'version_number',v.version_number,'payload',v.payload,'remix_allowed',v.remix_allowed_snapshot);
+ elsif p_operation='my_resources' then
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.updated_at desc),'[]'::jsonb) into out_rows
+   from(select r.id,r.category,r.title,r.summary,r.author_name,r.official,r.remix_allowed,r.status,
+     r.latest_version_id,r.download_count,r.updated_at,v.version_number,
+     case when d.resource_id is null then null else to_jsonb(d) end draft
+    from public.fictio_resources r
+    left join public.fictio_resource_versions v on v.id=r.latest_version_id
+    left join public.fictio_resource_drafts d on d.resource_id=r.id
+    where r.owner_id=p_owner)x;
+  return out_rows;
  elsif p_operation='history' then
   if not exists(select 1 from public.fictio_resources where id=(p_payload->>'resource_id')::uuid and owner_id=p_owner) then raise exception 'not found'; end if;
   select coalesce(jsonb_agg(to_jsonb(x) order by x.version_number desc),'[]'::jsonb) into out_rows
@@ -149,6 +162,7 @@ begin
   return jsonb_build_object('ok',true);
  elsif p_operation='report' then
   if p_payload->>'reason' not in('copyright','safety','spam','other') or length(coalesce(p_payload->>'details',''))>2000 then raise exception 'invalid report'; end if;
+  if exists(select 1 from public.fictio_resources where id=(p_payload->>'resource_id')::uuid and owner_id=p_owner) then raise exception 'own resource'; end if;
   insert into public.fictio_resource_reports(resource_id,reporter_id,reason,details)
    select id,p_owner,p_payload->>'reason',coalesce(p_payload->>'details','') from public.fictio_resources where id=(p_payload->>'resource_id')::uuid and status='published'
    on conflict(resource_id,reporter_id) do nothing returning id into new_id;

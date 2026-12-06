@@ -65,6 +65,30 @@ export const account = {
     };
     throw new Error(messages[result?.error] ?? '公開角色卡服務目前無法使用，請稍後重試');
   },
+  async resourceList({category,filter='all',q=''}={}) {
+    const query=new URLSearchParams({filter,...(category?{category}:{}),...(q?{q}:{})});
+    const response=await fetch('/api/fictio-resources?'+query,{cache:'no-store'});
+    const result=await response.json().catch(()=>null);
+    if(!response.ok||!Array.isArray(result))throw new Error('創作資源庫目前無法載入，請稍後重試');
+    return result;
+  },
+  async resource(operation,payload={}, {expectedOwner}={}) {
+    if(!client)throw new Error('請先登入 ORDO 帳號');
+    const {data,error}=await client.auth.getSession();
+    if(error||!data.session)throw new Error('請重新登入 ORDO');
+    if(expectedOwner&&data.session.user.id!==expectedOwner)throw new Error('ORDO 帳號已變更');
+    const response=await fetch('/api/fictio-resources',{
+      method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},
+      body:JSON.stringify({operation,payload}),
+    });
+    const result=await response.json().catch(()=>null);
+    if(response.ok)return result;
+    const messages={session:'請重新登入 ORDO',unavailable:'創作資源庫服務目前無法使用',
+      forbidden:'此管理操作僅限資源庫管理員',conflict:'草稿已在其他位置更新，請重新載入後再試',
+      not_found:'找不到此投稿或它目前無法使用',duplicate:'你已檢舉過此投稿',
+      confirmation:'請再次確認永久刪除操作'};
+    throw new Error(messages[result?.error]??'創作資源庫操作失敗，請檢查內容後重試');
+  },
   async publicCard(slug) {
     if (!config.authKey || !/^[a-z0-9-]{12,80}$/.test(slug)) return null;
     const url=new URL('/rest/v1/rpc/read_public_character_card',fictioDataOrigin);
