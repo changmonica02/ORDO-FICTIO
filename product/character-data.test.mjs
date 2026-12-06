@@ -27,6 +27,7 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
    {id:'formula-component',type:'formula',title:'加倍',formula:'@field * 2'},
    {id:'stats',type:'stats',title:'分數',stats:[{label:'力量',value:18,max:20}]},
    {id:'table',type:'statistics',title:'表格',statistics:[{label:'金幣',description:'攜帶金額',count:42,unitWeight:0.1,unit:'枚'}]},
+   {id:'gallery',type:'gallery',title:'相冊',gallery:[],galleryAssetIds:['private-drive-file']},
   ]}],tabs:[{id:'tab',title:'補充',sections:[]}],
  }};
  const template=snapshotCharacterTemplate(characterDataForItem(source));
@@ -38,6 +39,7 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  assert.equal(template.sections[0].contents[1].formula,'@field * 2');
  assert.equal(template.sections[0].contents[2].stats[0].value,0);
  assert.deepEqual(template.sections[0].contents[3].statistics[0],{id:'table:row:0',label:'金幣',description:'攜帶金額',value:0,count:0,unitWeight:0,unit:'枚'});
+ assert.deepEqual(template.sections[0].contents[4].galleryAssetIds,[]);
  const character=instantiateCharacterTemplate(template,'new-character');
  assert.equal(character.isTemplate,false);
  assert.equal(character.basicBlock.id,'basic:new-character');

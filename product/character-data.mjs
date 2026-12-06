@@ -49,6 +49,7 @@ export function snapshotCharacterTemplate(source){
   if(section.statistics)next.statistics=section.statistics.map(item=>({id:item.id,label:item.label,description:item.description,value:0,count:0,unitWeight:0,unit:item.unit??''}));
   if(section.gallery)next.gallery=[];
   if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
+  if(section.galleryAssetIds)next.galleryAssetIds=[];
   for(const key of ['externalLinks','music'])if(section[key])next[key]=section[key].map(item=>({label:item.label,url:''}));
   return next;
  };
