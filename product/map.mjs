@@ -1,3 +1,5 @@
+import {KOPPEN_COLORS,TEMPERATURE_COLORS,RAIN_COLORS,RAIN_LEVELS,TEMPERATURE_LEVELS,koppenName} from '../experiments/spherical-grid/climate-display.mjs';
+
 let sequence=0;
 let worker;
 const pending=new Map();
@@ -20,6 +22,15 @@ export function zoomMapView(view,zoom,x=480,y=240,width=960,height=480){
   const ratio=nextZoom/current.zoom;
   return normalizeMapView({zoom:nextZoom,x:x-(x-current.x-width/2)*ratio-width/2,
     y:y-(y-current.y-height/2)*ratio-height/2},width,height);
+}
+
+export function mapLegendItems(mode,codes=[]){
+  if(mode==='temperature')return TEMPERATURE_COLORS.map((color,index)=>({color,label:index===0?`＜${TEMPERATURE_LEVELS[0]} °C`:
+    index===TEMPERATURE_LEVELS.length?`≥${TEMPERATURE_LEVELS.at(-1)} °C`:`${TEMPERATURE_LEVELS[index-1]}～＜${TEMPERATURE_LEVELS[index]} °C`}));
+  if(mode==='precipitation')return RAIN_COLORS.map((color,index)=>({color,label:index===0?`＜${RAIN_LEVELS[0]} mm/月`:
+    index===RAIN_LEVELS.length?`≥${RAIN_LEVELS.at(-1)} mm/月`:`${RAIN_LEVELS[index-1]}～＜${RAIN_LEVELS[index]} mm/月`}));
+  if(mode==='koppen')return codes.map((code,index)=>({color:KOPPEN_COLORS[index]??'#777',label:`${code}｜${koppenName(code,true)} / ${koppenName(code,false)}`}));
+  return [];
 }
 
 function mapWorker() {
@@ -98,17 +109,14 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
   }
   const climate=drawing.climate,monthData=climate?.months?.[Math.max(0,Math.min(11,month))];
   if(['temperature','precipitation','koppen'].includes(mode)&&climate?.rings&&monthData){
-    const temperatures=['#49357b','#536baf','#83b8d0','#c1dbd5','#ebdf9a','#efb46d','#da7754','#b83a49'];
-    const rainfall=['#d9cba7','#c7d5b2','#91bda7','#599f96','#348795','#246e9b','#324d8b','#613f7e'];
-    const tempLevels=[-20,-5,5,15,22,28,35],rainLevels=[10,25,50,100,175,275,450];
     const groups=new Map();
     for(let i=0;i<climate.rings.length;i++){
       let color;
-      if(mode==='temperature')color=temperatures[tempLevels.filter(level=>monthData.temperature[i]/10>=level).length];
-      else if(mode==='precipitation')color=rainfall[rainLevels.filter(level=>monthData.precipitation[i]>=level).length];
+      if(mode==='temperature')color=TEMPERATURE_COLORS[TEMPERATURE_LEVELS.filter(level=>monthData.temperature[i]/10>=level).length];
+      else if(mode==='precipitation')color=RAIN_COLORS[RAIN_LEVELS.filter(level=>monthData.precipitation[i]>=level).length];
       else{
         const value=climate.koppen[i],index=typeof value==='number'?value:climate.codes?.indexOf(value);
-        color=['#8ab8d0','#006b34','#32954a','#95ba4c','#efb554','#d7cf82','#d69d76','#cbbb9c','#e9e478','#bad46f','#98b97b','#83c7b2','#63ad96','#438d80','#b3d954','#75bd65','#3f966c','#dc9cba','#c487b0','#a773a5','#8a648d','#9da5df','#7f8bd0','#646fbd','#5057a5','#72b4df','#5797ce','#437cba','#315a9e','#b3b9b0','#f0f1ef'][index]??'#777';
+        color=KOPPEN_COLORS[index]??'#777';
       }
       const ring=climate.rings[i];if(!ring?.length)continue;
       if(!groups.has(color))groups.set(color,[]);groups.get(color).push(ring);

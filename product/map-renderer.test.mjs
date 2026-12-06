@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {drawMap,requestMap,normalizeMapView,panMapView,zoomMapView} from './map.mjs';
+import {drawMap,requestMap,normalizeMapView,panMapView,zoomMapView,mapLegendItems} from './map.mjs';
+
+test('氣候圖例使用渲染色階、明確單位及 Köppen 中英文名稱',()=>{
+  const temperature=mapLegendItems('temperature');
+  const precipitation=mapLegendItems('precipitation');
+  const koppen=mapLegendItems('koppen',['Ocean','Af','Am','Dfb']);
+  assert.equal(temperature.length,8);
+  assert.match(temperature[0].label,/°C/);
+  assert.equal(temperature[0].color,'#49357b');
+  assert.equal(precipitation.length,8);
+  assert.match(precipitation[0].label,/mm\/月/);
+  assert.equal(precipitation.at(-1).color,'#613f7e');
+  assert.deepEqual(koppen.map(x=>x.label),[
+    'Ocean｜海洋 / Ocean','Af｜熱帶雨林氣候 / Tropical rainforest','Am｜熱帶季風氣候 / Tropical monsoon',
+    'Dfb｜冷帶全年濕潤型氣候（暖夏） / Continental, no dry season, warm summer',
+  ]);
+});
 
 test('地圖視角縮放錨定游標並限制平移不露出空白',()=>{
   const initial={zoom:1,x:0,y:0};
