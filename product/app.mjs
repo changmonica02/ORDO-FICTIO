@@ -671,6 +671,7 @@ function resourceLibrary(){
    }):[el('p','尚無投稿')]));
   }catch(error){own.replaceChildren(el('p',error.message));}
  }
+ app.append(host);
  void loadResources();
 }
 
@@ -1293,7 +1294,7 @@ function editor(k) {
     const display=active.mapDisplay??{};
     const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view:normalizeMapView(display.view),relief:display.relief!==false,
       rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents)};
-    let currentDrawing,layer;
+    let currentDrawing,layer,recalculating=false,editingHeight=false;
     const displayDrawing=drawing=>{currentDrawing=drawing;updateMapModeSelect(layer,drawing,drawOptions.mode);};
     const redraw=()=>{if(currentDrawing){drawMap(canvas,currentDrawing,drawOptions);updateMapLegend(legend,drawOptions.mode,currentDrawing);}};
     const setMapDisplay=changes=>{Object.assign(drawOptions,changes);update({mapDisplay:{...latest().mapDisplay,...changes}});redraw();};
@@ -1304,6 +1305,7 @@ function editor(k) {
     for(const [value,label] of [[25,'海洋星球（25% 陸地）'],[32,'類地星球（32% 陸地）'],[45,'陸地星球（45% 陸地）']])land.append(el('option',label,{value,selected:Number(value)===Number(active.project?.settings?.landPercent??32)}));
     let candidate;
     const preview=button('預覽陸地分布',async()=>{
+      if(recalculating||editingHeight)throw new Error('正在處理地形與自然環境');
       if(!seed.checkValidity()||seed.value==='') throw new Error('請輸入有效的地圖種子');
       const settings={seed:seed.valueAsNumber,landPercent:Number(land.value),continentCores:8,gridCells:36002};
       preview.disabled=true;
@@ -1318,7 +1320,7 @@ function editor(k) {
       } finally {preview.disabled=false;}
     });
     const confirmGenerate=button('確認並生成世界地圖',async()=>{
-      if(!candidate)return;
+      if(!candidate||recalculating||editingHeight)return;
       if(latest().project&&!confirm('要以新地圖取代目前版本嗎？可從版本紀錄復原。')) return;
       confirmGenerate.disabled=true;
       try {
@@ -1443,6 +1445,8 @@ function editor(k) {
           if(selected.at(-1)!==points.at(-1))selected.push(points.at(-1));
           pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
           if(!radius.checkValidity()||!strength.checkValidity()){mapStatus.textContent='筆刷半徑需為 1～30 度，強度需為 0.1～100。';return;}
+          if(recalculating||editingHeight){mapStatus.textContent='正在處理地形與自然環境';return;}
+          editingHeight=true;
           const latestProject=latest().project;
           const brush={radius:radius.valueAsNumber,strength:strength.valueAsNumber,tool:tool.value,mode:editMode.value,target:target.value};
           try{
@@ -1451,8 +1455,10 @@ function editor(k) {
               ?await requestMap('editHeight',latestProject,undefined,{brush:{...brush,longitude:selected[0][0],latitude:selected[0][1],end:selected.at(-1)}})
               :await requestMap('editHeight',latestProject,undefined,{stroke:{brush,points:selected}});
             if(!right.isConnected)return;
+            if(latest().project!==latestProject)throw new Error('地圖版本已更新，請重新開啟後再試');
             displayDrawing(result.drawing);update({project:result.project});redraw();await flush();mapStatus.textContent='地形修改已儲存';
           }catch(error){mapStatus.textContent=error.message;}
+          finally{editingHeight=false;}
         });
         canvas.addEventListener('pointercancel',event=>{if(pointerId===event.pointerId){pointerId=undefined;points=[];}});
         operation.onchange=()=>{
@@ -1460,10 +1466,31 @@ function editor(k) {
           canvas.style.touchAction=operation.value==='browse'?'pan-y':'none';
         };
       }
+      if(active.project?.climateVersion===2)right.append(button('重新計算自然環境',async()=>{
+        if(candidate||recalculating||editingHeight)throw new Error('請先完成目前的地圖操作');
+        recalculating=true;
+        try{
+          await flush();
+          const base=displayedRevision;
+          const project=latest().project;
+          if(!base||current(active.id).length!==1)throw new Error('請先確認地圖版本');
+          const result=await requestMap('recalculateNature',project,progress=>{
+            mapStatus.textContent='正在重新計算自然環境 '+Math.round(progress.fraction*100)+'%';
+          });
+          if(!right.isConnected)return;
+          if(latest().project!==project||current(active.id).some(row=>row.id!==displayedRevision.id))
+            throw new Error('地圖版本已更新，請重新開啟後再試');
+          update({project:result.project});displayDrawing(result.drawing);redraw();
+          await flush();
+          mapStatus.textContent='自然環境已重新計算並儲存';
+        }catch(error){mapStatus.textContent=error.message;}
+        finally{recalculating=false;}
+      }));
       right.append(
         ...(active.project?[button('匯出地圖備份',()=>download((active.title||'世界地圖')+'.json',{schema:1,project:active.project}))]:[]));
       const importFile=el('input',null,{type:'file',accept:'application/json,.json',ariaLabel:'匯入地圖備份'});
       const importButton=button('匯入地圖備份',async()=>{
+        if(recalculating||editingHeight)throw new Error('正在處理地形與自然環境');
         const file=importFile.files?.[0];if(!file)throw new Error('請先選取地圖備份檔');
         const data=JSON.parse(await file.text());
         if(data.schema!==1||!data.project)throw new Error('備份格式無法識別');
