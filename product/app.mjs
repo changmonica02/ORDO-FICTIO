@@ -1818,7 +1818,7 @@ function render() {
       if(location.hash!=='#share/'+slug) return;
       if(!card) {app.replaceChildren(el('h1','這張角色卡目前無法公開瀏覽'));return;}
       app.replaceChildren(readCharacter(card));
-      for (const file of card.assets ?? []) {
+      for (const file of card.character_data ? [] : card.assets ?? []) {
         app.append(panel(el('img',null,{src:file.url,alt:file.name,loading:'lazy',referrerPolicy:'no-referrer'})));
       }
     }).catch(error=>say(error.message));

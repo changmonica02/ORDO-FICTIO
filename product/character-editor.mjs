@@ -302,13 +302,15 @@ function cloneBlock(block){
 }
 export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWorldMap=()=>null,onAssetPreview=()=>{}}={}){
   data=stabilizeCharacterFields(data);
-  let activeTab=selectedTabs.get(item.id)??'base';
+  const assets=item.assets??[];
+  const previousTab=selectedTabs.get(item.id);
+  let activeTab=data.tabs?.some(tab=>tab.id===previousTab)?previousTab:'base';
   const root=node('section',null,{className:'character-editor'});
   const refreshFormulaOutputs=()=>{for(const output of root.querySelectorAll('[data-formula-output]')){const value=evaluateCharacterFormulas(data).get(output.dataset.formulaOutput);output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';}};
   const commit=(next,rename=false)=>{data=stabilizeCharacterFields(next);onChange(data,rename);refreshFormulaOutputs()};
   const render=()=>{
     root.replaceChildren();
-    const isWorld=item.kind==='world';
+    const isWorld=item.kind==='world'||(item.kind==='template'&&item.templateCategory==='world');
     const header=node('div',null,{className:'character-editor-toolbar'});
     header.append(node('h2',isWorld?'世界觀內容':'角色資料'));
     if(mode==='layout'){
@@ -339,9 +341,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         commit({...data,tabs:data.tabs.filter(tab=>tab.id!==activeTab)});activeTab='base';selectedTabs.set(item.id,activeTab);render();
       }));
     }
-    root.append(tabbar);
     const content=node('div',null,{className:'character-editor-content'});
-    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,item.assets??[],onAssetPreview));
+    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,assets,onAssetPreview));
     const blocks=tabSections(data,activeTab);
     if(mode==='layout'){
       content.append(button('＋新增區塊',()=>{
@@ -362,7 +363,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         touchReorder(blockHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-block');const targetId=target?.dataset.blockId;if(targetId&&targetId!==block.id){commit(reorderCharacterBlock(data,block.id,targetId,activeTab));render();}});
         title.append(blockHandle,button('↑',()=>{const next=clone(blocks);if(index>0)[next[index-1],next[index]]=[next[index],next[index-1]];commit(withBlocks(data,next,activeTab));render();}),
           button('↓',()=>{const next=clone(blocks);if(index<next.length-1)[next[index+1],next[index]]=[next[index],next[index+1]];commit(withBlocks(data,next,activeTab));render();}),
-          button('刪除區塊',()=>{if(!confirm('刪除區塊及其中的元件？'))return;commit(withBlocks(data,blocks.filter(x=>x.id!==block.id),activeTab));render();}));
+          button('刪除區塊',()=>{if(block.contents?.length&&!confirm('刪除區塊及其中的元件？'))return;commit(withBlocks(data,blocks.filter(x=>x.id!==block.id),activeTab));render();}));
       }else title.append(node('h3',block.title));
       if(mode==='layout'){
         title.draggable=true;
@@ -381,7 +382,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
         card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data),{assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}));
         if(mode==='use'||mode==='layout'){
-          card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[],{
+          card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,assets,{
             onValueChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value)),
             onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch)),
             onCreateField:(id,label,type,value,extra={})=>commit({...data,fieldDefinitions:{...(data.fieldDefinitions??{}),[id]:{id,label,type,...extra}},fieldValues:{...(data.fieldValues??{}),[id]:value}}),
@@ -442,7 +443,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
       section.append(grid);
       content.append(section);
     }
-    root.append(content);
+    root.append(content,tabbar);
     return root;
   };
   return render();

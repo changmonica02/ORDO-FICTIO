@@ -1,4 +1,5 @@
 import {createPublicKey, randomUUID, verify} from 'node:crypto';
+import {characterDataForItem,snapshotCharacterTemplate} from '../product/character-data.mjs';
 
 const issuer = 'https://ekwljqtenrmrijlmscnv.supabase.co/auth/v1';
 const writer = 'https://nfhhrrszncltxiuwyxty.supabase.co/rest/v1/rpc/manage_public_character_card';
@@ -60,18 +61,65 @@ class ShareError extends Error {
   }
 }
 
-function publicSnapshot(card) {
+export function publicSnapshot(card) {
   if (typeof card?.title !== 'string' || typeof card.body !== 'string' ||
       !Array.isArray(card.fields) || card.fields.length > 200 ||
       !card.fields.every(field => typeof field?.label === 'string' && typeof field.value === 'string') ||
       !Array.isArray(card.assets) || card.assets.length > 40 ||
       !card.assets.every(file => typeof file?.id === 'string' && filePattern.test(file.id) &&
         (file.resourceKey == null || typeof file.resourceKey === 'string' && filePattern.test(file.resourceKey)))) return null;
-  return {
+
+  const assets=new Map(card.assets.map(({id,resourceKey})=>[id,{id,resourceKey}]));
+  if (!card.character_data) return {
     title:card.title, body:card.body,
     fields:card.fields.map(({label,value})=>({label,value})),
-    assets:[...new Map(card.assets.map(({id,resourceKey})=>[id,{id,resourceKey}])).values()],
+    assets:[...assets.values()],
   };
+
+  const data=characterDataForItem(card);
+  const snapshot=snapshotCharacterTemplate(data);
+  const visibleAssets=new Set(),visibleFields=new Set();
+  const basic=data.basic??{};
+  snapshot.isTemplate=false;
+  const avatarAssetId=snapshot.basicBlock?.enabled!==false&&assets.has(basic.avatarAssetId)?basic.avatarAssetId:null;
+  if(avatarAssetId)visibleAssets.add(avatarAssetId);
+  snapshot.basic={
+    name:typeof basic.name==='string'?basic.name:card.title,
+    age:typeof basic.age==='number'||typeof basic.age==='string'?basic.age:'',
+    gender:typeof basic.gender==='string'?basic.gender:'',
+    race:typeof basic.race==='string'?basic.race:'',
+    ...(avatarAssetId?{avatarAssetId}:{}),
+  };
+  if(snapshot.basicBlock)snapshot.basicBlock={id:snapshot.basicBlock.id,enabled:snapshot.basicBlock.enabled!==false};
+  function redact(block, original) {
+    if(block.type==='gallery'){
+      block.galleryAssetIds=(original.galleryAssetIds??[]).filter(id=>assets.has(id));
+      for(const id of block.galleryAssetIds)visibleAssets.add(id);
+    }
+    if(block.richTextFieldId)visibleFields.add(block.richTextFieldId);
+    for(const value of Object.values(block).filter(Array.isArray)){
+      for(const entry of value){
+        if(!entry||typeof entry!=='object')continue;
+        for(const [key,id] of Object.entries(entry)){
+          if(key==='fieldId'||key.endsWith('FieldId'))visibleFields.add(id);
+          if(key==='cells')for(const cellId of Object.values(id))visibleFields.add(cellId);
+        }
+      }
+    }
+    block.contents?.forEach((child,index)=>redact(child,original.contents[index]));
+  }
+  snapshot.sections.forEach((section,index)=>redact(section,data.sections[index]));
+  snapshot.tabs.forEach((tab,index)=>tab.sections.forEach((section,sectionIndex)=>redact(section,data.tabs[index].sections[sectionIndex])));
+  snapshot.fieldDefinitions=Object.fromEntries([...visibleFields].filter(id=>data.fieldDefinitions?.[id]).map(id=>{
+    const definition=data.fieldDefinitions[id];
+    const keys=['id','label','type','max','unit','left','right','tableId','rowId','columnId','orphaned'];
+    return [id,Object.fromEntries(keys.filter(key=>Object.hasOwn(definition,key)).map(key=>[key,definition[key]]))];
+  }));
+  snapshot.fieldValues=Object.fromEntries(Object.keys(snapshot.fieldDefinitions).flatMap(id=>{
+    const value=data.fieldValues?.[id];
+    return typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value)?[[id,value]]:[];
+  }));
+  return {id:card.id,title:card.title,body:'',fields:[],character_data:snapshot,assets:[...visibleAssets].map(id=>assets.get(id))};
 }
 
 function driveClient(token, fetcher = fetch) {
@@ -105,12 +153,43 @@ async function listedPermissions(drive, file, resourceKey) {
   throw new ShareError('drive_permission');
 }
 
-async function readyImage({drive,rpc,actor,file,allowCreate,fetcher}) {
+function hasCharacterFolder(drive, slug) {
+  const folders = new Map();
+  async function folder(id) {
+    if(!filePattern.test(id??''))throw new ShareError('drive_invalid_image');
+    if(!folders.has(id))folders.set(id,drive('files/'+id,{params:{
+      supportsAllDrives:true,fields:'id,mimeType,trashed,parents,appProperties',
+    }}));
+    const result=await folders.get(id);
+    if(result.trashed||result.mimeType!=='application/vnd.google-apps.folder'||result.parents?.length!==1)
+      throw new ShareError('drive_invalid_image');
+    return result;
+  }
+  return async parents=>{
+    if(parents?.length!==1)return false;
+    let parentId=parents[0];
+    for(let depth=0;depth<8;depth++){
+      const parent=await folder(parentId);
+      const tag=parent.appProperties?.fictioFolder;
+      if(tag==='work-'+slug){
+        const category=await folder(parent.parents[0]);
+        if(!['character-assets','assets'].includes(category.appProperties?.fictioFolder))return false;
+        const root=await folder(category.parents[0]);
+        return root.appProperties?.fictioFolder==='root';
+      }
+      if(tag?.startsWith('work-')&&!tag.startsWith('work-'+slug+':'))return false;
+      parentId=parent.parents[0];
+    }
+    return false;
+  };
+}
+
+async function readyImage({drive,rpc,actor,file,allowCreate,fetcher,validateFolder}) {
   const {id,resourceKey} = file;
   const live = await drive('files/'+id,{file:id,resourceKey,params:{
-    supportsAllDrives:true,fields:'id,name,mimeType,trashed,resourceKey,capabilities(canShare)',
+    supportsAllDrives:true,fields:'id,name,mimeType,trashed,parents,resourceKey,capabilities(canShare)',
   }});
-  if (live.trashed || !allowedImage.test(live.mimeType)) throw new ShareError('drive_invalid_image');
+  if (live.trashed || !allowedImage.test(live.mimeType) || !await validateFolder(live.parents)) throw new ShareError('drive_invalid_image');
   const key = live.resourceKey ?? resourceKey;
   const permissions = await listedPermissions(drive,id,key);
   const known = await rpc('permission',{file:id});
@@ -131,7 +210,7 @@ async function readyImage({drive,rpc,actor,file,allowCreate,fetcher}) {
   const visible = response.ok && allowedImage.test(response.headers.get('content-type')?.split(';')[0]);
   await response.body?.cancel();
   if (!visible) throw new ShareError('drive_anonymous_read');
-  return {id,name:live.name,url:url.href};
+  return {id,name:live.name,mimeType:live.mimeType,url:url.href};
 }
 
 async function cleanupImages(drive,rpc,actor,deadline) {
@@ -193,13 +272,15 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
       if (saved?.id !== revision || saved.item?.id !== slug || saved.item.kind !== 'character' || saved.item.deleted) {
         throw new ShareError('card_revision');
       }
-      const snapshot = publicSnapshot(saved.item);
+      let snapshot;
+      try {snapshot=publicSnapshot(saved.item);} catch {throw new ShareError('snapshot',400);}
       if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > 256_000) throw new ShareError('snapshot',400);
       const images = [];
+      const validateFolder=hasCharacterFolder(drive,slug);
       for (let offset=0; offset<snapshot.assets.length; offset+=5) {
         if (Date.now() >= deadline) throw new ShareError('busy');
         const batch=await Promise.allSettled(snapshot.assets.slice(offset,offset+5).map(file=>readyImage({
-          drive,rpc,actor,file,allowCreate:body.allowCreate === true || body.approvedFiles?.includes(file.id),fetcher,
+          drive,rpc,actor,file,allowCreate:body.allowCreate === true || body.approvedFiles?.includes(file.id),fetcher,validateFolder,
         })));
         const failed=batch.find(result=>result.status==='rejected');
         if (failed) throw failed.reason;
