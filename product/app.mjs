@@ -629,6 +629,22 @@ function editor(k) {
         const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
         const mapStatus=el('p',map.project?'正在讀取世界地圖…':'尚未生成地圖');
         host.append(canvas,mapStatus);
+        const display=component.mapView??{};
+        const renderMap=drawing=>drawMap(canvas,drawing,{style:display.style??'terrain',relief:display.relief!==false,
+          rivers:display.rivers!==false,lakes:display.lakes!==false});
+        if(mapMode!=='read'&&map.project){
+          const controls=el('div',null,{className:'row'});
+          const style=el('select',null,{ariaLabel:'地圖風格'});
+          for(const [value,label] of [['terrain','自然地形'],['antique','古典'],['modern','現代'],['nautical','航海'],['blueprint','藍圖'],['night','夜間']])style.append(el('option',label,{value,selected:(display.style??'terrain')===value}));
+          style.onchange=()=>onChange({...component,mapView:{...display,style:style.value}});
+          controls.append(style);
+          for(const [key,label] of [['relief','地形色帶'],['rivers','河流'],['lakes','湖泊']]){
+            const control=el('input',null,{type:'checkbox',checked:display[key]!==false,ariaLabel:label});
+            const wrap=el('label',label);wrap.append(control);controls.append(wrap);
+            control.onchange=()=>onChange({...component,mapView:{...display,[key]:control.checked}});
+          }
+          host.append(controls);
+        }
         const details=el('details');
         details.open=Boolean(component.mapView?.detailsExpanded);
         details.append(el('summary','地圖詳細資料'),
@@ -641,7 +657,7 @@ function editor(k) {
         host.append(details);
         if(mapMode!=='read')host.append(button('開啟世界地圖工作區',()=>switchItem(map.id)));
         if(map.project)void requestMap('load',map.project).then(result=>{
-          if(canvas.isConnected)drawMap(canvas,result.drawing);
+          if(canvas.isConnected)renderMap(result.drawing);
         }).catch(error=>{if(mapStatus.isConnected)mapStatus.textContent=error.message;});
         return host;
       },
@@ -890,25 +906,71 @@ function editor(k) {
   if (active.kind==='map') {
     const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖'});
     const mapStatus=el('p','');
+    const display=active.mapDisplay??{};
+    const drawOptions={style:display.style??'terrain',relief:display.relief!==false,rivers:display.rivers!==false,lakes:display.lakes!==false};
+    let currentDrawing;
+    const redraw=()=>{if(currentDrawing)drawMap(canvas,currentDrawing,drawOptions);};
+    const setMapDisplay=changes=>{Object.assign(drawOptions,changes);update({mapDisplay:{...latest().mapDisplay,...changes}});redraw();};
     const seed=el('input',null,{type:'number',min:0,max:4294967295,ariaLabel:'地圖種子',
       value:active.project?.settings?.seed??crypto.getRandomValues(new Uint32Array(1))[0]});
-    const generate=button('生成世界地圖',async()=>{
+    const land=el('select',null,{ariaLabel:'星球類型'});
+    for(const [value,label] of [[25,'海洋星球（25% 陸地）'],[32,'類地星球（32% 陸地）'],[45,'陸地星球（45% 陸地）']])land.append(el('option',label,{value,selected:Number(value)===Number(active.project?.settings?.landPercent??32)}));
+    let candidate;
+    const preview=button('預覽陸地分布',async()=>{
       if(!seed.checkValidity()||seed.value==='') throw new Error('請輸入有效的地圖種子');
-      if(latest().project&&!confirm('要以新地圖取代目前版本嗎？可從版本紀錄復原。')) return;
-      generate.disabled=true;
+      const settings={seed:seed.valueAsNumber,landPercent:Number(land.value),continentCores:8,gridCells:36002};
+      preview.disabled=true;
       try {
-        const result=await requestMap('generate',{seed:seed.valueAsNumber,landPercent:32,continentCores:8,gridCells:36002},
+        const result=await requestMap('preview',settings,
           progress=>{mapStatus.textContent='正在生成地圖 '+Math.round(progress.fraction*100)+'%';});
         if(!right.isConnected) return;
-        drawMap(canvas,result.drawing); update({project:result.project});
-        await flush();
-        mapStatus.textContent='地圖已儲存';
-      } finally {generate.disabled=false;}
+        candidate=settings;
+        drawMap(canvas,result.drawing,drawOptions);
+        confirmGenerate.hidden=false;
+        mapStatus.textContent='陸地分布預覽；確認生成後才會建立地形與自然環境。';
+      } finally {preview.disabled=false;}
     });
-    if(mode==='edit') right.append(group(seed,generate));
+    const confirmGenerate=button('確認並生成世界地圖',async()=>{
+      if(!candidate)return;
+      if(latest().project&&!confirm('要以新地圖取代目前版本嗎？可從版本紀錄復原。')) return;
+      confirmGenerate.disabled=true;
+      try {
+        const result=await requestMap('generate',candidate,
+          progress=>{mapStatus.textContent='正在生成地圖 '+Math.round(progress.fraction*100)+'%';});
+        if(!right.isConnected)return;
+        drawMap(canvas,result.drawing,drawOptions);update({project:result.project});
+        await flush();mapStatus.textContent='地圖已儲存';candidate=null;confirmGenerate.hidden=true;
+      } finally {confirmGenerate.disabled=false;}
+    },true);
+    confirmGenerate.hidden=true;
+    if(mode==='edit'){
+      right.append(group(input('地圖名稱',active.title,title=>update({title})),land,seed),group(preview,confirmGenerate));
+      const controls=group();
+      const style=el('select',null,{ariaLabel:'地圖風格'});
+      for(const [value,label] of [['terrain','自然地形'],['antique','古典'],['modern','現代'],['nautical','航海'],['blueprint','藍圖'],['night','夜間']])style.append(el('option',label,{value,selected:drawOptions.style===value}));
+      style.onchange=()=>setMapDisplay({style:style.value});
+      controls.append(style);
+      for(const [key,label] of [['relief','地形色帶'],['rivers','河流'],['lakes','湖泊']]){
+        const control=el('input',null,{type:'checkbox',checked:drawOptions[key]});
+        const wrap=el('label',label);wrap.append(control);controls.append(wrap);
+        control.onchange=()=>setMapDisplay({[key]:control.checked});
+      }
+      right.append(controls,
+        ...(active.project?[button('匯出地圖備份',()=>download((active.title||'世界地圖')+'.json',{schema:1,project:active.project}))]:[]));
+      const importFile=el('input',null,{type:'file',accept:'application/json,.json',ariaLabel:'匯入地圖備份'});
+      const importButton=button('匯入地圖備份',async()=>{
+        const file=importFile.files?.[0];if(!file)throw new Error('請先選取地圖備份檔');
+        const data=JSON.parse(await file.text());
+        if(data.schema!==1||!data.project)throw new Error('備份格式無法識別');
+        const result=await requestMap('load',data.project);
+        if(!right.isConnected)return;
+        currentDrawing=result.drawing;update({project:result.project});redraw();await flush();mapStatus.textContent='地圖備份已匯入';
+      });
+      right.append(group(importFile,importButton));
+    }
     right.append(mapStatus,canvas);
     if(active.project) void requestMap('load',active.project).then(result=>{
-      if(right.isConnected&&!generate.disabled) drawMap(canvas,result.drawing);
+      if(right.isConnected&&!candidate){currentDrawing=result.drawing;redraw();}
     }).catch(error=>{mapStatus.textContent=error.message;});
   }
   if (active.parent && active.kind!=='chapter') right.append(button('返回作品',()=>switchItem(active.parent)));
@@ -1187,4 +1249,5 @@ if (account.enabled) {
   });
   void syncAccount();
 }
+
 
