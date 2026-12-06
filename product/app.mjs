@@ -730,7 +730,7 @@ function editor(k) {
           for(const chapter of chapters)toc.append(group(button(chapter.title,()=>openNovelItem(chapter.id)),el('span',wordCount(chapter.body)+' 字')));
           right.append(toc);
         }else{
-          right.append(el('p',wordCount(active.body)+(settings.showWordCount?' 字':'')).className='novel-word-count';
+          right.append(el('p',wordCount(active.body)+(settings.showWordCount?' 字':''),{className:'novel-word-count'}));
           right.append(novelReader(active,settings));
         }
         right.append(settingsPanel());
