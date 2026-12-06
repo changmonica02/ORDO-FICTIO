@@ -32,3 +32,10 @@ test("creates a formula component with an editable expression",()=>{
  const formula=newCharacterComponent("formula","f");
  assert.equal(formula.formula,"0");
 });
+
+
+test('相冊元件以角色素材 ID 建立穩定引用欄位',()=>{
+ const gallery=newCharacterComponent('gallery','gallery-test');
+ assert.deepEqual(gallery.galleryAssetIds,[]);
+ assert.equal(Object.hasOwn(gallery,'galleryAttachmentIds'),false);
+});

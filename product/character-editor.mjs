@@ -44,7 +44,7 @@ function updateAt(data,tab,componentId,change){
   if(!component)return data;
   return updateCharacterComponent(data,componentId,change(clone(component)),tab);
 }
-function itemForm(section,mode,onChange,data){
+function itemForm(section,mode,onChange,data,assets=[]){
   const host=node('div',null,{className:'character-edit-fields'});
   const structural=mode==='layout';
   const updateList=(key,index,patch)=>{
@@ -138,7 +138,7 @@ function itemForm(section,mode,onChange,data){
       ],()=>remove('palette',i)));
       if(structural)host.append(button('新增色票',()=>add('palette',{label:'新色票',color:'#808080'})));
       break;
-    case 'gallery':
+    case 'gallery':{
       (section.gallery??[]).forEach((entry,i)=>{
         const value=typeof entry==='string'?{label:entry,url:''}:entry;
         row([
@@ -146,8 +146,28 @@ function itemForm(section,mode,onChange,data){
           field('圖片網址',value.url,v=>updateList('gallery',i,old=>({...((typeof old==='string'?{}:old)),url:v})),{disabled:structural})
         ],()=>remove('gallery',i));
       });
+      const linked=section.galleryAssetIds??[];
+      for(const id of linked){
+        const asset=assets.find(file=>file.id===id);
+        const caption=asset?.name??'找不到此角色素材';
+        const line=node('div',null,{className:'character-editor-row'});
+        line.append(node('span',caption));
+        if(!structural)line.append(button('移除圖片',()=>onChange({...section,galleryAssetIds:linked.filter(value=>value!==id)})));
+        host.append(line);
+      }
+      if(!structural){
+        const select=node('select',null,{ariaLabel:'選取角色素材圖片'});
+        select.append(node('option','選取角色素材圖片',{value:''}));
+        for(const file of assets.filter(file=>file.id&&file.mimeType?.startsWith('image/')&&!linked.includes(file.id)))
+          select.append(node('option',file.name||'圖片',{value:file.id}));
+        host.append(group(select,button('加入相冊',()=>{
+          if(!select.value)return;
+          onChange({...section,galleryAssetIds:[...linked,select.value]});
+        })));
+      }
       if(structural)host.append(button('新增圖片連結',()=>add('gallery',{label:'',url:''})));
       break;
+    }
     case 'links':case 'music':{
       const key=section.type==='music'?'music':'externalLinks';
       (section[key]??[]).forEach((entry,i)=>row([
@@ -266,9 +286,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         card.style.gridColumn='span '+Math.max(4,Math.min(12,component.size?.span??4));
         if(component.size?.height)card.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
-        card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data)));
+        card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data),{assets,onAssetPreview}));
         if(mode==='use'){
-          card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data));
+          card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[]));
         }else if(mode==='layout'){
           const controls=node('div',null,{className:'character-editor-controls'});
           const componentHandle=button('拖曳元件',()=>{});
