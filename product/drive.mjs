@@ -154,12 +154,13 @@ export class Drive {
     const root = await this.folder('FICTIO','root','root');
     const characterAssets = await this.folder('角色素材',root.id,'character-assets');
     const worldAssets = await this.folder('世界觀素材',root.id,'world-assets');
+    const novelAssets = await this.folder('小說素材',root.id,'novel-assets');
     const legacyAssets = await this.findFolder('創作素材',root.id,'assets');
     const trash = await this.folder('垃圾桶',root.id,'trash');
     const trashCharacters = await this.folder('已刪除角色',trash.id,'trash-characters');
     const trashWorlds = await this.folder('已刪除世界觀',trash.id,'trash-worlds');
     const trashAssets = await this.folder('已刪除素材',trash.id,'trash-assets');
-    return {root,assets:root,characterAssets,worldAssets,legacyAssets,trash,trashCharacters,trashWorlds,trashAssets};
+    return {root,assets:root,characterAssets,worldAssets,novelAssets,legacyAssets,trash,trashCharacters,trashWorlds,trashAssets};
   }
   async renameFolder(folder,name,parent) {
     const nextName=String(name??'').trim();
@@ -173,14 +174,14 @@ export class Drive {
   }
   async projectMaterialFolder(item,workspace,{create=false}={}) {
     const key='work-'+item.id;
-    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets,workspace.trashCharacters,workspace.trashWorlds,workspace.trash].filter(Boolean);
+    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets,workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets,workspace.trash].filter(Boolean);
     const parents=roots.map(folder=>quote(folder.id)+' in parents').join(' or ');
     const matches=await this.list('mimeType = '+quote(folderType)+' and ('+parents+') and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
     if (matches.length>1) throw new Error('發現重複的作品素材資料夾，請先確認 Google Drive');
     let projectFolder=matches[0] ?? null;
     if (!projectFolder && create) {
-      const prefix=({character:'FICTIO角卡-'})[item.kind] ?? 'FICTIO世界-';
-      const parent=item.kind==='character'?workspace.characterAssets.id:workspace.worldAssets.id;
+      const prefix=({character:'FICTIO角卡-',novel:'FICTIO小說-'})[item.kind] ?? 'FICTIO世界-';
+      const parent=item.kind==='character'?workspace.characterAssets.id:item.kind==='novel'?workspace.novelAssets.id:workspace.worldAssets.id;
       projectFolder=await this.folder(prefix+item.title,parent,key);
     }
     if (!projectFolder) return null;
@@ -204,11 +205,11 @@ export class Drive {
   async relocateProjectFolder(item,workspace,trashed) {
     const folder=await this.projectMaterialFolder(item,workspace);
     if (!folder) return;
-    const activeRoots=[workspace.characterAssets,workspace.worldAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
-    const trashRoots=[workspace.trashCharacters,workspace.trashWorlds,workspace.trash].filter(Boolean).map(root=>root.id);
+    const activeRoots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
+    const trashRoots=[workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets,workspace.trash].filter(Boolean).map(root=>root.id);
     const destination=trashed
-      ? item.kind==='character' ? (workspace.trashCharacters??workspace.trash).id : (workspace.trashWorlds??workspace.trash).id
-      : item.kind==='character' ? workspace.characterAssets.id : workspace.worldAssets.id;
+      ? item.kind==='character' ? (workspace.trashCharacters??workspace.trash).id : item.kind==='novel' ? (workspace.trashAssets??workspace.trash).id : (workspace.trashWorlds??workspace.trash).id
+      : item.kind==='character' ? workspace.characterAssets.id : item.kind==='novel' ? workspace.novelAssets.id : workspace.worldAssets.id;
     if (folder.parents?.includes(destination)) return;
     const source=trashed
       ? folder.parents?.find(parent=>activeRoots.includes(parent))

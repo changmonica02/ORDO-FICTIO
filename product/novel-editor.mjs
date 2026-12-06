@@ -1,3 +1,10 @@
+export const NOVEL_COVER_MAX_BYTES=3*1024*1024;
+const NOVEL_COVER_TYPES=new Set(['image/png','image/jpeg','image/webp']);
+export function isSupportedNovelCover(file){return Boolean(file&&NOVEL_COVER_TYPES.has(file.type)&&Number.isFinite(file.size)&&file.size>0&&file.size<=NOVEL_COVER_MAX_BYTES)}
+export function novelCoverAsset(novel,settings=novel?.novel_settings){
+ const id=normalizeNovelSettings(settings).coverAssetId;
+ return (novel?.assets??[]).find(file=>file.id===id&&NOVEL_COVER_TYPES.has(file.mimeType))??null;
+}
 export const DEFAULT_NOVEL_SETTINGS=Object.freeze({
  chaptersEnabled:false,synopsis:'',chapterOrder:[],theme:'parchment',fontSize:18,fontFamily:'serif',
  lineHeight:2,paragraphIndent:true,showWordCount:true,tocExpanded:true,settingsCollapsed:true,

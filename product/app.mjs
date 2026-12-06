@@ -4,7 +4,7 @@ import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
-import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,novelReaderStyle} from './novel-editor.mjs';
+import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
 import {requestMap,drawMap} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree} from './model.mjs';
 
@@ -717,6 +717,9 @@ function editor(k) {
     };
     if(active.kind==='novel'){
       right.append(el('h2',active.title||'未命名小說'));
+      const savedCover=novelCoverAsset(active,settings);
+      const coverPreview=el('img',null,{className:'novel-cover',alt:(active.title||'小說')+'封面'});
+      if(savedCover){characterPhotoPreview(coverPreview,savedCover);right.append(coverPreview);}
       if(mode==='read'){
         if(settings.synopsis)right.append(panel(el('h3','作品概述'),el('p',settings.synopsis,{className:'preview'})));
         if(settings.chaptersEnabled){
@@ -727,6 +730,7 @@ function editor(k) {
           for(const chapter of chapters)toc.append(group(button(chapter.title,()=>openNovelItem(chapter.id)),el('span',wordCount(chapter.body)+' 字')));
           right.append(toc);
         }else{
+          right.append(el('p',wordCount(active.body)+(settings.showWordCount?' 字':'')).className='novel-word-count';
           right.append(novelReader(active,settings));
         }
         right.append(settingsPanel());
@@ -734,6 +738,31 @@ function editor(k) {
       }else{
         right.append(input('小說名稱',active.title,title=>update({title})),
           input('作品概述',settings.synopsis,value=>update({novel_settings:{...settings,synopsis:value}}),'textarea'));
+        const coverSelect=el('select',null,{ariaLabel:'小說封面'});
+        coverSelect.append(el('option','不設定封面',{value:''}));
+        for(const image of (latest().assets??[]).filter(file=>['image/png','image/jpeg','image/webp'].includes(file.mimeType)))
+          coverSelect.append(el('option',image.name||'圖片',{value:image.id}));
+        coverSelect.value=settings.coverAssetId??'';
+        coverSelect.onchange=()=>update({novel_settings:{...normalizeNovelSettings(latest().novel_settings),coverAssetId:coverSelect.value}});
+        const coverLabel=el('label','作品封面',{className:'novel-cover-control'});coverLabel.append(coverSelect);
+        const coverFile=el('input',null,{type:'file',accept:'image/png,image/jpeg,image/webp'});
+        coverFile.onchange=()=>{void (async()=>{
+          const file=coverFile.files?.[0];if(!file)return;
+          if(!isSupportedNovelCover(file)){say('封面請使用 PNG、JPEG 或 WebP，且檔案須不超過 3 MB。');coverFile.value='';return;}
+          try{
+            await flush();
+            const client=drive,target=await dataAccess.projectMaterialFolder(latest(),folders,{create:true});
+            if(!target||!target.parents?.includes(folders.novelAssets.id))throw new Error('小說素材資料夾目前無法使用');
+            const saved=await dataAccess.uploadAsset(file,target.id);
+            if(client!==drive||!right.isConnected)return;
+            const currentItem=latest();
+            edit({...currentItem,assets:[...new Map([...(currentItem.assets??[]),saved].map(asset=>[asset.id,asset])).values()],
+              novel_settings:{...normalizeNovelSettings(currentItem.novel_settings),coverAssetId:saved.id}},current(currentItem.id).map(row=>row.id));
+            await flush();render();
+          }catch(error){say(error.message)}finally{coverFile.value='';}
+        })()};
+        const coverUpload=el('label','上傳封面（PNG／JPEG／WebP，最多 3 MB）',{className:'novel-cover-control'});coverUpload.append(coverFile);
+        right.append(coverLabel,coverUpload);
         if(settings.chaptersEnabled){
           right.append(el('p',chapters.length+' 章'+(settings.showWordCount?' · '+chapters.reduce((sum,item)=>sum+wordCount(item.body),0)+' 字':'')));
           for(let index=0;index<chapters.length;index++){

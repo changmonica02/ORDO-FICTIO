@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {chapterNeighbors,normalizeNovelSettings,novelReaderStyle,orderedNovelChapters,wordCount} from './novel-editor.mjs';
+import {chapterNeighbors,normalizeNovelSettings,novelReaderStyle,orderedNovelChapters,wordCount,isSupportedNovelCover,novelCoverAsset,NOVEL_COVER_MAX_BYTES} from './novel-editor.mjs';
 test('normalizes persistent novel reading preferences to the supported range',()=>{
  const settings=normalizeNovelSettings({theme:'dark',fontSize:40,lineHeight:1,fontFamily:'sans',chapterOrder:['a','a',3]});
  assert.equal(settings.fontSize,26);assert.equal(settings.lineHeight,1.6);assert.deepEqual(settings.chapterOrder,['a']);
@@ -15,4 +15,13 @@ test('uses stable chapter ordering and returns adjacent chapters',()=>{
 });
 test('counts CJK and Latin text while ignoring spaces and punctuation',()=>{
  assert.equal(wordCount('月城凜 walks slowly。'),5);
+});
+
+test('validates novel cover type and size and resolves the stored project asset',()=>{
+ assert.equal(isSupportedNovelCover({type:'image/png',size:1024}),true);
+ assert.equal(isSupportedNovelCover({type:'image/gif',size:1024}),false);
+ assert.equal(isSupportedNovelCover({type:'image/jpeg',size:NOVEL_COVER_MAX_BYTES+1}),false);
+ const novel={assets:[{id:'cover-1',mimeType:'image/webp'},{id:'wrong-type',mimeType:'image/gif'}]};
+ assert.equal(novelCoverAsset(novel,{coverAssetId:'cover-1'})?.id,'cover-1');
+ assert.equal(novelCoverAsset(novel,{coverAssetId:'wrong-type'}),null);
 });
