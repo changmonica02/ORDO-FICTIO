@@ -23,22 +23,29 @@ const group=(...children)=>{const value=node('div',null,{className:'character-ed
 const clone=value=>structuredClone(value);
 const tabSections=(data,tab)=>characterBlocks(data,tab);
 const withBlocks=(data,blocks,tab)=>replaceCharacterBlocks(data,blocks,tab);
-function touchReorder(handle,move){
+function touchReorder(handle,move,setDragging=()=>{}){
   let timer=null,ready=false,pointerId=null;
   handle.style.touchAction='none';
   handle.onpointerdown=event=>{
     if(event.pointerType==='mouse'||!event.isPrimary)return;
     pointerId=event.pointerId;ready=false;
     handle.setPointerCapture?.(pointerId);
-    timer=setTimeout(()=>{ready=true;handle.classList.add('touch-dragging');},300);
+    timer=setTimeout(()=>{ready=true;handle.classList.add('touch-dragging');setDragging(true);},300);
   };
   handle.onpointerup=event=>{
     if(event.pointerId!==pointerId)return;
     clearTimeout(timer);
     if(ready)move(event.clientX,event.clientY);
+    if(ready)setDragging(false);
     handle.classList.remove('touch-dragging');ready=false;pointerId=null;
   };
-  handle.onpointercancel=()=>{clearTimeout(timer);handle.classList.remove('touch-dragging');ready=false;pointerId=null;};
+  const cancel=()=>{
+    clearTimeout(timer);
+    if(ready)setDragging(false);
+    handle.classList.remove('touch-dragging');ready=false;pointerId=null;
+  };
+  handle.onpointercancel=cancel;
+  handle.onlostpointercapture=cancel;
 }
 function updateAt(data,tab,componentId,change){
   const component=tabSections(data,tab).flatMap(block=>block.contents??[]).find(value=>value.id===componentId);
@@ -427,6 +434,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }));
     }
     const content=node('div',null,{className:'character-editor-content'});
+    const blockDrag=dragging=>content.classList.toggle('character-editor-block-drag',dragging);
     if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,assets,onAssetPreview));
     const blocks=tabSections(data,activeTab);
     if(mode==='layout'){
@@ -445,16 +453,20 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         title.append(name);
         const index=blocks.findIndex(x=>x.id===block.id);
         const blockHandle=button('拖曳區塊',()=>{});
-        touchReorder(blockHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-block');const targetId=target?.dataset.blockId;if(targetId&&targetId!==block.id){commit(reorderCharacterBlock(data,block.id,targetId,activeTab));render();}});
+        touchReorder(blockHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-block');const targetId=target?.dataset.blockId;if(targetId&&targetId!==block.id){commit(reorderCharacterBlock(data,block.id,targetId,activeTab));render();}},blockDrag);
         title.append(blockHandle,button('↑',()=>{const next=clone(blocks);if(index>0)[next[index-1],next[index]]=[next[index],next[index-1]];commit(withBlocks(data,next,activeTab));render();}),
           button('↓',()=>{const next=clone(blocks);if(index<next.length-1)[next[index+1],next[index]]=[next[index],next[index+1]];commit(withBlocks(data,next,activeTab));render();}),
           button('刪除區塊',()=>{if(block.contents?.length&&!confirm('刪除區塊及其中的元件？'))return;commit(withBlocks(data,blocks.filter(x=>x.id!==block.id),activeTab));render();}));
       }else title.append(node('h3',block.title));
       if(mode==='layout'){
         title.draggable=true;
-        title.ondragstart=event=>event.dataTransfer?.setData('application/x-fictio-block',block.id);
+        title.ondragstart=event=>{
+          event.dataTransfer?.setData('application/x-fictio-block',block.id);
+          blockDrag(true);
+        };
+        title.ondragend=()=>blockDrag(false);
         section.ondragover=event=>event.preventDefault();
-        section.ondrop=event=>{event.preventDefault();const source=event.dataTransfer?.getData('application/x-fictio-block');if(source&&source!==block.id){commit(reorderCharacterBlock(data,source,block.id,activeTab));render();}};
+        section.ondrop=event=>{event.preventDefault();blockDrag(false);const source=event.dataTransfer?.getData('application/x-fictio-block');if(source&&source!==block.id){commit(reorderCharacterBlock(data,source,block.id,activeTab));render();}};
       }
       section.append(title);
       const grid=node('div',null,{className:'character-editor-grid'});

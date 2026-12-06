@@ -20,6 +20,16 @@ test('公開資料 RPC 只接受伺服器工作階段並保護共用圖片引用
     assert.equal(await call('start_image',{file:'file',driveActor:'actor',origin:'creating'}),true);
     assert.equal(await call('confirm_image',{file:'file',origin:'created',permissionId:'anyone'}),true);
     assert.equal(await call('write',{slug,generation:0,snapshot:{title:'A'},files:['file']}),true);
+    // Moving a live card from per-image grants to a folder grant keeps the
+    // folder referenced without removing another card's legacy grant.
+    assert.equal(await call('start_image',{file:'folder',driveActor:'actor',origin:'creating'}),true);
+    assert.equal(await call('confirm_image',{file:'folder',origin:'created',permissionId:'new-grant'}),true);
+    assert.equal(await call('write',{slug:'test-folder-123',generation:0,snapshot:{title:'Folder'},files:['file']}),true);
+    assert.equal(await call('write',{slug:'test-folder-123',generation:1,snapshot:{title:'Folder'},files:['folder']}),true);
+    assert.deepEqual(await call('cleanup',{driveActor:'actor'}),[]);
+    assert.equal(await call('write',{slug:'test-folder-123',generation:2,snapshot:null}),true);
+    assert.equal((await call('cleanup',{driveActor:'actor'}))[0].file_id,'folder');
+    assert.equal(await call('forget_image',{file:'folder'}),true);
     assert.equal(await call('write',{slug,generation:1,snapshot:null},other),false);
     assert.equal(await call('write',{slug,generation:0,snapshot:null}),false);
     assert.equal(await call('write',{slug:'test-card-54321',generation:0,snapshot:{title:'B'},files:['file']}),true);

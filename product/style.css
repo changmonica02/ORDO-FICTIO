@@ -47,3 +47,5 @@ canvas{display:block;width:100%;height:auto;border-radius:.4rem;margin-top:.8rem
   overflow: auto;
 }
 .character-component-dialog{width:min(42rem,calc(100vw - 2rem));max-height:85dvh;overflow:auto}
+
+.character-editor-block-drag .character-editor-block > :not(.character-editor-block-title){display:none}

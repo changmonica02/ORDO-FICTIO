@@ -1,3 +1,5 @@
+import {oceanConnected} from '../../../experiments/spherical-grid/pack.mjs';
+import {createCoastSurface} from './core/coastSurface.mjs';
 import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/heightBrush.mjs';
 import {heightChecksum,type GlobalMapProject} from './globalMapProject';
 import type {GlobalMapDrawing} from './globalMapGeometry';
@@ -6,8 +8,14 @@ import type {HeightBrush,HeightStroke,GlobalMapResult} from './globalMapClient';
 /** Local source-grid preview only. No environment derivation or worker request. */
 export function heightSessionDrawing(project:GlobalMapProject,drawing:GlobalMapDrawing):GlobalMapDrawing {
  const mesh=drawing.scalarMesh;
- if(!mesh)return drawing;
- return {...drawing,scalarMesh:{...mesh,heights:project.terrain.heights,tintHeights:undefined,oceanMask:Uint8Array.from(project.terrain.heights,h=>h<0?1:0)}};
+ if(!mesh?.neighbors)return drawing;
+ const grid={...mesh,heights:project.terrain.heights,neighbors:mesh.neighbors};
+ const oceanMask=oceanConnected(grid,project.terrain.oceanSeed) as Uint8Array;
+ const coastChanged=mesh.triangles&&oceanMask.some((value,i)=>value!==mesh.oceanMask?.[i]);
+ const surface=coastChanged?createCoastSurface(grid,oceanMask,{seed:project.terrain.oceanSeed}):drawing.surface;
+ return {...drawing,surface,coast:surface?.coast??drawing.coast,
+  scalarMesh:{...grid,tintHeights:undefined,oceanMask}};
+
 }
 export function applyHeightSession(value:GlobalMapResult,operation:{brush?:HeightBrush;stroke?:HeightStroke}):GlobalMapResult {
  const mesh=value.drawing.scalarMesh;

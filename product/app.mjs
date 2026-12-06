@@ -7,8 +7,9 @@ import {renderCharacterEditor} from './character-editor.mjs';
 import {builtInCharacterData,characterTemplateOptions} from './character-templates.mjs';
 import {instantiateBoundCharacter,updateBoundCharacter} from './character-template-update.mjs';
 import {createResourceDraftAutosave} from './resource-draft.mjs';
+import {reserveResourceDownload} from './resource-download.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
-import {applyHeightSession} from '../src/features/worldMap/heightSession.ts';
+import {applyHeightSession,heightSessionDrawing} from '../src/features/worldMap/heightSession.ts';
 import {unwrapRing} from '../src/features/worldMap/globalMapGeometry.ts';
 import {patchSessionRiver,deleteSessionRiver,addSessionRiver} from '../src/features/worldMap/riverSession.ts';
 import {requestMap,drawMap,normalizeMapView,panMapView,zoomMapView,centerMapView,mapLegendItems,availableMapModes} from './map.mjs';
@@ -27,6 +28,21 @@ window.addEventListener('beforeunload',event=>{
 let accountGeneration = 0;
 let sortOrder = 'updated';
 const draftKey=()=>profile && 'fictio-draft:'+(user ? user.id+':' : '')+profile.permissionId;
+function mapCheckpoint(kind,id){
+  const scope=draftKey();
+  const key=scope&&scope+':map-'+kind+':'+id;
+  return {
+    load(){
+      try{return key?JSON.parse(sessionStorage.getItem(key)):null;}catch{return null;}
+    },
+    save(value){
+      if(!key)return;
+      try{sessionStorage.setItem(key,JSON.stringify(value));}
+      catch{say('瀏覽器無法暫存地圖草稿，請在離開前儲存。');}
+    },
+    clear(){try{if(key)sessionStorage.removeItem(key);}catch{}},
+  };
+}
 function preserveDraft() {
   const key=draftKey();
   if(!key) return;
@@ -179,7 +195,7 @@ async function refresh() {
 }
 function edit(item,parents=current(item.id).map(row => row.id),onSave) {
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
-  draft = {item:structuredClone(item),parents,onSave,approvedFiles:draft?.approvedFiles};
+  draft = {item:structuredClone(item),parents,onSave};
   selected = item.id;
   say('有尚未儲存的變更');
   preserveDraft();
@@ -215,7 +231,7 @@ async function flush() {
     if (user && row.item.kind==='character' && !row.item.deleted) {
       try {
         const state=await shareStatus(row.item.id);
-        if (state.published && row.parents.includes(state.revision)) await writeShare('update',row,state,{approvedFiles:snapshot.approvedFiles});
+        if (state.published && row.parents.includes(state.revision)) await writeShare('update',row,state);
         else if(state.published && state.revision!==row.id) say('已儲存至 Google Drive，請確認版本後同步公開內容');
       } catch(error) {
         say('已儲存至 Google Drive。'+error.message);
@@ -264,6 +280,27 @@ function readCharacter(card,publicReader=false) {
   const item={...card,kind:card.kind??'character'};
   const profile=characterDataForItem(item);
   return panel(renderCharacterEditor(item,profile,{mode:'read',onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader)}));
+}
+function publicWardrobe(card) {
+  const host=panel(el('h2','衣櫃'));
+  const outfits=group(),gallery=el('div',null,{className:'wardrobe-gallery'});
+  const show=selected=>{
+    outfits.replaceChildren(...card.wardrobe.map(outfit=>{
+      const choose=button(outfit.name,()=>show(outfit));
+      choose.setAttribute('aria-pressed',String(outfit.id===selected.id));
+      return choose;
+    }));
+    gallery.replaceChildren(...selected.images.map(file=>{
+      const image=el('img',null,{src:file.url,alt:file.name,loading:'lazy',referrerPolicy:'no-referrer'});
+      image.onerror=()=>{image.alt=file.name+'（無法讀取）';};
+      const link=el('a','檢視原圖',{href:file.url,target:'_blank',rel:'noopener noreferrer'});
+      return panel(image,el('p',file.name),link);
+    }));
+    if(!selected.images.length)gallery.append(el('p','此套裝沒有可查看的圖片'));
+  };
+  host.append(outfits,gallery);
+  show(card.wardrobe.find(outfit=>outfit.id===card.selectedOutfitId)??card.wardrobe[0]);
+  return host;
 }
 function readWorld(item){
   return panel(renderCharacterEditor(item,worldDataForItem(item),{
@@ -459,11 +496,17 @@ async function shareStatus(id) {
   return state;
 }
 
-async function writeShare(operation,row,state,{allowCreate=false,approvedFiles}={}) {
-  const id=row.item.id;
-  const details={expectedOwner:user?.id,generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,approvedFiles};
-  const result = drive ? await dataAccess.sharePublication(account.share,operation,id,details) : await account.share(operation,id,details);
-  return result;
+async function writeShare(operation,row,state,{allowCreate=false}={}) {
+  const id=row.item.id,owner=user?.id,client=drive,access=dataAccess;
+  let projectFolder;
+  if(operation==='publish'||operation==='update'){
+    if(!access)throw new Error('請先連結 Google Drive');
+    const folder=await access.activeProjectFolder(row.item,folders,{create:allowCreate});
+    if(owner!==user?.id||client!==drive||access!==dataAccess)throw new Error('帳號已切換，請重新操作');
+    projectFolder=folder.id;
+  }
+  const details={expectedOwner:owner,generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,projectFolder};
+  return client?access.sharePublication(account.share,operation,id,details):account.share(operation,id,details);
 }
 
 async function publicationPanel(host,id) {
@@ -478,15 +521,15 @@ async function publicationPanel(host,id) {
       await flush();
       await refresh();
       if (current(id).length!==1) throw new Error('請先處理角色卡版本衝突');
-      if (!confirm('公開整張角色卡，並在需要時將引用圖片設為知道連結者可查看？')) return;
+      if (!confirm('公開整張角色卡？這張角色卡的 Drive 素材資料夾與其內容（包含未放在卡面上的檔案）會設為知道連結者可查看。')) return;
       await writeShare(state.published?'update':'publish',row(),await shareStatus(id),{allowCreate:true});
       render();
     },true));
     if (state.published) host.append(button('取消公開',async()=>{
-      if (!confirm('關閉公開網址，並撤回此作品最後使用的 FICTIO 圖片分享權限？')) return;
+      if (!confirm('關閉公開網址並撤回 FICTIO 建立的素材分享權限？您在 Google Drive 自行建立的共用會保留。')) return;
       const result=await writeShare('revoke',row(),await shareStatus(id));
       say(result.cleanupPending?'公開網址已關閉，部分圖片權限仍待處理':
-        result.retainedImages?'公開網址已關閉。既有分享或其他作品使用的圖片仍可讀取。':'已取消公開');
+        result.retainedImages?'公開網址已關閉。Drive 既有共用權限仍可能讓圖片或資料夾被讀取。':'已取消公開');
       render();
     }));
     if (state.cleanupPending) host.append(button('重試清理圖片權限',async()=>{
@@ -645,7 +688,11 @@ function resourceLibrary(){
      await account.resource('admin_official',{resource_id:row.id,official:!row.official},{expectedOwner:resourceOwner});
      await loadResources();
     }));
-    const matching=items('template').find(item=>!item.deleted&&item.templateSourceId===row.id);
+    const matches=items('template').filter(item=>item.templateSourceId===row.id);
+    const matching=matches.find(item=>!item.deleted);
+    if(!matching&&matches.some(item=>item.deleted)){
+      card.append(el('p','這份私人模板已移至垃圾桶。'),el('a','前往垃圾桶還原',{href:'#trash'}));
+    }
     if(matching&&matching.templateSourceVersionId!==row.latest_version_id){
       card.append(button('手動更新私人模板至 v'+row.version_number,async()=>{
        if(!drive)throw new Error('請先連結 Google Drive');
@@ -661,19 +708,33 @@ function resourceLibrary(){
        edit({...local.item,character_data:structuredClone(data),templateSourceSnapshot:structuredClone(data),templateSourceVersionId:result.version_id,templateSourceVersionNumber:result.version_number,templateCategory:row.category},[local.id]);
        await flush();say('私人模板已手動更新；已建立的角色卡或世界觀不會變更');render();
       }));
-    }else if(!matching){
+    }else if(!matches.length){
      card.append(button(drive?'下載為私人模板':'連結 Drive 後下載',async()=>{
       if(!user)throw new Error('請先登入 ORDO 帳號');
       if(!drive){await connect();return;}
       await flush();
-      const result=await account.resource('download',{resource_id:row.id,request_id:crypto.randomUUID()},{expectedOwner:user.id});
-      if(!list.isConnected)return;
+      const client=drive,owner=user?.id;
+      await refresh();
+      if(client!==drive||owner!==user?.id||!list.isConnected)return;
+      const existing=items('template').find(item=>item.templateSourceId===row.id);
+      if(existing){
+        if(existing.deleted)throw new Error('私人模板已在垃圾桶，請從垃圾桶還原');
+        selected=existing.id;location.hash='templates';return;
+      }
+      const key=draftKey()+':resource-download:'+row.id;
+      const receipt=reserveResourceDownload(sessionStorage,key);
+      const result=await account.resource('download',{resource_id:row.id,request_id:receipt.requestId},{expectedOwner:owner});
+      if(client!==drive||owner!==user?.id||!list.isConnected)return;
       const sourceData=row.category==='world'?result.payload.world_data:result.payload.character_data;
       if(!sourceData)throw new Error('資源缺少相符的模板結構');
-      const item=createItem('template');item.title=row.title;item.templateCategory=row.category;
+      const item=createItem('template');
+      item.id=receipt.itemId;
+      item.title=row.title;item.templateCategory=row.category;
       item.templateSourceId=row.id;item.templateSourceVersionId=result.version_id;item.templateSourceVersionNumber=result.version_number;
       item.character_data=structuredClone(sourceData);item.templateSourceSnapshot=structuredClone(sourceData);
-      edit(item,[]);await flush();selected=item.id;location.hash='templates';say('已建立獨立私人模板副本');
+      edit(item,[]);await flush();
+      try{sessionStorage.removeItem(key);}catch{}
+      selected=item.id;location.hash='templates';say('已建立獨立私人模板副本');
      },true));
     }
     if(user)card.append(button('檢舉投稿',async()=>{
@@ -883,7 +944,6 @@ function editor(k) {
     const after=replaced ? before.map(file=>file.id===replaced ? files[0] : file) : [...before,...files];
     update({assets:[...new Map(after.map(file=>[file.id,file])).values()]});
     if (state?.published) {
-      draft.approvedFiles=[...new Set([...(draft.approvedFiles ?? []),...files.map(file=>file.id)])];
       preserveDraft();
     }
     render();
@@ -1413,9 +1473,15 @@ function editor(k) {
     const display=active.mapDisplay??{};
     const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view:normalizeMapView(display.view),relief:display.relief!==false,
       rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents)};
-    let currentDrawing,layer,recalculating=false,editingHeight=false;
+    let currentDrawing,layer,restoreMapHeight,staleHeight=false,recalculating=false,editingHeight=false;
+    const heightCheckpoint=mapCheckpoint('height',active.id);
     const heightSession=()=>heightSessions.get(active.id);
-    const hasHeightDraft=()=>Boolean(heightSession());
+    const cacheHeight=session=>{
+      if(session.value===session.base){heightCheckpoint.clear();return;}
+      const {terrain,environmentTerrain}=session.value.project;
+      heightCheckpoint.save({base:session.base.project,terrain,environmentTerrain});
+    };
+    const hasHeightDraft=()=>staleHeight||Boolean(heightSession());
     const requireCurrentMap=()=>{
       const head=current(active.id);
       if(head.length!==1||head[0].id!==displayedRevision?.id)
@@ -1428,7 +1494,7 @@ function editor(k) {
       const session=heightSession();
       const heightDraft=session&&session.base!==session.value
         ?{before:session.base.project.terrain.heights,after:session.value.project.terrain.heights}:undefined;
-      drawMap(canvas,currentDrawing,{...drawOptions,heightDraft});
+      drawMap(canvas,heightDraft?session.value.drawing:currentDrawing,{...drawOptions,heightDraft});
       updateMapLegend(legend,drawOptions.mode,currentDrawing);
     };
     const setMapDisplay=changes=>{Object.assign(drawOptions,changes);update({mapDisplay:{...latest().mapDisplay,...changes}});redraw();};
@@ -1501,14 +1567,14 @@ function editor(k) {
           const target=session?.[direction].pop();
           if(!target)return;
           session[direction==='undo'?'redo':'undo'].push(session.value);
-          session.value=target;
+          session.value=target;cacheHeight(session);
           redraw();updateHeightActions();
         };
         const undoHeight=el('button','復原高度',{type:'button',onclick:()=>moveHeightHistory('undo')});
         const redoHeight=el('button','重做高度',{type:'button',onclick:()=>moveHeightHistory('redo')});
         const cancelHeight=button('取消高度修改',()=>{
           if(editingHeight)return;
-          heightSessions.delete(active.id);
+          heightSessions.delete(active.id);heightCheckpoint.clear();
           mapStatus.textContent='已捨棄高度草稿';
           redraw();updateHeightActions();
         });
@@ -1529,7 +1595,7 @@ function editor(k) {
             // Base the write on the version that was checked, and let the normal draft
             // retry a failed Drive write without reapplying the height strokes.
             update({project:result.project});
-            heightSessions.delete(active.id);
+            heightSessions.delete(active.id);heightCheckpoint.clear();
             displayDrawing(result.drawing);redraw();
             await flush();
             operation.value='browse';
@@ -1546,6 +1612,29 @@ function editor(k) {
           redoHeight.disabled=!session?.redo.length;
           saveHeight.disabled=session?.base===session?.value;
         };
+        const onMapLoaded=drawing=>{
+          const cached=heightCheckpoint.load();
+          if(!cached||heightSession()){updateHeightActions();return;}
+          const project=latest().project;
+          if(JSON.stringify(project)!==JSON.stringify(cached.base)){
+            staleHeight=true;
+            mapStatus.textContent='此裝置的高度草稿以舊版本為基準；請從備份檔保留內容，再編輯雲端版本。';
+            heightActions.style.display='';
+            heightActions.replaceChildren(button('下載舊高度草稿',()=>download(active.title+'-高度草稿.json',{
+              schema:1,project:{...cached.base,terrain:cached.terrain,environmentTerrain:cached.environmentTerrain},
+            })),button('捨棄舊高度草稿',()=>{
+              if(!confirm('要捨棄此裝置的舊高度草稿嗎？'))return;
+              heightCheckpoint.clear();render();
+            }));
+            return;
+          }
+          const next={...project,terrain:cached.terrain,environmentTerrain:cached.environmentTerrain};
+          const base={project,drawing};
+          heightSessions.set(active.id,{base,value:{project:next,drawing:heightSessionDrawing(next,drawing)},undo:[base],redo:[]});
+          mapStatus.textContent='已恢復此裝置的高度草稿，自然環境待重算';
+          updateHeightActions();
+        };
+        restoreMapHeight=onMapLoaded;
         updateHeightActions();
         right.append(el('p','平移模式可拖曳地圖，使用滾輪縮放；高度模式可在地圖上拖曳編輯。'),toolControls,heightActions);
         canvas.style.touchAction='pan-y';canvas.style.cursor='grab';
@@ -1632,6 +1721,7 @@ function editor(k) {
           pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
           if(!radius.checkValidity()||!strength.checkValidity()){mapStatus.textContent='筆刷半徑需為 1～30 度，強度需為 0.1～100。';return;}
           if(recalculating||editingHeight){mapStatus.textContent='正在處理地形與自然環境';return;}
+          if(staleHeight){mapStatus.textContent='請保留或捨棄此裝置的舊高度草稿後再編輯';return;}
           if(candidate||!currentDrawing){mapStatus.textContent='請完成預覽或等待地圖載入';return;}
           const brush={radius:radius.valueAsNumber,strength:strength.valueAsNumber,tool:tool.value,mode:editMode.value,target:target.value};
           try{
@@ -1645,7 +1735,7 @@ function editor(k) {
             session.undo=[...session.undo.slice(-11),session.value];
             session.redo=[];
             session.value=value;
-            heightSessions.set(active.id,session);
+            heightSessions.set(active.id,session);cacheHeight(session);
             mapStatus.textContent='高度草稿尚未儲存，自然環境待重算';
             redraw();updateHeightActions();
           }catch(error){mapStatus.textContent=error.message;}
@@ -1671,11 +1761,29 @@ function editor(k) {
         const details=panel();
         const map=el('canvas',null,{width:720,height:360,ariaLabel:'河道控制點預覽'});
         const riverStatus=el('p','');
+        const checkpoint=mapCheckpoint('rivers',active.id);
+        const cacheRivers=()=>checkpoint.save({base,geography,geometryChanged});
+        const recovered=checkpoint.load();
         let geography=base.naturalGeography,geometryChanged=false,applied=false;
+        if(recovered&&JSON.stringify(recovered.base)!==JSON.stringify(base)){
+          modal.append(el('p','此裝置的河流草稿以舊版本為基準，請先保留或捨棄草稿。'),
+            button('下載舊河流草稿',()=>download(active.title+'-河流草稿.json',{
+              schema:1,project:{...recovered.base,naturalGeography:recovered.geography},
+            })),button('捨棄舊河流草稿',()=>{
+              if(!confirm('要捨棄此裝置的舊河流草稿嗎？'))return;
+              checkpoint.clear();modal.close();
+            }));
+          return;
+        }
+        if(recovered){
+          geography=recovered.geography;
+          geometryChanged=recovered.geometryChanged;
+          riverStatus.textContent='已恢復此裝置未儲存的河流草稿';
+        }
         const close=()=>{
           if(recalculating)return;
           if((formDirty||geography!==base.naturalGeography)&&!applied&&!confirm('要捨棄尚未儲存的河流修改嗎？'))return;
-          modal.close();
+          checkpoint.clear();modal.close();
         };
         modal.querySelector('button').onclick=close;
         modal.addEventListener('cancel',event=>{event.preventDefault();close();});
@@ -1712,7 +1820,8 @@ function editor(k) {
           let name=river?.name??'',notes=river?.notes??'';
           const stageRiver=patch=>{
             geography=patchSessionRiver(geography,{id:river.id,...patch});
-            riverStatus.textContent='河流草稿尚未儲存';
+            geometryChanged ||= Boolean(patch.geometry);
+            cacheRivers();riverStatus.textContent='河流草稿尚未儲存';
           };
           const title=input('河流名稱',name,value=>{
             name=value;
@@ -1750,7 +1859,7 @@ function editor(k) {
               planned.push(point);
             }else planned[selectedPoint]=point;
             if(newRiver)formDirty=true;
-            else{stageRiver({geometry:planned});geometryChanged=true;}
+            else stageRiver({geometry:planned});
             updatePoints();
           };
           const parent=el('select',null,{ariaLabel:'下游河流'});
@@ -1762,13 +1871,13 @@ function editor(k) {
             const id='river-custom-'+crypto.randomUUID();
             const next=addSessionRiver(geography,id,planned,parent.value||null);
             geography=name.trim()||notes?patchSessionRiver(next,{id,...(name.trim()?{name:name.trim()}:{}),notes}):next;
-            geometryChanged=true;
+            geometryChanged=true;cacheRivers();
             riverStatus.textContent='新增河流已加入草稿';
             showRiver(id);
           })]:[button('刪除河流',()=>{
             if(!confirm('要將此河流加入待刪除清單嗎？'))return;
             geography=deleteSessionRiver(geography,river.id);
-            geometryChanged=true;
+            geometryChanged=true;cacheRivers();
             riverStatus.textContent='已加入待儲存的河流修改';
             showRiver('');
           }),button('定位至主地圖',()=>{
@@ -1783,28 +1892,51 @@ function editor(k) {
         let editingRiver=geography.rivers[0]?.id??'';
         list.onchange=()=>{if(mayLeaveForm()){editingRiver=list.value;showRiver();}else list.value=editingRiver;};
         const addRiver=button('新增河流',()=>{if(mayLeaveForm())showRiver('',true);});
+        const regenerate=button('重新生成河網',async()=>{
+          if(recalculating||applied||!confirm('重新生成會取代目前所有河道與名稱，保留湖泊與水位，也會捨棄此視窗的未儲存河道修改。確定繼續？'))return;
+          recalculating=true;
+          try{
+            await flush();
+            const saved=requireCurrentMap();
+            if(JSON.stringify(saved.item.project)!==JSON.stringify(base))throw new Error('原始地圖已更新，請重新開啟並確認');
+            const result=await requestMap('regenerateRivers',base,progress=>{
+              riverStatus.textContent='正在重新生成河網 '+Math.round(progress.fraction*100)+'%';
+            });
+            if(!right.isConnected||!modal.open)return;
+            if(requireCurrentMap().id!==saved.id)throw new Error('地圖版本已更新，請重新確認');
+            update({project:result.project});
+            applied=true;checkpoint.clear();addRiver.disabled=true;list.disabled=true;map.onclick=null;details.replaceChildren();
+            displayDrawing(result.drawing);redraw();
+            await flush();
+            say('河網已重新生成並儲存');
+            modal.close();
+          }catch(error){riverStatus.textContent=error.message;}
+          finally{recalculating=false;}
+        });
         modal.append(list,addRiver,map,details,riverStatus,button('儲存整批修改',async()=>{
           if(recalculating)return;
-          if(formDirty)throw new Error('請先將正在編輯的河流加入本次修改');
+          if(applied){
+            await flush();modal.close();return;
+          }
+          if(formDirty)throw new Error('請先完成新增河流');
+
           if(geography===base.naturalGeography)return;
           if(geography.rivers.some(river=>!river.name.trim())){riverStatus.textContent='請填寫每一條河流的名稱';return;}
           recalculating=true;
           riverStatus.textContent='正在驗證並儲存河流…';
           try{
-            if(!applied){
-              await flush();
-              const saved=requireCurrentMap();
-              if(JSON.stringify(saved.item.project)!==JSON.stringify(base))throw new Error('原始地圖已更新，請重新開啟並確認');
-              const result=await requestMap('editRivers',{...base,naturalGeography:geography,riverEdit:{
-                version:1,geometryChanged,wasDirty:false,base:base.naturalGeography,
-              }});
-              if(!modal.open||!right.isConnected)return;
-              if(requireCurrentMap().id!==saved.id)throw new Error('地圖版本已更新，請重新開啟並確認');
-              update({project:result.project});
-              applied=true;
-              list.disabled=true;addRiver.disabled=true;map.onclick=null;details.replaceChildren();
-              displayDrawing(result.drawing);redraw();
-            }
+            await flush();
+            const saved=requireCurrentMap();
+            if(JSON.stringify(saved.item.project)!==JSON.stringify(base))throw new Error('原始地圖已更新，請重新開啟並確認');
+            const result=await requestMap('editRivers',{...base,naturalGeography:geography,riverEdit:{
+              version:1,geometryChanged,wasDirty:false,base:base.naturalGeography,
+            }});
+            if(!modal.open||!right.isConnected)return;
+            if(requireCurrentMap().id!==saved.id)throw new Error('地圖版本已更新，請重新開啟並確認');
+            update({project:result.project});
+            applied=true;checkpoint.clear();
+            list.disabled=true;addRiver.disabled=true;map.onclick=null;details.replaceChildren();
+            displayDrawing(result.drawing);redraw();
             await flush();
             say('河流修改已儲存');
             modal.close();
@@ -1813,7 +1945,7 @@ function editor(k) {
               :/connected/i.test(error.message)?'無法連接這些控制點，請縮小移動範圍後重試。':error.message;
           }
           finally{recalculating=false;}
-        },true));
+        },true),regenerate);
         showRiver(geography.rivers[0]?.id);
       }));
       if(active.project?.climateVersion===2)right.append(button('重新計算自然環境',async()=>{
@@ -1852,7 +1984,7 @@ function editor(k) {
     }
       right.append(mapStatus,canvas,legend);
     if(active.project) void requestMap('load',active.project).then(result=>{
-      if(right.isConnected&&!candidate){displayDrawing(result.drawing);redraw();}
+      if(right.isConnected&&!candidate){displayDrawing(result.drawing);restoreMapHeight?.(result.drawing);redraw();}
     }).catch(error=>{mapStatus.textContent=error.message;});
   }
   if (active.parent && active.kind!=='chapter') right.append(button('返回作品',()=>switchItem(active.parent)));
@@ -2079,6 +2211,7 @@ function render() {
       if(location.hash!=='#share/'+slug) return;
       if(!card) {app.replaceChildren(el('h1','這張角色卡目前無法公開瀏覽'));return;}
       app.replaceChildren(readCharacter(card,true));
+      if(card.wardrobe?.length)app.append(publicWardrobe(card));
       for (const file of card.character_data ? [] : card.assets ?? []) {
         app.append(panel(el('img',null,{src:file.url,alt:file.name,loading:'lazy',referrerPolicy:'no-referrer'})));
       }

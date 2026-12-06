@@ -58,6 +58,7 @@ export const account = {
       drive_missing:'Drive 的角色或圖片已移除，或目前無法存取',
       drive_permission:'圖片的分享權限已變更，請檢查 Drive 後重試',
       drive_anonymous_read:'有圖片無法在未登入的情況下讀取，請檢查 Drive 分享設定',
+      drive_invalid_folder:'Drive 素材資料夾不在這張角色卡的管理範圍，請確認位置',
       drive_invalid_image:'有圖片已移除或格式不支援公開',
       card_state:'公開狀態已變更，請重新開啟角色卡',
       card_revision:'找不到對應的已儲存版本',
