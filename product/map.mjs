@@ -44,7 +44,7 @@ export function requestMap(action,value,onProgress=()=>{},options={}) {
   });
 }
 
-export function drawMap(canvas,drawing,{style='terrain',relief=true,rivers=true,lakes=true}={}) {
+export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false}={}) {
   const context=canvas.getContext('2d');
   const width=canvas.width,height=canvas.height;
   const palettes={
@@ -72,8 +72,29 @@ export function drawMap(canvas,drawing,{style='terrain',relief=true,rivers=true,
     context.fillStyle=color;
     context.fill('evenodd');
   }
-  regions(drawing.land,colors.land);
-  if(relief)for(const layer of drawing.relief??[]) regions(layer.rings,layer.color);
+  const climate=drawing.climate,monthData=climate?.months?.[Math.max(0,Math.min(11,month))];
+  if(['temperature','precipitation','koppen'].includes(mode)&&climate?.rings&&monthData){
+    const temperatures=['#49357b','#536baf','#83b8d0','#c1dbd5','#ebdf9a','#efb46d','#da7754','#b83a49'];
+    const rainfall=['#d9cba7','#c7d5b2','#91bda7','#599f96','#348795','#246e9b','#324d8b','#613f7e'];
+    const tempLevels=[-20,-5,5,15,22,28,35],rainLevels=[10,25,50,100,175,275,450];
+    const groups=new Map();
+    for(let i=0;i<climate.rings.length;i++){
+      let color;
+      if(mode==='temperature')color=temperatures[tempLevels.filter(level=>monthData.temperature[i]/10>=level).length];
+      else if(mode==='precipitation')color=rainfall[rainLevels.filter(level=>monthData.precipitation[i]>=level).length];
+      else{
+        const value=climate.koppen[i],index=typeof value==='number'?value:climate.codes?.indexOf(value);
+        color=['#8ab8d0','#006b34','#32954a','#95ba4c','#efb554','#d7cf82','#d69d76','#cbbb9c','#e9e478','#bad46f','#98b97b','#83c7b2','#63ad96','#438d80','#b3d954','#75bd65','#3f966c','#dc9cba','#c487b0','#a773a5','#8a648d','#9da5df','#7f8bd0','#646fbd','#5057a5','#72b4df','#5797ce','#437cba','#315a9e','#b3b9b0','#f0f1ef'][index]??'#777';
+      }
+      const ring=climate.rings[i];if(!ring?.length)continue;
+      if(!groups.has(color))groups.set(color,[]);groups.get(color).push(ring);
+    }
+    for(const [color,rings] of groups)regions(rings,color);
+  }else{
+    regions(drawing.land,colors.land);
+    if(relief)for(const layer of drawing.relief??[]) regions(layer.rings,layer.color);
+  }
+  if(plates)for(const plate of drawing.plates??[])regions(plate.rings,plate.color);
   if(lakes)for(const lake of drawing.natural?.lakes??[]) regions(lake.rings,colors.lake);
   if(rivers){
     context.beginPath();
@@ -85,6 +106,18 @@ export function drawMap(canvas,drawing,{style='terrain',relief=true,rivers=true,
     context.lineCap='round';
     context.lineJoin='round';
     context.stroke();
+  }
+  if(contours||mode==='contours'){
+    context.beginPath();
+    for(const contour of drawing.contours??[])for(const line of contour.lines??[])
+      line.forEach((position,index)=>{const [x,y]=point(position);if(index===0)context.moveTo(x,y);else context.lineTo(x,y);});
+    context.strokeStyle=style==='blueprint'?'#8bd4e8':'#665e4f';context.lineWidth=.6;context.stroke();
+  }
+  if(boundaries){
+    context.beginPath();
+    for(const line of drawing.plateBoundaries??[])
+      line.forEach((pointValue,index)=>{const [x,y]=point(pointValue);if(index===0)context.moveTo(x,y);else context.lineTo(x,y);});
+    context.strokeStyle=style==='blueprint'?'#e99c7b':'#9d5949';context.lineWidth=1;context.stroke();
   }
   if(drawing.coast?.coast?.length){
     context.beginPath();

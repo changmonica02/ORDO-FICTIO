@@ -20,6 +20,27 @@ test('地圖顯示可切換風格、地形色帶、河流與湖泊',()=>{
   assert.ok(!calls.some(call=>call[0]==='stroke'&&call[1]==='#60cae5'));
 });
 
+test('地圖依月份顯示氣候色帶及高度等高線／板塊圖層',()=>{
+  const fills=[],strokes=[];
+  const context={fillRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){fills.push(this.fillStyle);},stroke(){strokes.push(this.strokeStyle);}};
+  const canvas={width:360,height:180,getContext:()=>context};
+  const ring=[[0,0],[1,0],[1,1]];
+  const drawing={land:[ring],coast:{coast:[]},relief:[],plates:[{color:'#c44',rings:[ring]}],
+    plateBoundaries:[[[-1,0],[1,0]]],contours:[{lines:[[[0,0],[0,1]]]}],
+    climate:{rings:[ring],months:[{temperature:[200],precipitation:[300]},{temperature:[-100],precipitation:[5]}],koppen:[0]}};
+  drawMap(canvas,drawing,{mode:'temperature',month:0});
+  assert.ok(fills.includes('#ebdf9a'));
+  fills.length=0;
+  drawMap(canvas,drawing,{mode:'precipitation',month:1});
+  assert.ok(fills.includes('#d9cba7'));
+  fills.length=0;
+  drawMap(canvas,drawing,{mode:'koppen',month:0,plates:true,contours:true,boundaries:true});
+  assert.ok(fills.includes('#8ab8d0'));
+  assert.ok(fills.includes('#c44'));
+  assert.ok(strokes.includes('#665e4f'));
+  assert.ok(strokes.includes('#9d5949'));
+});
+
 test('陸地預覽與確認生成共用一個 Worker 並沿用預覽設定',async()=>{
   const original=globalThis.Worker;
   const instances=[];
