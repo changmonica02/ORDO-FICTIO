@@ -1,0 +1,297 @@
+import { validRevision, revision } from './model.mjs';
+
+const drive = 'https://www.googleapis.com/drive/v3/';
+const upload = 'https://www.googleapis.com/upload/drive/v3/';
+const scope = ['drive.appdata','drive.file'].map(name => 'https://www.googleapis.com/auth/'+name);
+const folderType = 'application/vnd.google-apps.folder';
+const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,appProperties,capabilities(canEdit,canDelete)';
+const quote = value => "'" + String(value).replaceAll('\\','\\\\').replaceAll("'","\\'") + "'";
+
+export function authorize() {
+  return new Promise((resolve,reject) => {
+    const oauth = globalThis.google?.accounts?.oauth2;
+    if (!oauth) return reject(new Error('Google 授權服務尚未就緒'));
+    oauth.initTokenClient({
+      client_id:'160395590924-t1jgbslvon8mcqh6d1obbrhvu6f7ublv.apps.googleusercontent.com',
+      scope:scope.join(' '),
+      callback(result) {
+        if (result.error || !oauth.hasGrantedAllScopes(result,...scope)) {
+          reject(new Error('請授予 FICTIO 檔案與應用程式資料權限'));
+        } else resolve(new Drive(result.access_token,Number(result.expires_in)));
+      },
+      error_callback:() => reject(new Error('Google 授權視窗已關閉或無法開啟')),
+    }).requestAccessToken({prompt:'select_account'});
+  });
+}
+
+export class Drive {
+  #token;
+  #expires;
+  constructor(token,seconds=3600) {
+    this.#token = token;
+    this.#expires = Date.now() + seconds*1000;
+  }
+  async request(path,{params,body,method='GET',base=drive,resource,format='json'}={}) {
+    const url = new URL(path,base);
+    url.search = new URLSearchParams(params ?? {});
+    const headers = {Authorization:'Bearer '+this.#token};
+    if (resource?.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = resource.id+'/'+resource.resourceKey;
+    for (let attempt = 0; ; attempt += 1) {
+      if (Date.now() >= this.#expires) throw new Error('Drive 授權已到期，請重新連結');
+      let response;
+      try {
+        response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.timeout(30_000)});
+      } catch {
+        if (method === 'GET' && attempt < 2 && globalThis.navigator?.onLine !== false) {
+          await this.waitBeforeRetry(attempt);
+          continue;
+        }
+        throw new Error('無法連線至 Google Drive，請檢查網路後重試');
+      }
+      if (response.ok) return response.status === 204 ? undefined : response[format]();
+      if (response.status === 401) throw new Error('Drive 授權已失效，請重新連結');
+      if (response.status === 409) throw Object.assign(new Error('Drive 檔案識別碼已存在'),{status:409});
+      if (response.status === 404) throw new Error('檔案已移除或尚未授權，請透過 Google Picker 重新選取');
+      const detail = await response.json().catch(()=>null);
+      const reasons = detail?.error?.errors?.map(({reason})=>reason) ?? [];
+      if (reasons.includes('storageQuotaExceeded')) throw new Error('Google Drive 容量不足，請釋出空間後重試');
+      const limited = response.status === 429 ||
+        reasons.some(reason=>['rateLimitExceeded','userRateLimitExceeded'].includes(reason));
+      if (method === 'GET' && attempt < 2 && (limited || response.status >= 500)) {
+        const retryAfter = response.headers.get('Retry-After');
+        const delay = retryAfter === null ? 0 : /^\d+$/.test(retryAfter)
+          ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+        if (!(delay > 5000)) {
+          await this.waitBeforeRetry(attempt, delay);
+          continue;
+        }
+      }
+      if (limited) throw new Error('Google Drive 目前限制操作頻率，請稍後重試');
+      if (response.status === 403) throw new Error('Google Drive 拒絕此操作，請確認檔案權限或重新授權');
+      throw new Error('Google Drive 操作失敗（'+response.status+'）');
+    }
+  }
+  async waitBeforeRetry(attempt, retryAfter = 0) {
+    const backoff = 250 * 2 ** attempt + Math.random() * 150;
+    await new Promise(resolve=>setTimeout(resolve,Math.max(backoff,retryAfter || 0)));
+
+  }
+  async share(publication,operation,slug,details) {
+    if (Date.now() >= this.#expires) {
+      if (operation === 'revoke') return publication(operation,slug,details);
+      throw new Error('Drive 授權已到期，請重新連結');
+    }
+    return publication(operation,slug,{...details,driveToken:this.#token});
+  }
+  async inspectPublicImage(file) {
+    if (typeof file?.id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(file.id)) {
+      throw new Error('無法辨識圖片檔案');
+    }
+    const path = 'files/' + file.id;
+    const live = await this.request(path, {
+      params:{fields:'id,name,mimeType,trashed,resourceKey,capabilities(canShare)',supportsAllDrives:true},
+      resource:file,
+    });
+    if (live.trashed || !live.mimeType?.startsWith('image/')) {
+      throw new Error('引用已移除，或檔案不是圖片');
+    }
+    const resource = {...file,...live};
+    let pageToken;
+    do {
+      const result = await this.request(path + '/permissions', {
+        params:{fields:'nextPageToken,permissions(type,role,allowFileDiscovery)',
+          supportsAllDrives:true,...(pageToken ? {pageToken} : {})},
+        resource,
+      });
+      if (result.permissions?.some(permission => permission.type === 'anyone' &&
+          ['reader','commenter','writer'].includes(permission.role))) {
+        return {name:live.name,state:'existing-public'};
+      }
+      pageToken = result.nextPageToken;
+    } while (pageToken);
+    return {name:live.name,state:live.capabilities?.canShare ? 'can-request-public' : 'cannot-share'};
+  }
+  async list(q,space='drive') {
+    let pageToken;
+    const result = [];
+    do {
+      const response = await this.request('files',{params:{
+        q:q+(space==='drive'?' and trashed = false':''), spaces:space, pageSize:100,
+        fields:'nextPageToken,files('+metadata+')', ...(pageToken ? {pageToken} : {}),
+      }});
+      result.push(...(response.files ?? []));
+      pageToken = response.nextPageToken;
+    } while (pageToken);
+    return result;
+  }
+  async create(meta,content) {
+    const boundary = 'fictio-'+crypto.randomUUID();
+    const parts = ['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(meta)];
+    if (content) parts.push('\r\n--'+boundary+'\r\nContent-Type: '+content.type+'\r\n\r\n',content);
+    parts.push('\r\n--'+boundary+'--\r\n');
+    return this.request('files',{base:upload,method:'POST',params:{uploadType:'multipart',fields:metadata},
+      body:new Blob(parts,{type:'multipart/related; boundary='+boundary})});
+  }
+  async identity() {
+    const profile = await this.request('about',{params:{fields:'user(permissionId,displayName)'}});
+    if (!profile.user?.permissionId) throw new Error('無法確認目前的 Drive 帳號');
+    return profile.user;
+  }
+  async folder(name,parent,key) {
+    if (key) {
+      const matches = await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents and appProperties has { key = \'fictioFolder\' and value = '+quote(key)+' }');
+      if (matches.length > 1) throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
+      if (matches.length) return matches[0];
+    }
+    return this.create({name,mimeType:folderType,parents:[parent],appProperties:{fictioFolder:key ?? 'user'}});
+  }
+  async findFolder(name,parent,key) {
+    const matches=await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
+    if (matches.length>1) throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
+    return matches[0] ?? null;
+  }
+  async workspace() {
+    const root = await this.folder('FICTIO','root','root');
+    const characterAssets = await this.folder('角色素材',root.id,'character-assets');
+    const worldAssets = await this.folder('世界觀素材',root.id,'world-assets');
+    const novelAssets = await this.folder('小說素材',root.id,'novel-assets');
+    const legacyAssets = await this.findFolder('創作素材',root.id,'assets');
+    const trash = await this.folder('垃圾桶',root.id,'trash');
+    const trashCharacters = await this.folder('已刪除角色',trash.id,'trash-characters');
+    const trashWorlds = await this.folder('已刪除世界觀',trash.id,'trash-worlds');
+    const trashAssets = await this.folder('已刪除素材',trash.id,'trash-assets');
+    return {root,assets:root,characterAssets,worldAssets,novelAssets,legacyAssets,trash,trashCharacters,trashWorlds,trashAssets};
+  }
+  async renameFolder(folder,name,parent) {
+    const nextName=String(name??'').trim();
+    if (!folder || folder.mimeType!==folderType || !parent || !nextName) throw new Error('套裝資料夾或名稱無效');
+    const path='files/'+encodeURIComponent(folder.id);
+    const current=await this.request(path,{params:{fields:metadata},resource:folder});
+    if (current.trashed || current.mimeType!==folderType || !current.parents?.includes(parent))
+      throw new Error('此資料夾已移出衣櫃，請重新載入');
+    return this.request(path,{method:'PATCH',body:new Blob([JSON.stringify({name:nextName})],{type:'application/json'}),
+      params:{fields:metadata},resource:current});
+  }
+  async projectMaterialFolder(item,workspace,{create=false}={}) {
+    const key='work-'+item.id;
+    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets,workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets,workspace.trash].filter(Boolean);
+    const parents=roots.map(folder=>quote(folder.id)+' in parents').join(' or ');
+    const matches=await this.list('mimeType = '+quote(folderType)+' and ('+parents+') and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
+    if (matches.length>1) throw new Error('發現重複的作品素材資料夾，請先確認 Google Drive');
+    let projectFolder=matches[0] ?? null;
+    if (!projectFolder && create) {
+      const prefix=({character:'FICTIO角卡-',novel:'FICTIO小說-'})[item.kind] ?? 'FICTIO世界-';
+      const parent=item.kind==='character'?workspace.characterAssets.id:item.kind==='novel'?workspace.novelAssets.id:workspace.worldAssets.id;
+      projectFolder=await this.folder(prefix+item.title,parent,key);
+    }
+    if (!projectFolder) return null;
+    if (create && item.kind==='character') {
+      for (const [name,suffix] of [['衣櫃','wardrobe'],['插圖','illustrations'],['雜圖','misc']]) {
+        await this.folder(name,projectFolder.id,key+':'+suffix);
+      }
+    }
+    return projectFolder;
+  }
+  async importProjectImage(file,target) {
+    const path='files/'+encodeURIComponent(file.id);
+    const source=await this.request(path,{resource:file,params:{fields:'id,name,mimeType,parents,resourceKey,trashed'}});
+    if (source.trashed || !source.mimeType?.startsWith('image/')) throw new Error('請選取可讀取的圖片');
+    if (source.parents?.includes(target.id)) return source;
+    return this.request(path+'/copy',{
+      method:'POST',resource:file,params:{fields:metadata},
+      body:new Blob([JSON.stringify({name:source.name,parents:[target.id],appProperties:{fictioAsset:'1'}})],{type:'application/json'}),
+    });
+  }
+  async relocateProjectFolder(item,workspace,trashed) {
+    const folder=await this.projectMaterialFolder(item,workspace);
+    if (!folder) return;
+    const activeRoots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
+    const trashRoots=[workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets,workspace.trash].filter(Boolean).map(root=>root.id);
+    const destination=trashed
+      ? item.kind==='character' ? (workspace.trashCharacters??workspace.trash).id : item.kind==='novel' ? (workspace.trashAssets??workspace.trash).id : (workspace.trashWorlds??workspace.trash).id
+      : item.kind==='character' ? workspace.characterAssets.id : item.kind==='novel' ? workspace.novelAssets.id : workspace.worldAssets.id;
+    if (folder.parents?.includes(destination)) return;
+    const source=trashed
+      ? folder.parents?.find(parent=>activeRoots.includes(parent))
+      : folder.parents?.find(parent=>trashRoots.includes(parent));
+    if (!source || !folder.parents?.includes(source)) throw new Error('作品素材資料夾的位置已變更');
+    return this.request('files/'+encodeURIComponent(folder.id),{
+      method:'PATCH',body:new Blob(['{}'],{type:'application/json'}),params:{addParents:destination,removeParents:source,fields:metadata},
+    });
+  }
+  children(parent) {
+    return this.list(quote(parent)+' in parents');
+  }
+  async records() {
+    const files = await this.list("appProperties has { key = 'fictioRecord' and value = '1' }",'appDataFolder');
+    const result = [];
+    for (let index=0; index<files.length; index+=8) {
+      const batch = await Promise.all(files.slice(index,index+8).map(async file => {
+        const value = await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'}});
+        if (!validRevision(value)) throw new Error('雲端有無法辨識的創作資料，請先匯出備份');
+        return {...value,storageFileId:file.id};
+      }));
+      result.push(...batch);
+    }
+    return result;
+  }
+  async reserveRevisionFile() {
+    const response = await this.request('files/generateIds',{params:{count:1,space:'appDataFolder',type:'files'}});
+    if (!response.ids?.[0]) throw new Error('無法取得版本的 Drive 檔案識別碼');
+    return response.ids[0];
+  }
+  async save(item,parents,pending = revision(item,parents),reservedId) {
+    const existing = await this.list('appProperties has { key = \'fictioRevision\' and value = '+quote(pending.id)+' }','appDataFolder');
+    let file = existing[0];
+    if (!file) {
+      try {
+        file = await this.create({
+          ...(reservedId ? {id:reservedId} : {}),
+          name:pending.id+'.json',parents:['appDataFolder'],
+          appProperties:{fictioRecord:'1',fictioRevision:pending.id,fictioItem:item.id},
+        },new Blob([JSON.stringify(pending)],{type:'application/json'}));
+      } catch(error) {
+        if (!reservedId || error.status!==409) throw error;
+        file=await this.request('files/'+encodeURIComponent(reservedId),{params:{fields:metadata}});
+        if (file.appProperties?.fictioRevision!==pending.id || file.appProperties?.fictioItem!==item.id) throw error;
+      }
+    }
+    if (!file?.id) throw new Error('無法確認版本已寫入 Google Drive');
+    return {...pending,storageFileId:file.id};
+  }
+  async deleteRevision(row) {
+    if (!row?.storageFileId) throw new Error('找不到創作資料的 Drive 檔案識別碼');
+    await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE'});
+  }
+  upload(file,parent) {
+    if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');
+    return this.create({name:file.name,parents:[parent],appProperties:{fictioAsset:'1'}},file);
+  }
+  original(file) {
+    return this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},resource:file,format:'blob'});
+  }
+  patch(file,values,params={}) {
+    if (file.appProperties?.fictioAsset !== '1') throw new Error('此圖片由外部資料夾管理，請在 Google Drive 操作');
+    return this.request('files/'+encodeURIComponent(file.id),{method:'PATCH',body:new Blob([JSON.stringify(values)],
+      {type:'application/json'}),params:{...params,fields:metadata},resource:file});
+  }
+  move(file,target,values={}) {
+    return this.patch(file,values,{addParents:target,removeParents:file.parents?.join(',') ?? ''});
+  }
+  pick(key) {
+    return new Promise((resolve,reject) => {
+      if (!key || !globalThis.gapi) return reject(new Error('Google Picker 尚未設定完成'));
+      if (Date.now() >= this.#expires) return reject(new Error('請重新連結 Google Drive'));
+      gapi.load('picker',{callback:() => {
+        const p = google.picker;
+        new p.PickerBuilder().setAppId('160395590924').setDeveloperKey(key).setOAuthToken(this.#token)
+          .addView(p.ViewId.DOCS_IMAGES).enableFeature(p.Feature.MULTISELECT_ENABLED)
+          .setCallback(result => {
+            if (result.action === p.Action.PICKED) resolve(result.docs.map(({id,name,mimeType,resourceKey}) => ({id,name,mimeType,resourceKey})));
+            if (result.action === p.Action.CANCEL) resolve([]);
+          }).build().setVisible(true);
+      },onerror:() => reject(new Error('Google Picker 載入失敗')),timeout:10000,ontimeout:() => reject(new Error('Google Picker 載入逾時'))});
+    });
+  }
+}
+

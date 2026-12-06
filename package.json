@@ -1,0 +1,1 @@
+{"name":"ordo-fictio","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test product/*.test.mjs"},"devDependencies":{"@electric-sql/pglite":"^0.6.1","esbuild":"^0.28.2"},"dependencies":{"@supabase/supabase-js":"^2.120.0","delaunator":"^5.1.0"}}

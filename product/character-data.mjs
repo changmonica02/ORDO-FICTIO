@@ -1,0 +1,118 @@
+import {normalizeCharacterBlocks,validateCharacterBlocks} from "./character-blocks.mjs";
+
+export function createBlankCharacterData(item){
+ const id=item?.id??crypto.randomUUID();
+ return {blocks_version:3,layout:"single",basic:{name:String(item?.title??""),customFields:[]},
+  basicBlock:{id:`basic:${id}`,enabled:true},sections:[],tabs:[]};
+}
+
+/** Read the NEXUS block format, converting legacy FICTIO fields without mutating the source. */
+export function characterDataForItem(item){
+ if(!item||item.kind!=="character"&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
+ if(item.character_data){
+  const data=normalizeCharacterBlocks(item.character_data,item.id);
+  validateCharacterBlocks(data);
+  return data;
+ }
+ const fields=Array.isArray(item.fields)?item.fields:[];
+ const entries=fields.map((field,index)=>({id:String(field.id||`legacy-field:${item.id}:${index}`),type:"key_value",
+  title:field.label||"自訂欄位",keyValues:[{key:field.label||"自訂欄位",value:String(field.value??"")}]}));
+ if(item.body)entries.push({id:`legacy-body:${item.id}`,type:"rich_text",title:"正文",richText:String(item.body)});
+ const sections=entries.length?[{id:`legacy-block:${item.id}`,type:"group",title:"角色資料",contents:entries}]:[];
+ const legacy={title:item.title,body:item.body,fields:structuredClone(fields)};
+ const data=normalizeCharacterBlocks({basic:{name:String(item.title??""),customFields:[]},
+  sections,tabs:[],legacyCharacterSnapshot:legacy},item.id);
+ validateCharacterBlocks(data);
+ return data;
+}
+export function withCharacterData(item,data){
+ if(item?.kind!=="character"&&item?.kind!=="template")throw new TypeError("此作品不能儲存角色卡資料");
+ validateCharacterBlocks(data);
+ return {...item,character_data:structuredClone(data)};
+}
+
+export function snapshotCharacterTemplate(source){
+ const normalized=normalizeCharacterBlocks(source,source.id??"template");
+ const structure=section=>{
+  const next={id:section.id,type:section.type,title:section.title};
+  if(section.size)next.size=structuredClone(section.size);
+  if(section.tableId)next.tableId=section.tableId;
+  if(section.contents)next.contents=section.contents.map(structure);
+  if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
+  if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
+  if(section.type==='formula')next.formula=section.formula??'0';
+  if(section.richTextFieldId)next.richTextFieldId=section.richTextFieldId;
+  if(section.tags)next.tags=section.tags.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
+  if(section.stats)next.stats=section.stats.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
+  if(section.ratings)next.ratings=section.ratings.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
+  if(section.relations)next.relations=section.relations.map(item=>({...item}));
+  if(section.palette)next.palette=section.palette.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
+  if(section.tendency)next.tendency=section.tendency.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
+  if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column}));
+  if(section.statistics)next.statistics=section.statistics.map(item=>({id:item.id,cells:{...(item.cells??{})}}));
+  if(section.gallery)next.gallery=section.gallery.map(item=>({...item}));
+  if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
+  if(section.galleryAssetIds)next.galleryAssetIds=[];
+  for(const key of ['externalLinks','music'])if(section[key])next[key]=section[key].map(item=>({...item}));
+  return next;
+ };
+ const definitions=structuredClone(normalized.fieldDefinitions??{});
+ const fieldValues=Object.fromEntries(Object.keys(definitions).map(id=>[id,""]));
+ return {isTemplate:true,blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
+  layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
+  sections:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
+}
+export function instantiateCharacterTemplate(source,itemId){
+ const clean=snapshotCharacterTemplate(source),idMap=new Map();
+ const newId=id=>{if(!id)return crypto.randomUUID();if(idMap.has(id))return idMap.get(id);const next=crypto.randomUUID();idMap.set(id,next);return next};
+ for(const id of Object.keys(clean.fieldDefinitions??{}))newId(id);
+ const instantiate=section=>{
+  const next={...section,id:newId(section.id)};
+  if(section.tableId)next.tableId=newId(section.tableId);
+  if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column,id:newId(column.id)}));
+  for(const key of ["keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
+  for(const key of ["tags","ratings","tendency","palette"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
+  for(const key of ["gallery","externalLinks","music"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.labelFieldId?{labelFieldId:newId(entry.labelFieldId)}:{}),...(entry.urlFieldId?{urlFieldId:newId(entry.urlFieldId)}:{})}));
+  if(section.richTextFieldId)next.richTextFieldId=newId(section.richTextFieldId);
+  if(section.relations)next.relations=section.relations.map(entry=>({...entry,id:newId(entry.id),targetNameFieldId:newId(entry.targetNameFieldId),relationTypeFieldId:newId(entry.relationTypeFieldId),descriptionFieldId:newId(entry.descriptionFieldId)}));
+  if(section.statistics)next.statistics=section.statistics.map(row=>({id:newId(row.id),cells:Object.fromEntries(Object.entries(row.cells??{}).map(([columnId,fieldId])=>[newId(columnId),newId(fieldId)]))}));
+  if(section.contents)next.contents=section.contents.map(instantiate);
+  return next;
+ };
+ const sections=clean.sections.map(instantiate);
+ const tabs=clean.tabs.map(tab=>({...tab,id:newId(tab.id),sections:tab.sections.map(instantiate)}));
+ const remap=section=>{
+  if(section.type==="formula"&&typeof section.formula==="string")section.formula=section.formula.replace(/@\{([^{}]+)\}|@([A-Za-z0-9_:-]+)/g,(match,braced,bare)=>"@{"+(idMap.get(braced??bare)??(braced??bare))+"}");
+  for(const child of section.contents??[])remap(child);
+ };
+ for(const block of sections)for(const child of block.contents??[])remap(child);
+ for(const tab of tabs)for(const block of tab.sections)for(const child of block.contents??[])remap(child);
+ const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
+ const fieldValues=Object.fromEntries(Object.keys(fieldDefinitions).map(id=>[id,""]));
+ return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
+  basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
+  basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
+}
+/** World documents share the NEXUS page/block engine but keep a distinct FICTIO field. */
+export function worldDataForItem(item){
+ if(!item||item.kind!=="world")throw new TypeError("此作品不是世界觀");
+ if(item.world_data){
+  const data=normalizeCharacterBlocks(item.world_data,item.id);
+  validateCharacterBlocks(data);
+  return data;
+ }
+ const fields=Array.isArray(item.fields)?item.fields:[];
+ const entries=fields.map((field,index)=>({id:String(field.id||'legacy-world-field:'+item.id+':'+index),type:'key_value',
+  title:field.label||'自訂欄位',keyValues:[{key:field.label||'自訂欄位',value:String(field.value??'')}]}));
+ if(item.body)entries.push({id:'legacy-world-body:'+item.id,type:'rich_text',title:'世界觀正文',richText:String(item.body)});
+ const sections=entries.length?[{id:'legacy-world-block:'+item.id,type:'group',title:'世界觀內容',contents:entries}]:[];
+ const data=normalizeCharacterBlocks({basic:{name:String(item.title??''),customFields:[]},sections,tabs:[]},item.id);
+ validateCharacterBlocks(data);
+ return data;
+}
+export function withWorldData(item,data){
+ if(item?.kind!=="world")throw new TypeError("此作品不是世界觀");
+ validateCharacterBlocks(data);
+ return {...item,world_data:structuredClone(data)};
+}
+

@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {characterDataForItem,createBlankCharacterData,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from "./character-data.mjs";
+import {validateCharacterBlocks,evaluateCharacterFormulas,updateCharacterFieldValue} from "./character-blocks.mjs";
+test("lazily adapts old character fields into the NEXUS block format",()=>{
+ const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
+ const data=characterDataForItem(old);
+ assert.equal(data.blocks_version,3);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
+ assert.equal(data.fieldValues[data.sections[0].contents[1].richTextFieldId],"Story");assert.equal(old.character_data,undefined);
+});
+test("new character profiles use stable IDs and retain unknown profile fields",()=>{
+ const item={id:"c2",kind:"character",title:"A"},blank=createBlankCharacterData(item);
+ const extended={...blank,world_id:"world-1",tabs:[{id:"tab-1",title:"Extra",sections:[]}]};
+ const saved=withCharacterData(item,extended);
+ assert.equal(saved.character_data.world_id,"world-1");assert.equal(saved.character_data.tabs[0].id,"tab-1");assert.equal(item.character_data,undefined);
+});
+test("rejects profiles attached to non-character items",()=>{
+ assert.throws(()=>characterDataForItem({id:"n1",kind:"novel"}),/不是角色卡/);
+});
+
+test('私人模板只保存結構，建立角色時重設欄位值並產生新識別',()=>{
+ const source={id:'source',kind:'character',title:'Private',character_data:{
+  blocks_version:1,layout:'two_column',basicBlock:{id:'basic:source',enabled:true},
+  basic:{name:'私密姓名',age:'31',gender:'X',race:'精靈',avatarUrl:'https://example.test/a.png',customFields:[{id:'cf',key:'密碼提示',value:'不可保留'}]},
+  sections:[{id:'block',type:'group',title:'資料',contents:[
+   {id:'field-component',type:'key_value',title:'欄位',size:{span:6},keyValues:[{id:'field',key:'HP',value:'78'}]},
+   {id:'formula-component',type:'formula',title:'加倍',formula:'@field * 2'},
+   {id:'stats',type:'stats',title:'分數',stats:[{label:'力量',value:18,max:20}]},
+   {id:'table',type:'statistics',title:'表格',statistics:[{label:'金幣',description:'攜帶金額',count:42,unitWeight:0.1,unit:'枚'}]},
+   {id:'gallery',type:'gallery',title:'相冊',gallery:[],galleryAssetIds:['private-drive-file']},
+  ]}],tabs:[{id:'tab',title:'補充',sections:[]}],
+ }};
+ const template=snapshotCharacterTemplate(characterDataForItem(source));
+ assert.equal(template.isTemplate,true);
+ assert.equal(template.basic.name,'');
+ assert.equal(template.basic.avatarUrl,'');
+ assert.equal(template.basic.customFields[0].value,'');
+ assert.equal(template.fieldValues[template.sections[0].contents[0].keyValues[0].fieldId],'');
+ assert.equal(template.sections[0].contents[1].formula,'@field * 2');
+ assert.equal(template.fieldValues[template.sections[0].contents[2].stats[0].fieldId],'');
+ assert.equal(template.sections[0].contents[3].tableColumns.length,4);
+ const sourceRow=template.sections[0].contents[3].statistics[0];
+ assert.equal(Object.keys(sourceRow.cells).length,4);
+ for(const fieldId of Object.values(sourceRow.cells))assert.equal(template.fieldValues[fieldId],'');
+ assert.deepEqual(template.sections[0].contents[4].galleryAssetIds,[]);
+ const character=instantiateCharacterTemplate(template,'new-character');
+ assert.equal(character.isTemplate,false);
+ assert.equal(character.basicBlock.id,'basic:new-character');
+ assert.notEqual(character.sections[0].id,template.sections[0].id);
+ const copiedField=character.sections[0].contents[0].keyValues[0];
+ const copiedFormula=character.sections[0].contents[1];
+ assert.notEqual(copiedField.id,'field');
+ assert.equal(copiedFormula.formula,'@{'+copiedField.fieldId+'} * 2');
+ const valued=updateCharacterFieldValue(character,copiedField.fieldId,'5');
+ assert.equal(evaluateCharacterFormulas(valued).get(copiedFormula.id).value,10);
+ assert.notEqual(character.tabs[0].id,template.tabs[0].id);
+ assert.equal(character.basic.name,'');
+ assert.equal(character.world_id,null);
+ assert.equal(validateCharacterBlocks(character),undefined);
+});
+
+test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=>{
+ const old={id:'world-1',kind:'world',title:'霧海群島',body:'群島分布於霧海。',fields:[{id:'f1',label:'氣候',value:'潮濕'}]};
+ const data=worldDataForItem(old);
+ assert.equal(data.basic.name,'霧海群島');
+ assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],'潮濕');
+ assert.equal(data.fieldValues[data.sections[0].contents[1].richTextFieldId],'群島分布於霧海。');
+ const updated=withWorldData(old,data);
+ assert.equal(updated.world_data.blocks_version,3);
+ assert.equal(updated.character_data,undefined);
+ assert.equal(old.world_data,undefined);
+ assert.equal(old.body,'群島分布於霧海。');
+});
+
+test('stores the selected wardrobe folder by Drive ID without leaking it into templates',()=>{
+ const source={id:'wardrobe-character',kind:'character',character_data:{
+  blocks_version:1,basic:{name:'衣櫃測試',avatarAssetId:'private-avatar-file-id',customFields:[]},
+  basicBlock:{id:'basic',enabled:true},sections:[],tabs:[],
+  wardrobe:{selectedOutfitFolderId:'drive-folder-stable-id'},
+ }};
+ const data=characterDataForItem(source);
+ assert.equal(data.wardrobe.selectedOutfitFolderId,'drive-folder-stable-id');
+ const saved=withCharacterData(source,{...data,wardrobe:{selectedOutfitFolderId:'renamed-folder-still-same-id'}});
+ assert.equal(saved.character_data.wardrobe.selectedOutfitFolderId,'renamed-folder-still-same-id');
+ const template=snapshotCharacterTemplate(characterDataForItem(saved));
+ assert.equal(template.basic.avatarAssetId,undefined);
+ assert.equal(template.wardrobe,undefined);
+ const copy=instantiateCharacterTemplate(template,'copy-character');
+ assert.equal(copy.wardrobe,undefined);
+});
+
+
+test('範本會重建表格、欄列、欄位 ID 並將公式重新接回空值',()=>{
+ const data={blocks_version:3,basic:{name:""},basicBlock:{id:"basic",enabled:true},
+  fieldDefinitions:{hp:{id:"hp",label:"生命",type:"number",max:100},cell:{id:"cell",label:"值",type:"number",tableId:"table-id",rowId:"row-id",columnId:"column-id"}},
+  fieldValues:{hp:80,cell:12},sections:[{id:"block",type:"group",contents:[
+   {id:"stats",type:"stats",stats:[{id:"stat-entry",fieldId:"hp"}]},
+   {id:"table-component",type:"statistics",tableId:"table-id",tableColumns:[{id:"column-id",label:"數值",type:"number"}],statistics:[{id:"row-id",cells:{"column-id":"cell"}}]},
+   {id:"formula",type:"formula",formula:"@{hp} + @{cell}"},
+  ]}],tabs:[]};
+ const template=snapshotCharacterTemplate(data),copy=instantiateCharacterTemplate(template,"copy");
+ const stats=copy.sections[0].contents[0].stats[0],table=copy.sections[0].contents[1],row=table.statistics[0];
+ assert.notEqual(stats.fieldId,"hp");
+ assert.notEqual(table.tableId,"table-id");
+ assert.notEqual(table.tableColumns[0].id,"column-id");
+ assert.notEqual(row.id,"row-id");
+ assert.equal(copy.sections[0].contents[2].formula,"@{"+stats.fieldId+"} + @{"+row.cells[table.tableColumns[0].id]+"}");
+ assert.equal(copy.fieldValues[stats.fieldId],"");
+ assert.equal(copy.fieldValues[row.cells[table.tableColumns[0].id]],"");
+ assert.equal(validateCharacterBlocks(copy),undefined);
+});
+
+test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',()=>{
+ const source={blocks_version:1,basic:{name:'A'},sections:[{id:'all',type:'group',contents:[
+  {id:'text',type:'rich_text',richText:'長文'},
+  {id:'tags',type:'tags',tags:['秘密標籤']},
+  {id:'rating',type:'rating',ratings:[{label:'魅力',value:4}]},
+  {id:'tendency',type:'tendency',tendency:[{left:'冷靜',right:'熱情',value:65}]},
+  {id:'relation',type:'relations',relations:[{targetName:'Rin',relationType:'朋友',description:'舊友'}]},
+  {id:'palette',type:'palette',palette:[{label:'髮色',color:'#123456'}]},
+  {id:'gallery',type:'gallery',gallery:[{label:'參考',url:'https://example.test/image.png'}],galleryAssetIds:['private-file']},
+  {id:'links',type:'links',externalLinks:[{label:'首頁',url:'https://example.test'}]},
+  {id:'music',type:'music',music:[{label:'主題曲',url:'https://example.test/music'}]},
+ ]}]};
+ const data=characterDataForItem({id:'all-types',kind:'character',title:'A',character_data:source});
+ const components=data.sections[0].contents;
+ assert.equal(data.blocks_version,3);
+ assert.equal(components[0].richText,undefined);
+ assert.equal(data.fieldValues[components[0].richTextFieldId],'長文');
+ assert.equal(data.fieldValues[components[1].tags[0].fieldId],'秘密標籤');
+ assert.equal(data.fieldValues[components[2].ratings[0].fieldId],4);
+ assert.equal(data.fieldValues[components[3].tendency[0].fieldId],65);
+ assert.equal(data.fieldValues[components[4].relations[0].targetNameFieldId],'Rin');
+ assert.equal(data.fieldValues[components[5].palette[0].fieldId],'#123456');
+ assert.equal(data.fieldValues[components[6].gallery[0].urlFieldId],'https://example.test/image.png');
+ assert.equal(data.fieldValues[components[7].externalLinks[0].labelFieldId],'首頁');
+ assert.equal(data.fieldValues[components[8].music[0].urlFieldId],'https://example.test/music');
+ assert.equal(validateCharacterBlocks(data),undefined);
+ const template=snapshotCharacterTemplate(data);
+ assert(Object.values(template.fieldValues).every(value=>value===''));
+ for(const component of template.sections[0].contents)if(component.galleryAssetIds)assert.deepEqual(component.galleryAssetIds,[]);
+ const copy=instantiateCharacterTemplate(template,'copy-all');
+ assert.equal(validateCharacterBlocks(copy),undefined);
+ assert.equal(copy.fieldValues[copy.sections[0].contents[0].richTextFieldId],'');
+});

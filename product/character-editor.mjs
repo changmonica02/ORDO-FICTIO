@@ -1,0 +1,449 @@
+import {
+  CHARACTER_COMPONENT_TYPES, characterBlocks, replaceCharacterBlocks,
+  moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent,
+  newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
+  updateCharacterFieldValue, updateCharacterFieldDefinition,
+} from './character-blocks.mjs';
+import {renderCharacterComponent} from './character-view.mjs';
+
+const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
+const selectedTabs=new Map();
+const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=false}={})=>{
+  const wrap=node('label',label,{className:'character-editor-field'});
+  const input=node(tag,null,tag==='input'?{type,disabled}:{disabled});
+  input.value=value??'';
+  if(min!==undefined)input.min=min;
+  if(max!==undefined)input.max=max;
+  input.oninput=()=>onChange(tag==='input'&&type==='number'?(input.value===''?'':Number(input.value)):input.value);
+  wrap.append(input);
+  return wrap;
+};
+const button=(label,onClick)=>{const value=node('button',label,{type:'button'});value.onclick=onClick;return value};
+const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
+const clone=value=>structuredClone(value);
+const tabSections=(data,tab)=>characterBlocks(data,tab);
+const withBlocks=(data,blocks,tab)=>replaceCharacterBlocks(data,blocks,tab);
+function touchReorder(handle,move){
+  let timer=null,ready=false,pointerId=null;
+  handle.style.touchAction='none';
+  handle.onpointerdown=event=>{
+    if(event.pointerType==='mouse'||!event.isPrimary)return;
+    pointerId=event.pointerId;ready=false;
+    handle.setPointerCapture?.(pointerId);
+    timer=setTimeout(()=>{ready=true;handle.classList.add('touch-dragging');},300);
+  };
+  handle.onpointerup=event=>{
+    if(event.pointerId!==pointerId)return;
+    clearTimeout(timer);
+    if(ready)move(event.clientX,event.clientY);
+    handle.classList.remove('touch-dragging');ready=false;pointerId=null;
+  };
+  handle.onpointercancel=()=>{clearTimeout(timer);handle.classList.remove('touch-dragging');ready=false;pointerId=null;};
+}
+function updateAt(data,tab,componentId,change){
+  const component=tabSections(data,tab).flatMap(block=>block.contents??[]).find(value=>value.id===componentId);
+  if(!component)return data;
+  return updateCharacterComponent(data,componentId,change(clone(component)),tab);
+}
+function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
+  const host=node('div',null,{className:'character-edit-fields'});
+  const structural=mode==='layout';
+  const updateList=(key,index,patch)=>{
+    const list=clone(section[key]??[]);
+    list[index]=typeof patch==='function'?patch(list[index]):{...list[index],...patch};
+    onChange({...section,[key]:list});
+  };
+  const add=(key,value)=>onChange({...section,[key]:[...(section[key]??[]),value]});
+  const addField=(key,label,type,value='',extra={})=>{const id=crypto.randomUUID();fieldActions.onCreateField?.(id,label,type,value,extra);add(key,{id,fieldId:id});};
+  const archiveField=fieldId=>fieldActions.onArchiveFields?.([fieldId]);
+  const remove=(key,index)=>onChange({...section,[key]:section[key].filter((_,i)=>i!==index)});
+  const row=(children,removeAction)=>{const wrap=node('div',null,{className:'character-editor-row'});wrap.append(...children);if(structural)wrap.append(button('移除',removeAction));host.append(wrap)};
+  switch(section.type){
+    case 'formula':{
+      host.append(field('公式（使用 @{欄位 ID}）',section.formula??'',value=>onChange({...section,formula:value}),{tag:'textarea',disabled:!structural}));
+      if(structural){
+        const references=Object.values(data.fieldDefinitions??{}).filter(definition=>definition.type==='number'&&!definition.orphaned).map(definition=>({id:definition.id,label:definition.label}));
+        const collectFormulas=blocks=>{for(const block of blocks??[])for(const component of block.contents??[]){if(component.type==='formula')references.push({id:component.id,label:(component.title||'公式')+'（公式）'});if(component.contents)collectFormulas([{contents:component.contents}]);}};
+        collectFormulas(data.sections);for(const tab of data.tabs??[])collectFormulas(tab.sections);
+        const select=node('select',null,{ariaLabel:'公式欄位參照'});select.append(node('option','選取數值欄位或公式',{value:''}));
+        for(const ref of references)select.append(node('option',ref.label+'（'+ref.id+'）',{value:ref.id}));
+        host.append(group(select,button('插入參照',()=>{if(!select.value)return;const current=section.formula??'';onChange({...section,formula:(current&&current!=='0'?current+' + ':'')+'@{'+select.value+'}'});})));
+      }
+      break;
+    }
+    case 'key_value':
+      (section.keyValues??[]).forEach((entry,i)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.key??'欄位',type:'text'};
+        const changeType=type=>fieldActions.onDefinitionChange?.(id,{type});
+        const typeSelect=node('select',null,{disabled:!structural,ariaLabel:'欄位資料類型'});
+        for(const [value,label] of [['text','短文字'],['long_text','長文字'],['number','數值']])typeSelect.append(node('option',label,{value}));
+        typeSelect.value=definition.type??'text';typeSelect.onchange=()=>changeType(typeSelect.value);
+        const valueField=field('內容',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:entry.value,v=>fieldActions.onValueChange?.(id,v),{
+          tag:definition.type==='long_text'?'textarea':'input',type:definition.type==='number'?'number':'text',disabled:structural
+        });
+        row([
+          field('欄位名稱',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
+          ...(structural?[typeSelect,node('code',id??'未設定識別碼')]:[]),
+          valueField
+        ],()=>{archiveField(id);remove('keyValues',i)});
+      });
+      if(structural)host.append(button('新增欄位',()=>addField('keyValues','新欄位','text','')));
+      break;
+    case 'rich_text':{
+      const id=section.richTextFieldId;
+      host.append(field('文字內容',id?data.fieldValues?.[id]??'':section.richText??'',v=>id?fieldActions.onValueChange?.(id,v):onChange({...section,richText:v}),{tag:'textarea',disabled:structural}));break;
+    }
+    case 'tags':
+      (section.tags??[]).forEach((entry,index)=>{
+        const id=entry.fieldId??entry.id;
+        row([field('標籤',data.fieldValues?.[id]??(typeof entry==='string'?entry:''),value=>fieldActions.onValueChange?.(id,value),{disabled:structural})],()=>{archiveField(id);remove('tags',index)});
+      });
+      if(structural)host.append(button('新增標籤',()=>addField('tags','標籤','text','')));
+      if(section.richTextFieldId)host.append(field('補充文字',data.fieldValues?.[section.richTextFieldId]??'',value=>fieldActions.onValueChange?.(section.richTextFieldId,value),{tag:'textarea',disabled:structural}));
+      break;
+    case 'stats':case 'radar':
+      (section.stats??[]).forEach((stat,i)=>{
+        const id=stat.fieldId??stat.id,definition=data.fieldDefinitions?.[id]??{label:stat.label??'項目',max:stat.max??100};
+        row([
+          field('項目',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
+          ...(structural?[node('code',id??'未設定識別碼')]:[]),
+          field('數值',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:stat.value,v=>fieldActions.onValueChange?.(id,v),{type:'number',disabled:structural}),
+          field('上限',definition.max??100,v=>fieldActions.onDefinitionChange?.(id,{max:Number(v)}),{type:'number',min:1,disabled:!structural})
+        ],()=>{archiveField(id);remove('stats',i)});
+      });
+      if(structural)host.append(button('新增分數',()=>addField('stats','新項目','number',0,{max:100,unit:''})));
+      break;
+    case 'rating':
+      (section.ratings??[]).forEach((entry,i)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.label??'評分'};
+        row([
+          field('項目',definition.label,value=>fieldActions.onDefinitionChange?.(id,{label:value}),{disabled:!structural}),
+          field('評分（0–5）',data.fieldValues?.[id]??entry.value??0,value=>fieldActions.onValueChange?.(id,Math.max(0,Math.min(5,Number(value)||0))),{type:'number',min:0,max:5,disabled:structural})
+        ],()=>{archiveField(id);remove('ratings',i)});
+      });
+      if(structural)host.append(button('新增評分',()=>addField('ratings','新評分','number',0,{max:5})));
+      break;
+    case 'tendency':
+      (section.tendency??[]).forEach((entry,i)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{left:entry.left,right:entry.right};
+        row([
+          field('左側',definition.left??'左',value=>fieldActions.onDefinitionChange?.(id,{left:value}),{disabled:!structural}),
+          field('偏向（0–100）',data.fieldValues?.[id]??entry.value??50,value=>fieldActions.onValueChange?.(id,Math.max(0,Math.min(100,Number(value)||0))),{type:'number',min:0,max:100,disabled:structural}),
+          field('右側',definition.right??'右',value=>fieldActions.onDefinitionChange?.(id,{right:value}),{disabled:!structural})
+        ],()=>{archiveField(id);remove('tendency',i)});
+      });
+      if(structural)host.append(button('新增偏向',()=>addField('tendency','左／右偏向','number',50,{left:'左',right:'右',max:100})));
+      break;
+    case 'statistics':{
+      const columns=section.tableColumns??[],rows=section.statistics??[];
+      const tableRowView=children=>{const wrap=node('div',null,{className:'character-editor-row'});wrap.append(...children);host.append(wrap);};
+      if(structural){
+        host.append(node('h4','表格欄位'));
+        columns.forEach((column,index)=>{
+          const typeSelect=node('select',null,{ariaLabel:'表格欄位類型'});
+          for(const [value,label] of [['text','短文字'],['long_text','長文字'],['number','數值']])typeSelect.append(node('option',label,{value}));
+          typeSelect.value=column.type;typeSelect.onchange=()=>{
+            const nextType=typeSelect.value;
+            if(nextType==="number"&&rows.some(row=>{const id=row.cells?.[column.id],value=data.fieldValues?.[id];return value!==undefined&&value!==""&&!Number.isFinite(Number(value));})){
+              alert("欄內已有非數值內容，請先清除或修正儲存格，再變更為數值欄。");typeSelect.value=column.type;return;
+            }
+            for(const row of rows)fieldActions.onColumnTypeChange?.(row.cells?.[column.id],nextType,column.unit??"");
+            onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,type:nextType}:item)});
+          };
+          const fields=[field('欄名',column.label,value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{label:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,label:value}:item)});}),typeSelect];
+          if(column.type==='number')fields.push(field('單位',column.unit??'',value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{unit:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,unit:value}:item)});}));
+          fields.push(button('移除欄',()=>{
+            for(const row of rows)archiveField(row.cells?.[column.id]);
+            onChange({...section,tableColumns:columns.filter(item=>item.id!==column.id),statistics:rows.map(row=>{const cells={...(row.cells??{})};delete cells[column.id];return {...row,cells}})});
+          }));
+          tableRowView(fields);
+        });
+        const addColumn=node('select',null,{ariaLabel:'新增表格欄類型'});
+        addColumn.append(node('option','選擇欄位類型',{value:''}));
+        for(const [value,label] of [['text','短文字'],['long_text','長文字'],['number','數值']])addColumn.append(node('option',label,{value}));
+        host.append(group(addColumn,button('新增欄',()=>{
+          if(!addColumn.value)return;
+          const id=crypto.randomUUID(),column={id,label:addColumn.value==='number'?'數值':addColumn.value==='long_text'?'長文字':'短文字',type:addColumn.value},statistics=rows.map(tableRow=>{
+            const fieldId=crypto.randomUUID();fieldActions.onCreateField?.(fieldId,column.label,column.type,column.type==='number'?0:'',{tableId:section.tableId,rowId:tableRow.id,columnId:id,...(column.unit?{unit:column.unit}:{})});
+            return {...tableRow,cells:{...(tableRow.cells??{}),[id]:fieldId}};
+          });
+          onChange({...section,tableColumns:[...columns,column],statistics});
+        })));
+      }
+      rows.forEach((tableRow,rowIndex)=>{
+        const cells=[];
+        for(const column of columns){
+          const id=tableRow.cells?.[column.id],definition=data.fieldDefinitions?.[id]??{},value=Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:'';
+          cells.push(field(column.label,value,v=>fieldActions.onValueChange?.(id,v),{tag:column.type==='long_text'?'textarea':'input',type:column.type==='number'?'number':'text',disabled:structural}));
+        }
+        const operations=[];
+        if(structural)operations.push(button('移除列',()=>{
+          for(const id of Object.values(tableRow.cells??{}))archiveField(id);
+          onChange({...section,statistics:rows.filter(item=>item.id!==tableRow.id)});
+        }));
+        tableRowView([...cells,...operations]);
+      });
+      if(structural)host.append(button('新增列',()=>{
+        const id=crypto.randomUUID(),cells={};
+        for(const column of columns){const fieldId=crypto.randomUUID();cells[column.id]=fieldId;fieldActions.onCreateField?.(fieldId,column.label,column.type,column.type==='number'?0:'',{tableId:section.tableId,rowId:id,columnId:column.id,...(column.unit?{unit:column.unit}:{})});}
+        add('statistics',{id,cells});
+      }));
+      break;
+    }
+    case 'relations':
+      (section.relations??[]).forEach((entry,index)=>{
+        row([
+          field('對象',data.fieldValues?.[entry.targetNameFieldId]??'',value=>fieldActions.onValueChange?.(entry.targetNameFieldId,value),{disabled:structural}),
+          field('關係',data.fieldValues?.[entry.relationTypeFieldId]??'',value=>fieldActions.onValueChange?.(entry.relationTypeFieldId,value),{disabled:structural}),
+          field('描述',data.fieldValues?.[entry.descriptionFieldId]??'',value=>fieldActions.onValueChange?.(entry.descriptionFieldId,value),{tag:'textarea',disabled:structural})
+        ],()=>{
+          fieldActions.onArchiveFields?.([entry.targetNameFieldId,entry.relationTypeFieldId,entry.descriptionFieldId]);
+          remove('relations',index);
+        });
+      });
+      if(structural)host.append(button('新增關係',()=>{
+        const id=crypto.randomUUID(),target=id+':target',kind=id+':type',description=id+':description';
+        fieldActions.onCreateField?.(target,'對象','text','');fieldActions.onCreateField?.(kind,'關係','text','');fieldActions.onCreateField?.(description,'描述','long_text','');
+        add('relations',{id,targetNameFieldId:target,relationTypeFieldId:kind,descriptionFieldId:description});
+      }));
+      break;
+    case 'palette':
+      (section.palette??[]).forEach((entry,index)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.label??'顏色'};
+        row([
+          field('名稱',definition.label,value=>fieldActions.onDefinitionChange?.(id,{label:value}),{disabled:!structural}),
+          field('色碼',data.fieldValues?.[id]??entry.color??'#808080',value=>fieldActions.onValueChange?.(id,value),{type:'color',disabled:structural})
+        ],()=>{archiveField(id);remove('palette',index)});
+      });
+      if(structural)host.append(button('新增色票',()=>addField('palette','新色票','text','#808080')));
+      break;
+    case 'gallery':{
+      (section.gallery??[]).forEach((entry,index)=>{
+        row([
+          field('圖片名稱',data.fieldValues?.[entry.labelFieldId]??'',value=>fieldActions.onValueChange?.(entry.labelFieldId,value),{disabled:structural}),
+          field('圖片網址',data.fieldValues?.[entry.urlFieldId]??'',value=>fieldActions.onValueChange?.(entry.urlFieldId,value),{disabled:structural})
+        ],()=>{
+          fieldActions.onArchiveFields?.([entry.labelFieldId,entry.urlFieldId]);
+          remove('gallery',index);
+        });
+      });
+      const linked=section.galleryAssetIds??[];
+      for(const id of linked){
+        const asset=assets.find(file=>file.id===id);
+        const caption=asset?.name??'找不到此角色素材';
+        const line=node('div',null,{className:'character-editor-row'});
+        line.append(node('span',caption));
+        if(!structural)line.append(button('移除圖片',()=>onChange({...section,galleryAssetIds:linked.filter(value=>value!==id)})));
+        host.append(line);
+      }
+      if(!structural){
+        const select=node('select',null,{ariaLabel:'選取角色素材圖片'});
+        select.append(node('option','選取角色素材圖片',{value:''}));
+        for(const file of assets.filter(file=>file.id&&file.mimeType?.startsWith('image/')&&!linked.includes(file.id)))
+          select.append(node('option',file.name||'圖片',{value:file.id}));
+        host.append(group(select,button('加入相冊',()=>{
+          if(!select.value)return;
+          onChange({...section,galleryAssetIds:[...linked,select.value]});
+        })));
+      }
+      if(structural)host.append(button('新增圖片連結',()=>{
+        const id=crypto.randomUUID(),label=id+':label',url=id+':url';
+        fieldActions.onCreateField?.(label,'圖片名稱','text','');fieldActions.onCreateField?.(url,'圖片網址','text','');
+        add('gallery',{id,labelFieldId:label,urlFieldId:url});
+      }));
+      break;
+    }
+    case 'links':case 'music':{
+      const key=section.type==='music'?'music':'externalLinks';
+      (section[key]??[]).forEach((entry,index)=>row([
+        field('名稱',data.fieldValues?.[entry.labelFieldId]??'',value=>fieldActions.onValueChange?.(entry.labelFieldId,value),{disabled:structural}),
+        field('網址',data.fieldValues?.[entry.urlFieldId]??'',value=>fieldActions.onValueChange?.(entry.urlFieldId,value),{disabled:structural})
+      ],()=>{
+        fieldActions.onArchiveFields?.([entry.labelFieldId,entry.urlFieldId]);
+        remove(key,index);
+      }));
+      if(structural)host.append(button(section.type==='music'?'新增音樂連結':'新增連結',()=>{
+        const id=crypto.randomUUID(),label=id+':label',url=id+':url';
+        fieldActions.onCreateField?.(label,'名稱','text','');fieldActions.onCreateField?.(url,'網址','text','');
+        add(key,{id,labelFieldId:label,urlFieldId:url});
+      }));
+      break;
+    }
+  }
+  return host;
+}
+function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=()=>{}){
+  const basic={...(data.basic??{})},host=node('section',null,{className:'character-basic-editor'});
+  host.append(node('h2',basic.name||'未命名角色'));
+  if(!isWorld){
+    const photos=assets.filter(file=>file.id&&file.mimeType?.startsWith('image/'));
+    const select=node('select',null,{ariaLabel:'角色照片',disabled:mode!=='use'});
+    select.append(node('option','未設定照片',{value:''}));
+    for(const image of photos)select.append(node('option',image.name||'圖片',{value:image.id}));
+    select.value=basic.avatarAssetId??'';
+    const label=node('label','角色照片',{className:'character-editor-field'});label.append(select);host.append(label);
+    const preview=node('img',null,{className:'character-basic-photo',alt:'角色照片'});
+    const showPhoto=()=>{
+      const image=photos.find(file=>file.id===select.value);
+      preview.hidden=!image;preview.dataset.assetId=image?.id??'';
+      if(image)onAssetPreview(preview,image);
+    };
+    select.onchange=()=>{onChange({...data,basic:{...basic,avatarAssetId:select.value}},false);showPhoto();};
+    host.append(preview);showPhoto();
+  }
+  const fields=isWorld?[['name','世界名稱']]:[['name','姓名'],['age','年齡'],['gender','性別'],['race','種族']];
+  for(const [key,label] of fields){
+    host.append(field(label,basic[key],value=>onChange({...data,basic:{...basic,[key]:value}},key==='name'),{disabled:mode!=='use'}));
+  }
+  return host;
+}
+function cloneBlock(block){
+  return {...clone(block),id:crypto.randomUUID(),contents:(block.contents??[]).map(component=>({...clone(component),id:crypto.randomUUID()}))};
+}
+export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWorldMap=()=>null,onAssetPreview=()=>{}}={}){
+  data=stabilizeCharacterFields(data);
+  let activeTab=selectedTabs.get(item.id)??'base';
+  const root=node('section',null,{className:'character-editor'});
+  const refreshFormulaOutputs=()=>{for(const output of root.querySelectorAll('[data-formula-output]')){const value=evaluateCharacterFormulas(data).get(output.dataset.formulaOutput);output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';}};
+  const commit=(next,rename=false)=>{data=stabilizeCharacterFields(next);onChange(data,rename);refreshFormulaOutputs()};
+  const render=()=>{
+    root.replaceChildren();
+    const isWorld=item.kind==='world';
+    const header=node('div',null,{className:'character-editor-toolbar'});
+    header.append(node('h2',isWorld?'世界觀內容':'角色資料'));
+    if(mode==='layout'){
+      header.append(button(data.basicBlock?.enabled===false?'顯示基本資料':'隱藏基本資料',()=>commit({...data,basicBlock:{...data.basicBlock,enabled:data.basicBlock?.enabled===false}})));
+    }
+    root.append(header);
+    const tabbar=node('nav',null,{className:'character-tabbar','aria-label':'角色卡分頁'});
+    const tabs=[{id:'base',title:'基本頁'},...(data.tabs??[])];
+    for(const tab of tabs){
+      const buttonNode=button(tab.title,()=>{activeTab=tab.id;selectedTabs.set(item.id,activeTab);render();});
+      buttonNode.setAttribute('aria-pressed',String(activeTab===tab.id));
+      tabbar.append(buttonNode);
+    }
+    if(mode==='layout')tabbar.append(button('＋新增分頁',()=>{
+      const title=prompt('輸入分頁名稱','補充頁')?.trim();if(!title)return;
+      const id=crypto.randomUUID();commit({...data,tabs:[...(data.tabs??[]),{id,title,sections:[]}]});activeTab=id;selectedTabs.set(item.id,id);render();
+    }));
+    if(mode==='layout'&&activeTab!=='base'){
+      const tabIndex=data.tabs.findIndex(tab=>tab.id===activeTab);
+      tabbar.append(button('分頁上移',()=>{if(tabIndex>0){const tabs=clone(data.tabs);[tabs[tabIndex-1],tabs[tabIndex]]=[tabs[tabIndex],tabs[tabIndex-1]];commit({...data,tabs});render();}}),
+        button('分頁下移',()=>{if(tabIndex>=0&&tabIndex<data.tabs.length-1){const tabs=clone(data.tabs);[tabs[tabIndex+1],tabs[tabIndex]]=[tabs[tabIndex],tabs[tabIndex+1]];commit({...data,tabs});render();}}),
+        button('重新命名分頁',()=>{
+        const current=data.tabs.find(tab=>tab.id===activeTab);const title=prompt('分頁名稱',current?.title??'')?.trim();
+        if(title)commit({...data,tabs:data.tabs.map(tab=>tab.id===activeTab?{...tab,title}:tab)});
+        render();
+      }),button('刪除分頁',()=>{
+        if(!confirm('刪除此分頁與其中所有元件？'))return;
+        commit({...data,tabs:data.tabs.filter(tab=>tab.id!==activeTab)});activeTab='base';selectedTabs.set(item.id,activeTab);render();
+      }));
+    }
+    root.append(tabbar);
+    const content=node('div',null,{className:'character-editor-content'});
+    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,item.assets??[],onAssetPreview));
+    const blocks=tabSections(data,activeTab);
+    if(mode==='layout'){
+      content.append(button('＋新增區塊',()=>{
+        const title=prompt('區塊名稱','新區塊')?.trim();if(!title)return;
+        const next=withBlocks(data,[...blocks,{id:crypto.randomUUID(),type:'group',title,contents:[]}],activeTab);commit(next);render();
+      }));
+    }
+    if(!blocks.length)content.append(node('p','尚無區塊'));
+    for(const block of blocks){
+      const section=node('section',null,{className:'character-editor-block'});
+      const title=node('header',null,{className:'character-editor-block-title'});
+      section.dataset.blockId=block.id;
+      if(mode==='layout'){
+        const name=field('區塊名稱',block.title,value=>commit(withBlocks(data,blocks.map(x=>x.id===block.id?{...x,title:value}:x),activeTab)));
+        title.append(name);
+        const index=blocks.findIndex(x=>x.id===block.id);
+        const blockHandle=button('拖曳區塊',()=>{});
+        touchReorder(blockHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-block');const targetId=target?.dataset.blockId;if(targetId&&targetId!==block.id){commit(reorderCharacterBlock(data,block.id,targetId,activeTab));render();}});
+        title.append(blockHandle,button('↑',()=>{const next=clone(blocks);if(index>0)[next[index-1],next[index]]=[next[index],next[index-1]];commit(withBlocks(data,next,activeTab));render();}),
+          button('↓',()=>{const next=clone(blocks);if(index<next.length-1)[next[index+1],next[index]]=[next[index],next[index+1]];commit(withBlocks(data,next,activeTab));render();}),
+          button('刪除區塊',()=>{if(!confirm('刪除區塊及其中的元件？'))return;commit(withBlocks(data,blocks.filter(x=>x.id!==block.id),activeTab));render();}));
+      }else title.append(node('h3',block.title));
+      if(mode==='layout'){
+        title.draggable=true;
+        title.ondragstart=event=>event.dataTransfer?.setData('application/x-fictio-block',block.id);
+        section.ondragover=event=>event.preventDefault();
+        section.ondrop=event=>{event.preventDefault();const source=event.dataTransfer?.getData('application/x-fictio-block');if(source&&source!==block.id){commit(reorderCharacterBlock(data,source,block.id,activeTab));render();}};
+      }
+      section.append(title);
+      const grid=node('div',null,{className:'character-editor-grid'});
+      if(!block.contents?.length)grid.append(node('p',mode==='layout'?'尚無元件':'此區塊尚無內容'));
+      for(const component of block.contents??[]){
+        const card=node('article',null,{className:'character-editor-component'});
+        card.dataset.componentId=component.id;
+        card.style.gridColumn='span '+Math.max(4,Math.min(12,component.size?.span??4));
+        if(component.size?.height)card.style.minHeight=component.size.height+'px';
+        const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
+        card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data),{assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}));
+        if(mode==='use'||mode==='layout'){
+          card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[],{
+            onValueChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value)),
+            onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch)),
+            onCreateField:(id,label,type,value,extra={})=>commit({...data,fieldDefinitions:{...(data.fieldDefinitions??{}),[id]:{id,label,type,...extra}},fieldValues:{...(data.fieldValues??{}),[id]:value}}),
+            onArchiveFields:ids=>commit({...data,fieldDefinitions:{...(data.fieldDefinitions??{}),...Object.fromEntries(ids.filter(Boolean).map(id=>[id,{...data.fieldDefinitions?.[id],orphaned:true}]))}}),
+            onColumnTypeChange:(id,type,unit)=>{if(!id||!data.fieldDefinitions?.[id])return;const old=data.fieldValues?.[id],value=old===''||old===undefined?(type==='number'?0:''):(type==='number'?Number(old):String(old));commit({...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{...data.fieldDefinitions[id],type,unit}},fieldValues:{...data.fieldValues,[id]:value}})}
+          }));
+        }
+        if(mode==='layout'){
+          const controls=node('div',null,{className:'character-editor-controls'});
+          const componentHandle=button('拖曳元件',()=>{});
+          touchReorder(componentHandle,(x,y)=>{const target=document.elementFromPoint(x,y)?.closest('.character-editor-component');const targetBlock=target?.closest('.character-editor-block');const targetBlockId=targetBlock?.dataset.blockId;if(targetBlockId){commit(moveCharacterComponent(data,component.id,targetBlockId,target?.dataset.componentId,activeTab));render();}});
+          controls.append(componentHandle,field('元件名稱',component.title,value=>commit(updateAt(data,activeTab,component.id,next=>({...next,title:value})))),
+            field('欄寬（4–12）',component.size?.span??4,value=>commit(updateAt(data,activeTab,component.id,next=>({...next,size:{...next.size,span:Math.max(4,Math.min(12,value))}}))),{type:'number',min:4,max:12}),
+            field('高度（120–1600）',component.size?.height??240,value=>commit(updateAt(data,activeTab,component.id,next=>({...next,size:{...next.size,height:Math.max(120,Math.min(1600,value))}}))),{type:'number',min:120,max:1600}));
+          const move=node('select',null,{ariaLabel:'移動元件至區塊'});
+          for(const group of blocks)move.append(node('option',group.title,{value:group.id}));
+          move.value=block.id;
+          move.onchange=()=>{const next=moveCharacterComponent(data,component.id,move.value,undefined,activeTab);commit(next);render();};
+          const moveLabel=node('label','移至區塊',{className:'character-editor-field'});moveLabel.append(move);controls.append(moveLabel);
+          const index=block.contents.findIndex(x=>x.id===component.id);
+          controls.append(button('↑',()=>{const next=clone(data),all=tabSections(next,activeTab),items=all.find(x=>x.id===block.id).contents;if(index>0)[items[index-1],items[index]]=[items[index],items[index-1]];commit(next);render();}),
+            button('↓',()=>{const next=clone(data),all=tabSections(next,activeTab),items=all.find(x=>x.id===block.id).contents;if(index<items.length-1)[items[index+1],items[index]]=[items[index],items[index+1]];commit(next);render();}),
+            button('刪除元件',()=>{if(!confirm('刪除此元件？'))return;commit(withBlocks(data,blocks.map(x=>({...x,contents:(x.contents??[]).filter(item=>item.id!==component.id)})),activeTab));render();}));
+          card.append(controls);
+          card.style.position='relative';
+          const resizeHandle=button('↘',()=>{});
+          resizeHandle.setAttribute('aria-label','拖曳調整元件寬度與高度');
+          Object.assign(resizeHandle.style,{position:'absolute',right:'2px',bottom:'2px',zIndex:'2',width:'28px',height:'28px',padding:'0',cursor:'nwse-resize',touchAction:'none',userSelect:'none'});
+          resizeHandle.onpointerdown=event=>{
+            if(!event.isPrimary)return;
+            event.preventDefault();resizeHandle.setPointerCapture?.(event.pointerId);
+            const startX=event.clientX,startY=event.clientY;
+            const startSpan=component.size?.span??4,startHeight=component.size?.height??240;
+            const move=pointer=>{
+              const span=Math.max(4,Math.min(12,startSpan+Math.round((pointer.clientX-startX)/Math.max(1,grid.clientWidth/12))));
+              const height=Math.max(120,Math.min(1600,startHeight+Math.round(pointer.clientY-startY)));
+              if(span!==startSpan||height!==startHeight)commit(updateAt(data,activeTab,component.id,current=>({...current,size:{...current.size,span,height}})));
+            };
+            resizeHandle.onpointermove=move;
+            resizeHandle.onpointerup=()=>{resizeHandle.onpointermove=null;resizeHandle.onpointerup=null;resizeHandle.onpointercancel=null;};
+            resizeHandle.onpointercancel=resizeHandle.onpointerup;
+          };
+          card.append(resizeHandle);
+          card.draggable=true;
+          card.ondragstart=event=>event.dataTransfer?.setData('application/x-fictio-component',component.id);
+          card.ondragover=event=>event.preventDefault();
+          card.ondrop=event=>{event.preventDefault();event.stopPropagation();const source=event.dataTransfer?.getData('application/x-fictio-component');if(source&&source!==component.id){const next=moveCharacterComponent(data,source,block.id,component.id,activeTab);commit(next);render();}};
+        }
+        grid.append(card);
+      }
+      if(mode==='layout'){
+        const add=node('select',null,{ariaLabel:'元件類型'});add.append(node('option','選擇元件類型',{value:''}));
+        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>isWorld||type.type!=='map'))add.append(node('option',type.label,{value:type.type}));
+        section.append(group(add,button('新增元件',()=>{if(!add.value)return;const component=newCharacterComponent(add.value);const target=blocks.find(value=>value.id===block.id);const next=withBlocks(data,blocks.map(value=>value.id===block.id?{...value,contents:[...(value.contents??[]),component]}:value),activeTab);commit(next);render();})));
+      }
+      grid.ondragover=event=>event.preventDefault();
+      grid.ondrop=event=>{event.preventDefault();const source=event.dataTransfer?.getData('application/x-fictio-component');if(source){const next=moveCharacterComponent(data,source,block.id,undefined,activeTab);commit(next);render();}};
+      section.append(grid);
+      content.append(section);
+    }
+    root.append(content);
+    return root;
+  };
+  return render();
+}

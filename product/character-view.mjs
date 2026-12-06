@@ -1,0 +1,74 @@
+import {evaluateCharacterFormulas, stabilizeCharacterFields} from './character-blocks.mjs';
+export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
+const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={}}={}){
+ const article=node("section",null,"character-component");
+ if(section.title)article.append(node("h3",section.title));
+ const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
+ const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
+ switch(section.type){
+  case "group": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues}));break;
+  case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=fieldValue(id,item.value??"");list.append(node("dt",definition?.label??item.key??""),node("dd",value))}article.append(list);break;}
+  case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
+  case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文"),value=fieldValue(section.richTextFieldId,section.richText??"");detail.append(summary,node("p",value,"preview"));article.append(detail);break;}
+  case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[]){const id=tag.fieldId??tag.id;list.append(node("span",fieldValue(id,typeof tag==="string"?tag:""),"tag"));}article.append(list);if(section.richTextFieldId)article.append(node("p",fieldValue(section.richTextFieldId,""),"preview"));break}
+  case "stats": {const list=node("ul");for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");row.append(node("span",label+": "+val+" / "+max));const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);list.append(row)}article.append(list);break}
+  case "radar": {
+   const stats=(section.stats??[]).map(item=>{const id=item.fieldId??item.id,definition=fieldDefinitions[id]??item;return {...item,id,label:definition.label??item.label??"",value:fieldValue(id,item.value??0),max:definition.max??item.max};}).filter(item=>item&&String(item.label??"").trim());
+   if(!stats.length){article.append(node("p","尚無雷達圖項目"));break;}
+   const namespace="http://www.w3.org/2000/svg",size=280,center=size/2,radius=92;
+   const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
+   const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
+   const title=make("title");title.textContent=section.title||"角色能力雷達圖";svg.append(title);
+   for(const fraction of [.25,.5,.75,1])svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid"}));
+   const points=stats.map((stat,index)=>{
+    const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=Number(stat.max)>0?Number(stat.max):100;
+    const value=Math.max(0,Math.min(max,Number(stat.value)||0)),distance=radius*value/max;
+    const x=center+Math.cos(angle)*distance,y=center+Math.sin(angle)*distance;
+    svg.append(make("line",{x1:center,y1:center,x2:center+Math.cos(angle)*radius,y2:center+Math.sin(angle)*radius,class:"radar-axis"}));
+    const labelX=center+Math.cos(angle)*(radius+18),labelY=center+Math.sin(angle)*(radius+18);
+    const label=make("text",{x:labelX,y:labelY,"text-anchor":labelX<center-5?"end":labelX>center+5?"start":"middle",class:"radar-label"});label.textContent=stat.label;svg.append(label);
+    return `${x.toFixed(2)},${y.toFixed(2)}`;
+   });
+   svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
+   const values=node("ul",null,"character-radar-values");for(const stat of stats){const max=Number(stat.max)>0?Number(stat.max):100;values.append(node("li",stat.label+": "+Math.max(0,Math.min(max,Number(stat.value)||0))+" / "+max));}article.append(values);break;
+  }
+  case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0));article.append(node("p",(definition.label??rating.label??"評分")+"　"+"●".repeat(value)+"○".repeat(5-value)));}break}
+  case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");wrap.append(node("span",definition.left??tendency.left),node("progress"),node("span",definition.right??tendency.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));article.append(wrap)}break}
+  case "statistics": {
+   const table=node("table"),columns=section.tableColumns??[];
+   if(columns.length){
+    const head=node("tr");for(const column of columns)head.append(node("th",column.label||"欄位"));table.append(head);
+    const totals=new Map(columns.filter(column=>column.type==="number").map(column=>[column.id,0]));
+    for(const dataRow of section.statistics??[]){
+     const tr=node("tr");for(const column of columns){const id=dataRow.cells?.[column.id],raw=id?fieldValue(id,""): "",value=column.type==="number"?(raw===""?"":Number(raw)):raw;
+      if(column.type==="number"&&value!=="")totals.set(column.id,totals.get(column.id)+value);
+      const cell=node("td",value===""?"":column.type==="number"?String(value)+(column.unit?" "+column.unit:""):value??"");tr.append(cell);
+     }table.append(tr);
+    }
+    const totalRow=node("tr");for(let index=0;index<columns.length;index++){const column=columns[index];totalRow.append(node(index===0?"th":"td",column.type==="number"?String(totals.get(column.id))+(column.unit?" "+column.unit:""):index===0?"合計":""));}table.append(totalRow);
+   }else{
+    const head=node("tr"),headers=section.statisticHeaders??{label:"項目",description:"介紹",value:"數值",unit:"單位"};for(const key of ["label","description","value","unit"])head.append(node("th",headers[key]||({label:"項目",description:"介紹",value:"數值",unit:"單位"})[key]));table.append(head);let total=0;for(const row of section.statistics??[]){const value=Number(row.value??row.count)||0;total+=value;const tr=node("tr");for(const cell of [row.label,row.description,value,row.unit??""])tr.append(node("td",cell??""));table.append(tr)}const totalRow=node("tr");totalRow.append(node("th","合計"),node("td",""),node("td",total),node("td",""));table.append(totalRow);
+   }article.append(table);break}
+  case "relations": {const list=node("ul");for(const relation of section.relations??[]){const values=[fieldValue(relation.targetNameFieldId,relation.targetName),fieldValue(relation.relationTypeFieldId,relation.relationType),fieldValue(relation.descriptionFieldId,relation.description)].filter(Boolean);list.append(node("li",values.join(" · ")));}article.append(list);break}
+  case "palette": {const list=node("div",null,"palette");for(const color of section.palette??[]){const id=color.fieldId??color.id,definition=fieldDefinitions[id]??color,value=fieldValue(id,color.color??"");const swatch=node("span",definition.label??color.label,"swatch");if(/^#[0-9a-f]{6}$/i.test(value??""))swatch.style.setProperty("--swatch",value);list.append(swatch)}article.append(list);break}
+  case "gallery": {const list=node("div",null,"gallery");for(const id of section.galleryAssetIds??[]){const file=assets.find(item=>item.id===id);if(!file){list.append(node("span","找不到此角色素材"));continue}const image=node("img",null,"gallery-image");image.alt=file.name||"角色素材";onAssetPreview(image,file);const caption=node("figure");caption.append(image,node("figcaption",file.name||"圖片"));list.append(caption)}for(const item of section.gallery??[]){const caption=item.labelFieldId?fieldValue(item.labelFieldId,""):typeof item==="string"?item:item.label??item.url??"",rawUrl=item.urlFieldId?fieldValue(item.urlFieldId,""):typeof item==="string"?item:item.url??"",url=safeCharacterLink(rawUrl);if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);break}
+  case "links": case "music": {const items=section.type==="music"?section.music:section.externalLinks;const list=node("ul");for(const item of items??[]){const label=item.labelFieldId?fieldValue(item.labelFieldId,""):item.label,urlValue=item.urlFieldId?fieldValue(item.urlFieldId,""):item.url,url=safeCharacterLink(urlValue);const row=node("li");if(url){const link=node("a",label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",label||"無效連結"));list.append(row)}article.append(list);break}
+  default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
+ }
+ return article;
+}
+export function renderCharacterCard(item,data){
+ data=stabilizeCharacterFields(data);
+ const root=node("article",null,"character-card");
+ const basic=data.basic??{};root.append(node("h2",basic.name||item.title||"未命名角色"));
+ const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
+ if(summary.length){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
+ if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&(c.richText===item.body||data.fieldValues?.[c.richTextFieldId]===item.body))))root.append(node("p",item.body,"preview"));
+ const formulaValues=evaluateCharacterFormulas(data);
+ const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues};
+ for(const section of data.sections??[])root.append(renderCharacterComponent(section,formulaValues,fieldOptions));
+ for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues,fieldOptions));root.append(group)}
+ return root;
+}
+
