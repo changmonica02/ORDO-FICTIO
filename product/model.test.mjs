@@ -109,3 +109,15 @@ test('只移動有作品標記且位於已知素材根目錄的資料夾',async(
   parents=['external'];
   await assert.rejects(client.relocateProjectFolder(item,space,true),/位置已變更/);
 });
+
+test('複製世界觀後，同一張地圖的各顯示窗指向新的世界地圖',()=>{
+ const world=createItem('world');
+ const map=createItem('map',world.id);
+ world.world_data={sections:[{contents:[{type:'map',mapId:map.id}]}],
+  tabs:[{sections:[{contents:[{type:'map',mapId:map.id},{type:'map',mapId:'unrelated'}]}]}]};
+ const [copy,mapCopy]=cloneSubtree([world,map],world.id);
+ assert.equal(copy.world_data.sections[0].contents[0].mapId,mapCopy.id);
+ assert.equal(copy.world_data.tabs[0].sections[0].contents[0].mapId,mapCopy.id);
+ assert.equal(copy.world_data.tabs[0].sections[0].contents[1].mapId,null);
+ assert.equal(world.world_data.sections[0].contents[0].mapId,map.id);
+});

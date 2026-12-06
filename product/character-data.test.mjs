@@ -143,3 +143,35 @@ test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',
  assert.equal(validateCharacterBlocks(copy),undefined);
  assert.equal(copy.fieldValues[copy.sections[0].contents[0].richTextFieldId],'');
 });
+
+test('讀取過往重複包裝的角色卡與世界觀，下一次寫入使用單層資料',()=>{
+ for(const [kind,key,read,write] of [
+  ['character','character_data',characterDataForItem,withCharacterData],
+  ['world','world_data',worldDataForItem,withWorldData],
+ ]){
+  const item={id:kind,kind,title:'作品',fields:[]};
+  const original=write(item,{...createBlankCharacterData(item),basic:{name:'保留名稱'}});
+  const nested=structuredClone({...item,[key]:{...item,id:'duplicate-source',[key]:original}});
+  const data=read(nested);
+  assert.equal(data.basic.name,'保留名稱');
+  assert.equal(write(nested,data)[key][key],undefined);
+  assert.ok(nested[key][key][key]);
+ }
+});
+
+test('作品副本中的頭像、相冊及套裝引用重對至副本素材',async()=>{
+ const {remapWorkAssets}=await import('./character-data.mjs');
+ const item={id:'old',kind:'character',title:'角色',assets:[{id:'old-image'}],character_data:{
+  ...createBlankCharacterData({id:'old',title:'角色'}),
+  basic:{name:'角色',avatarAssetId:'old-image'},wardrobe:{selectedOutfitFolderId:'old-outfit'},
+  sections:[{id:'section',type:'group',contents:[{id:'gallery',type:'gallery',galleryAssetIds:['old-image','outside']}]}],
+ }};
+ const files=new Map([['old-image',{id:'new-image'}]]);
+ const outfits=new Map([['old-outfit','new-outfit']]);
+ const copy=remapWorkAssets(item,{files,outfits});
+ assert.deepEqual(copy.assets,[{id:'new-image'}]);
+ assert.equal(copy.character_data.basic.avatarAssetId,'new-image');
+ assert.deepEqual(copy.character_data.sections[0].contents[0].galleryAssetIds,['new-image']);
+ assert.equal(copy.character_data.wardrobe.selectedOutfitFolderId,'new-outfit');
+ assert.equal(item.character_data.basic.avatarAssetId,'old-image');
+});

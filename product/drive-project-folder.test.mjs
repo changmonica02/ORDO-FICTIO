@@ -19,3 +19,29 @@ test('novel materials have a dedicated folder and move to the asset trash',async
  assert.equal(request.options.params.addParents,'deleted-assets');
  assert.equal(request.options.params.removeParents,'novels');
 });
+
+test('作品讀取檢查真實祖先並拒絕已移出的圖片與捷徑',async()=>{
+ const drive=new Drive('mock');
+ const parent={id:'works'};
+ const folder={id:'work',parents:[parent.id]};
+ const records={
+  img:{id:'img',mimeType:'image/png',parents:['child']},
+  child:{id:'child',mimeType:'application/vnd.google-apps.folder',parents:['work']},
+  foreign:{id:'foreign',mimeType:'application/vnd.google-apps.folder',parents:['other']},
+  moved:{id:'moved',mimeType:'image/png',parents:['foreign']},
+  shortcut:{id:'shortcut',mimeType:'application/vnd.google-apps.shortcut',parents:['work']},
+  other:{id:'other',mimeType:'application/vnd.google-apps.folder',parents:[]},
+ };
+ drive.projectMaterialFolder=async()=>folder;
+ const reads=[];
+ drive.request=async(path,{params})=>{
+  const id=path.slice('files/'.length);
+  if(params.alt==='media'){reads.push(id);return 'image bytes';}
+  return structuredClone(records[id]);
+ };
+ const workspace={characterAssets:parent};
+ assert.equal(await drive.readProjectAsset(records.img,{},workspace),'image bytes');
+ await assert.rejects(drive.readProjectAsset(records.moved,{},workspace),/已移出/);
+ await assert.rejects(drive.readProjectAsset(records.shortcut,{},workspace),/格式/);
+ assert.deepEqual(reads,['img']);
+});

@@ -3,7 +3,18 @@ export function createItem(kind, parent = null) {
   if (!Object.hasOwn(kinds, kind)) throw new Error('未知的創作類型');
   return {id:crypto.randomUUID(), kind, parent, title:'', body:'', fields:[], assets:[], links:[], deleted:false};
 }
-export function cloneSubtree(items, rootId) {
+export function remapWorldMapBlocks(profile,ids) {
+  if(!profile)return profile;
+  const visit=section=>({
+    ...section,...(section.type==='map'?{mapId:ids.get(section.mapId)??null}:{}),
+    ...(Array.isArray(section.contents)?{contents:section.contents.map(visit)}:{}),
+  });
+  return {...profile,
+    ...(Array.isArray(profile.sections)?{sections:profile.sections.map(visit)}:{}),
+    ...(Array.isArray(profile.tabs)?{tabs:profile.tabs.map(tab=>({...tab,sections:tab.sections?.map(visit)}))}:{}),
+  };
+}
+export function cloneSubtree(items, rootId,ids=new Map()) {
   const byId = new Map(items.map(item => [item.id,item]));
   const included = new Set();
   const visit = id => {
@@ -13,12 +24,13 @@ export function cloneSubtree(items, rootId) {
   };
   visit(rootId);
   if (!included.has(rootId)) throw new Error('找不到要複製的創作項目');
-  const ids = new Map([...included].map(id => [id,crypto.randomUUID()]));
+  for(const id of included)ids.set(id,crypto.randomUUID());
   return items.filter(item => included.has(item.id)).sort((a,b) => a.id === rootId ? -1 : b.id === rootId ? 1 : 0).map(source => {
     const copy = structuredClone(source);
     copy.id = ids.get(source.id);
     copy.parent = ids.get(source.parent) ?? source.parent ?? null;
     copy.deleted = false;
+    if (copy.kind==='world'&&copy.world_data)copy.world_data=remapWorldMapBlocks(copy.world_data,ids);
     if (Array.isArray(copy.links)) copy.links = copy.links.map(id => ids.get(id) ?? id);
     if (copy.kind === 'novel' && Array.isArray(copy.novel_settings?.chapterOrder)) {
       copy.novel_settings.chapterOrder = copy.novel_settings.chapterOrder.flatMap(id => ids.has(id) ? [ids.get(id)] : []);

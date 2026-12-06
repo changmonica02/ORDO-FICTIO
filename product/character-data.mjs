@@ -6,11 +6,19 @@ export function createBlankCharacterData(item){
   basicBlock:{id:`basic:${id}`,enabled:true},sections:[],tabs:[]};
 }
 
+function profilePayload(item, key) {
+ let payload=item[key];
+ while (payload?.kind===item.kind && Array.isArray(payload.fields) && payload[key] && typeof payload[key]==='object') {
+  payload=payload[key];
+ }
+ return payload;
+}
+
 /** Read the NEXUS block format, converting legacy FICTIO fields without mutating the source. */
 export function characterDataForItem(item){
  if(!item||item.kind!=="character"&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
  if(item.character_data){
-  const data=normalizeCharacterBlocks(item.character_data,item.id);
+  const data=normalizeCharacterBlocks(profilePayload(item,"character_data"),item.id);
   validateCharacterBlocks(data);
   return data;
  }
@@ -97,7 +105,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
 export function worldDataForItem(item){
  if(!item||item.kind!=="world")throw new TypeError("此作品不是世界觀");
  if(item.world_data){
-  const data=normalizeCharacterBlocks(item.world_data,item.id);
+  const data=normalizeCharacterBlocks(profilePayload(item,"world_data"),item.id);
   validateCharacterBlocks(data);
   return data;
  }
@@ -116,3 +124,22 @@ export function withWorldData(item,data){
  return {...item,world_data:structuredClone(data)};
 }
 
+
+/** Rewrite only the structured Drive references when creating an independent work. */
+export function remapWorkAssets(item,{files,outfits}){
+ const copy={...item,assets:item.assets.flatMap(file=>files.has(file.id)?[files.get(file.id)]:[])};
+ if(item.kind==='novel'&&item.novel_settings?.coverAssetId)
+  copy.novel_settings={...item.novel_settings,coverAssetId:files.get(item.novel_settings.coverAssetId)?.id??null};
+ const key=item.kind==='world'?'world_data':item.kind==='character'?'character_data':null;
+ if(!key||!item[key])return copy;
+ const data=key==='world_data'?worldDataForItem(item):characterDataForItem(item);
+ const remap=block=>({...block,
+  ...(block.contents?{contents:block.contents.map(remap)}:{}),
+  ...(block.galleryAssetIds?{galleryAssetIds:block.galleryAssetIds.flatMap(id=>files.has(id)?[files.get(id).id]:[])}:{}),
+ });
+ copy[key]={...data,basic:{...data.basic,...(data.basic.avatarAssetId?{avatarAssetId:files.get(data.basic.avatarAssetId)?.id??null}:{})},
+  sections:data.sections.map(remap),tabs:(data.tabs??[]).map(tab=>({...tab,sections:tab.sections.map(remap)}))};
+ if(data.wardrobe?.selectedOutfitFolderId)
+  copy[key].wardrobe={...data.wardrobe,selectedOutfitFolderId:outfits.get(data.wardrobe.selectedOutfitFolderId)??null};
+ return copy;
+}

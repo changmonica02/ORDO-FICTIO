@@ -91,7 +91,7 @@ export function requestMap(action,value,onProgress=()=>{},options={}) {
   });
 }
 
-export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,currents=false,view}={}) {
+export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,currents=false,view,heightDraft,riverDraft}={}) {
   const context=canvas.getContext('2d');
   const width=canvas.width,height=canvas.height;
   const viewport=normalizeMapView(view,width,height);
@@ -236,5 +236,26 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
     context.strokeStyle=colors.coast;
     context.lineWidth=.8;
     context.stroke();
+  }
+  if(heightDraft&&drawing.scalarMesh?.cellRings){
+    const raised=[],lowered=[];
+    drawing.scalarMesh.cellRings.forEach((ring,i)=>{
+      if(heightDraft.after[i]>heightDraft.before[i])raised.push(ring);
+      if(heightDraft.after[i]<heightDraft.before[i])lowered.push(ring);
+    });
+    regions(raised,'#f0ac61a8');
+    regions(lowered,'#4d85c9b3');
+  }
+  if(riverDraft){
+    context.beginPath();
+    for(const line of riverDraft.lines)trace(line);
+    context.strokeStyle='#eb8224';
+    context.lineWidth=2.5;
+    context.stroke();
+    riverDraft.points.forEach((position,index)=>{
+      const [x,y]=point(position);
+      context.fillStyle=index===riverDraft.selectedPoint?'#c52b25':'#fff4bd';
+      context.fillRect(x-3,y-3,6,6);
+    });
   }
 }

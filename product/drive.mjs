@@ -192,6 +192,64 @@ export class Drive {
     }
     return projectFolder;
   }
+  async activeProjectFolder(item,workspace,options) {
+    const folder=await this.projectMaterialFolder(item,workspace,options);
+    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets].filter(Boolean);
+    if(!folder || !folder.parents?.some(parent=>roots.some(root=>root.id===parent)))
+      throw new Error('找不到使用中的作品素材資料夾，請確認位置或重新匯入');
+    return folder;
+  }
+  async verifyProjectImage(file,folder) {
+    const inspect=resource=>this.request('files/'+encodeURIComponent(resource.id),{
+      params:{fields:'id,name,mimeType,parents,resourceKey,trashed',supportsAllDrives:true},resource,
+    });
+    const live=await inspect(file);
+    if(live.trashed||!live.mimeType?.startsWith('image/'))throw new Error('原始圖片已移除或格式不受支援');
+    const seen=new Set([live.id]);
+    const pending=[...(live.parents??[])];
+    while(pending.length&&seen.size<128){
+      const id=pending.shift();
+      if(id===folder.id)return {...live,resourceKey:live.resourceKey??file.resourceKey};
+      if(seen.has(id))continue;
+      seen.add(id);
+      const parent=await inspect({id});
+      if(!parent.trashed&&parent.mimeType===folderType)pending.push(...(parent.parents??[]));
+    }
+    throw new Error('圖片已移出此作品的素材資料夾，請重新匯入');
+  }
+  async readProjectAsset(file,item,workspace) {
+    const folder=await this.activeProjectFolder(item,workspace);
+    return this.original(await this.verifyProjectImage(file,folder));
+  }
+  async copyProjectImages(source,item,workspace,{allowTrashedSource=false}={}) {
+    const files=new Map(),outfits=new Map();
+    const sourceFolder=await this.projectMaterialFolder(source,workspace);
+    if(!sourceFolder){
+      if(source.assets.length)throw new Error('找不到來源作品的素材資料夾，請先重新連結素材');
+      return {files,outfits};
+    }
+    if(!allowTrashedSource)await this.activeProjectFolder(source,workspace);
+    // Validate all referenced images before creating the copy's folder.
+    const referenced=await Promise.all(source.assets.map(file=>this.verifyProjectImage(file,sourceFolder)));
+    const target=await this.activeProjectFolder(item,workspace,{create:true});
+    const copyImage=async(file,folder)=>{
+      if(!files.has(file.id))files.set(file.id,await this.importProjectImage(file,folder));
+    };
+    if(source.kind==='character'){
+      const wardrobe=await this.findFolder('衣櫃',sourceFolder.id,'work-'+source.id+':wardrobe');
+      if(wardrobe){
+        const copyWardrobe=await this.findFolder('衣櫃',target.id,'work-'+item.id+':wardrobe');
+        for(const outfit of (await this.children(wardrobe.id)).filter(file=>file.mimeType===folderType)){
+          const copyOutfit=await this.folder(outfit.name,copyWardrobe.id,'copy-outfit-'+outfit.id);
+          outfits.set(outfit.id,copyOutfit.id);
+          for(const file of (await this.children(outfit.id)).filter(file=>file.mimeType?.startsWith('image/')))
+            await copyImage(await this.verifyProjectImage(file,sourceFolder),copyOutfit);
+        }
+      }
+    }
+    for(const file of referenced)await copyImage(file,target);
+    return {files,outfits};
+  }
   async importProjectImage(file,target) {
     const path='files/'+encodeURIComponent(file.id);
     const source=await this.request(path,{resource:file,params:{fields:'id,name,mimeType,parents,resourceKey,trashed'}});
