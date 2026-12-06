@@ -44,6 +44,48 @@ export function stabilizeCharacterFields(data){
    const id=String(entry.id||component.id+":stat:"+index),current=fieldDefinitions[entry.fieldId||id]??{},fieldId=define(entry.fieldId||id,entry.label,"number",entry.fieldId?undefined:(entry.value===""?"":Number(entry.value??0)),{max:current.max??(Number(entry.max)>0?Number(entry.max):100),unit:current.unit??entry.unit??""});
    return {id,fieldId};
   });
+  if(next.richText!==undefined||next.richTextFieldId){
+   const fieldId=define(next.richTextFieldId||component.id+":rich-text",component.title||"長文","long_text",next.richTextFieldId?undefined:next.richText??"");
+   next.richTextFieldId=fieldId;delete next.richText;
+  }
+  if(Array.isArray(next.tags))next.tags=next.tags.map((entry,index)=>{
+   const legacy=typeof entry==="string"?{value:entry}:entry,id=String(legacy.id||component.id+":tag:"+index);
+   const fieldId=define(legacy.fieldId||id,"標籤","text",legacy.fieldId?undefined:legacy.value??"");
+   return {id,fieldId};
+  });
+  if(Array.isArray(next.ratings))next.ratings=next.ratings.map((entry,index)=>{
+   const id=String(entry.id||component.id+":rating:"+index),fieldId=define(entry.fieldId||id,entry.label,"number",entry.fieldId?undefined:Number(entry.value??0),{max:5});
+   return {id,fieldId};
+  });
+  if(Array.isArray(next.tendency))next.tendency=next.tendency.map((entry,index)=>{
+   const id=String(entry.id||component.id+":tendency:"+index),current=fieldDefinitions[entry.fieldId||id]??{},fieldId=define(entry.fieldId||id,(current.left??entry.left??"左")+"／"+(current.right??entry.right??"右"),"number",entry.fieldId?undefined:Number(entry.value??50),{left:current.left??entry.left??"左",right:current.right??entry.right??"右",max:100});
+   return {id,fieldId};
+  });
+  if(Array.isArray(next.relations))next.relations=next.relations.map((entry,index)=>{
+   const id=String(entry.id||component.id+":relation:"+index);
+   const targetNameFieldId=define(entry.targetNameFieldId||id+":target","對象","text",entry.targetNameFieldId?undefined:entry.targetName??"");
+   const relationTypeFieldId=define(entry.relationTypeFieldId||id+":type","關係","text",entry.relationTypeFieldId?undefined:entry.relationType??"");
+   const descriptionFieldId=define(entry.descriptionFieldId||id+":description","描述","long_text",entry.descriptionFieldId?undefined:entry.description??"");
+   return {id,targetNameFieldId,relationTypeFieldId,descriptionFieldId};
+  });
+  if(Array.isArray(next.palette))next.palette=next.palette.map((entry,index)=>{
+   const id=String(entry.id||component.id+":color:"+index),fieldId=define(entry.fieldId||id,entry.label,"text",entry.fieldId?undefined:entry.color??"");
+   return {id,fieldId};
+  });
+  if(Array.isArray(next.gallery))next.gallery=next.gallery.map((entry,index)=>{
+   const legacy=typeof entry==="string"?{label:entry,url:""}:entry,id=String(legacy.id||component.id+":gallery-link:"+index);
+   const labelFieldId=define(legacy.labelFieldId||id+":label","圖片名稱","text",legacy.labelFieldId?undefined:legacy.label??"");
+   const urlFieldId=define(legacy.urlFieldId||id+":url","圖片網址","text",legacy.urlFieldId?undefined:legacy.url??"");
+   return {id,labelFieldId,urlFieldId};
+  });
+  for(const key of ["externalLinks","music"])if(Array.isArray(next[key])){
+   next[key]=next[key].map((entry,index)=>{
+    const id=String(entry.id||component.id+":"+key+":"+index);
+    const labelFieldId=define(entry.labelFieldId||id+":label","名稱","text",entry.labelFieldId?undefined:entry.label??"");
+    const urlFieldId=define(entry.urlFieldId||id+":url","網址","text",entry.urlFieldId?undefined:entry.url??"");
+    return {id,labelFieldId,urlFieldId};
+   });
+  }
   if(component.type==="statistics"){
    if(!Array.isArray(next.tableColumns)){
     const oldRows=Array.isArray(next.statistics)?next.statistics:[];
@@ -122,6 +164,10 @@ export function validateCharacterBlocks(data){
    if(type&&definition.type!==type)throw Error("欄位類型與元件不一致；未儲存。");
   };
   for(const entry of [...(component.keyValues??[]),...(component.stats??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,component.type==="key_value"?undefined:"number");}
+  for(const entry of [...(component.tags??[]),...(component.ratings??[]),...(component.tendency??[]),...(component.palette??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,component.tags? "text":component.palette?"text": "number");}
+  for(const entry of [...(component.gallery??[]),...(component.externalLinks??[]),...(component.music??[])]){check(entry.id,"元件資料");requireField(entry.labelFieldId,"text");requireField(entry.urlFieldId,"text");}
+  for(const entry of component.relations??[]){check(entry.id,"元件資料");requireField(entry.targetNameFieldId,"text");requireField(entry.relationTypeFieldId,"text");requireField(entry.descriptionFieldId,"long_text");}
+  if(component.richTextFieldId)requireField(component.richTextFieldId,"long_text");
   if(component.type==="statistics"){
    check(component.tableId,"表格");
    const columns=new Set();

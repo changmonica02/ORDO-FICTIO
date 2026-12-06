@@ -89,11 +89,17 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       });
       if(structural)host.append(button('新增欄位',()=>addField('keyValues','新欄位','text','')));
       break;
-    case 'rich_text':
-      host.append(field('文字內容',section.richText,v=>onChange({...section,richText:v}),{tag:'textarea',disabled:structural}));break;
+    case 'rich_text':{
+      const id=section.richTextFieldId;
+      host.append(field('文字內容',id?data.fieldValues?.[id]??'':section.richText??'',v=>id?fieldActions.onValueChange?.(id,v):onChange({...section,richText:v}),{tag:'textarea',disabled:structural}));break;
+    }
     case 'tags':
-      host.append(field('標籤（以逗號分隔）',(section.tags??[]).join('、'),v=>onChange({...section,tags:v.split(/[、,，]/).map(x=>x.trim()).filter(Boolean)}),{disabled:structural}));
-      if(section.richText!==undefined)host.append(field('補充文字',section.richText,v=>onChange({...section,richText:v}),{tag:'textarea',disabled:structural}));
+      (section.tags??[]).forEach((entry,index)=>{
+        const id=entry.fieldId??entry.id;
+        row([field('標籤',data.fieldValues?.[id]??(typeof entry==='string'?entry:''),value=>fieldActions.onValueChange?.(id,value),{disabled:structural})],()=>{archiveField(id);remove('tags',index)});
+      });
+      if(structural)host.append(button('新增標籤',()=>addField('tags','標籤','text','')));
+      if(section.richTextFieldId)host.append(field('補充文字',data.fieldValues?.[section.richTextFieldId]??'',value=>fieldActions.onValueChange?.(section.richTextFieldId,value),{tag:'textarea',disabled:structural}));
       break;
     case 'stats':case 'radar':
       (section.stats??[]).forEach((stat,i)=>{
@@ -108,19 +114,25 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       if(structural)host.append(button('新增分數',()=>addField('stats','新項目','number',0,{max:100,unit:''})));
       break;
     case 'rating':
-      (section.ratings??[]).forEach((entry,i)=>row([
-        field('項目',entry.label,v=>updateList('ratings',i,{...entry,label:v}),{disabled:!structural}),
-        field('評分（0–5）',entry.value,v=>updateList('ratings',i,{...entry,value:Math.max(0,Math.min(5,v))}),{type:'number',min:0,max:5,disabled:structural})
-      ],()=>remove('ratings',i)));
-      if(structural)host.append(button('新增評分',()=>add('ratings',{label:'新評分',value:0})));
+      (section.ratings??[]).forEach((entry,i)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.label??'評分'};
+        row([
+          field('項目',definition.label,value=>fieldActions.onDefinitionChange?.(id,{label:value}),{disabled:!structural}),
+          field('評分（0–5）',data.fieldValues?.[id]??entry.value??0,value=>fieldActions.onValueChange?.(id,Math.max(0,Math.min(5,Number(value)||0))),{type:'number',min:0,max:5,disabled:structural})
+        ],()=>{archiveField(id);remove('ratings',i)});
+      });
+      if(structural)host.append(button('新增評分',()=>addField('ratings','新評分','number',0,{max:5})));
       break;
     case 'tendency':
-      (section.tendency??[]).forEach((entry,i)=>row([
-        field('左側',entry.left,v=>updateList('tendency',i,{...entry,left:v}),{disabled:!structural}),
-        field('偏向（0–100）',entry.value,v=>updateList('tendency',i,{...entry,value:Math.max(0,Math.min(100,v))}),{type:'number',min:0,max:100,disabled:structural}),
-        field('右側',entry.right,v=>updateList('tendency',i,{...entry,right:v}),{disabled:!structural})
-      ],()=>remove('tendency',i)));
-      if(structural)host.append(button('新增偏向',()=>add('tendency',{left:'左',right:'右',value:50})));
+      (section.tendency??[]).forEach((entry,i)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{left:entry.left,right:entry.right};
+        row([
+          field('左側',definition.left??'左',value=>fieldActions.onDefinitionChange?.(id,{left:value}),{disabled:!structural}),
+          field('偏向（0–100）',data.fieldValues?.[id]??entry.value??50,value=>fieldActions.onValueChange?.(id,Math.max(0,Math.min(100,Number(value)||0))),{type:'number',min:0,max:100,disabled:structural}),
+          field('右側',definition.right??'右',value=>fieldActions.onDefinitionChange?.(id,{right:value}),{disabled:!structural})
+        ],()=>{archiveField(id);remove('tendency',i)});
+      });
+      if(structural)host.append(button('新增偏向',()=>addField('tendency','左／右偏向','number',50,{left:'左',right:'右',max:100})));
       break;
     case 'statistics':{
       const columns=section.tableColumns??[],rows=section.statistics??[];
@@ -179,27 +191,41 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       break;
     }
     case 'relations':
-      (section.relations??[]).forEach((entry,i)=>row([
-        field('對象',entry.targetName,v=>updateList('relations',i,{...entry,targetName:v}),{disabled:!structural}),
-        field('關係',entry.relationType,v=>updateList('relations',i,{...entry,relationType:v}),{disabled:!structural}),
-        field('描述',entry.description,v=>updateList('relations',i,{...entry,description:v}),{disabled:structural})
-      ],()=>remove('relations',i)));
-      if(structural)host.append(button('新增關係',()=>add('relations',{targetName:'',relationType:'',description:''})));
+      (section.relations??[]).forEach((entry,index)=>{
+        row([
+          field('對象',data.fieldValues?.[entry.targetNameFieldId]??'',value=>fieldActions.onValueChange?.(entry.targetNameFieldId,value),{disabled:structural}),
+          field('關係',data.fieldValues?.[entry.relationTypeFieldId]??'',value=>fieldActions.onValueChange?.(entry.relationTypeFieldId,value),{disabled:structural}),
+          field('描述',data.fieldValues?.[entry.descriptionFieldId]??'',value=>fieldActions.onValueChange?.(entry.descriptionFieldId,value),{tag:'textarea',disabled:structural})
+        ],()=>{
+          fieldActions.onArchiveFields?.([entry.targetNameFieldId,entry.relationTypeFieldId,entry.descriptionFieldId]);
+          remove('relations',index);
+        });
+      });
+      if(structural)host.append(button('新增關係',()=>{
+        const id=crypto.randomUUID(),target=id+':target',kind=id+':type',description=id+':description';
+        fieldActions.onCreateField?.(target,'對象','text','');fieldActions.onCreateField?.(kind,'關係','text','');fieldActions.onCreateField?.(description,'描述','long_text','');
+        add('relations',{id,targetNameFieldId:target,relationTypeFieldId:kind,descriptionFieldId:description});
+      }));
       break;
     case 'palette':
-      (section.palette??[]).forEach((entry,i)=>row([
-        field('名稱',entry.label,v=>updateList('palette',i,{...entry,label:v}),{disabled:!structural}),
-        field('色碼',entry.color,v=>updateList('palette',i,{...entry,color:v}),{disabled:structural})
-      ],()=>remove('palette',i)));
-      if(structural)host.append(button('新增色票',()=>add('palette',{label:'新色票',color:'#808080'})));
+      (section.palette??[]).forEach((entry,index)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.label??'顏色'};
+        row([
+          field('名稱',definition.label,value=>fieldActions.onDefinitionChange?.(id,{label:value}),{disabled:!structural}),
+          field('色碼',data.fieldValues?.[id]??entry.color??'#808080',value=>fieldActions.onValueChange?.(id,value),{type:'color',disabled:structural})
+        ],()=>{archiveField(id);remove('palette',index)});
+      });
+      if(structural)host.append(button('新增色票',()=>addField('palette','新色票','text','#808080')));
       break;
     case 'gallery':{
-      (section.gallery??[]).forEach((entry,i)=>{
-        const value=typeof entry==='string'?{label:entry,url:''}:entry;
+      (section.gallery??[]).forEach((entry,index)=>{
         row([
-          field('圖片名稱',value.label,v=>updateList('gallery',i,old=>typeof old==='string'?v:{...old,label:v}),{disabled:!structural}),
-          field('圖片網址',value.url,v=>updateList('gallery',i,old=>({...((typeof old==='string'?{}:old)),url:v})),{disabled:structural})
-        ],()=>remove('gallery',i));
+          field('圖片名稱',data.fieldValues?.[entry.labelFieldId]??'',value=>fieldActions.onValueChange?.(entry.labelFieldId,value),{disabled:structural}),
+          field('圖片網址',data.fieldValues?.[entry.urlFieldId]??'',value=>fieldActions.onValueChange?.(entry.urlFieldId,value),{disabled:structural})
+        ],()=>{
+          fieldActions.onArchiveFields?.([entry.labelFieldId,entry.urlFieldId]);
+          remove('gallery',index);
+        });
       });
       const linked=section.galleryAssetIds??[];
       for(const id of linked){
@@ -220,16 +246,27 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
           onChange({...section,galleryAssetIds:[...linked,select.value]});
         })));
       }
-      if(structural)host.append(button('新增圖片連結',()=>add('gallery',{label:'',url:''})));
+      if(structural)host.append(button('新增圖片連結',()=>{
+        const id=crypto.randomUUID(),label=id+':label',url=id+':url';
+        fieldActions.onCreateField?.(label,'圖片名稱','text','');fieldActions.onCreateField?.(url,'圖片網址','text','');
+        add('gallery',{id,labelFieldId:label,urlFieldId:url});
+      }));
       break;
     }
     case 'links':case 'music':{
       const key=section.type==='music'?'music':'externalLinks';
-      (section[key]??[]).forEach((entry,i)=>row([
-        field('名稱',entry.label,v=>updateList(key,i,{...entry,label:v}),{disabled:!structural}),
-        field('網址',entry.url,v=>updateList(key,i,{...entry,url:v}),{disabled:structural})
-      ],()=>remove(key,i)));
-      if(structural)host.append(button(section.type==='music'?'新增音樂連結':'新增連結',()=>add(key,{label:'',url:''})));
+      (section[key]??[]).forEach((entry,index)=>row([
+        field('名稱',data.fieldValues?.[entry.labelFieldId]??'',value=>fieldActions.onValueChange?.(entry.labelFieldId,value),{disabled:structural}),
+        field('網址',data.fieldValues?.[entry.urlFieldId]??'',value=>fieldActions.onValueChange?.(entry.urlFieldId,value),{disabled:structural})
+      ],()=>{
+        fieldActions.onArchiveFields?.([entry.labelFieldId,entry.urlFieldId]);
+        remove(key,index);
+      }));
+      if(structural)host.append(button(section.type==='music'?'新增音樂連結':'新增連結',()=>{
+        const id=crypto.randomUUID(),label=id+':label',url=id+':url';
+        fieldActions.onCreateField?.(label,'名稱','text','');fieldActions.onCreateField?.(url,'網址','text','');
+        add(key,{id,labelFieldId:label,urlFieldId:url});
+      }));
       break;
     }
   }

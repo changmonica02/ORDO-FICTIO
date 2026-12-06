@@ -6,7 +6,7 @@ test("lazily adapts old character fields into the NEXUS block format",()=>{
  const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(old);
  assert.equal(data.blocks_version,3);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
- assert.equal(data.sections[0].contents[1].richText,"Story");assert.equal(old.character_data,undefined);
+ assert.equal(data.fieldValues[data.sections[0].contents[1].richTextFieldId],"Story");assert.equal(old.character_data,undefined);
 });
 test("new character profiles use stable IDs and retain unknown profile fields",()=>{
  const item={id:"c2",kind:"character",title:"A"},blank=createBlankCharacterData(item);
@@ -64,7 +64,7 @@ test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=
  const data=worldDataForItem(old);
  assert.equal(data.basic.name,'霧海群島');
  assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],'潮濕');
- assert.equal(data.sections[0].contents[1].richText,'群島分布於霧海。');
+ assert.equal(data.fieldValues[data.sections[0].contents[1].richTextFieldId],'群島分布於霧海。');
  const updated=withWorldData(old,data);
  assert.equal(updated.world_data.blocks_version,3);
  assert.equal(updated.character_data,undefined);
@@ -108,4 +108,38 @@ test('範本會重建表格、欄列、欄位 ID 並將公式重新接回空值'
  assert.equal(copy.fieldValues[stats.fieldId],"");
  assert.equal(copy.fieldValues[row.cells[table.tableColumns[0].id]],"");
  assert.equal(validateCharacterBlocks(copy),undefined);
+});
+
+test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',()=>{
+ const source={blocks_version:1,basic:{name:'A'},sections:[{id:'all',type:'group',contents:[
+  {id:'text',type:'rich_text',richText:'長文'},
+  {id:'tags',type:'tags',tags:['秘密標籤']},
+  {id:'rating',type:'rating',ratings:[{label:'魅力',value:4}]},
+  {id:'tendency',type:'tendency',tendency:[{left:'冷靜',right:'熱情',value:65}]},
+  {id:'relation',type:'relations',relations:[{targetName:'Rin',relationType:'朋友',description:'舊友'}]},
+  {id:'palette',type:'palette',palette:[{label:'髮色',color:'#123456'}]},
+  {id:'gallery',type:'gallery',gallery:[{label:'參考',url:'https://example.test/image.png'}],galleryAssetIds:['private-file']},
+  {id:'links',type:'links',externalLinks:[{label:'首頁',url:'https://example.test'}]},
+  {id:'music',type:'music',music:[{label:'主題曲',url:'https://example.test/music'}]},
+ ]}]};
+ const data=characterDataForItem({id:'all-types',kind:'character',title:'A',character_data:source});
+ const components=data.sections[0].contents;
+ assert.equal(data.blocks_version,3);
+ assert.equal(components[0].richText,undefined);
+ assert.equal(data.fieldValues[components[0].richTextFieldId],'長文');
+ assert.equal(data.fieldValues[components[1].tags[0].fieldId],'秘密標籤');
+ assert.equal(data.fieldValues[components[2].ratings[0].fieldId],4);
+ assert.equal(data.fieldValues[components[3].tendency[0].fieldId],65);
+ assert.equal(data.fieldValues[components[4].relations[0].targetNameFieldId],'Rin');
+ assert.equal(data.fieldValues[components[5].palette[0].fieldId],'#123456');
+ assert.equal(data.fieldValues[components[6].gallery[0].urlFieldId],'https://example.test/image.png');
+ assert.equal(data.fieldValues[components[7].externalLinks[0].labelFieldId],'首頁');
+ assert.equal(data.fieldValues[components[8].music[0].urlFieldId],'https://example.test/music');
+ assert.equal(validateCharacterBlocks(data),undefined);
+ const template=snapshotCharacterTemplate(data);
+ assert(Object.values(template.fieldValues).every(value=>value===''));
+ for(const component of template.sections[0].contents)if(component.galleryAssetIds)assert.deepEqual(component.galleryAssetIds,[]);
+ const copy=instantiateCharacterTemplate(template,'copy-all');
+ assert.equal(validateCharacterBlocks(copy),undefined);
+ assert.equal(copy.fieldValues[copy.sections[0].contents[0].richTextFieldId],'');
 });
