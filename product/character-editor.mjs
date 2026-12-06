@@ -1,7 +1,8 @@
 import {
   CHARACTER_COMPONENT_TYPES, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent,
-  newCharacterComponent, evaluateCharacterFormulas,
+  newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
+  updateCharacterFieldValue, updateCharacterFieldDefinition,
 } from './character-blocks.mjs';
 import {renderCharacterComponent} from './character-view.mjs';
 
@@ -44,7 +45,7 @@ function updateAt(data,tab,componentId,change){
   if(!component)return data;
   return updateCharacterComponent(data,componentId,change(clone(component)),tab);
 }
-function itemForm(section,mode,onChange,data,assets=[]){
+function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
   const host=node('div',null,{className:'character-edit-fields'});
   const structural=mode==='layout';
   const updateList=(key,index,patch)=>{
@@ -60,7 +61,7 @@ function itemForm(section,mode,onChange,data,assets=[]){
       host.append(field('公式（使用 @欄位 ID）',section.formula??'',value=>onChange({...section,formula:value}),{tag:'textarea',disabled:!structural}));
       if(structural){
         const references=[];
-        const visit=blocks=>{for(const block of blocks??[])for(const component of block.contents??[]){for(const key of ['keyValues','stats','statistics'])for(const entry of component[key]??[])if(entry.id)references.push({id:entry.id,label:entry.key??entry.label??component.title??'欄位'});if(component.contents)visit([{contents:component.contents}]);}};
+        const visit=blocks=>{for(const block of blocks??[])for(const component of block.contents??[]){for(const key of ['keyValues','stats','statistics'])for(const entry of component[key]??[])if(entry.id){const id=entry.fieldId??entry.id;references.push({id,label:data.fieldDefinitions?.[id]?.label??entry.key??entry.label??component.title??'欄位'});}if(component.contents)visit([{contents:component.contents}]);}};
         visit(data.sections);for(const tab of data.tabs??[])visit(tab.sections);
         const select=node('select',null,{ariaLabel:'公式欄位參照'});select.append(node('option','選取欄位',{value:''}));
         for(const ref of references)select.append(node('option',ref.label+'（'+ref.id+'）',{value:ref.id}));
@@ -69,11 +70,14 @@ function itemForm(section,mode,onChange,data,assets=[]){
       break;
     }
     case 'key_value':
-      (section.keyValues??[]).forEach((entry,i)=>row([
-        field('欄位名稱',entry.key,v=>updateList('keyValues',i,{...entry,key:v}),{disabled:!structural}),
-        ...(structural?[node('code',entry.id??'未設定識別碼')]:[]),
-        field('內容',entry.value,v=>updateList('keyValues',i,{...entry,value:v}),{disabled:structural})
-      ],()=>remove('keyValues',i)));
+      (section.keyValues??[]).forEach((entry,i)=>{
+        const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.key??'欄位'};
+        row([
+          field('欄位名稱',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
+          ...(structural?[node('code',id??'未設定識別碼')]:[]),
+          field('內容',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:entry.value,v=>fieldActions.onValueChange?.(id,v),{disabled:structural})
+        ],()=>remove('keyValues',i));
+      });
       if(structural)host.append(button('新增欄位',()=>add('keyValues',{id:crypto.randomUUID(),key:'新欄位',value:''})));
       break;
     case 'rich_text':
@@ -209,10 +213,11 @@ function cloneBlock(block){
   return {...clone(block),id:crypto.randomUUID(),contents:(block.contents??[]).map(component=>({...clone(component),id:crypto.randomUUID()}))};
 }
 export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWorldMap=()=>null,onAssetPreview=()=>{}}={}){
+  data=stabilizeCharacterFields(data);
   let activeTab=selectedTabs.get(item.id)??'base';
   const root=node('section',null,{className:'character-editor'});
   const refreshFormulaOutputs=()=>{for(const output of root.querySelectorAll('[data-formula-output]')){const value=evaluateCharacterFormulas(data).get(output.dataset.formulaOutput);output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';}};
-  const commit=(next,rename=false)=>{data=next;onChange(next,rename);refreshFormulaOutputs()};
+  const commit=(next,rename=false)=>{data=stabilizeCharacterFields(next);onChange(data,rename);refreshFormulaOutputs()};
   const render=()=>{
     root.replaceChildren();
     const isWorld=item.kind==='world';
@@ -286,9 +291,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onWo
         card.style.gridColumn='span '+Math.max(4,Math.min(12,component.size?.span??4));
         if(component.size?.height)card.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
-        card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data),{assets,onAssetPreview}));
+        card.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data),{assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}));
         if(mode==='use'){
-          card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[]));
+          card.append(itemForm(component,mode,next=>commit(updateAt(data,activeTab,component.id,()=>next)),data,item.assets??[],{
+            onValueChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value)),
+            onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch))
+          }));
         }else if(mode==='layout'){
           const controls=node('div',null,{className:'character-editor-controls'});
           const componentHandle=button('拖曳元件',()=>{});

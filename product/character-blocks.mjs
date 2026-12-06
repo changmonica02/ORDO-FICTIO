@@ -50,17 +50,35 @@ export function validateCharacterBlocks(data){
   if(data.basicBlock?.enabled&&typeof data.basic?.name!=="string")throw Error("名字格式不合法");
 }
 
+export function characterFieldDefinition(data,id){return data.fieldDefinitions?.[id]??null}
+export function characterFieldValue(data,id){return Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:undefined}
+export function updateCharacterFieldValue(data,id,value){
+ if(!characterFieldDefinition(data,id))throw Error("找不到欄位定義；原資料已保留。");
+ return {...data,fieldValues:{...(data.fieldValues??{}),[id]:value}};
+}
+export function updateCharacterFieldDefinition(data,id,patch){
+ const current=characterFieldDefinition(data,id);if(!current)throw Error("找不到欄位定義；原資料已保留。");
+ return {...data,fieldDefinitions:{...(data.fieldDefinitions??{}),[id]:{...current,...patch,id}}};
+}
 export function stabilizeCharacterFields(data){
+ const fieldDefinitions={...(data.fieldDefinitions??{})},fieldValues={...(data.fieldValues??{})};
  const stabilizeComponent=component=>{
   const next={...component};
-  for(const [key,prefix] of [['keyValues','field'],['stats','stat'],['statistics','row']]){
-   if(Array.isArray(next[key]))next[key]=next[key].map((entry,index)=>({...entry,id:entry.id||component.id+':'+prefix+':'+index}));
+  if(Array.isArray(next.keyValues))next.keyValues=next.keyValues.map((entry,index)=>{
+   const id=entry.id||component.id+":field:"+index,fieldId=entry.fieldId||id;
+   const definition=fieldDefinitions[fieldId];
+   fieldDefinitions[fieldId]={...(definition??{}),id:fieldId,label:definition?.label??entry.key??"欄位",type:definition?.type??"text"};
+   if(!Object.hasOwn(fieldValues,fieldId)&&entry.fieldId===undefined)fieldValues[fieldId]=entry.value??"";
+   return {id,fieldId};
+  });
+  for(const [key,prefix] of [["stats","stat"],["statistics","row"]]){
+   if(Array.isArray(next[key]))next[key]=next[key].map((entry,index)=>({...entry,id:entry.id||component.id+":"+prefix+":"+index}));
   }
   if(component.contents)next.contents=component.contents.map(stabilizeComponent);
   return next;
  };
  const stabilize=blocks=>(blocks??[]).map(block=>({...block,contents:(block.contents??[]).map(stabilizeComponent)}));
- return {...data,sections:stabilize(data.sections),tabs:data.tabs?.map(tab=>({...tab,sections:stabilize(tab.sections)}))??[]};
+ return {...data,fieldDefinitions,fieldValues,sections:stabilize(data.sections),tabs:data.tabs?.map(tab=>({...tab,sections:stabilize(tab.sections)}))??[]};
 }
 function evaluateFormulaExpression(source,resolve){
  const tokens=[];let offset=0;
@@ -98,6 +116,7 @@ export function evaluateCharacterFormulas(data){
   }
  }};
  collect(data.sections);for(const tab of data.tabs??[])collect(tab.sections);
+ for(const [id,raw] of Object.entries(data.fieldValues??{}))if(raw!==""&&raw!==undefined&&Number.isFinite(Number(raw)))fields.set(id,Number(raw));
  const results=new Map();
  const resolve=(id,stack)=>{
   if(stack.has(id))throw new Error('偵測到公式循環引用');

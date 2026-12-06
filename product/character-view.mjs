@@ -1,13 +1,13 @@
-import {evaluateCharacterFormulas} from './character-blocks.mjs';
+import {evaluateCharacterFormulas, stabilizeCharacterFields} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{}}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={}}={}){
  const article=node("section",null,"character-component");
  if(section.title)article.append(node("h3",section.title));
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  switch(section.type){
   case "group": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues));break;
-  case "key_value": addPairs(section.keyValues);break;
+  case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=Object.hasOwn(fieldValues,id)?fieldValues[id]:item.value??"";list.append(node("dt",definition?.label??item.key??""),node("dd",value))}article.append(list);break;}
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
   case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文");detail.append(summary,node("p",section.richText??"","preview"));article.append(detail);break;}
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[])list.append(node("span",tag,"tag"));article.append(list);if(section.richText)article.append(node("p",section.richText,"preview"));break}
@@ -44,13 +44,15 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  return article;
 }
 export function renderCharacterCard(item,data){
+ data=stabilizeCharacterFields(data);
  const root=node("article",null,"character-card");
  const basic=data.basic??{};root.append(node("h2",basic.name||item.title||"未命名角色"));
  const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
  if(summary.length){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
  if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&c.richText===item.body)))root.append(node("p",item.body,"preview"));
  const formulaValues=evaluateCharacterFormulas(data);
- for(const section of data.sections??[])root.append(renderCharacterComponent(section,formulaValues));
- for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues));root.append(group)}
+ const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues};
+ for(const section of data.sections??[])root.append(renderCharacterComponent(section,formulaValues,fieldOptions));
+ for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues,fieldOptions));root.append(group)}
  return root;
 }
