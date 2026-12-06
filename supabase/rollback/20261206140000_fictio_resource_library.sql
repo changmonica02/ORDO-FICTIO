@@ -1,0 +1,11 @@
+begin;
+drop function if exists public.manage_fictio_resource_library(uuid,text,jsonb);
+drop function if exists public.fictio_resource_public_list(text,text,text,integer,integer);
+drop function if exists public.guard_fictio_resource_version();
+drop table if exists public.fictio_resource_downloads;
+drop table if exists public.fictio_resource_reports;
+drop table if exists public.fictio_resource_drafts;
+drop table if exists public.fictio_resource_versions;
+drop table if exists public.fictio_resources;
+drop table if exists public.fictio_resource_admins;
+commit;

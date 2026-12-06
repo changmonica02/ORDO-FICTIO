@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {handleResourceRequest} from '../api/fictio-resources.js';
+
+const owner='11111111-1111-4111-8111-111111111111';
+const env={VERCEL_ENV:'preview',FICTIO_SUPABASE_SECRET_KEY:'sb_secret_test',
+ FICTIO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test',FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_central'};
+const response=(status,body)=>({ok:status<400,status,json:async()=>body});
+test('public catalog is read-only and validates its filter inputs',async()=>{
+ let rpcBody;
+ const fetcher=async(url,init)=>{rpcBody=JSON.parse(init.body);return response(200,[{id:'x'}]);};
+ const result=await handleResourceRequest({method:'GET',url:'/api/fictio-resources?category=world&filter=official&q=atlas'},
+  {env,fetcher,ownerVerifier:async()=>owner});
+ assert.equal(result.status,200);
+ assert.deepEqual(rpcBody,{p_category:'world',p_filter:'official',p_search:'atlas',p_limit:24,p_offset:0});
+ const bad=await handleResourceRequest({method:'GET',url:'/api/fictio-resources?filter=private'},{env,fetcher});
+ assert.equal(bad.status,400);
+});
+test('writes require a verified ORDO session and use server-side owner identity',async()=>{
+ let rpcBody;
+ const fetcher=async(url,init)=>{rpcBody={url,body:JSON.parse(init.body),headers:init.headers};return response(200,{ok:true});};
+ const req={method:'POST',url:'/api/fictio-resources',headers:{authorization:'Bearer valid'},body:{
+  operation:'publish_new',payload:{category:'character',title:'Card',summary:'',author_name:'Writer',
+   remix_allowed:false,payload:{character_data:{sections:[]}}}}};
+ const denied=await handleResourceRequest(req,{env,fetcher,ownerVerifier:async()=>null});
+ assert.equal(denied.status,401);
+ const accepted=await handleResourceRequest(req,{env,fetcher,ownerVerifier:async()=>owner});
+ assert.equal(accepted.status,200);
+ assert.equal(rpcBody.body.p_owner,owner);
+ assert.equal(rpcBody.body.p_payload.owner_id,undefined);
+ assert.equal(rpcBody.headers.apikey,'sb_secret_test');
+});
+test('resource delete requires explicit confirmation before reaching database',async()=>{
+ let called=false;
+ const result=await handleResourceRequest({method:'POST',url:'/api/fictio-resources',headers:{authorization:'Bearer valid'},
+  body:{operation:'delete',payload:{resource_id:'33333333-3333-4333-8333-333333333333',confirmed:false}}},
+  {env,fetcher:async()=>{called=true;return response(200,{ok:true});},ownerVerifier:async()=>owner});
+ assert.equal(result.status,409);
+ assert.equal(called,false);
+});
