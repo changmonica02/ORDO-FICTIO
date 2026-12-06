@@ -48,3 +48,19 @@ test('renders radar components as a plotted polygon with readable values',()=>{
   assert.match(root.children.at(-1).children[0].textContent,/力量: 8 \/ 10/);
  }finally{globalThis.document=previous;}
 });
+
+test('renders separated character field definitions and values by stable field ID',()=>{
+ const previous=globalThis.document;
+ class Element{
+  constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};}
+  append(...children){this.children.push(...children);}
+ }
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+  const root=renderCharacterComponent({id:'fields',type:'key_value',keyValues:[{id:'hp',fieldId:'hp'}]},new Map(),{
+   fieldDefinitions:{hp:{id:'hp',label:'生命',type:'text'}},fieldValues:{hp:'72'}
+  });
+  assert.equal(root.children[0].children[0].textContent,'生命');
+  assert.equal(root.children[0].children[1].textContent,'72');
+ }finally{globalThis.document=previous;}
+});
