@@ -54,8 +54,8 @@ export function relinkImageAsset(index,{scope,assetId,fileId,sha256,authorized=f
   if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
   if(valid.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入後重試'),{code:'revision_conflict'});
   if(!authorized||!validHash(sha256)||!validId(fileId))throw new Error('重新連結前須確認圖片授權、歸屬及 SHA-256');
-  const matches=valid.assets.filter(asset=>asset.state==='missing'&&asset.sha256===sha256.toLowerCase());
-  if(matches.length!==1||matches[0].assetId!==assetId)throw new Error('圖片無法唯一精確比對，請明確選取要更新的引用');
+  const target=valid.assets.find(asset=>asset.assetId===assetId&&asset.state==='missing'&&asset.sha256===sha256.toLowerCase());
+  if(!target)throw new Error('此圖片與所選引用的 SHA-256 不完全相同，無法重新連結');
   return {...valid,revision:valid.revision+1,assets:valid.assets.map(asset=>asset.assetId===assetId?{...asset,fileId,state:'active'}:asset)};
 }
 export function markImageMissing(index,assetId,{scope,expectedRevision}={}){

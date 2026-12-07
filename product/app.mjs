@@ -597,9 +597,20 @@ function startThumbnails(){
     const request=visibleThumbnails.shift();
     if(!request.image.isConnected||request.client!==drive||request.client.expired)continue;
     activeThumbnails++;
-    void request.read().then(blob=>{
+    void request.read().then(async blob=>{
       const {image,client,file}=request;
       if(client!==drive||client.expired||!image.isConnected||image.dataset.assetId!==file.id)return;
+      if(!blob){
+        image.alt=(file.name??'圖片')+'（目前無法載入縮圖）';
+        if(file.libraryAssetId&&file.libraryScope){
+          const resolved=await dataAccess.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId});
+          if(resolved.state==='missing'){
+            image.alt='圖片引用失效，原始引用已保留';
+            request.onMissing?.();
+          }else if(resolved.state==='unavailable')image.title='圖片目前無法讀取，原始引用已保留';
+        }
+        return;
+      }
       const url=URL.createObjectURL(blob);
       image.onload=image.onerror=()=>URL.revokeObjectURL(url);
       image.src=url;
@@ -619,7 +630,20 @@ const thumbnailObserver=new IntersectionObserver(entries=>{
   startThumbnails();
 },{rootMargin:'100px'});
 const thumbnailRequests=new WeakMap();
-function characterPhotoPreview(image,file,item,publicReader=false){
+function addImageRelinkControl(image,file){
+  if(!image.isConnected||image.nextElementSibling?.classList.contains('image-relink-action'))return;
+  const control=button('重新連結圖片',async()=>{
+    const scope=await openSharedImageLibrary(dataAccess);if(!scope)return;
+    const selected=await dataAccess.pickImageLibraryImages(config.pickerKey,scope);
+    if(selected.state!=='ready'||selected.files.length!==1)throw new Error('請選取一張位於 FICTIO 圖片集的圖片');
+    const result=await dataAccess.relinkImageReference({scope,assetId:file.libraryAssetId,file:selected.files[0]});
+    if(result.kind!=='relinked')throw new Error('SHA-256 不相符，原圖片引用維持空值');
+    render();
+  });
+  control.classList.add('image-relink-action');
+  image.after(control);
+}
+function characterPhotoPreview(image,file,item,publicReader=false,canEdit=false){
   image.dataset.assetId=file.id;
   if(image.classList.contains('gallery-image')||image.classList.contains('character-basic-photo')){
     image.tabIndex=0;
@@ -637,7 +661,8 @@ function characterPhotoPreview(image,file,item,publicReader=false){
   if(publicReader){if(file.url)image.src=file.url;return;}
   const client=drive,access=dataAccess;
   if(!access){image.hidden=true;return;}
-  thumbnailRequests.set(image,{image,client,file,read:()=>access.readImageThumbnail(file)});
+  thumbnailRequests.set(image,{image,client,file,read:()=>access.readImageThumbnail(file),
+    onMissing:canEdit?()=>addImageRelinkControl(image,file):undefined});
   thumbnailObserver.observe(image);
 }
 function readCharacter(card,publicReader=false,toolbar) {
@@ -645,7 +670,7 @@ function readCharacter(card,publicReader=false,toolbar) {
   const profile=characterDataForItem(item);
   const view=renderCharacterEditor(item,profile,{mode:'read',toolbar,
     onWardrobe:item.kind==='character'?(publicReader?()=>publicWardrobe(card):()=>privateWardrobe(item,'read')):undefined,
-    onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader)});
+    onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader,!publicReader&&mode!=='read')});
   return toolbar?view:panel(view);
 }
 function wardrobeLayout(outfits, gallery, controls=[]) {
@@ -1707,7 +1732,7 @@ function editor(k) {
     right.append(renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       toolbar:active.templateCategory==='world'?undefined:editorTools,
-      onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active),
+      onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active,false,mode!=='read'),
       onAddImages:active.kind==='character'?(uploads,options)=>pickImages(undefined,{uploads,...options}):undefined,
       onWardrobe:active.kind==='character'?()=>privateWardrobe(active,'edit',acceptSave):undefined,
       onChange:changeCharacter,

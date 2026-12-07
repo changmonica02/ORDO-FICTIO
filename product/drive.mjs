@@ -262,17 +262,26 @@ export class Drive {
     const current=await this.#readImageIndex(scope),nextAssets=[...current.index.assets];
     const byFile=new Map(nextAssets.filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
     const result=[];
+    let indexChanged=false;
     for(const file of verified){
       let asset=byFile.get(file.id);
       if(!asset){
         const checksum=await this.#imageFingerprint(file);
-        asset=createImageAsset({...file,sha256Checksum:checksum},{scope,
-          ancestorIds:file.ancestorIds,pickerAuthorized:true});
-        nextAssets.push(asset);byFile.set(file.id,asset);
+        const matching=nextAssets.filter(row=>row.state==='missing'&&row.sha256===checksum);
+        if(matching.length===1){
+          const prior=matching[0],position=nextAssets.findIndex(row=>row.assetId===prior.assetId);
+          asset={...prior,fileId:file.id,name:file.name,mimeType:file.mimeType,state:'active'};
+          nextAssets[position]=asset;
+        }else{
+          asset=createImageAsset({...file,sha256Checksum:checksum},{scope,
+            ancestorIds:file.ancestorIds,pickerAuthorized:true});
+          nextAssets.push(asset);
+        }
+        byFile.set(file.id,asset);indexChanged=true;
       }
       result.push({...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId});
     }
-    if(nextAssets.length!==current.index.assets.length){
+    if(indexChanged){
       await this.saveImageLibraryIndex({scope,index:{...current.index,assets:nextAssets},
         expectedRevision:current.index.revision});
     }
@@ -328,18 +337,18 @@ export class Drive {
     const result=await this.uploadImageLibraryImages([file],scope,options);
     return result.state==='ready'?{...result,file:result.files[0]}:result;
   }
-  async relinkImageReference({scope,file}={}){
+  async relinkImageReference({scope,assetId,file}={}){
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
     if(file?.pickerAuthorized!==true)throw new Error('請先使用 FICTIO 圖片集選擇器授權這張圖片');
     const verified=await this.verifyImageSetSelection(file,scope.rootFolderId);
     const sha=await this.#imageFingerprint(verified);
     const current=await this.#readImageIndex(scope);
-    const match=findExactRelink(current.index,{scope,sha256:sha,fileId:verified.id,authorized:true});
-    if(match.kind!=='relink')return match;
+    const match=assetId?{assetId}:findExactRelink(current.index,{scope,sha256:sha,fileId:verified.id,authorized:true});
+    if(!match.assetId)return match;
     const next=relinkImageAsset(current.index,{scope,assetId:match.assetId,fileId:verified.id,sha256:sha,authorized:true,expectedRevision:current.index.revision});
     await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
-    return {kind:'relink',assetId:match.assetId,fileId:verified.id};
+    return {kind:'relinked',assetId:match.assetId,fileId:verified.id};
   }
   async markImageReferenceMissing({scope,assetId}={}){
     const current=await this.#readImageIndex(scope);
@@ -538,7 +547,7 @@ export class Drive {
         await this.markImageReferenceMissing({scope,assetId});
         return {state:'missing',asset:{...asset,state:'missing'}};
       }
-      if(error.status===404||error.status===403)return {state:'unavailable',asset};
+      if(error.status===404||error.status===403||error.code==='image_scope')return {state:'unavailable',asset};
       throw error;
     }
   }
@@ -574,7 +583,7 @@ export class Drive {
     }
     const {isAuthorizedLibraryImage}=await import('./image-library.mjs');
     if(!inside||!isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true}))
-      throw new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片');
+      throw Object.assign(new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片'),{code:'image_scope'});
     return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};
   }
   pick(key,{rootFolderId}={}) {

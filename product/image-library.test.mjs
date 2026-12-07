@@ -42,3 +42,10 @@ test('SHA-256 is calculated from the exact bytes',async()=>{
  const input=new TextEncoder().encode('FICTIO');
  assert.equal(await sha256Hex(input),createHash('sha256').update(input).digest('hex'));
 });
+
+test('manual relink can select the intended missing asset when hashes are duplicated',()=>{
+ const duplicate=createImageIndex(scope,{revision:2,assets:[...index.assets,{...index.assets[0],assetId:'asset-b'}]});
+ const next=relinkImageAsset(duplicate,{scope,assetId:'asset-b',fileId:'new-file',sha256:sha,authorized:true,expectedRevision:2});
+ assert.equal(next.assets.find(asset=>asset.assetId==='asset-b').fileId,'new-file');
+ assert.equal(next.assets.find(asset=>asset.assetId==='asset-a').state,'missing');
+});
