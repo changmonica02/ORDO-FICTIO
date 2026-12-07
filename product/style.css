@@ -307,7 +307,8 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
  .character-workbench[data-left="true"][data-right="true"]{grid-template-columns:minmax(8rem,10rem) minmax(0,1fr) minmax(8rem,10rem)}
  .character-workbench[data-left="true"][data-right="false"]{grid-template-columns:minmax(8rem,10rem) minmax(0,1fr)}
  .character-workbench[data-left="false"][data-right="true"]{grid-template-columns:minmax(0,1fr) minmax(8rem,10rem)}
- .character-workbench-panel{max-height:72dvh}
+ .character-workbench-panel{position:static;width:auto;max-height:72dvh;box-shadow:none}
+ .character-panel-close{display:none}
 }
 .character-editor-component[data-drop-position="before"],.character-editor-block[data-drop-position="before"]{box-shadow:inset 0 3px 0 var(--accent)}
 .character-editor-component[data-drop-position="after"],.character-editor-block[data-drop-position="after"]{box-shadow:inset 0 -3px 0 var(--accent)}
