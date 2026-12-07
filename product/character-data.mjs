@@ -177,12 +177,12 @@ export function remapWorkAssets(item,{files,outfits}){
   if(definition.type==='image')copy[key].fieldValues[id]=files.get(data.fieldValues[id])?.id??'';
  }
  if(data.wardrobe){
-  copy[key].wardrobe={...data.wardrobe,selectedOutfitFolderId:outfits.get(data.wardrobe.selectedOutfitFolderId)??null,
-    order:(data.wardrobe.order??[]).map(id=>outfits.get(id)).filter(Boolean),
-    covers:Object.fromEntries(Object.entries(data.wardrobe.covers??{}).flatMap(([folder,id])=>{
-      const target=outfits.get(folder), image=files.get(id);
-      return target&&image?[[target,image.id??image]]:[];
-    }))};
+  copy[key].wardrobe={...data.wardrobe,
+   selectedOutfitId:data.wardrobe.selectedOutfitId??null,
+   outfits:(data.wardrobe.outfits??[]).map(outfit=>({...outfit,
+    assetIds:(outfit.assetIds??[]).flatMap(id=>files.has(id)?[files.get(id).id]:[]),
+    coverAssetId:outfit.coverAssetId&&files.has(outfit.coverAssetId)?files.get(outfit.coverAssetId).id:null,
+   }))};
  }
  return copy;
 }
