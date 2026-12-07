@@ -832,7 +832,7 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
             const scope=await openSharedImageLibrary(access);if(!scope)return;
             const result=await access.pickImageLibraryImages(config.pickerKey,scope);
             if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
-            const added=result.files.map(file=>({...file,libraryAssetId:file.assetId}));
+            const added=result.files.map(file=>({...file,libraryAssetId:file.assetId,libraryScope:scope}));
             const ids=[...new Set([...selected.assetIds,...added.map(file=>file.id)])];
             await save(outfits.map(value=>value.id===selected.id?{...value,assetIds:ids}:value),selected.id,added);
           }));
@@ -1610,7 +1610,7 @@ function editor(k) {
     const state=k==='character' && user ? await shareStatus(active.id) : null;
     if (client!==drive || !right.isConnected) return;
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
-    const images=files.map(file=>({...file,libraryAssetId:file.assetId}));
+    const images=files.map(file=>({...file,libraryAssetId:file.assetId,libraryScope:scope}));
     const before=latest().assets;
     const after=replaced ? before.map(file=>file.id===replaced ? images[0] : file) : [...before,...images];
     update({assets:[...new Map(after.map(file=>[file.id,file])).values()]});
@@ -2244,7 +2244,7 @@ async function assetsView(){
           continue;
         }
         const asset=assetByFile.get(entry.id);
-        const file={...entry,libraryAssetId:asset.assetId};
+        const file={...entry,libraryAssetId:asset.assetId,libraryScope:scope};
         const previewButton=button(file.name,()=>preview(file));
         previewButton.classList.add('asset-thumbnail');
         const image=el('img',null,{alt:'',loading:'lazy'});
