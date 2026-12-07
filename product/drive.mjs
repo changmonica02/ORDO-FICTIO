@@ -299,7 +299,7 @@ export class Drive {
           ancestorIds:file.ancestorIds,pickerAuthorized:true});
         nextAssets.push(asset);byFile.set(file.id,asset);
       }
-      result.push({...file,assetId:asset.assetId});
+      result.push({...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId});
     }
     if(nextAssets.length!==current.index.assets.length){
       await this.saveImageLibraryIndex({scope,index:{...current.index,assets:nextAssets},
@@ -763,7 +763,10 @@ export class Drive {
     return response.blob();
   }
   original(file) {
-    return this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},resource:file,format:'blob'});
+    const fileId=file?.fileId??file?.id;
+    if(!validDriveId(fileId))throw new Error('找不到圖片的 Drive 識別資料');
+    return this.request('files/'+encodeURIComponent(fileId),{params:{alt:'media'},
+      resource:{...file,id:fileId},format:'blob'});
   }
   patch(file,values,params={}) {
     if (file.appProperties?.fictioAsset !== '1') throw new Error('此圖片由外部資料夾管理，請在 Google Drive 操作');
@@ -782,7 +785,7 @@ export class Drive {
     if(asset.state==='missing')return {state:'missing',asset};
     try{
       const file=await this.verifyImageSetSelection({id:asset.fileId,pickerAuthorized:true},scope.rootFolderId);
-      return {state:'ready',asset,file:{...file,assetId:asset.assetId}};
+      return {state:'ready',asset,file:{...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId}};
     }catch(error){
       if(error.code==='image_trashed'){
         await this.markImageReferenceMissing({scope,assetId});
