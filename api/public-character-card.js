@@ -71,11 +71,11 @@ export function publicSnapshot(card) {
         (file.resourceKey == null || typeof file.resourceKey === 'string' && filePattern.test(file.resourceKey)))) return null;
 
   const assets=new Map(card.assets.map(({id,fileId,resourceKey})=>[id,{id,fileId,resourceKey}]));
-  if (!card.character_data) return {
-    title:card.title, body:card.body,
-    fields:card.fields.map(({label,value})=>({label,value})),
-    assets:[...assets.values()],
-  };
+  if (!card.character_data) {
+    const cover=assets.has(card.coverAssetId)?[assets.get(card.coverAssetId)]:[];
+    return {title:card.title,body:card.body,
+      fields:card.fields.map(({label,value})=>({label,value})),assets:cover};
+  }
 
   const data=characterDataForItem(card);
   const snapshot=snapshotCharacterTemplate(data);
@@ -84,6 +84,7 @@ export function publicSnapshot(card) {
   snapshot.isTemplate=false;
   const avatarAssetId=snapshot.basicBlock?.enabled!==false&&assets.has(basic.avatarAssetId)?basic.avatarAssetId:null;
   if(avatarAssetId)visibleAssets.add(avatarAssetId);
+  if(assets.has(card.coverAssetId))visibleAssets.add(card.coverAssetId);
   snapshot.basic={
     name:typeof basic.name==='string'?basic.name:card.title,
     age:typeof basic.age==='number'||typeof basic.age==='string'?basic.age:'',
@@ -276,15 +277,7 @@ async function sharePublicationImage(drive,rpc,actor,file,allowCreate){
   const fileId=file.fileId,resourceKey=file.resourceKey;
   const permissions=await listedPermissions(drive,fileId,resourceKey);
   const known=await rpc('permission',{file:fileId});
-  if(permissions.some(isPublic)){
-    if(!permissions.some(permission=>permission.type==='anyone'&&permission.role==='reader'))
-      throw new ShareError('drive_permission');
-    if(!known?.origin&&!await rpc('start_image',{file:fileId,driveActor:actor,resourceKey,origin:'external'}))
-      throw new ShareError('drive_permission');
-    return;
-  }
-  if(known?.origin||!allowCreate||!file.capabilities?.canShare)throw new ShareError('drive_permission');
-  if(!await rpc('start_image',{file:fileId,driveActor:actor,resourceKey,origin:'creating'}))
+  if(permissions.some(isPublic)||known?.origin!=='creating'||!allowCreate||!file.capabilities?.canShare)
     throw new ShareError('drive_permission');
   const grant=await drive('files/'+fileId+'/permissions',{method:'POST',file:fileId,resourceKey,
     params:{supportsAllDrives:true,fields:'id,type,role,allowFileDiscovery'},
@@ -295,7 +288,7 @@ async function sharePublicationImage(drive,rpc,actor,file,allowCreate){
     throw new ShareError('drive_permission');
 }
 
-async function copyPublicationImage(drive,source,folder,{ownerId,driveId,slug}){
+async function copyPublicationImage(drive,source,folder,{ownerId,driveId,slug,rpc,actor}){
   const copy=await drive('files/'+source.fileId+'/copy',{method:'POST',file:source.fileId,
     resourceKey:source.sourceResourceKey,params:{supportsAllDrives:true,fields:
       'id,name,mimeType,parents,resourceKey,appProperties,ownedByMe,capabilities(canShare)'},
@@ -305,6 +298,10 @@ async function copyPublicationImage(drive,source,folder,{ownerId,driveId,slug}){
     copy.appProperties?.fictioPublicationCopy!=='1'||copy.appProperties?.fictioOwner!==ownerId||
     copy.appProperties?.fictioDrive!==driveId||copy.appProperties?.fictioCard!==slug||
     copy.appProperties?.fictioAsset!==source.id)throw new ShareError('drive_publication_copy');
+  if(!await rpc('start_image',{file:copy.id,driveActor:actor,resourceKey:copy.resourceKey,origin:'creating'})){
+    await drive('files/'+copy.id,{method:'DELETE',file:copy.id,params:{supportsAllDrives:true}}).catch(()=>{});
+    throw new ShareError('drive_permission');
+  }
   return {...copy,id:source.id,assetId:source.id,fileId:copy.id,sourceFileId:source.fileId};
 }
 
@@ -440,7 +437,7 @@ export async function publication({operation,slug,body,rpc,drive,ownerId,fetcher
       for(let offset=0;offset<sourceImages.length;offset+=3){
         if(Date.now()>=deadline)throw new ShareError('busy');
         const batch=await Promise.all(sourceImages.slice(offset,offset+3).map(async source=>{
-          const copy=await copyPublicationImage(drive,source,publicationCard,{ownerId,driveId:actor,slug});
+          const copy=await copyPublicationImage(drive,source,publicationCard,{ownerId,driveId:actor,slug,rpc,actor});
           await sharePublicationImage(drive,rpc,actor,copy,body.allowCreate===true);
           return anonymousImage(copy,fetcher);
         }));
