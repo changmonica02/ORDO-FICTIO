@@ -211,7 +211,7 @@ test('角色卡頁面可隱藏，重新顯示時保留素材引用及套裝',asy
  const blank=builtInCharacterData('blank','sample','角色');
  assert.deepEqual(characterPages(blank).map(({title})=>title),['未命名頁面']);
  const raw={id:'sample-card',kind:'character',title:'範例',body:'',fields:[],
-  assets:[{id:'illustration-file'}],
+  assets:[{id:'illustration-file',fileId:'drive-illustration-file'}],
   character_data:{blocks_version:3,basic:{name:'範例'},sections:[],tabs:[],
    media:{illustrations:['illustration-file']},wardrobe:{selectedOutfitFolderId:'outfit'}}};
  const original=characterDataForItem(raw);

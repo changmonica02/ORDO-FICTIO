@@ -479,7 +479,6 @@ function leaveWorld() {
 async function moveWorkToTrash(id) {
   const client=drive;
   const access=dataAccess;
-  const workspace=folders;
   const assertSession=()=>{
     if(client!==drive||access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
   };
@@ -638,8 +637,7 @@ function characterPhotoPreview(image,file,item,publicReader=false){
   if(publicReader){if(file.url)image.src=file.url;return;}
   const client=drive,access=dataAccess;
   if(!access){image.hidden=true;return;}
-  const workspace=folders;
-  thumbnailRequests.set(image,{image,client,file,read:()=>access.readProjectThumbnail(file,item,workspace)});
+  thumbnailRequests.set(image,{image,client,file,read:()=>access.readImageThumbnail(file)});
   thumbnailObserver.observe(image);
 }
 function readCharacter(card,publicReader=false,toolbar) {
@@ -1702,30 +1700,6 @@ function editor(k) {
       void publicationPanel(sharing,active.id);
     }));
   }
-  if (active.kind==='character' && active.assets.length && mode!=='read') {
-    manage.append(button('檢查公開圖片權限',async()=>{
-      const refs=[...new Map(latest().assets.map(file=>[file.id,file])).values()];
-      const results=await Promise.all(refs.map(async file=>{
-        try {
-          const {name,state}=await dataAccess.inspectPublicAsset(file);
-          return el('li',name+'：'+({
-            'existing-public':'Drive 已有公開權限，匿名讀取仍待確認',
-            'can-request-public':'可提出分享設定，圖片目前未確認公開',
-            'cannot-share':'目前的 Drive 帳號無法分享此圖',
-          })[state]);
-        } catch(error) {
-          return el('li',file.name+'：'+error.message);
-        }
-      }));
-      const dialog=el('dialog');
-      dialog.append(el('h2','公開圖片權限'),el('ul'));
-      dialog.lastElementChild.append(...results);
-      dialog.append(button('關閉',()=>dialog.close()));
-      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-      document.body.append(dialog);
-      dialog.showModal();
-    }));
-  }
   if (mode==='read' && isCharacterEditor) {
     right.append(readCharacter(active, false, editorTools));
   } else if(isCharacterEditor) {
@@ -2157,7 +2131,7 @@ async function preview(file,item) {
     const resolved=await dataAccess.readImageReference({scope,assetId:file.libraryAssetId});
     if(resolved.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
     blob=await dataAccess.readAsset(resolved.file);
-  }else blob=item?await dataAccess.readProjectAsset(file,item,folders):await dataAccess.readAsset(file);
+  }else blob=item?await dataAccess.readImageAsset(file):await dataAccess.readAsset(file);
   if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(blob.type)) throw new Error('無法預覽此圖片格式');
   const url=URL.createObjectURL(blob);
   const modal=dialog(file.name);

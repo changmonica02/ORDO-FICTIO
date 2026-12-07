@@ -132,8 +132,8 @@ test('publication exposes only referenced image copies and never changes the pri
   assert.ok(saved.assets.every(image=>image.url.includes('copy-source-')));
   const grants=app.mutations.filter(m=>m.path.includes('/permissions'));
   assert.ok(grants.every(m=>m.path.includes('copy-source-')));
-  assert.ok(!grants.some(m=>m.path.includes('source-avatar/permissions')));
-  assert.ok(!grants.some(m=>m.path.includes('source-gallery/permissions')));
+  assert.ok(!grants.some(m=>m.path.startsWith('files/source-avatar/permissions')));
+  assert.ok(!grants.some(m=>m.path.startsWith('files/source-gallery/permissions')));
   assert.ok(app.mutations.some(m=>m.path==='files/source-avatar/copy'));
   assert.ok(app.mutations.some(m=>m.path==='files/source-gallery/copy'));
 });
@@ -143,7 +143,7 @@ test('revocation hides the card, removes only FICTIO grants and deletes only mar
   await app.run('publish');
   app.mutations.length=0;
   assert.equal((await app.run('revoke')).published,false);
-  assert.ok(app.events.indexOf('write')<app.mutations.findIndex(m=>m.method==='DELETE'));
+  assert.ok(app.events.indexOf('write')<app.events.indexOf('DELETE'));
   assert.ok(app.mutations.filter(m=>m.method==='DELETE').every(m=>m.path.includes('copy-source-')));
   assert.equal((await app.run('status')).cleanupPending,false);
 });

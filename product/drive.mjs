@@ -142,34 +142,6 @@ export class Drive {
     }
     return publication(operation,slug,{...details,driveToken:this.#token});
   }
-  async inspectPublicImage(file) {
-    if (typeof file?.id !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(file.id)) {
-      throw new Error('無法辨識圖片檔案');
-    }
-    const path = 'files/' + file.id;
-    const live = await this.request(path, {
-      params:{fields:'id,name,mimeType,trashed,resourceKey,capabilities(canShare)',supportsAllDrives:true},
-      resource:file,
-    });
-    if (live.trashed || !live.mimeType?.startsWith('image/')) {
-      throw new Error('引用已移除，或檔案不是圖片');
-    }
-    const resource = {...file,...live};
-    let pageToken;
-    do {
-      const result = await this.request(path + '/permissions', {
-        params:{fields:'nextPageToken,permissions(type,role,allowFileDiscovery)',
-          supportsAllDrives:true,...(pageToken ? {pageToken} : {})},
-        resource,
-      });
-      if (result.permissions?.some(permission => permission.type === 'anyone' &&
-          ['reader','commenter','writer'].includes(permission.role))) {
-        return {name:live.name,state:'existing-public'};
-      }
-      pageToken = result.nextPageToken;
-    } while (pageToken);
-    return {name:live.name,state:live.capabilities?.canShare ? 'can-request-public' : 'cannot-share'};
-  }
   async list(q,space='drive',fields=metadata) {
     let pageToken;
     const result = [];
@@ -383,112 +355,13 @@ export class Drive {
     }
     return this.create({name,mimeType:folderType,parents:[parent],appProperties:{fictioFolder:key ?? 'user',...(!key?{fictioAsset:'1'}:{})}});
   }
-  async findFolder(name,parent,key) {
-    const matches=await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
-    if (matches.length>1) throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
-    return matches[0] ?? null;
-  }
-  async workspace() {
-    const root = await this.folder('FICTIO','root','root');
-    const [characterAssets,worldAssets,novelAssets,legacyAssets,trash]=await this.workspaceFolders(root.id,[
-      ['角色素材','character-assets'],['世界觀素材','world-assets'],['小說素材','novel-assets'],
-      ['創作素材','assets',false],['垃圾桶','trash'],
-    ]);
-    const [trashCharacters,trashWorlds,trashAssets]=await this.workspaceFolders(trash.id,[
-      ['已刪除角色','trash-characters'],['已刪除世界觀','trash-worlds'],['已刪除素材','trash-assets'],
-    ]);
-    return {root,assets:root,characterAssets,worldAssets,novelAssets,legacyAssets,trash,trashCharacters,trashWorlds,trashAssets};
-  }
-  async workspaceFolders(parent,definitions) {
-    const children=await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents');
-    return Promise.all(definitions.map(([name,key,create=true])=>{
-      const matches=children.filter(file=>file.appProperties?.fictioFolder===key);
-      if(matches.length>1)throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
-      return matches[0]??(create?this.folder(name,parent,key):null);
-    }));
-  }
-  async renameFolder(folder,name,parent) {
-    const nextName=String(name??'').trim();
-    if (!folder || folder.mimeType!==folderType || !parent || !nextName) throw new Error('套裝資料夾或名稱無效');
-    const path='files/'+encodeURIComponent(folder.id);
-    const current=await this.request(path,{params:{fields:metadata},resource:folder});
-    if (current.trashed || current.mimeType!==folderType || !current.parents?.includes(parent))
-      throw new Error('此資料夾已移出衣櫃，請重新載入');
-    return this.request(path,{method:'PATCH',body:new Blob([JSON.stringify({name:nextName})],{type:'application/json'}),
-      params:{fields:metadata},resource:current});
-  }
-  async projectMaterialFolder(item,workspace,{create=false}={}) {
-    const key='work-'+item.id;
-    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets,workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets,workspace.trash].filter(Boolean);
-    const parents=roots.map(folder=>quote(folder.id)+' in parents').join(' or ');
-    const matches=await this.list('mimeType = '+quote(folderType)+' and ('+parents+') and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
-    if (matches.length>1) throw new Error('發現重複的作品素材資料夾，請先確認 Google Drive');
-    let projectFolder=matches[0] ?? null;
-    if (!projectFolder && create) {
-      const prefix=({character:'FICTIO角卡-',novel:'FICTIO小說-'})[item.kind] ?? 'FICTIO世界-';
-      const parent=item.kind==='character'?workspace.characterAssets.id:item.kind==='novel'?workspace.novelAssets.id:workspace.worldAssets.id;
-      projectFolder=await this.folder(prefix+item.title,parent,key);
-    }
-    if (!projectFolder) return null;
-    if (create && item.kind==='character') {
-      for (const [name,suffix] of [['衣櫃','wardrobe'],['插圖','illustrations'],['雜圖','misc']]) {
-        await this.folder(name,projectFolder.id,key+':'+suffix);
-      }
-    }
-    return projectFolder;
-  }
-  async activeProjectFolder(item,workspace,options) {
-    const folder=await this.projectMaterialFolder(item,workspace,options);
-    const roots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets].filter(Boolean);
-    if(!folder || !folder.parents?.some(parent=>roots.some(root=>root.id===parent)))
-      throw new Error('找不到使用中的作品素材資料夾，請確認位置或重新匯入');
-    return folder;
-  }
-  async openCharacterMediaFolder(item,workspace,category) {
-    const label={illustrations:'插圖',misc:'雜圖'}[category];
-    if(item.kind!=='character'||!label)throw new Error('找不到角色素材分類');
-    const project=await this.projectMaterialFolder(item,workspace);
-    const root=project??await this.projectMaterialFolder(item,workspace,{create:true});
-    if(!root?.parents?.some(id=>[workspace.characterAssets.id,workspace.legacyAssets?.id].includes(id)))
-      throw new Error('找不到使用中的角色素材資料夾');
-    return this.folder(label,root.id,'work-'+item.id+':'+category);
-  }
-  async openWardrobeFolder(item,workspace,{create=false}={}) {
-    const existing=await this.projectMaterialFolder(item,workspace);
-    if(!existing&&!create)return {root:null,wardrobe:null};
-    const root=existing??await this.projectMaterialFolder(item,workspace,{create:true});
-    const allowed=[workspace.characterAssets,workspace.legacyAssets,...(item.deleted?[workspace.trashCharacters,workspace.trash]:[])].filter(Boolean);
-    if(!root?.parents?.some(parent=>allowed.some(folder=>folder.id===parent)))
-      throw new Error('找不到使用中的角色素材資料夾');
-    const key='work-'+item.id+':wardrobe';
-    const wardrobe=create?await this.folder('衣櫃',root.id,key):await this.findFolder('衣櫃',root.id,key);
-    return {root,wardrobe};
-  }
-  async verifyProjectImage(file,folder) {
-    const inspect=resource=>this.request('files/'+encodeURIComponent(resource.id),{
-      params:{fields:'id,name,mimeType,parents,resourceKey,trashed,version,thumbnailLink',supportsAllDrives:true},resource,
-    });
-    const live=await inspect(file);
-    if(live.trashed||!live.mimeType?.startsWith('image/'))throw new Error('原始圖片已移除或格式不受支援');
-    const seen=new Set([live.id]);
-    const pending=[...(live.parents??[])];
-    while(pending.length&&seen.size<128){
-      const id=pending.shift();
-      if(id===folder.id)return {...live,resourceKey:live.resourceKey??file.resourceKey};
-      if(seen.has(id))continue;
-      seen.add(id);
-      const parent=await inspect({id});
-      if(!parent.trashed&&parent.mimeType===folderType)pending.push(...(parent.parents??[]));
-    }
-    throw new Error('圖片已移出此作品的素材資料夾，請重新匯入');
-  }
-  async readProjectAsset(file){
+  async readImageAsset(file){
     if(!file?.libraryAssetId||!file.libraryScope)throw new Error('圖片缺少 FICTIO 圖片集引用');
     const result=await this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId});
     if(result.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
     return this.original(result.file);
   }
-  projectThumbnail(file){
+  readImageThumbnail(file){
     if(!file?.libraryAssetId||!file.libraryScope)return Promise.resolve(null);
     const key='library:'+file.libraryScope.ownerId+':'+file.libraryAssetId;
     if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
@@ -497,89 +370,6 @@ export class Drive {
       .finally(()=>this.#thumbnailRequests.delete(key));
     this.#thumbnailRequests.set(key,task);
     return task;
-  }
-  async copyProjectImages(source,item,workspace,{allowTrashedSource=false}={}) {
-    const files=new Map(),outfits=new Map();
-    const sourceFolder=await this.projectMaterialFolder(source,workspace);
-    if(!sourceFolder){
-      if(source.assets.length)throw new Error('找不到來源作品的素材資料夾，請先重新連結素材');
-      return {files,outfits};
-    }
-    if(!allowTrashedSource)await this.activeProjectFolder(source,workspace);
-    // Validate all referenced images before creating the copy's folder.
-    const referenced=await Promise.all(source.assets.map(file=>this.verifyProjectImage(file,sourceFolder)));
-    const target=await this.activeProjectFolder(item,workspace,{create:true});
-    const copyImage=async(file,folder)=>{
-      if(!files.has(file.id))files.set(file.id,await this.importProjectImage(file,folder));
-    };
-    if(source.kind==='character'){
-      const wardrobe=await this.findFolder('衣櫃',sourceFolder.id,'work-'+source.id+':wardrobe');
-      if(wardrobe){
-        const copyWardrobe=await this.findFolder('衣櫃',target.id,'work-'+item.id+':wardrobe');
-        for(const outfit of (await this.children(wardrobe.id)).filter(file=>file.mimeType===folderType)){
-          const copyOutfit=await this.folder(outfit.name,copyWardrobe.id,'copy-outfit-'+outfit.id);
-          outfits.set(outfit.id,copyOutfit.id);
-          for(const file of (await this.children(outfit.id)).filter(file=>file.mimeType?.startsWith('image/')))
-            await copyImage(await this.verifyProjectImage(file,sourceFolder),copyOutfit);
-        }
-      }
-      for(const [category,label] of [['illustrations','插圖'],['misc','雜圖']]){
-        const ids=new Set(source.character_data?.media?.[category]??[]);
-        if(!ids.size)continue;
-        const destination=await this.findFolder(label,target.id,'work-'+item.id+':'+category);
-        if(!destination)throw new Error('找不到副本的'+label+'資料夾');
-        for(const file of referenced.filter(file=>ids.has(file.id)))await copyImage(file,destination);
-      }
-    }
-    for(const file of referenced)await copyImage(file,target);
-    return {files,outfits};
-  }
-  async importProjectImage(file,target) {
-    const path='files/'+encodeURIComponent(file.id);
-    const source=await this.request(path,{resource:file,params:{fields:'id,name,mimeType,parents,resourceKey,trashed'}});
-    if (source.trashed || !source.mimeType?.startsWith('image/')) throw new Error('請選取可讀取的圖片');
-    if (source.parents?.includes(target.id)) return source;
-    return this.request(path+'/copy',{
-      method:'POST',resource:file,params:{fields:metadata},
-      body:new Blob([JSON.stringify({name:source.name,parents:[target.id],appProperties:{fictioAsset:'1'}})],{type:'application/json'}),
-    });
-  }
-  async relocateProjectFolder(item,workspace,trashed) {
-    const folder=await this.projectMaterialFolder(item,workspace);
-    if (!folder) return;
-    const activeRoots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
-    const trashRoots=[workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets,workspace.trash].filter(Boolean).map(root=>root.id);
-    const original=folder.appProperties?.fictioOriginalParent;
-    const defaultParent=item.kind==='character'?workspace.characterAssets.id:item.kind==='novel'?workspace.novelAssets.id:workspace.worldAssets.id;
-    const destination=trashed
-      ? item.kind==='character' ? (workspace.trashCharacters??workspace.trash).id : item.kind==='novel' ? (workspace.trashAssets??workspace.trash).id : (workspace.trashWorlds??workspace.trash).id
-      : activeRoots.includes(original)?original:defaultParent;
-    if (folder.parents?.includes(destination)||(!trashed&&folder.parents?.some(parent=>activeRoots.includes(parent)))) return;
-    const source=trashed
-      ? folder.parents?.find(parent=>activeRoots.includes(parent))
-      : folder.parents?.find(parent=>trashRoots.includes(parent));
-    if (!source || !folder.parents?.includes(source)) throw new Error('作品素材資料夾的位置已變更');
-    return this.request('files/'+encodeURIComponent(folder.id),{
-      method:'PATCH',body:new Blob([JSON.stringify({appProperties:{fictioOriginalParent:trashed?source:null}})],{type:'application/json'}),params:{addParents:destination,removeParents:source,fields:metadata},
-    });
-  }
-  async purgeProjectFolder(item,workspace,{checkOnly=false}={}) {
-    const folder=await this.projectMaterialFolder(item,workspace);
-    if(!folder)return;
-    const roots=[workspace.trash,workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets]
-      .filter(Boolean).map(root=>root.id);
-    if(!folder.parents?.some(parent=>roots.includes(parent)))
-      throw new Error('請先將作品素材移至 FICTIO 垃圾桶');
-    const inspect=async parent=>{
-      for(const child of await this.children(parent)){
-        if(child.mimeType===folderType&&child.appProperties?.fictioFolder)await inspect(child.id);
-        else if(child.appProperties?.fictioAsset!=='1')throw new Error('資料夾包含外部管理的素材，請先在 Google Drive 安置。');
-      }
-    };
-    await inspect(folder.id);
-    if(!checkOnly)await this.request('files/'+encodeURIComponent(folder.id),{
-      method:'PATCH',body:new Blob(['{"trashed":true}'],{type:'application/json'}),resource:folder,params:{fields:'id,trashed'},
-    });
   }
   children(parent) {
     return this.list(quote(parent)+' in parents');
@@ -715,10 +505,7 @@ export class Drive {
   }
   upload(file,parent) {
     if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');
-    return this.create({name:file.name,parents:[parent],appProperties:{fictioAsset:'1'}},file);
-  }
-  wardrobeImages(parent) {
-    return this.list(quote(parent)+' in parents','drive',metadata+',thumbnailLink');
+    return this.create({name:file.name,parents:[parent],appProperties:{}},file);
   }
   async thumbnail(file) {
     if(!file.thumbnailLink||this.expired)return null;
@@ -735,14 +522,6 @@ export class Drive {
     if(!validDriveId(fileId))throw new Error('找不到圖片的 Drive 識別資料');
     return this.request('files/'+encodeURIComponent(fileId),{params:{alt:'media'},
       resource:{...file,id:fileId},format:'blob'});
-  }
-  patch(file,values,params={}) {
-    if (file.appProperties?.fictioAsset !== '1') throw new Error('此圖片由外部資料夾管理，請在 Google Drive 操作');
-    return this.request('files/'+encodeURIComponent(file.id),{method:'PATCH',body:new Blob([JSON.stringify(values)],
-      {type:'application/json'}),params:{...params,fields:metadata},resource:file});
-  }
-  move(file,target,values={}) {
-    return this.patch(file,values,{addParents:target,removeParents:file.parents?.join(',') ?? ''});
   }
   async readImageReference({scope,assetId}={}) {
     const opened=await this.openImageLibrary(scope);

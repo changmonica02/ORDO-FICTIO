@@ -1,4 +1,13 @@
-const METHODS={openWorkspace:"workspace",openImageLibrary:"openImageLibrary",saveImageLibraryIndex:"saveImageLibraryIndex",addImageReference:"addImageReference",addImageReferences:"addImageReferences",pickImageLibraryImages:"pickImageLibraryImages",uploadImageLibraryImage:"uploadImageLibraryImage",uploadImageLibraryImages:"uploadImageLibraryImages",relinkImageReference:"relinkImageReference",markImageReferenceMissing:"markImageReferenceMissing",readImageReference:"readImageReference",verifyImageSetFolder:"verifyImageSetFolder",openWardrobeFolder:"openWardrobeFolder",openCharacterMediaFolder:"openCharacterMediaFolder",listRevisions:"records",listRevisionIndex:"recordIndex",readRevision:"loadRevision",reserveRevision:"reserveRevisionFile",saveRevision:"save",deleteRevision:"deleteRevision",sharePublication:"share",inspectPublicAsset:"inspectPublicImage",projectMaterialFolder:"projectMaterialFolder",importProjectImage:"importProjectImage",moveProjectMaterialFolder:"relocateProjectFolder",purgeProjectFolder:"purgeProjectFolder",renameFolder:"renameFolder",readAsset:"original",readProjectAsset:"readProjectAsset",readProjectThumbnail:"projectThumbnail",activeProjectFolder:"activeProjectFolder",copyProjectImages:"copyProjectImages",listAssets:"children",listWardrobeImages:"wardrobeImages",readThumbnail:"thumbnail",uploadAsset:"upload",createFolder:"folder",moveAsset:"move",updateAsset:"patch",selectExternalImages:"pick"};
+const METHODS={openImageLibrary:"openImageLibrary",saveImageLibraryIndex:"saveImageLibraryIndex",
+ addImageReference:"addImageReference",addImageReferences:"addImageReferences",
+ pickImageLibraryImages:"pickImageLibraryImages",uploadImageLibraryImage:"uploadImageLibraryImage",
+ uploadImageLibraryImages:"uploadImageLibraryImages",relinkImageReference:"relinkImageReference",
+ markImageReferenceMissing:"markImageReferenceMissing",readImageReference:"readImageReference",
+ verifyImageSetFolder:"verifyImageSetFolder",listRevisions:"records",listRevisionIndex:"recordIndex",
+ readRevision:"loadRevision",reserveRevision:"reserveRevisionFile",saveRevision:"save",
+ deleteRevision:"deleteRevision",sharePublication:"share",readAsset:"original",
+ readImageAsset:"readImageAsset",readImageThumbnail:"readImageThumbnail",listAssets:"children",
+ readThumbnail:"thumbnail",createFolder:"folder",selectExternalImages:"pick"};
 export function createCreativeDataAccess(storage){
  if(!storage||typeof storage!=="object")throw new TypeError("創作資料存取服務尚未連線");
  const api={};
