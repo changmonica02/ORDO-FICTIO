@@ -2175,191 +2175,92 @@ async function preview(file,item) {
   image.onerror=()=>say('瀏覽器無法解碼這個圖片格式');
   modal.append(image,group(el('a','下載原始圖片',{href:url,download:file.name})));
 }
-let assetView='grid';
-const assetParents=new Map();
-async function assetsView() {
-  const host=panel(el('p','正在讀取 Google Drive 素材…'));
+const imageLibraryNavigation=new WeakMap();
+async function assetsView(){
+  const host=panel(el('p','正在開啟 FICTIO 圖片集…',{role:'status'}));
   app.append(host);
-  try {
+  try{
     const client=drive,access=dataAccess;
-    const ensureUnreferenced = async (...files) => {
-      await flush();
-      const latest = await access.listRevisions();
-      const ids=new Set(files.map(file=>file.id));
-      if (client !== drive) throw new Error('Drive 連結已變更，請重新開啟素材');
-      const revisionsByItem = new Map();
-      for (const row of [...records.filter(row=>!row.indexOnly),...latest]) {
-        const revisions = revisionsByItem.get(row.item.id) ?? [];
-        revisions.push(row);
-        revisionsByItem.set(row.item.id,revisions);
-      }
-      const inUse = [...revisionsByItem.values()].some(revisions =>
-        heads(revisions).some(({item}) => !item.deleted && item.assets.some(asset=>ids.has(asset.id))));
-      if(inUse)throw new Error('仍有作品版本引用選取的圖片');
-    };
-    const inTrash=route()==='trash';
-    const destination=inTrash?(folders.trashAssets?.id??folders.trash.id):folder;
-    const files=inTrash&&folders.trashAssets
-      ? [...await dataAccess.listAssets(destination),...await dataAccess.listAssets(folders.trash.id)]
-      : await dataAccess.listAssets(destination);
-    if (!host.isConnected) return;
-    host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
-    const atRoot=!inTrash && destination===folders.assets.id;
-    const toolbar=group(button('重新整理',render));
-    if (!inTrash) {
-      toolbar.prepend(icon(button('素材根目錄',()=>{folder=folders.assets.id;render();}),'home'));
-      if(!atRoot)toolbar.prepend(icon(button('上一層資料夾',()=>{
-        folder=assetParents.get(destination)??folders.assets.id;
-        render();
-      }),'closeSidebar'));
+    const scope=await openSharedImageLibrary(access);
+    if(!scope||client!==drive||!host.isConnected)return;
+    let navigation=imageLibraryNavigation.get(client);
+    if(!navigation||navigation.rootFolderId!==scope.rootFolderId){
+      navigation={rootFolderId:scope.rootFolderId,path:[]};
+      imageLibraryNavigation.set(client,navigation);
     }
-    host.append(toolbar);
-    if (atRoot) host.append(el('p','角色素材與世界觀素材分開管理。開啟分類後可建立子資料夾或上傳圖片。'));
-
-    const upload=async list=>{
-      let success=0;
-      const failures=[];
-      for (const file of list) {
-        if(client!==drive||!host.isConnected)return;
-        try {await access.uploadAsset(file,destination);success+=1;}
-        catch(error){failures.push(file.name+'（'+error.message+'）');}
-      }
-      say('已上傳 '+success+' 張'+(failures.length?'。失敗：'+failures.join('、'):''));
-      render();
-    };
-    if (!inTrash && !atRoot) {
-      const choose=el('input',null,{type:'file',accept:'image/*',multiple:true});
-      choose.onchange=()=>{void upload([...choose.files]);};
-      const drop=el('div','拖曳圖片到這裡，或從裝置選取',{className:'drop'});
-      drop.append(group(choose));
-      drop.ondragover=event=>event.preventDefault();
-      drop.ondrop=event=>{event.preventDefault();void upload([...event.dataTransfer.files]);};
-      host.append(drop,group(button('建立資料夾',async()=>{
-        const name=prompt('輸入資料夾名稱')?.trim();
-        if(name){await dataAccess.createFolder(name,destination);render();}
-      }),button('用 Google Picker 授權既有圖片',async()=>{
-        const picked=await dataAccess.selectExternalImages(config.pickerKey);
-        external=[...new Map([...external,...picked].map(file=>[file.id,file])).values()];
-        render();
-      })));
-    }
-    const checked=new Map();
-    const batch=button('移至垃圾桶',async()=>{
-      const selectedFiles=[...checked.values()];
-      if(!selectedFiles.length||!confirm('將這 '+selectedFiles.length+' 張圖片移至素材垃圾桶？'))return;
-      await ensureUnreferenced(...selectedFiles);
-      const target=folders.trashAssets?.id??folders.trash.id;
-      let count=0;
-      try{
-        for(const file of selectedFiles){
-          if(client!==drive)return;
-          await access.moveAsset(file,target,{appProperties:{originalParent:destination}});
-          count++;
-        }
-        say('已移動 '+count+' 張圖片');
-      }catch(error){say('已移動 '+count+' 張圖片。'+error.message);}
-      if(host.isConnected)render();
+    const currentFolder=navigation.path.at(-1);
+    const destination=currentFolder?.id??scope.rootFolderId;
+    const [entries,opened]=await Promise.all([
+      access.listAssets(destination),
+      access.openImageLibrary(scope),
+    ]);
+    if(client!==drive||!host.isConnected)return;
+    const index=opened.index;
+    const assetByFile=new Map((index?.assets??[]).filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
+    const rootButton=icon(button('圖片集根目錄',()=>{navigation.path=[];render();}),'home');
+    const controls=[rootButton,button('重新整理',render)];
+    if(navigation.path.length)controls.unshift(icon(button('上一層',()=>{navigation.path.pop();render();}),'closeSidebar'));
+    const toolbar=group(...controls);
+    host.replaceChildren(el('h2','FICTIO圖片集'),el('p','此處只顯示圖片集及其下層已登記的圖片。移除作品或套裝中的引用不會變更 Drive 原圖。'),toolbar);
+    const addExisting=button('使用 Google Picker 加入既有圖片',async()=>{
+      const result=await access.pickImageLibraryImages(config.pickerKey,scope);
+      if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+      say('已授權並加入 '+result.files.length+' 張圖片');render();
     });
-    batch.hidden=true;
-    host.append(batch);
-    const list=el('div',null,{className:'list asset-gallery'});
-    list.dataset.view=assetView;
-    toolbar.append(button(assetView==='grid'?'切換清單':'切換縮圖',()=>{
-      assetView=assetView==='grid'?'list':'grid';
-      list.dataset.view=assetView;
-      toolbar.lastElementChild.textContent=assetView==='grid'?'切換清單':'切換縮圖';
-    }));
-    const show = (term='') => {
+    const folderName=el('input',null,{type:'text',maxLength:120,placeholder:'新資料夾名稱',ariaLabel:'新資料夾名稱'});
+    const createFolder=button('建立資料夾',async()=>{
+      const name=folderName.value.trim();if(!name)return;
+      await access.verifyImageSetFolder(destination,scope.rootFolderId);
+      await access.createFolder(name,destination);folderName.value='';render();
+    });
+    const fileInput=el('input',null,{type:'file',accept:'image/*',multiple:true,ariaLabel:'從裝置上傳圖片'});
+    fileInput.onchange=()=>void (async()=>{
+      try{
+        const result=await access.uploadImageLibraryImages([...fileInput.files],scope,{parentFolderId:destination});
+        if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+        say('已新增 '+result.files.length+' 張圖片');render();
+      }catch(error){say(error.message);}finally{fileInput.value='';}
+    })();
+    const uploadLabel=el('label','從裝置上傳');uploadLabel.append(fileInput);
+    host.append(group(addExisting,folderName,createFolder,uploadLabel));
+    const list=el('div',null,{className:'list asset-gallery'}),search=input('搜尋目前資料夾','',term=>show(term));
+    host.append(search,list);
+    const show=(term='')=>{
       list.replaceChildren();
-      const display=[...new Map([...files,...(inTrash?[]:external)].map(file=>[file.id,file])).values()];
-      const matches=display.filter(file=>file.name.toLocaleLowerCase().includes(term.toLocaleLowerCase()));
-      if(!matches.length)list.append(el('p',term?'沒有符合搜尋的素材':'這個資料夾目前沒有素材'));
-      for (const file of matches) {
-        const isFolder=file.mimeType==='application/vnd.google-apps.folder';
-        if (isFolder) {
-          if(inTrash&&file.appProperties?.fictioOutfit==='1')list.append(panel(group(el('span','套裝 · '+file.name),button('復原',async()=>{
-            const original=file.appProperties.originalParent;
-            if(!original)throw new Error('找不到套裝的原始位置');
-            const owner=current(file.appProperties.fictioWork)[0]?.item;
-            if(owner){
-              if(owner.deleted)throw new Error('請先還原所屬角色卡');
-              const work=await dataAccess.activeProjectFolder(owner,folders);
-              const children=await dataAccess.listAssets(work.id);
-              if(!children.some(child=>child.id===original&&child.appProperties?.fictioFolder==='work-'+owner.id+':wardrobe'))
-                throw new Error('套裝原始位置已變更，請在 Google Drive 安置。');
-            }
-            await dataAccess.moveAsset(file,original,{appProperties:{originalParent:null}});
-            render();
-          }))));
-          if(!inTrash && !(atRoot && file.id===folders.trash.id)) list.append(icon(button(file.name,()=>{assetParents.set(file.id,destination);folder=file.id;render();}),'folder'));
+      const matches=entries.filter(entry=>
+        entry.name.toLocaleLowerCase('zh-TW').includes(term.toLocaleLowerCase('zh-TW'))&&
+        (entry.mimeType==='application/vnd.google-apps.folder'||assetByFile.has(entry.id)));
+      if(!matches.length)list.append(el('p',term?'沒有符合搜尋的項目':'這個資料夾目前沒有圖片'));
+      for(const entry of matches){
+        if(entry.mimeType==='application/vnd.google-apps.folder'){
+          list.append(panel(icon(button(entry.name,()=>{navigation.path.push({id:entry.id,name:entry.name});render();}),'folder')));
           continue;
         }
-        if (!file.mimeType?.startsWith('image/')) continue;
-        const open=button(file.name,()=>preview(file));
-        open.classList.add('asset-thumbnail');
-        if(!inTrash){
-          const image=el('img',null,{alt:'',loading:'lazy'});
-          open.prepend(image);
-          const observer=new IntersectionObserver(entries=>{
-            if(!entries.some(entry=>entry.isIntersecting))return;
-            observer.disconnect();
-            if(!image.isConnected||client!==drive)return;
-            void dataAccess.readAsset(file).then(blob=>{
-              if(!image.isConnected||client!==drive)return;
-              const url=URL.createObjectURL(blob);
-              image.onload=image.onerror=()=>URL.revokeObjectURL(url);
-              image.src=url;
-            }).catch(()=>image.remove());
-          },{rootMargin:'100px'});
-          observer.observe(image);
-        }
-        const actions=group(open);
-        if (file.appProperties?.fictioAsset==='1') {
-          if(!inTrash&&file.parents?.includes(destination)){
-            const select=el('input',null,{type:'checkbox',checked:checked.has(file.id),ariaLabel:'選取 '+file.name});
-            select.onchange=()=>{
-              if(select.checked)checked.set(file.id,file);else checked.delete(file.id);
-              batch.hidden=!checked.size;
-              batch.textContent='移至垃圾桶（'+checked.size+'）';
-            };
-            actions.prepend(select);
-          }
-          if (inTrash) {
-            actions.append(button('復原',async()=>{
-              const original=file.appProperties.originalParent;
-              if (!original) throw new Error('原始位置不明，請在 Google Drive 重新安置圖片');
-              await dataAccess.moveAsset(file,original,{appProperties:{originalParent:null}});
-              render();
-            }),button('移至 Drive 原生垃圾桶',async()=>{
-              if (!confirm('要從 FICTIO 垃圾桶移至 Google Drive 垃圾桶嗎？現有引用可能失效。')) return;
-              await ensureUnreferenced(file);
-              await dataAccess.updateAsset(file,{trashed:true});render();
-            }));
-          } else {
-            actions.append(button('重新命名',async()=>{
-              const name=prompt('圖片檔名',file.name)?.trim();
-              if(name){await dataAccess.updateAsset(file,{name});render();}
-            }),button('移動',async()=>{
-              const roots=[folders.characterAssets,folders.worldAssets,folders.legacyAssets].filter(Boolean);
-              const targets=[...roots];
-              for(const root of roots) targets.push(...(await dataAccess.listAssets(root.id)).filter(candidate=>candidate.mimeType==='application/vnd.google-apps.folder'));
-              const view=dialog('移動圖片');
-              for(const target of targets.filter(candidate=>!file.parents?.includes(candidate.id))) {
-                view.append(button(target.name,async()=>{await dataAccess.moveAsset(file,target.id);view.close();render();}));
-              }
-            }),button('移至垃圾桶',async()=>{
-              await ensureUnreferenced(file);
-              await dataAccess.moveAsset(file,folders.trashAssets?.id??folders.trash.id,{appProperties:{originalParent:file.parents?.[0]??destination}});render();
-            }));
-          }
-        } else actions.append(el('span','由 Google Drive 管理'));
-        list.append(panel(actions));
+        const asset=assetByFile.get(entry.id);
+        const file={...entry,libraryAssetId:asset.assetId};
+        const previewButton=button(file.name,()=>preview(file));
+        previewButton.classList.add('asset-thumbnail');
+        const image=el('img',null,{alt:'',loading:'lazy'});
+        previewButton.prepend(image);
+        const observer=new IntersectionObserver(observations=>{
+          if(!observations.some(observation=>observation.isIntersecting))return;
+          observer.disconnect();
+          if(!image.isConnected||client!==drive)return;
+          void access.readImageReference({scope,assetId:asset.assetId}).then(result=>{
+            if(result.state!=='ready')return;
+            return access.readThumbnail(result.file);
+          }).then(blob=>{
+            if(blob&&image.isConnected&&client===drive){
+              const url=URL.createObjectURL(blob);image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
+            }
+          }).catch(()=>{});
+        },{rootMargin:'120px'});
+        observer.observe(image);
+        list.append(panel(previewButton,el('p',file.name)));
       }
     };
     show();
-    list.classList.add('asset-gallery');
-    host.append(input('搜尋圖片或資料夾','',show),list);
-  } catch(error) {host.replaceChildren(el('p',error.message));}
+  }catch(error){host.replaceChildren(el('p',error.message,{role:'alert'}));}
 }
 async function saveCopiedWorks(rows,sources,{restore=false}={}) {
   const client=drive,access=dataAccess,workspace=folders;
@@ -2625,8 +2526,7 @@ function render() {
     filter.onchange=show;
     works.append(group(el('h2','創作項目'),filter),results);
     show();
-    app.append(works,el('h2','素材'));
-    void assetsView();
+    app.append(works);
   } else if (page==='assets') void assetsView();
   else if(page==='template')resourceLibrary();
   else if(page==='templates')editor('template');
