@@ -110,3 +110,23 @@ test('逐列公式解析至同列欄位且可跨元件引用結果', async () =>
  data.sections[0].contents[0].tableColumns[1].formula='@{hard}';
  assert.match(evaluateCharacterFormulas(data).get('total').error,/循環/);
 });
+
+test('跨分頁表格引用保留原資料，移除原顯示元件後仍可求值', async () => {
+ const {stabilizeCharacterFields,materializeCharacterTable,evaluateCharacterFormulas,duplicateCharacterComponent,validateCharacterBlocks}=await import('./character-blocks.mjs');
+ const table={id:'source',type:'statistics',tableId:'dataset',title:'技能',
+  tableColumns:[{id:'score',label:'分數',type:'number'},{id:'half',label:'一半',type:'formula',formula:'@{score}/2'}],
+  statistics:[{id:'row',score:20}]};
+ const alias={id:'alias',type:'table_view',tableId:'dataset'};
+ const card=stabilizeCharacterFields({sections:[{id:'group',type:'group',contents:[table]}],
+  tabs:[{id:'tab',sections:[{id:'group-2',type:'group',contents:[alias]}]}]});
+ const tableView=materializeCharacterTable(card,alias);
+ const formulaId=tableView.statistics[0].cells.half;
+ assert.equal(evaluateCharacterFormulas(card).get(formulaId).value,10);
+ const remaining=stabilizeCharacterFields({...card,sections:[]});
+ assert.equal(evaluateCharacterFormulas(remaining).get(formulaId).value,10);
+ const {data,duplicate}=duplicateCharacterComponent(card,card.sections[0].contents[0]);
+ const duplicated=stabilizeCharacterFields({...data,tabs:[],sections:[{id:'group',type:'group',contents:[duplicate]}]});
+ validateCharacterBlocks(duplicated);
+ assert.notEqual(duplicate.tableId,table.tableId);
+ assert.ok([...evaluateCharacterFormulas(duplicated).values()].some(value=>value.value===10));
+});

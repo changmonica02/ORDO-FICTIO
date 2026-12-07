@@ -44,6 +44,7 @@ export function snapshotCharacterTemplate(source){
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
   if(section.size)next.size=structuredClone(section.size);
+  if(section.appearance)next.appearance=structuredClone(section.appearance);
   if(section.tableId)next.tableId=section.tableId;
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
@@ -66,7 +67,7 @@ export function snapshotCharacterTemplate(source){
  };
  const definitions=structuredClone(normalized.fieldDefinitions??{});
  const fieldValues=Object.fromEntries(Object.keys(definitions).map(id=>[id,""]));
- return {isTemplate:true,componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
+ return {isTemplate:true,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
   sections:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
 }
@@ -97,9 +98,14 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  };
  for(const block of sections)for(const child of block.contents??[])remap(child);
  for(const tab of tabs)for(const block of tab.sections)for(const child of block.contents??[])remap(child);
+ const tableCollections=Object.fromEntries(Object.entries(clean.tableCollections).map(([tableId,collection])=>{
+  const target=instantiate({...collection,id:tableId,tableId});
+  remap(target);
+  return [target.tableId,{title:target.title,tableColumns:target.tableColumns,statistics:target.statistics}];
+ }));
  const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
  const fieldValues=Object.fromEntries(Object.keys(fieldDefinitions).map(id=>[id,""]));
- return {...clean,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
+ return {...clean,tableCollections,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
   basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
 }

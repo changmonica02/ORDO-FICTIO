@@ -23,7 +23,7 @@ const status = document.querySelector('#status');
 const navToggle=document.querySelector('#navigation-toggle');
 const shell=document.querySelector('.shell');
 const narrowNav=matchMedia('(max-width: 850px)');
-let workListOpen, mapSetup;
+let workListOpen, mapSetup, quickCreate;
 function setNavigation(open){
   shell.dataset.navOpen=String(open);
   navToggle.setAttribute('aria-expanded',String(open));
@@ -304,6 +304,19 @@ function linkedItem(item, type) {
 }
 function characterPhotoPreview(image,file,item,publicReader=false){
   image.dataset.assetId=file.id;
+  if(image.classList.contains('gallery-image')||image.classList.contains('character-basic-photo')){
+    image.tabIndex=0;
+    image.setAttribute('role','button');
+    image.setAttribute('aria-label','放大 '+(file.name??'角色圖片'));
+    const enlarge=()=>{
+      if(!publicReader){void preview(file,item).catch(error=>say(error.message));return;}
+      if(!file.url)return;
+      const view=dialog(file.name??'角色圖片');
+      view.append(el('img',null,{src:file.url,alt:file.name??'角色圖片',referrerPolicy:'no-referrer'}));
+    };
+    image.onclick=enlarge;
+    image.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();enlarge();}};
+  }
   if(publicReader){if(file.url)image.src=file.url;return;}
   const client=drive,access=dataAccess;
   if(!access){image.hidden=true;return;}
@@ -492,6 +505,9 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
         if(outfit)controls.push(button('新增套裝圖片',async()=>{
           const picked=await dataAccess.selectExternalImages(config.pickerKey);
           if(!picked.length||client!==drive||!view.isConnected)return;
+          const published=user?await shareStatus(item.id):null;
+          if(published?.published&&!confirm('這張角色卡目前已公開。要將選取的圖片匯入公開的角色素材資料夾嗎？'))return;
+          if(client!==drive||!view.isConnected)return;
           const imported=[];
           for(const file of picked)imported.push(await dataAccess.importProjectImage(file,outfit));
           await flush();
@@ -1069,7 +1085,7 @@ function editor(k) {
     left.prepend(el('h2','私人模板清單'));
     left.append(el('p','從角色卡的編輯工作區儲存模板。'));
   } else {
-    left.insertBefore(group(button('新增'+kinds[k],()=>{
+    const create=()=>{
       if(k!=='character')return newEntry(k);
       const modal=dialog('選擇角色卡模板');
       const options=el('select',null,{ariaLabel:'角色卡模板'});
@@ -1078,7 +1094,12 @@ function editor(k) {
         await newEntry('character',null,options.value);
         if(modal.open)modal.close();
       },true));
-    },true)),list);
+    };
+    left.insertBefore(group(button('新增'+kinds[k],create,true)),list);
+    if(quickCreate===k){
+      quickCreate=undefined;
+      queueMicrotask(()=>void Promise.resolve().then(create).catch(error=>say(error.message)));
+    }
   }
   const right = panel();
   const workspace = el('div',null,{className:'workspace'});
@@ -2722,13 +2743,16 @@ function render() {
     hero.append(el('h1','FICTIO'),el('p','在同一個工作區整理角色、故事與世界，將創作和原始素材保存在自己的 Google Drive。'));
     if (!drive) hero.append(button('連結 Google Drive',connect,true));
     app.append(hero);
-    const tiles=el('div',null,{className:'grid'});
-    for(const [key,label] of Object.entries(labels)) tiles.append(panel(el('a',label,{href:'#'+key})));
-    app.append(tiles);
+    if(drive){
+      const quick=group(...['character','world','novel'].map(kind=>button('新增'+kinds[kind],()=>{
+        quickCreate=kind;location.hash=kind;
+      },kind==='character')));
+      app.append(quick);
+    }
     if(drive) {
       const recent=items().filter(item=>!item.deleted && ['character','world','novel'].includes(item.kind))
         .sort((a,b)=>current(b.id)[0].savedAt.localeCompare(current(a.id)[0].savedAt)).slice(0,8);
-      if(recent.length) app.append(panel(el('h2','最近更新'),group(...recent.map(item=>button(item.title,async()=>{
+      if(recent.length) app.append(panel(el('h2','最近編輯'),group(...recent.map(item=>button(item.title,async()=>{
         if(item.kind==='novel'){
           await flush();
           mode='read';
@@ -2774,7 +2798,14 @@ function render() {
   if (!drive) {app.append(panel(el('p','請先連結 Google Drive 以開啟創作工作區。'),button('連結 Google Drive',connect,true)));return;}
   if (page==='trash') {
     const deleted=items().filter(item=>item.deleted);
-    app.append(panel(el('h2','創作項目'),...(deleted.length?deleted.map(item=>group(el('span',item.title),button('還原',async()=>{
+    app.append(panel(el('h2','創作項目'),...(deleted.length?deleted.map(item=>{
+      const revision=current(item.id)[0];
+      const parent=item.parent?current(item.parent)[0]?.item:null;
+      return panel(el('h3',item.title),el('p',[kinds[item.kind],parent?.title??'創作清單',
+        new Date(revision.savedAt).toLocaleString('zh-TW')].join(' · ')),group(button('預覽',()=>{
+        const view=dialog(item.title);
+        view.append(el('p',item.body||'此項目沒有正文',{className:'preview'}));
+      }),button('還原',async()=>{
       await flush();
       await refresh();
       const latest=current(item.id);
@@ -2791,7 +2822,8 @@ function render() {
       await dataAccess.moveProjectMaterialFolder(latest[0].item,folders,true);
       say('作品素材位置已確認');
       render();
-    }))):[el('p','垃圾桶沒有創作項目')])));
+    })));
+    }):[el('p','垃圾桶沒有創作項目')])));
     app.append(el('h2','素材'));
     void assetsView();
   } else if (page==='assets') void assetsView();

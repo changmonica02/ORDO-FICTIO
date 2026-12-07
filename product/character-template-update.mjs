@@ -150,7 +150,12 @@ export function updateBoundCharacter(character, resourceId, release) {
   }
   const nextBinding = {...binding,versionId:release.version_id,versionNumber:release.version_number,
     baseline:incoming,ids:[...ids],...(retained.length?{retainedBlockId:sections.find(block=>block.id===binding.retainedBlockId)?.id??sections.at(-1).id}:{})};
-  return {...withCharacterData(character,{...current,sections,tabs,fieldDefinitions:definitions,fieldValues:values}),templateBinding:nextBinding};
+  const componentLayouts={...current.componentLayouts};
+  for(const [id,remote] of Object.entries(incoming.componentLayouts??{})){
+    if(!componentLayouts[id]||equal(componentLayouts[id],binding.baseline.componentLayouts?.[id]))componentLayouts[id]=remote;
+  }
+  const tableCollections={...incoming.tableCollections,...current.tableCollections};
+  return {...withCharacterData(character,{...current,sections,tabs,fieldDefinitions:definitions,fieldValues:values,componentLayouts,tableCollections}),templateBinding:nextBinding};
 }
 
 export function summarizeCharacterTemplateUpdate(before,after){

@@ -150,8 +150,20 @@ const group = (title, contents) => section("group", title, { contents });
 const prose = (title) => section("rich_text", title, { richText: "" });
 const inventory = () => section("statistics", "攜帶物品", { statisticHeaders: { label: "物品", description: "介紹", value: "數量", unit: "單位" }, statistics: [] });
 
+const columnsFor=(definitions)=>definitions.map(([label,type])=>({id:crypto.randomUUID(),label,type}));
+const table=(title,tableColumns,statistics=[])=>section("statistics",title,{tableColumns,statistics});
+const weaponTable=()=>table("武器表",columnsFor([
+  ["武器","text"],["攻擊加值","number"],["傷害骰","dice"],["傷害類型","text"],["射程與備註","text"],
+]));
+const skillTable=labels=>{
+  const columns=columnsFor([["技能","text"],["一般","number"],["困難","formula"],["極難","formula"]]);
+  columns[2].formula="FLOOR(@{"+columns[1].id+"}/2)";
+  columns[3].formula="FLOOR(@{"+columns[1].id+"}/5)";
+  return table("技能（一般／困難／極難）",columns,labels.map(label=>({id:crypto.randomUUID(),[columns[0].id]:label})));
+};
+
 // Field references: official D&D 5e character sheet and Chaosium's 7e sheets.
-// These are editable record templates; derived values are entered by the user.
+// All calculations use the shared table and formula editor.
 export function createDnd5eTemplate() {
   return {
     templateId: "dnd5e", basic: { name: "", role: "例如：戰士", affiliation: "例如：冒險小隊" },
@@ -162,7 +174,7 @@ export function createDnd5eTemplate() {
         fields("戰鬥狀態", ["熟練加值", "護甲等級 AC", "先攻", "速度", "生命值上限", "目前生命值", "暫時生命值", "生命骰", "死亡豁免成功", "死亡豁免失敗"]),
         fields("豁免", ["力量豁免", "敏捷豁免", "體質豁免", "智力豁免", "感知豁免", "魅力豁免"]),
         fields("技能", ["特技", "馴養動物", "奧秘", "運動", "欺瞞", "歷史", "洞悉", "威嚇", "調查", "醫藥", "自然", "察覺", "表演", "說服", "宗教", "巧手", "隱匿", "求生"]),
-        prose("攻擊與武器"), prose("特性與專長"),
+        weaponTable(), prose("攻擊與武器"), prose("特性與專長"),
       ]),
     ],
     tabs: [
@@ -181,7 +193,7 @@ export function createCoc7eTemplate() {
       group("能力與狀態", [
         section("stats", "八項能力", { stats: ["力量 STR", "體質 CON", "體型 SIZ", "敏捷 DEX", "外貌 APP", "智力 INT", "意志 POW", "教育 EDU"].map((label) => ({ label, value: 0, max: 100 })) }),
         fields("狀態", ["生命值 HP", "魔法值 MP", "理智 SAN", "幸運", "移動率 MOV", "傷害加值", "體格", "重傷／瀕死", "暫時／不定性瘋狂"]),
-        fields("技能（一般／困難／極難）", ["會計", "人類學", "估價", "考古學", "攀爬", "喬裝", "閃避", "汽車駕駛", "電氣維修", "急救", "歷史", "法律", "圖書館使用", "聆聽", "鎖匠", "機械維修", "醫學", "博物學", "導航", "神秘學", "說服", "心理學", "偵查", "潛行", "游泳", "投擲", "信用評級", "克蘇魯神話"]),
+        skillTable(["會計", "人類學", "估價", "考古學", "攀爬", "喬裝", "閃避", "汽車駕駛", "電氣維修", "急救", "歷史", "法律", "圖書館使用", "聆聽", "鎖匠", "機械維修", "醫學", "博物學", "導航", "神秘學", "說服", "心理學", "偵查", "潛行", "游泳", "投擲", "信用評級", "克蘇魯神話"]),
         prose("專業技能與語言"), prose("戰鬥技能與武器"),
       ]),
       group("背景故事", [prose("個人描述"), prose("思想與信念"), prose("重要之人"), prose("意義非凡之地"), prose("珍視之物"), prose("特質"), prose("傷疤、恐懼與躁狂")]),

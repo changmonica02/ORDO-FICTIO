@@ -125,3 +125,5 @@ h1{font-size:clamp(1.65rem,4vw,2.65rem);margin:.3rem 0 .6rem}
 .asset-gallery .row{margin:0}
 .asset-thumbnail{display:grid;width:100%;gap:.35rem;justify-items:start;overflow-wrap:anywhere}
 .asset-thumbnail img{width:100%;height:7rem;object-fit:contain;background:var(--paper)}
+.character-grid-cell>[data-density="compact"]{padding:.25rem}
+.character-grid-cell>[data-density="spacious"]{padding:1rem}

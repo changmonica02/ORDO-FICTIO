@@ -1,5 +1,5 @@
 import {
-  CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, duplicateCharacterComponent, characterBlocks, replaceCharacterBlocks,
+  CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent,
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks,
@@ -169,6 +169,27 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       });
       if(structural)host.append(button('新增偏向',()=>addField('tendency','左／右偏向','number',50,{left:'左',right:'右',max:100})));
       break;
+    case 'table_view':{
+      const table=materializeCharacterTable(data,section);
+      if(structural){
+        const source=node('select',null,{ariaLabel:'來源資料表格'});
+        source.append(node('option','選取來源表格',{value:''}));
+        for(const [id,collection] of Object.entries(data.tableCollections??{}))source.append(node('option',collection.title||'自訂表格',{value:id}));
+        source.value=section.tableId??'';
+        source.onchange=()=>onChange({...section,tableId:source.value||null});
+        host.append(source);
+      }else if(table){
+        for(const row of table.statistics??[]){
+          const editable=table.tableColumns.filter(column=>column.editable!==false&&['text','long_text','number','dice'].includes(column.type));
+          host.append(group(...editable.map(column=>{
+            const id=row.cells?.[column.id];
+            return field(column.label,data.fieldValues?.[id],value=>fieldActions.onValueChange?.(id,value),
+              {type:column.type==='number'?'number':'text',tag:column.type==='long_text'?'textarea':'input',fieldId:id});
+          })));
+        }
+      }
+      break;
+    }
     case 'statistics':{
       const columns=section.tableColumns??[],rows=section.statistics??[],tableFormulas=evaluateCharacterFormulas(data);
       const tableRowView=children=>{const wrap=node('div',null,{className:'character-editor-row'});wrap.append(...children);host.append(wrap);};
@@ -189,6 +210,15 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
           const fields=[field('欄名',column.label,value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{label:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,label:value}:item)});}),typeSelect];
           if(column.type==='number')fields.push(field('單位',column.unit??'',value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{unit:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,unit:value}:item)});}));
           fields.push(node('code','@{'+column.id+'}'));
+          fields.push(field('欄寬（px）',column.width??'',width=>changeColumn({width:width===''?null:Math.max(64,Math.min(width,480))}),{type:'number',min:64,max:480}));
+          const align=node('select',null,{ariaLabel:'文字對齊'});
+          for(const [value,label] of [['left','靠左'],['center','置中'],['right','靠右']])align.append(node('option',label,{value}));
+          align.value=column.align??'left';align.onchange=()=>changeColumn({align:align.value});fields.push(align);
+          const writable=node('input',null,{type:'checkbox',checked:column.editable!==false});
+          writable.onchange=()=>changeColumn({editable:writable.checked});
+          const writableLabel=node('label','允許直接編輯');writableLabel.append(writable);fields.push(writableLabel);
+          if(['text','long_text','number','dice','color','option'].includes(column.type))
+            fields.push(field('新增列預設值',column.defaultValue??'',defaultValue=>changeColumn({defaultValue}),{type:column.type==='number'?'number':'text'}));
           if(column.type==='formula')fields.push(field('同列公式',column.formula??'',formula=>changeColumn({formula})));
           if(column.type==='option')fields.push(field('選項（以頓號分隔）',(column.choices??[]).join('、'),value=>changeColumn({choices:value.split('、').map(choice=>choice.trim()).filter(Boolean)})));
           const reorder=delta=>{
@@ -227,8 +257,8 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
           }else if(column.type==='checkbox'||column.type==='option'||column.type==='image'){
             const label=node('label',column.label,{className:'character-editor-field'});
             const checkbox=column.type==='checkbox';
-            const control=checkbox?node('input',null,{type:'checkbox',checked:value===true,disabled:structural})
-              :node('select',null,{disabled:structural});
+            const control=checkbox?node('input',null,{type:'checkbox',checked:value===true,disabled:structural||column.editable===false})
+              :node('select',null,{disabled:structural||column.editable===false});
             if(!checkbox){
               control.append(node('option','未選取',{value:''}));
               const choices=column.type==='image'?assets.filter(file=>file.mimeType?.startsWith('image/')).map(file=>[file.id,file.name])
@@ -241,7 +271,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
             label.append(control);cells.push(label);
           }else cells.push(field(column.label,value,v=>setValue(v),{
             tag:column.type==='long_text'?'textarea':'input',
-            type:column.type==='number'?'number':column.type==='color'?'color':'text',disabled:structural,fieldId:id}));
+            type:column.type==='number'?'number':column.type==='color'?'color':'text',disabled:structural||column.editable===false,fieldId:id}));
 
         }
         const operations=[];
@@ -253,7 +283,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       });
       host.append(button('新增列',()=>{
         const id=crypto.randomUUID(),cells={};
-        for(const column of columns){const fieldId=crypto.randomUUID();cells[column.id]=fieldId;fieldActions.onCreateField?.(fieldId,column.label,column.type,column.type==='number'?0:'',{tableId:section.tableId,rowId:id,columnId:column.id,...(column.unit?{unit:column.unit}:{})});}
+        for(const column of columns){const fieldId=crypto.randomUUID();cells[column.id]=fieldId;fieldActions.onCreateField?.(fieldId,column.label,column.type,column.defaultValue??(column.type==='number'?0:''),{tableId:section.tableId,rowId:id,columnId:column.id,...(column.unit?{unit:column.unit}:{})});}
         add('statistics',{id,cells});
       }));
       break;
@@ -504,6 +534,17 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const current=data.tabs.find(tab=>tab.id===activeTab);const title=prompt('分頁名稱',current?.title??'')?.trim();
         if(title)commit({...data,tabs:data.tabs.map(tab=>tab.id===activeTab?{...tab,title}:tab)});
         render();
+      }),button('複製分頁',()=>{
+        const source=data.tabs.find(tab=>tab.id===activeTab);
+        const id=crypto.randomUUID();
+        let next=data;
+        const sections=source.sections.map(block=>({...block,id:crypto.randomUUID(),contents:block.contents.map(component=>{
+          const result=duplicateCharacterComponent(next,component,{shareValues:component.type!=='statistics'});
+          next=result.data;
+          return result.duplicate;
+        })}));
+        commit({...next,tabs:[...next.tabs,{id,title:source.title+'副本',sections}]});
+        activeTab=id;selectedTabs.set(item.id,id);render();
       }),button('刪除分頁',()=>{
         if(!confirm('刪除此分頁與其中所有元件？'))return;
         commit({...data,tabs:data.tabs.filter(tab=>tab.id!==activeTab)});activeTab='base';selectedTabs.set(item.id,activeTab);render();
@@ -529,7 +570,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       left.append(tools);
       if(panelTab==='pages')left.append(pageTools);
       if(panelTab==='layers'){
-        left.append(button('新增區塊',addBlock));
+        left.append(button('新增區塊',addBlock),
+          button(data.basicBlock?.enabled===false?'顯示基本資料':'隱藏基本資料',()=>{
+            commit({...data,basicBlock:{...data.basicBlock,enabled:data.basicBlock?.enabled===false}});render();
+          }));
         for(const block of blocks){
           const layer=node('details');layer.open=true;layer.append(node('summary',block.title));
           for(const component of block.contents)layer.append(button(component.title,()=>{selectedComponent=component.id;rightOpen=true;render();}));
@@ -599,11 +643,20 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const card=supportsDashboard?node('div',null,{className:'character-grid-cell'}):surface;
         if(supportsDashboard){card.append(surface);entries.push({component,card,body:surface});}
         const target=supportsDashboard?surface:card;
+        if(supportsDashboard&&component.appearance){
+          const {background,align,border,density}=component.appearance;
+          if(/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
+          if(['left','center','right'].includes(align))surface.style.textAlign=align;
+          if(border===false)surface.style.borderColor='transparent';
+          if(['compact','spacious'].includes(density))surface.dataset.density=density;
+        }
         card.dataset.componentId=component.id;
         if(!supportsDashboard)card.style.gridColumn='span '+Math.max(4,Math.min(12,component.size?.span??4));
         if(component.size?.height)target.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
-        target.append(mapBlock??renderCharacterComponent(component,evaluateCharacterFormulas(data),{assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}));
+        const viewComponent=materializeCharacterTable(data,component);
+        target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,evaluateCharacterFormulas(data),
+          {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}):node('p','尚未連結資料表格')));
         if(mode==='use'||(mode==='layout'&&!dashboard)){
           const editButton=button('⚙',()=>openComponentForm(component));
           editButton.setAttribute('aria-label','編輯元件 '+component.title);
@@ -665,6 +718,28 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 commit(withBlocks(data,blocks.map(entry=>entry.id===block.id?{...entry,contents:entry.contents.filter(value=>value.id!==component.id)}:entry),activeTab));
                 selectedComponent=undefined;render();
               }));
+            const appearance=node('details');
+            appearance.append(node('summary','外觀'));
+            const changeAppearance=patch=>{
+              commit(updateAt(data,activeTab,component.id,value=>({...value,appearance:{...value.appearance,...patch}})));
+              Object.assign(surface.style,patch.background?{backgroundColor:patch.background}:patch.align?{textAlign:patch.align}:{});
+              if(patch.border!==undefined)surface.style.borderColor=patch.border?'':'transparent';
+              if(patch.density)surface.dataset.density=patch.density;
+            };
+            appearance.append(field('背景色',component.appearance?.background??'#fffdf8',background=>changeAppearance({background}),{type:'color'}));
+            for(const [name,key,options] of [['對齊','align',[['left','靠左'],['center','置中'],['right','靠右']]],
+                ['密度','density',[['normal','標準'],['compact','緊湊'],['spacious','寬鬆']]]]){
+              const label=node('label',name);
+              const choice=node('select');
+              for(const [value,text] of options)choice.append(node('option',text,{value}));
+              choice.value=component.appearance?.[key]??options[0][0];
+              choice.onchange=()=>changeAppearance({[key]:choice.value});
+              label.append(choice);appearance.append(label);
+            }
+            const borderLabel=node('label','顯示邊框');
+            const border=node('input',null,{type:'checkbox',checked:component.appearance?.border!==false});
+            border.onchange=()=>changeAppearance({border:border.checked});
+            borderLabel.append(border);appearance.append(borderLabel);right.append(appearance);
             function copySelected(shareValues){
               const {duplicate,data:copy}=duplicateCharacterComponent(data,component,{shareValues});
               commit(withBlocks(copy,blocks.map(entry=>entry.id===block.id?{...entry,contents:[...entry.contents,duplicate]}:entry),activeTab));

@@ -38,7 +38,12 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
    if(columns.length){
-    const head=node("tr");for(const column of columns)head.append(node("th",column.label||"欄位"));table.append(head);
+    const head=node("tr");
+    const styleColumn=(cell,column)=>{
+     if(["left","center","right"].includes(column.align))cell.style.textAlign=column.align;
+     if(Number.isFinite(column.width))cell.style.minWidth=Math.min(480,Math.max(64,column.width))+"px";
+    };
+    for(const column of columns){const title=node("th",column.label||"欄位");styleColumn(title,column);head.append(title);}table.append(head);
     const totals=new Map(columns.filter(column=>column.type==="number").map(column=>[column.id,0]));
     for(const dataRow of section.statistics??[]){
      const tr=node("tr");for(const column of columns){const id=dataRow.cells?.[column.id],raw=id?fieldValue(id,""): "",value=column.type==="number"?(raw===""?"":Number(raw)):raw;
@@ -55,7 +60,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       else if(column.type==="color"&&/^#[0-9a-f]{6}$/i.test(value)){
        const swatch=node("span",value,"swatch");swatch.style.setProperty("--swatch",value);cell.append(swatch);
       }else cell.textContent=value===""?"":column.type==="number"?String(value)+(column.unit?" "+column.unit:""):value??"";
-      tr.append(cell);
+      styleColumn(cell,column);tr.append(cell);
      }table.append(tr);
     }
     const totalRow=node("tr");for(let index=0;index<columns.length;index++){const column=columns[index];totalRow.append(node(index===0?"th":"td",column.type==="number"?String(totals.get(column.id))+(column.unit?" "+column.unit:""):index===0?"合計":""));}table.append(totalRow);

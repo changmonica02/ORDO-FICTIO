@@ -1,4 +1,4 @@
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"統計"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 export function normalizeCharacterBlocks(source,documentId){
  const data=structuredClone(source);if(data.blocks_version>=2)return stabilizeCharacterFields(data);const seen=new Set();
@@ -134,12 +134,24 @@ export function stabilizeCharacterFields(data){
   return next;
  };
  const stabilize=blocks=>(blocks??[]).map(block=>({...block,contents:(block.contents??[]).map(stabilizeComponent)}));
- return {...data,blocks_version:3,fieldDefinitions,fieldValues,sections:stabilize(data.sections),tabs:data.tabs?.map(tab=>({...tab,sections:stabilize(tab.sections)}))??[]};
+ const sections=stabilize(data.sections),tabs=data.tabs?.map(tab=>({...tab,sections:stabilize(tab.sections)}))??[];
+ const tableCollections={...data.tableCollections};
+ const normalized={...data,blocks_version:3,fieldDefinitions,fieldValues,sections,tabs,tableCollections};
+ for(const component of componentsIn(normalized))if(component.type==="statistics"){
+  tableCollections[component.tableId]={tableColumns:component.tableColumns,statistics:component.statistics,title:component.title};
+ }
+ return normalized;
 }
 function componentsIn(data){
  const result=[];
  const visit=blocks=>{for(const block of blocks??[])for(const component of block.contents??[]){result.push(component);if(component.contents)visit([{contents:component.contents}]);}};
  visit(data.sections);for(const tab of data.tabs??[])visit(tab.sections);return result;
+}
+export function materializeCharacterTable(data, component){
+ if(component.type!=="table_view")return component;
+ const collection=data.tableCollections?.[component.tableId];
+ if(!collection)return null;
+ return {...component,...collection,title:component.title,type:"statistics"};
 }
 export function validateCharacterBlocks(data){
  const ids=new Set();
@@ -151,6 +163,15 @@ export function validateCharacterBlocks(data){
    for(const component of block.contents??[]){check(component.id,"元件");
     if(component.size){const {span,height}=component.size;if(!Number.isInteger(span)||span<4||span>12||(height!==undefined&&(!Number.isFinite(height)||height<120||height>1600)))throw Error("組件尺寸不合法");}
    }
+  }
+ }
+ for(const devices of Object.values(data.componentLayouts??{})){
+  for(const [device,position] of Object.entries(devices??{})){
+   const columns={desktop:12,tablet:6,phone:4}[device];
+   if(typeof columns!=="number"||!position||!Number.isInteger(position.x)||position.x<0||
+      !Number.isInteger(position.y)||position.y<0||position.y>4096||!Number.isInteger(position.w)||position.w<1||
+      position.x+position.w>columns||(position.height!=null&&(!Number.isInteger(position.height)||position.height<80||position.height>1600)))
+    throw Error("元件網格位置不合法");
   }
  }
  if(data.basicBlock?.enabled&&typeof data.basic?.name!=="string")throw Error("名字格式不合法");
@@ -218,7 +239,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
    Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,value])=>[name,fieldId(value)]))}));
  }
  if(duplicate.richTextFieldId)duplicate.richTextFieldId=fieldId(duplicate.richTextFieldId);
- if(duplicate.tableId){
+ if(duplicate.type==="statistics"){
   duplicate.tableId=copyId(component.tableId);
   duplicate.tableColumns=duplicate.tableColumns.map(column=>({...column,id:copyId(column.id)}));
   duplicate.statistics=duplicate.statistics.map(row=>({id:copyId(row.id),cells:Object.fromEntries(
@@ -281,8 +302,9 @@ export function evaluateCharacterFormulas(data){
  }
  for(const component of componentsIn(data)){
   if(component.type==="formula")formulas.set(component.id,{source:String(component.formula??"")});
-  if(component.type==="statistics")for(const row of component.statistics??[]){
-   for(const column of component.tableColumns??[]){
+  const table=materializeCharacterTable(data,component);
+  if(table?.type==="statistics")for(const row of table.statistics??[]){
+   for(const column of table.tableColumns??[]){
     const field=row.cells?.[column.id];
     if(column.type==="formula"&&field&&!data.fieldDefinitions?.[field]?.orphaned)
      formulas.set(field,{source:String(column.formula??""),row:row.cells});
