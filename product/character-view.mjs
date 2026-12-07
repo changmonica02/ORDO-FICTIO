@@ -3,10 +3,12 @@ export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.t
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={}}={}){
  const article=node("section",null,"character-component");
- if(section.title)article.append(node("h3",section.title));
+ if(section.title&&section.type!=="divider")article.append(node("h3",section.title));
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
  switch(section.type){
+  case "heading": break;
+  case "divider": article.append(node("hr"));break;
   case "group": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues}));break;
   case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=fieldValue(id,item.value??"");list.append(node("dt",definition?.label??item.key??""),node("dd",value))}article.append(list);break;}
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
@@ -37,6 +39,28 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");wrap.append(node("span",definition.left??tendency.left),node("progress"),node("span",definition.right??tendency.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));article.append(wrap)}break}
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
+   if(["list","cards"].includes(section.collectionPresentation)){
+    const records=node("ul",null,"character-collection "+section.collectionPresentation);
+    for(const row of section.statistics??[]){
+     const record=node("li"),details=node("dl");
+     for(const column of columns){
+      const id=row.cells?.[column.id],formula=formulaValues.get(id);
+      const value=column.type==="formula"?(formula?.error?"公式錯誤："+formula.error:formula?.value):
+       column.type==="checkbox"?(fieldValue(id,false)?"✓":""):fieldValue(id,"");
+      const cell=node("dd",column.type==="image"?"":value??"");
+      if(column.type==="image"&&value){
+       const file=assets.find(item=>item.id===value);
+       if(file){const image=node("img");image.alt=file.name??"表格圖片";onAssetPreview(image,file);cell.append(image);}
+       else cell.textContent="找不到此角色素材";
+      }
+      if(column.type==="formula")cell.dataset.formulaOutput=id;
+      details.append(node("dt",column.label),cell);
+     }
+     record.append(details);records.append(record);
+    }
+    article.append(records.children.length?records:node("p","沒有符合的資料"));
+    break;
+   }
    if(columns.length){
     const head=node("tr");
     const styleColumn=(cell,column)=>{

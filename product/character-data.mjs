@@ -46,6 +46,10 @@ export function snapshotCharacterTemplate(source){
   if(section.size)next.size=structuredClone(section.size);
   if(section.appearance)next.appearance=structuredClone(section.appearance);
   if(section.tableId)next.tableId=section.tableId;
+  if(section.type==="table_view"){
+   next.collectionPresentation=section.collectionPresentation;
+   next.collectionFilter=section.collectionFilter;
+  }
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
   if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));

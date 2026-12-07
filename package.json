@@ -1,1 +1,26 @@
-{"name":"ordo-fictio","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test product/*.test.mjs"},"devDependencies":{"@electric-sql/pglite":"^0.6.1","esbuild":"^0.28.2"},"dependencies":{"@supabase/supabase-js":"^2.120.0","delaunator":"^5.1.0"}}
+{
+  "name": "ordo-fictio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test product/*.test.mjs",
+    "check": "tsc --noEmit --skipLibCheck --allowJs --module preserve --moduleResolution bundler --target ES2022 --jsx react-jsx src/components/FictioWorldMap.tsx src/features/worldMap/globalMapWorker.ts && node --check product/app.mjs && node --check api/public-character-card.js"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@tailwindcss/cli": "4.3.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "4.3.1",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "delaunator": "^5.1.0",
+    "lucide-react": "1.57.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  }
+}

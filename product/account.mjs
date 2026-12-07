@@ -64,7 +64,7 @@ export const account = {
       card_revision:'找不到對應的已儲存版本',
       busy:'目前正在處理分享設定，請稍後重試',
     };
-    throw new Error(messages[result?.error] ?? '公開角色卡服務目前無法使用，請稍後重試');
+    throw Object.assign(new Error(messages[result?.error] ?? '公開角色卡服務目前無法使用，請稍後重試'),{code:result?.error});
   },
   async resourceList({category,filter='all',q='',id,offset=0}={}) {
     const query=new URLSearchParams({filter,...(category?{category}:{}),...(q?{q}:{}),...(id?{id}:{}),...(offset?{offset:String(offset)}:{})});

@@ -218,7 +218,26 @@ export function builtInCharacterData(templateId,itemId,name) {
   if(!definition)throw new Error('未知的角色卡模板');
   const original=definition[2]();
   original.basic.name=name;
-  const {legacyCharacterSnapshot,...data}=normalizeCharacterBlocks(original,itemId);
+  const {legacyCharacterSnapshot,...data}=normalizeCharacterBlocks({
+    ...original,
+    basicBlock:{id:'basic:'+itemId,enabled:false},
+    sections:[
+      ...(templateId==='blank'?[]:[group('基本頁',[
+        {...section('gallery','人物圖片',{gallery:[],galleryAssetIds:[]}),size:{span:4}},
+        {...section('key_value','基本資料',{keyValues:[
+          {key:'年齡',value:original.basic.age??''},
+          {key:'性別',value:original.basic.gender??''},
+        ]}),size:{span:8}},
+      ])]),
+      ...original.sections,
+    ],
+  },itemId);
+  for(const blocks of [data.sections,...(data.tabs??[]).map(tab=>tab.sections)]){
+    for(const block of blocks)for(const component of block.contents){
+      if(component.size)continue;
+      component.size={span:component.type==='statistics'?12:component.type==='key_value'&&(component.keyValues?.length??0)>7?6:4};
+    }
+  }
   validateCharacterBlocks(data);
   return data;
 }

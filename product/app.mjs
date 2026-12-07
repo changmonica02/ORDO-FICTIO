@@ -1,5 +1,5 @@
 import config from './config.mjs';
-import {authorize} from './drive.mjs';
+import {authorize,Drive,DriveConnectionError} from './drive.mjs';
 import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData,remapWorkAssets} from './character-data.mjs';
@@ -9,10 +9,6 @@ import {instantiateBoundCharacter,updateBoundCharacter,summarizeCharacterTemplat
 import {createResourceDraftAutosave} from './resource-draft.mjs';
 import {reserveResourceDownload} from './resource-download.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
-import {applyHeightSession,heightSessionDrawing} from '../src/features/worldMap/heightSession.ts';
-import {unwrapRing} from '../src/features/worldMap/globalMapGeometry.ts';
-import {patchSessionRiver,deleteSessionRiver,addSessionRiver} from '../src/features/worldMap/riverSession.ts';
-import {changeHumanGeography,emptyHuman,humanLayerLabels} from './map-human.mjs';
 import {requestMap,drawMap,normalizeMapView,panMapView,zoomMapView,centerMapView,mapLegendItems,availableMapModes} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree,remapWorldMapBlocks} from './model.mjs';
 
@@ -23,7 +19,8 @@ const status = document.querySelector('#status');
 const navToggle=document.querySelector('#navigation-toggle');
 const shell=document.querySelector('.shell');
 const narrowNav=matchMedia('(max-width: 850px)');
-let workListOpen, mapSetup, quickCreate;
+let workListOpen, mapSetup, quickCreate, lastWorkspace;
+const browserStates=new Map();
 function setNavigation(open){
   shell.dataset.navOpen=String(open);
   navToggle.setAttribute('aria-expanded',String(open));
@@ -34,11 +31,40 @@ narrowNav.addEventListener('change',event=>setNavigation(!event.matches));
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'素材管理',trash:'垃圾桶'};
 let drive, dataAccess, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let external = [], user;
-const driveConnections = new Map();
-const heightSessions = new Map();
-window.addEventListener('beforeunload',event=>{
-  if([...heightSessions.values()].some(session=>session.value!==session.base)){event.preventDefault();event.returnValue='';}
-});
+const driveConnectionKey=owner=>'fictio-drive:'+owner;
+let driveState=account.enabled?'initializing':'disconnected',driveAttempt,driveExpiry;
+const driveMessages={
+  initializing:'正在確認帳號', restoring:'正在恢復 Drive 連線…', syncing:'正在與 Drive 同步…',
+  connected:'Drive 已連結', disconnected:'Drive 未連結', expired:'Drive 授權已到期',
+  revoked:'Drive 授權已失效或連結已中斷', network:'Drive 連線失敗，請重試',
+  authorization:'Drive 需要授權', mismatch:'請選回原本的 Drive 帳號',
+};
+function readDriveConnection(owner){
+  try{return JSON.parse(localStorage.getItem(driveConnectionKey(owner))??'null');}catch{return null;}
+}
+function rememberDriveConnection(owner,connection){
+  try{
+    const key=driveConnectionKey(owner);
+    if(connection) localStorage.setItem(key,JSON.stringify(connection));
+    else localStorage.removeItem(key);
+  }catch{}
+}
+function setDriveState(value){
+  driveState=value;
+  document.querySelector('#drive-indicator').textContent=driveMessages[value];
+  window.dispatchEvent(new CustomEvent('fictio-drive-state',{detail:value}));
+}
+function driveFailure(error){
+  if(error.code==='drive_session'||error.code==='drive_binding')setDriveState('revoked');
+  else setDriveState(Object.hasOwn(driveMessages,error.code)?error.code:'network');
+  if(user&&driveState==='revoked'){
+    const remembered=readDriveConnection(user.id);
+    if(remembered?.session)rememberDriveConnection(user.id,{profile:remembered.profile});
+  }
+  preserveDraft();
+  say(error.message);
+}
+let mapWorkspace;
 let accountGeneration = 0;
 let sortOrder = 'updated';
 const draftKey=()=>profile && 'fictio-draft:'+(user ? user.id+':' : '')+profile.permissionId;
@@ -52,7 +78,7 @@ function mapCheckpoint(kind,id){
     save(value){
       if(!key)return;
       try{sessionStorage.setItem(key,JSON.stringify(value));}
-      catch{say('瀏覽器無法暫存地圖草稿，請在離開前儲存。');}
+      catch{throw new Error('瀏覽器無法暫存地圖草稿，請在離開前儲存。');}
     },
     clear(){try{if(key)sessionStorage.removeItem(key);}catch{}},
   };
@@ -74,7 +100,7 @@ function button(text, action, primary=false) {
   const node = el('button',text,{type:'button',className:primary?'primary':''});
   node.onclick = async () => {
     node.disabled = true;
-    try { await action(); } catch(error) { say(error.message); }
+    try { await action(); } catch(error) { handleDriveError(error); }
     finally { node.disabled = false; }
   };
   return node;
@@ -151,37 +177,81 @@ function download(name, object) {
   el('a',null,{href:url,download:name}).click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
-async function connect() {
-  if (account.enabled && !user) throw new Error('請先登入 ORDO 帳號');
-  const generation = accountGeneration;
-  if (!config.drivePreview) throw new Error('中央帳號尚未啟用，請使用有授權的開發預覽');
-  while (saving) await saving;
-  const next = await authorize();
-  const identity = await next.identity();
-  if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
-  const existing = profile ?? driveConnections.get(user?.id)?.profile;
-  if (existing && existing.permissionId !== identity.permissionId) {
-    throw new Error('請選回原本的 Drive 帳號。切換帳號前請先儲存並中斷連結。');
+function connect(){return connectDrive(false);}
+function reconnect(){
+  if(driveState==='network'&&drive&&!drive.expired)return refresh().then(flush).then(()=>setDriveState('connected'));
+  const cache=user&&readDriveConnection(user.id);
+  return connectDrive(driveState==='network'&&!drive&&Boolean(Drive.restore(cache?.session)));
+}
+function connectDrive(restore){
+  if(account.enabled&&!user)return Promise.reject(new Error('請先登入 ORDO 帳號'));
+  if(!config.drivePreview)return Promise.reject(new Error('中央帳號尚未啟用，請使用有授權的開發預覽'));
+  if(driveAttempt)return driveAttempt;
+  const owner=user?.id;
+  const generation=accountGeneration;
+  const remembered=owner&&readDriveConnection(owner);
+  const existing=profile??remembered?.profile;
+  const cached=restore&&Drive.restore(remembered?.session);
+  if(restore&&!cached){
+    if(remembered?.session)rememberDriveConnection(owner,{profile:existing});
+    setDriveState(existing?'expired':'disconnected');
+    return Promise.resolve();
   }
-  for (const [owner,connection] of driveConnections) {
-    if (owner!==user?.id && connection.profile.permissionId===identity.permissionId) {
-      throw new Error('此 Drive 已在目前工作階段綁定其他 ORDO 帳號');
+  const hadWorkspace=Boolean(drive);
+  setDriveState('restoring');
+  const candidate=cached?Promise.resolve(cached):authorize({hint:existing?.emailAddress});
+  const task=(async()=>{
+    try{
+      const next=await candidate;
+      const identity=await next.identity();
+      if(generation!==accountGeneration)return;
+      if(existing?.permissionId&&existing.permissionId!==identity.permissionId)
+        throw new DriveConnectionError('mismatch','請選回原本的 Drive 帳號。切換帳號前請先儲存並中斷連結。');
+      while(saving)await saving.catch(()=>{});
+      if(generation!==accountGeneration)return;
+      if(owner)await next.share(account.share,restore?'verify_drive':'bind_drive',owner,{expectedOwner:owner});
+      if(generation!==accountGeneration)return;
+      if(owner)rememberDriveConnection(owner,{profile:identity,session:next.session});
+      const access=createCreativeDataAccess(next);
+      setDriveState('syncing');
+      const [space,latest]=await Promise.all([access.openWorkspace(),access.listRevisions()]);
+      if(generation!==accountGeneration)return;
+      drive?.invalidate();
+      drive=next;
+      dataAccess=access;
+      profile=identity;
+      folders=space;
+      folder??=space.assets.id;
+      records=latest;
+      recoverDraft();
+      if(owner){
+        clearTimeout(driveExpiry);
+        driveExpiry=setTimeout(()=>{
+          const value=readDriveConnection(owner);
+          if(value?.session?.expiresAt<=Date.now())rememberDriveConnection(owner,{profile:value.profile});
+          if(generation===accountGeneration&&drive===next)setDriveState('expired');
+        },Math.max(0,next.session.expiresAt-Date.now()+20));
+      }
+      setDriveState('connected');
+      say(draft?'已找回尚未儲存的草稿':'已連結 Google Drive');
+      if(!hadWorkspace||route()==='settings')render();
+      if(draft)await flush();
+    }catch(error){
+      if(generation!==accountGeneration)return;
+      driveFailure(error);
+      if(!hadWorkspace)render();
     }
-  }
-  if (user) await next.share(account.share,'bind_drive',user.id,{expectedOwner:user.id});
-  const access = createCreativeDataAccess(next);
-  const [space, latest] = await Promise.all([access.openWorkspace(),access.listRevisions()]);
-  if (generation !== accountGeneration) throw new Error('ORDO 帳號已變更，請重新連結');
-  drive = next;
-  dataAccess = access;
-  profile = identity;
-  folders = space;
-  folder ??= space.assets.id;
-  records = latest;
-  if (user) driveConnections.set(user.id,{drive,dataAccess,profile,folders});
-  recoverDraft();
-  say(draft?'已找回尚未儲存的草稿':'已連結 Google Drive');
-  render();
+  })();
+  driveAttempt=task;
+  void task.then(()=>{if(driveAttempt===task)driveAttempt=undefined;});
+  return task;
+}
+function connectionButton(){
+  const message=driveMessages[driveState];
+  if(['initializing','restoring','syncing'].includes(driveState))return el('p',message,{role:'status'});
+  const label={network:'重試 Drive 連線',expired:'更新 Drive 授權',revoked:'重新授權 Drive',
+    mismatch:'改用原 Drive 帳號',authorization:'重新授權 Drive'};
+  return button(label[driveState]??'連結 Google Drive',reconnect,true);
 }
 function recoverDraft() {
   if (profile && !draft) {
@@ -204,23 +274,25 @@ async function changeAccount(next) {
   if ((user?.id ?? null) === (next?.id ?? null)) return;
   preserveDraft();
   clearTimeout(timer);
+  const previousOwner=user?.id;
   const generation=++accountGeneration;
+  browserStates.clear();
+  lastWorkspace=undefined;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  heightSessions.clear();
+  drive?.invalidate();
   drive=dataAccess=profile=folders=folder=selected=draft=pending=undefined;
   records=[];external=[];query='';
   user=next;
   say('');
+  driveAttempt=undefined;
+  if(!next&&previousOwner){
+    const remembered=readDriveConnection(previousOwner);
+    if(remembered?.session)rememberDriveConnection(previousOwner,{profile:remembered.profile});
+  }
+  setDriveState(next?'initializing':'disconnected');
   render();
-  const connection=next && driveConnections.get(next.id);
-  if (!connection) return;
-  const latest=await connection.dataAccess.listRevisions();
-  if (generation!==accountGeneration) return;
-  ({drive,dataAccess,profile,folders}=connection);
-  folder=folders.assets.id;
-  records=latest;
-  recoverDraft();
-  render();
+  if(next)await connectDrive(true);
+  if(generation===accountGeneration&&!drive)render();
 }
 async function refresh() {
   if (!drive) return;
@@ -231,7 +303,7 @@ async function refresh() {
   // Keep a write acknowledged while this read was in flight.
   const merged = new Map([...records,...latest].map(row => [row.id,row]));
   records = [...merged.values()];
-  if (selected && !draft && !app.contains(document.activeElement) && !document.querySelector('dialog[open]')) render();
+  if (selected && !draft && !mapWorkspace && !app.contains(document.activeElement) && !document.querySelector('dialog[open]')) render();
 }
 function edit(item,parents=current(item.id).map(row => row.id),onSave) {
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
@@ -278,10 +350,11 @@ async function flush() {
       }
     }
   })();
-  try { await saving; } finally { saving = null; }
+  try { await saving; } catch(error){handleDriveError(error);throw error;} finally { saving = null; }
   if (draft) await flush();
 }
-async function switchItem(id) {
+async function switchItem(id,{skipMapFlush=false}={}) {
+  if(!skipMapFlush)await mapWorkspace?.flush();
   await flush();
   if(mapSetup?.id!==id)mapSetup=undefined;
   selected = id;
@@ -1008,10 +1081,30 @@ function resourceLibrary(){
  void loadResources();
 }
 
+function workCover(item){
+  const cover=el('span',null,{className:'work-cover'});
+  const file=item.kind==='novel'?novelCoverAsset(item):
+    item.assets.find(asset=>asset.id===(item.character_data??item.world_data)?.basic?.avatarAssetId);
+  if(file){
+    const image=el('img',null,{alt:'',loading:'lazy'});
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.isIntersecting))return;
+      observer.disconnect();
+      if(image.isConnected)characterPhotoPreview(image,file,item);
+    },{rootMargin:'100px'});
+    cover.append(image);
+    observer.observe(image);
+  }else cover.append(el('span',kinds[item.kind],{className:'work-cover-kind'}));
+  return cover;
+}
 function editor(k) {
+  const browse=browserStates.get(k)??{query:'',scroll:0,view:'grid',lastId:null};
+  browserStates.set(k,browse);
+  query=browse.query;
   const active = draft && draft.item.id === selected ? draft.item : current(selected)[0]?.item ?? (mapSetup?.id===selected?mapSetup:undefined);
   const search = input('搜尋'+kinds[k],query,value => {
-    query=value;
+    browse.query=query=value;
+    browse.scroll=0;
     showItems();
   });
   const newEntry = async (kind,parent = null,templateId) => {
@@ -1039,16 +1132,19 @@ function editor(k) {
     else render();
   };
   const rows = entries => entries.map(item=>{
-    const open=button(item.title,async()=>{
+    const open=button(null,async()=>{
+      browse.lastId=item.id;
+      workListOpen=false;
       if(item.kind!=='novel'){
-        if(matchMedia('(max-width: 850px)').matches)workListOpen=false;
         await switchItem(item.id);return;
       }
       await flush();
       mode='read';
       showNovelRoute(item,{replace:active?.kind==='novel'});
     });
+    open.append(workCover(item),el('strong',item.title));
     open.classList.add('work-list-link');
+    if(browse.lastId===item.id)open.dataset.lastOpened='true';
     if(item.id===active?.id)open.setAttribute('aria-current','true');
     const more=el('details',null,{className:'work-list-more'});
     more.append(el('summary','更多',{ariaLabel:item.title+'的管理操作'}),
@@ -1068,7 +1164,13 @@ function editor(k) {
     const row=el('div',null,{className:'work-list-row'});
     row.append(open,more);return row;
   });
-  const list = el('div',null,{className:'stack list'});
+  const list=el('div',null,{className:'list work-browser-items'});
+  list.dataset.view=browse.view;
+  const viewToggle=button(browse.view==='grid'?'切換清單':'切換封面',()=>{
+    browse.view=browse.view==='grid'?'list':'grid';
+    list.dataset.view=browse.view;
+    viewToggle.textContent=browse.view==='grid'?'切換清單':'切換封面';
+  });
   const sort = el('select',null,{ariaLabel:'排序'});
   sort.append(el('option','最近更新',{value:'updated'}),el('option','名稱',{value:'title'}));
   sort.value = sortOrder;
@@ -1080,7 +1182,7 @@ function editor(k) {
     list.replaceChildren(...(matches.length ? rows(matches) : [el('p',query?'沒有符合的項目':'尚無'+kinds[k])]));
   }
   showItems();
-  const left = panel(search,sort,list);
+  const left=panel(group(search,sort,viewToggle),list);
   if (k==='template') {
     left.prepend(el('h2','私人模板清單'));
     left.append(el('p','從角色卡的編輯工作區儲存模板。'));
@@ -1101,19 +1203,22 @@ function editor(k) {
       queueMicrotask(()=>void Promise.resolve().then(create).catch(error=>say(error.message)));
     }
   }
-  const right = panel();
+  const right=panel();
+  const editing=Boolean(active&&!active.deleted&&(active.kind===k||
+    (k==='novel'&&active.kind==='chapter')||(k==='world'&&['entry','map'].includes(active.kind))));
+  const workspaceKey=editing?k+'/'+active.id:null;
+  if(workspaceKey!==lastWorkspace){
+    workListOpen=false;
+    setNavigation(!editing&&!narrowNav.matches);
+    lastWorkspace=workspaceKey;
+  }
   const workspace = el('div',null,{className:'workspace'});
   if(k==='novel'){
     workspace.classList.add('novel-workspace');
-    if(active && !active.deleted && ['novel','chapter'].includes(active.kind)){
-      workspace.classList.add('novel-workspace-open');
-      right.append(button('返回小說清單',async()=>{
-        await flush();
-        showNovelRoute(null,{replace:true});
-      }));
-    }
+    if(editing)workspace.classList.add('novel-workspace-open');
   }
-  const sidebarButton=button('作品清單',()=>{
+  workspace.dataset.editing=String(editing);
+  const sidebarButton=button('切換作品',()=>{
     workListOpen=left.hidden;
     left.hidden=!workListOpen;
     workspace.dataset.listOpen=String(workListOpen);
@@ -1124,14 +1229,36 @@ function editor(k) {
   left.classList.add('work-list');
   right.classList.add('work-main');
   sidebarButton.setAttribute('aria-controls',left.id);
-  const listOpen=!active||active.deleted||workListOpen!==false;
+  const listOpen=!editing||workListOpen===true;
+  const leave=async()=>{
+    await mapWorkspace?.flush();
+    await flush();
+    selected=undefined;
+    if(k==='novel')showNovelRoute(null,{replace:true});
+    else render();
+  };
+  const editorBar=el('div',null,{className:'work-editor-bar'});
+  const editorTools=el('div',null,{className:'work-editor-tools'});
+  const heading=el('h1',active?.title??'');
+  if(editing){
+    editorBar.append(button('返回作品清單',leave),sidebarButton,heading,editorTools);
+    right.prepend(editorBar);
+    const size=new ResizeObserver(()=>{
+      if(!editorBar.isConnected){size.disconnect();return;}
+      right.style.setProperty('--work-editor-bottom',Math.ceil(editorBar.getBoundingClientRect().bottom)+'px');
+    });
+    size.observe(editorBar);
+  }
+  if(!editing){
+    requestAnimationFrame(()=>{if(left.isConnected)window.scrollTo(0,browse.scroll);});
+  }
   left.hidden=!listOpen;
   workspace.dataset.listOpen=String(listOpen);
   sidebarButton.setAttribute('aria-expanded',String(listOpen));
-  if(k!=='novel')app.append(sidebarButton);
+  if(editing)sidebarButton.setAttribute('aria-label','切換作品');
   workspace.append(left,right);
-  if (!active || active.deleted || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k) && !(k==='world'&&active.kind==='map'&&current(active.parent)[0]?.item.kind==='world'))) {
-    right.append(el('p',k==='template'?'從清單開啟私人模板。':'從清單開啟'+kinds[k]+'，或新增一個項目。'));
+  if(!editing){
+    right.hidden=true;
     app.append(workspace);
     return;
   }
@@ -1152,6 +1279,7 @@ function editor(k) {
     const changes=active.kind==='world'?{world_data:withWorldData(item,data).world_data}
       : {character_data:withCharacterData(item,{...data,wardrobe:characterDataForItem(item).wardrobe}).character_data};
     update({...changes,...(rename?{title:data.basic.name}:{})});
+    if(rename)heading.textContent=data.basic.name;
   };
   const pickImages = async replaced => {
     const client=drive;
@@ -1194,14 +1322,23 @@ function editor(k) {
       control.setAttribute('aria-pressed',String((mode==='edit'?'edit':mode)===value));
       return control;
     });
-    right.append(group(...modeButtons));
+    editorTools.append(...modeButtons);
   }
-  if(!(active.kind==='character'&&mode==='read')&&mapSetup?.id!==active.id)right.append(group(...(isCharacterEditor?[]:[button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();})]),
+  const {menu:moreActions,actions:manage}=workActions(active);
+  if(active.kind!=='map'&&!(active.kind==='character'&&mode==='read')&&mapSetup?.id!==active.id)editorTools.append(...(isCharacterEditor?[]:[button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();})]),
     button('立即儲存',async()=>{await flush();await refresh();render();}),
-    workActions(active)));
+    moreActions);
   function workActions(active){
     const more=el('details',null,{className:'work-actions'});
-    more.append(el('summary','更多操作'),button('版本紀錄',()=>showHistory(active.id)),
+    const actions=el('div',null,{className:'work-actions-menu'});
+    more.append(el('summary','更多操作'),actions);
+    actions.append(button('重新命名',async()=>{
+      const title=prompt('作品名稱',latest().title)?.trim();
+      if(!title||title===latest().title)return;
+      if(active.kind==='character'){const data=characterDataForItem(latest());changeCharacter({...data,basic:{...data.basic,name:title}},true);}
+      else update({title});
+      await flush();render();
+    }),button('版本紀錄',()=>showHistory(active.id)),
       button('複製完整作品',()=>duplicateItem(active)),button('移至垃圾桶',async()=>{
       if (!confirm('將此項目移至垃圾桶？原始圖片會保留。')) return;
       if (active.kind==='character' && user) {
@@ -1220,15 +1357,16 @@ function editor(k) {
       else if(active.kind==='chapter')showNovelRoute(current(active.parent)[0]?.item,{replace:true});
       else render();
     }));
-    return more;
+    return {menu:more,actions};
   }
   if (active.kind==='character' && user && mode!=='read') {
-    const sharing=panel();
-    right.append(sharing);
-    void publicationPanel(sharing,active.id);
+    editorTools.prepend(button('分享',()=>{
+      const sharing=dialog('角色卡分享');
+      void publicationPanel(sharing,active.id);
+    }));
   }
   if (active.kind==='character' && active.assets.length && mode!=='read') {
-    right.append(button('檢查公開圖片權限',async()=>{
+    manage.append(button('檢查公開圖片權限',async()=>{
       const refs=[...new Map(latest().assets.map(file=>[file.id,file])).values()];
       const results=await Promise.all(refs.map(async file=>{
         try {
@@ -1269,6 +1407,7 @@ function editor(k) {
     }
     right.append(renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
+      toolbar:active.kind==='character'?editorTools:undefined,
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active),
       onWardrobe:active.kind==='character'?()=>privateWardrobe(active,'edit',acceptSave):undefined,
       onChange:changeCharacter,
@@ -1391,7 +1530,7 @@ function editor(k) {
         return host;
       },
     }));
-    if(active.kind==='character'||active.kind==='world')right.append(group(button('開啟作品素材資料夾',async()=>{
+    if(active.kind==='character'||active.kind==='world')manage.append(group(button('開啟作品素材資料夾',async()=>{
       await flush();
       const item=current(active.id)[0]?.item;
       if(!item||item.deleted)throw new Error('請先儲存作品');
@@ -1401,7 +1540,7 @@ function editor(k) {
       folder=target.id;location.hash='assets';
     }),button('從 Drive 選取參考圖片',()=>pickImages())));
     if(active.kind==='character'&&active.templateBinding&&user){
-      right.append(button('檢查原模板更新',async()=>{
+      manage.append(button('檢查原模板更新',async()=>{
        await flush();
        const owner=user?.id,client=drive,access=dataAccess;
        const [saved]=current(active.id);
@@ -1445,7 +1584,7 @@ function editor(k) {
          },true));
       }));
     }
-    if(active.kind==='character') right.append(button('儲存為私人模板',async()=>{
+    if(active.kind==='character') manage.append(button('儲存為私人模板',async()=>{
       await flush();
       const source=current(active.id)[0].item;
       const template=createItem('template');
@@ -1741,697 +1880,45 @@ function editor(k) {
     right.append(el('h3',kinds[child]),group(...children.map(item=>button(item.title,()=>switchItem(item.id)))));
     if(mode!=='read') right.append(button('新增'+kinds[child],()=>newEntry(child,active.id)));
   }
-  if (active.kind==='map') {
-    const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖'});
-    const mapStatus=el('p','',{role:'status'});
-    const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
-    const display=active.mapDisplay??{};
-    const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view:normalizeMapView(display.view),relief:display.relief!==false,
-      rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents),humanLayer:display.humanLayer,
-      borders:Boolean(display.borders),names:Boolean(display.names),geology:Boolean(display.geology)};
-    let currentDrawing,layer,restoreMapHeight,savedMapReady=false,staleHeight=false,recalculating=false,editingHeight=false;
-    const heightCheckpoint=mapCheckpoint('height',active.id);
-    const heightSession=()=>heightSessions.get(active.id);
-    const cacheHeight=session=>{
-      if(session.value===session.base){heightCheckpoint.clear();return;}
-      const {terrain,environmentTerrain}=session.value.project;
-      heightCheckpoint.save({base:session.base.project,terrain,environmentTerrain});
-    };
-    const hasHeightDraft=()=>staleHeight||Boolean(heightSession());
-    const requireCurrentMap=()=>{
-      const head=current(active.id);
-      if(head.length!==1||head[0].id!==displayedRevision?.id)
-        throw new Error('地圖版本已更新，請重新開啟並確認版本');
-      return head[0];
-    };
-    const displayDrawing=drawing=>{
-      currentDrawing=drawing;
-      updateMapModeSelect(layer,{...drawing,human:latest().project?.humanGeography},drawOptions.mode);
-    };
-    const redraw=()=>{
-      if(!currentDrawing)return;
-      const session=heightSession();
-      const heightDraft=session&&session.base!==session.value
-        ?{before:session.base.project.terrain.heights,after:session.value.project.terrain.heights}:undefined;
-      drawMap(canvas,heightDraft?session.value.drawing:currentDrawing,{...drawOptions,heightDraft,
-        human:!candidate?latest().project?.humanGeography:undefined});
-      updateMapLegend(legend,drawOptions.mode,currentDrawing);
-    };
-    const setMapDisplay=changes=>{Object.assign(drawOptions,changes);update({mapDisplay:{...latest().mapDisplay,...changes}});redraw();};
-    const resetView=button('重設地圖視角',()=>setMapDisplay({view:{zoom:1,x:0,y:0}}));
-    const seed=el('input',null,{type:'number',min:0,max:4294967295,ariaLabel:'地圖種子',
-      value:active.project?.settings?.seed??crypto.getRandomValues(new Uint32Array(1))[0]});
-    const land=el('select',null,{ariaLabel:'星球類型'});
-    for(const [value,label] of [[25,'海洋星球（25% 陸地）'],[32,'類地星球（32% 陸地）'],[45,'陸地星球（45% 陸地）']])land.append(el('option',label,{value,selected:Number(value)===Number(active.project?.settings?.landPercent??32)}));
-    let candidate;
-    const preview=button('預覽陸地分布',async()=>{
-      if(recalculating||editingHeight||hasHeightDraft())throw new Error('請先儲存或取消高度編輯');
-      if(!seed.checkValidity()||seed.value==='') throw new Error('請輸入有效的地圖種子');
-      const settings={seed:seed.valueAsNumber,landPercent:Number(land.value),continentCores:8,gridCells:36002};
-      preview.disabled=true;
-      try {
-        const result=await requestMap('preview',settings,
-          progress=>{mapStatus.textContent='正在生成地圖 '+Math.round(progress.fraction*100)+'%';});
-        if(!right.isConnected) return;
-        candidate=settings;
-        displayDrawing(result.drawing);redraw();
-        confirmGenerate.hidden=false;
-        mapStatus.textContent='陸地分布預覽；確認生成後才會建立地形與自然環境。';
-      } finally {preview.disabled=false;}
-    });
-    const confirmGenerate=button('確認並生成世界地圖',async()=>{
-      if(!candidate||recalculating||editingHeight||hasHeightDraft())return;
-      if(latest().project&&!confirm('要以新地圖取代目前版本嗎？可從版本紀錄復原。')) return;
-      confirmGenerate.disabled=true;
-      try {
-        const result=await requestMap('generate',candidate,
-          progress=>{mapStatus.textContent='正在生成地圖 '+Math.round(progress.fraction*100)+'%';});
-        if(!right.isConnected)return;
-        displayDrawing(result.drawing);redraw();update({project:result.project});
-        await flush();candidate=null;render();
-      } finally {confirmGenerate.disabled=false;}
-    },true);
-    confirmGenerate.hidden=true;
-    if(mode==='edit'){
-      right.append(group(input('地圖名稱',active.title,title=>update({title})),land,seed),group(preview,confirmGenerate));
-      const controls=group();
-      layer=el('select',null,{ariaLabel:'顯示方式'});
-      const month=el('input',null,{type:'number',min:1,max:12,value:drawOptions.month+1,ariaLabel:'氣候月份'});
-      layer.onchange=()=>setMapDisplay({mode:layer.value,humanLayer:null});controls.append(layer);
-      month.onchange=()=>{if(month.checkValidity()&&month.value) setMapDisplay({month:month.valueAsNumber-1});};controls.append(month);
-      const style=el('select',null,{ariaLabel:'地圖風格'});
-      for(const [value,label] of [['terrain','自然地形'],['antique','古典'],['modern','現代'],['nautical','航海'],['blueprint','藍圖'],['night','夜間']])style.append(el('option',label,{value,selected:drawOptions.style===value}));
-      style.onchange=()=>setMapDisplay({style:style.value});
-      controls.append(style);
-      for(const [key,label] of [['relief','地形色帶'],['rivers','河流'],['lakes','湖泊'],['contours','等高線'],['plates','板塊'],['boundaries','板塊邊界'],['currents','洋流'],...mapOverlays]){
-        const control=el('input',null,{type:'checkbox',checked:drawOptions[key]});
-        const wrap=el('label',label);wrap.append(control);controls.append(wrap);
-        control.onchange=()=>setMapDisplay({[key]:control.checked});
-      }
-      right.append(controls,resetView);
-      if(active.project){
-        const operation=el('select',null,{ariaLabel:'地圖操作模式'});
-        operation.append(el('option','平移與縮放',{value:'browse'}),el('option','編輯高度',{value:'height'}),el('option','編輯人文地理',{value:'human'}));
-        const tool=el('select',null,{ariaLabel:'高度工具'});
-        for(const [value,label] of [['raise','強制抬升'],['lower','強制降低'],['raiseGradient','漸層抬升'],['lowerGradient','漸層降低'],['smooth','平滑'],['noise','擾動'],['line','直線']])tool.append(el('option',label,{value}));
-        const radius=el('input',null,{type:'number',min:1,max:30,step:1,value:5,ariaLabel:'筆刷半徑（度）'});
-        const strength=el('input',null,{type:'number',min:0.1,max:100,step:0.1,value:20,ariaLabel:'筆刷強度'});
-        const editMode=el('select',null,{ariaLabel:'地形編輯模式'});
-        editMode.append(el('option','保留海岸',{value:'preserve'}),el('option','自由變更海陸',{value:'free'}));
-        const target=el('select',null,{ariaLabel:'保留模式編輯目標'});
-        target.append(el('option','陸地',{value:'land'}),el('option','海洋',{value:'ocean'}));
-        const humanControls=panel();
-        humanControls.hidden=true;
-        let humanLayer=Object.hasOwn(humanLayerLabels,display.humanLayer)?display.humanLayer:'states';
-        let humanMode='view',humanSelected=0,roadStart,humanRadius=2;
-        const humanUndo=[],humanRedo=[];
-        const currentHuman=()=>latest().project?.humanGeography??emptyHuman();
-        const applyHuman=value=>{
-          if(!savedMapReady||recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
-          requireCurrentMap();
-          update({project:{...latest().project,humanGeography:value}});
-          updateMapModeSelect(layer,{...currentDrawing,human:value},drawOptions.mode);redraw();
-        };
-        const humanAction=action=>{
-          if(!savedMapReady||recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
-          requireCurrentMap();
-          const previous=currentHuman();
-          const result=changeHumanGeography(previous,currentDrawing,humanLayer,action);
-          if(result.value!==previous){
-            applyHuman(result.value);
-            humanUndo.push(previous);if(humanUndo.length>12)humanUndo.shift();humanRedo.length=0;
-          }
-          roadStart=result.roadStart;humanSelected=result.selected;
-          mapStatus.textContent=roadStart===undefined?'':'請點選道路終點';
-          showHumanControls();
-        };
-        const showHumanControls=()=>{
-          const layer=el('select',null,{ariaLabel:'人文圖層'});
-          for(const [value,name] of Object.entries(humanLayerLabels))layer.append(el('option',name,{value,selected:value===humanLayer}));
-          layer.onchange=()=>{
-            humanLayer=layer.value;humanMode='view';humanSelected=0;roadStart=undefined;
-            if(drawOptions.humanLayer!==humanLayer)setMapDisplay({humanLayer});
-            showHumanControls();
-          };
-          const action=el('select',null,{ariaLabel:'人文操作'});
-          const tools=[['view','檢視'],['add',humanLayer==='roads'?'繪製道路（點選起終點）':'新增中心（點選陸地）']];
-          if(humanLayer!=='roads')tools.push(['paint','繪製領域'],['erase','擦除領域']);
-          for(const [value,name] of tools)action.append(el('option',name,{value,selected:value===humanMode}));
-          action.onchange=()=>{humanMode=action.value;roadStart=undefined;updateMapPointer();};
-          const list=el('select',null,{ariaLabel:'人文項目'});
-          list.append(el('option','選擇項目',{value:''}));
-          for(const item of currentHuman()[humanLayer])list.append(el('option',item.name,{value:String(item.id),selected:item.id===humanSelected}));
-          list.onchange=()=>{humanSelected=Number(list.value);showHumanControls();};
-          const history=(from,to)=>{
-            const value=from.at(-1);
-            if(!value)return;
-            const previous=currentHuman();
-            applyHuman(value);from.pop();to.push(previous);showHumanControls();
-          };
-          humanControls.replaceChildren(group(layer,action,list),
-            group(button('復原人文編輯',()=>history(humanUndo,humanRedo)),button('重做人文編輯',()=>history(humanRedo,humanUndo))));
-          if(humanLayer!=='roads'){
-            const radiusControl=el('input',null,{type:'number',ariaLabel:'人文筆刷半徑',min:0.5,max:10,step:0.5,value:humanRadius});
-            radiusControl.onchange=()=>{if(radiusControl.checkValidity()&&radiusControl.value)humanRadius=radiusControl.valueAsNumber;};
-            const count=el('input',null,{type:'number',ariaLabel:'生成數量',min:1,max:128,value:12});
-            humanControls.append(group(radiusControl,count,button('生成並取代本層',()=>{
-              if(!count.checkValidity()||!count.value)return;
-              if(confirm('要取代此人文圖層嗎？可使用復原。'))humanAction({type:'generate',count:count.valueAsNumber});
-            }),button('重新推演領域',()=>humanAction({type:'expand',id:humanSelected}))));
-          }
-          const item=currentHuman()[humanLayer].find(entity=>entity.id===humanSelected);
-          if(item){
-            const name=el('input',null,{value:item.name,maxLength:100,ariaLabel:'人文項目名稱'});
-            name.onchange=()=>{
-              try{if(name.value.trim())humanAction({type:'rename',id:item.id,value:name.value.trim()});else name.value=item.name;}
-              catch(error){mapStatus.textContent=error.message;}
-            };
-            const controls=group(name,button('刪除人文項目',()=>{
-              if(confirm('要刪除此人文項目嗎？可使用復原。'))humanAction({type:'remove',id:item.id});
-            }));
-            if(item.color){
-              const color=el('input',null,{type:'color',value:item.color,ariaLabel:'領域顏色'});
-              color.onchange=()=>{
-                try{humanAction({type:'color',id:item.id,value:color.value});}
-                catch(error){mapStatus.textContent=error.message;}
-              };
-              controls.append(color);
-            }
-            humanControls.append(controls);
-          }
-        };
-        const heightTools=group(tool,radius,strength,editMode,target);
-        const toolControls=group(operation,heightTools);
-        const moveHeightHistory=direction=>{
-          if(editingHeight)return;
-          const session=heightSession();
-          const target=session?.[direction].pop();
-          if(!target)return;
-          session[direction==='undo'?'redo':'undo'].push(session.value);
-          session.value=target;cacheHeight(session);
-          redraw();updateHeightActions();
-        };
-        const undoHeight=el('button','復原高度',{type:'button',onclick:()=>moveHeightHistory('undo')});
-        const redoHeight=el('button','重做高度',{type:'button',onclick:()=>moveHeightHistory('redo')});
-        const cancelHeight=button('取消高度修改',()=>{
-          if(editingHeight)return;
-          heightSessions.delete(active.id);heightCheckpoint.clear();
-          mapStatus.textContent='已捨棄高度草稿';
-          redraw();updateHeightActions();
-        });
-        const saveHeight=button('儲存高度修改',async()=>{
-          const session=heightSession();
-          if(!session||session.base===session.value||recalculating||editingHeight)return;
-          editingHeight=true;
-          try{
-            await flush();
-            const head=requireCurrentMap();
-            if(JSON.stringify(head.item.project)!==JSON.stringify(session.base.project))
-              throw new Error('原始地形已更新，請取消此草稿並重新編輯');
-            const result=await requestMap(session.value.project.climateVersion===2?'recalculateNature':'load',session.value.project,progress=>{
-              mapStatus.textContent='正在處理地形 '+Math.round(progress.fraction*100)+'%';
-            });
-            if(!right.isConnected)return;
-            if(requireCurrentMap().id!==head.id)throw new Error('地圖版本已更新，請重新確認');
-            // Base the write on the version that was checked, and let the normal draft
-            // retry a failed Drive write without reapplying the height strokes.
-            update({project:result.project});
-            heightSessions.delete(active.id);heightCheckpoint.clear();
-            displayDrawing(result.drawing);redraw();
-            await flush();
-            operation.value='browse';
-            operation.onchange();
-            mapStatus.textContent='地形修改已儲存';
-          }catch(error){mapStatus.textContent=error.message;}
-          finally{editingHeight=false;updateHeightActions();}
-        },true);
-        const heightActions=group(undoHeight,redoHeight,cancelHeight,saveHeight);
-        const updateHeightActions=()=>{
-          const session=heightSession();
-          heightActions.style.display=session?'':'none';
-          undoHeight.disabled=!session?.undo.length;
-          redoHeight.disabled=!session?.redo.length;
-          saveHeight.disabled=session?.base===session?.value;
-        };
-        const onMapLoaded=drawing=>{
-          const cached=heightCheckpoint.load();
-          if(!cached||heightSession()){updateHeightActions();return;}
-          const project=latest().project;
-          if(JSON.stringify(project)!==JSON.stringify(cached.base)){
-            staleHeight=true;
-            mapStatus.textContent='此裝置的高度草稿以舊版本為基準；請從備份檔保留內容，再編輯雲端版本。';
-            heightActions.style.display='';
-            heightActions.replaceChildren(button('下載舊高度草稿',()=>download(active.title+'-高度草稿.json',{
-              schema:1,project:{...cached.base,terrain:cached.terrain,environmentTerrain:cached.environmentTerrain},
-            })),button('捨棄舊高度草稿',()=>{
-              if(!confirm('要捨棄此裝置的舊高度草稿嗎？'))return;
-              heightCheckpoint.clear();render();
-            }));
-            return;
-          }
-          const next={...project,terrain:cached.terrain,environmentTerrain:cached.environmentTerrain};
-          const base={project,drawing};
-          heightSessions.set(active.id,{base,value:{project:next,drawing:heightSessionDrawing(next,drawing)},undo:[base],redo:[]});
-          mapStatus.textContent='已恢復此裝置的高度草稿，自然環境待重算';
-          updateHeightActions();
-        };
-        restoreMapHeight=onMapLoaded;
-        updateHeightActions();
-        right.append(el('p','平移模式可拖曳地圖，使用滾輪縮放；高度模式可在地圖上拖曳編輯。'),toolControls,heightActions,humanControls);
-        const canBrowse=()=>operation.value==='browse'||(operation.value==='human'&&humanMode==='view');
-        const updateMapPointer=()=>{
-          canvas.style.cursor=canBrowse()?'grab':'crosshair';
-          canvas.style.touchAction=canBrowse()?'pan-y':'none';
-        };
-        updateMapPointer();
-        let panPointer,panOrigin,panViewStart;
-        const localPoint=event=>{
-          const rect=canvas.getBoundingClientRect();
-          return [(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];
-        };
-        canvas.addEventListener('wheel',event=>{
-          if(!canBrowse()||!currentDrawing)return;
-          event.preventDefault();
-          const [x,y]=localPoint(event);
-          setMapDisplay({view:zoomMapView(drawOptions.view,drawOptions.view.zoom*Math.exp(-event.deltaY*0.0015),x,y,canvas.width,canvas.height)});
-        },{passive:false});
-        canvas.addEventListener('pointerdown',event=>{
-          if(!canBrowse()||event.pointerType==='touch'||event.button!==0||!currentDrawing)return;
-          event.preventDefault();panPointer=event.pointerId;panOrigin=[event.clientX,event.clientY];panViewStart=drawOptions.view;
-          canvas.setPointerCapture(panPointer);canvas.style.cursor='grabbing';
-        });
-        canvas.addEventListener('pointermove',event=>{
-          if(panPointer!==event.pointerId)return;
-          const rect=canvas.getBoundingClientRect(),dx=(event.clientX-panOrigin[0])*canvas.width/rect.width,dy=(event.clientY-panOrigin[1])*canvas.height/rect.height;
-          drawOptions.view=panMapView(panViewStart,dx,dy,canvas.width,canvas.height);redraw();
-        });
-        const endPan=event=>{
-          if(panPointer!==event.pointerId)return;
-          panPointer=undefined;canvas.style.cursor='grab';
-          if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
-          update({mapDisplay:{...latest().mapDisplay,view:drawOptions.view}});
-        };
-        canvas.addEventListener('pointerup',endPan);canvas.addEventListener('pointercancel',endPan);
-        let pinchStart;
-        const touchPoint=touch=>{
-          const rect=canvas.getBoundingClientRect();
-          return [(touch.clientX-rect.left)*canvas.width/rect.width,(touch.clientY-rect.top)*canvas.height/rect.height];
-        };
-        const touchDistance=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
-        canvas.addEventListener('touchstart',event=>{
-          if(!canBrowse()||event.touches.length!==2||!currentDrawing)return;
-          event.preventDefault();
-          const [a,b]=event.touches,pa=touchPoint(a),pb=touchPoint(b);
-          pinchStart={view:drawOptions.view,distance:Math.max(1,touchDistance(a,b)),center:[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2]};
-        },{passive:false});
-        canvas.addEventListener('touchmove',event=>{
-          if(!pinchStart||!canBrowse()||event.touches.length!==2)return;
-          event.preventDefault();
-          const [a,b]=event.touches,pa=touchPoint(a),pb=touchPoint(b),center=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2];
-          const zoom=pinchStart.view.zoom*touchDistance(a,b)/pinchStart.distance;
-          const anchored=zoomMapView(pinchStart.view,zoom,pinchStart.center[0],pinchStart.center[1],canvas.width,canvas.height);
-          drawOptions.view=panMapView(anchored,center[0]-pinchStart.center[0],center[1]-pinchStart.center[1],canvas.width,canvas.height);
-          redraw();
-        },{passive:false});
-        const endPinch=event=>{
-          if(!pinchStart)return;
-          if(event.touches?.length>0)return;
-          pinchStart=undefined;
-          update({mapDisplay:{...latest().mapDisplay,view:drawOptions.view}});
-        };
-        canvas.addEventListener('touchend',endPinch);canvas.addEventListener('touchcancel',endPinch);
-        let points=[],pointerId,strokeOperation;
-        const mapPoint=event=>{
-          const rect=canvas.getBoundingClientRect();
-          const x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height;
-          const view=drawOptions.view;
-          const sourceX=(x-canvas.width/2-view.x)/view.zoom+canvas.width/2;
-          const sourceY=(y-canvas.height/2-view.y)/view.zoom+canvas.height/2;
-          return [Math.max(-180,Math.min(180,sourceX/canvas.width*360-180)),Math.max(-90,Math.min(90,90-sourceY/canvas.height*180))];
-        };
-        const stageHeight=selected=>{
-          if(!radius.checkValidity()||!strength.checkValidity()){mapStatus.textContent='筆刷半徑需為 1～30 度，強度需為 0.1～100。';return;}
-          if(recalculating||editingHeight){mapStatus.textContent='正在處理地形與自然環境';return;}
-          if(staleHeight){mapStatus.textContent='請保留或捨棄此裝置的舊高度草稿後再編輯';return;}
-          if(candidate||!savedMapReady){mapStatus.textContent='請完成預覽或等待地圖載入';return;}
-          const brush={radius:radius.valueAsNumber,strength:strength.valueAsNumber,tool:tool.value,mode:editMode.value,target:target.value};
-          try{
-            requireCurrentMap();
-            const initial={project:latest().project,drawing:currentDrawing};
-            const session=heightSession()??{base:initial,value:initial,undo:[],redo:[]};
-            const value=tool.value==='line'
-              ?applyHeightSession(session.value,{brush:{...brush,longitude:selected[0][0],latitude:selected[0][1],end:selected.at(-1)}})
-              :applyHeightSession(session.value,{stroke:{brush,points:selected}});
-            if(value===session.value)return;
-            session.undo=[...session.undo.slice(-11),session.value];
-            session.redo=[];
-            session.value=value;
-            heightSessions.set(active.id,session);cacheHeight(session);
-            mapStatus.textContent='高度草稿尚未儲存，自然環境待重算';
-            redraw();updateHeightActions();
-          }catch(error){mapStatus.textContent=error.message;}
-        };
-        const longitude=el('input',null,{type:'number',value:0,min:-180,max:180,step:'any',required:true,ariaLabel:'筆刷經度'});
-        const latitude=el('input',null,{type:'number',value:0,min:-90,max:90,step:'any',required:true,ariaLabel:'筆刷緯度'});
-        const coordinates=el('details',null);
-        const coordinateForm=el('form',null);
-        let lineStart;
-        tool.onchange=()=>{
-          lineStart=undefined;
-          strength.min=tool.value==='line'?-100:0.1;
-          if(tool.value!=='line'&&strength.valueAsNumber<0)strength.value=Math.abs(strength.valueAsNumber);
-        };
-        coordinateForm.append(longitude,latitude,el('button','套用至座標',{type:'submit'}));
-        coordinateForm.onsubmit=event=>{
-          event.preventDefault();
-          if(!longitude.checkValidity()||!latitude.checkValidity()||!radius.checkValidity()||!strength.checkValidity())return;
-          const point=[longitude.valueAsNumber,latitude.valueAsNumber];
-          if(tool.value==='line'&&!lineStart){
-            lineStart=point;mapStatus.textContent='已設定直線起點，請輸入終點';return;
-          }
-          stageHeight(lineStart?[lineStart,point]:[point]);
-          lineStart=undefined;
-        };
-        coordinates.append(el('summary','以座標套用高度筆刷'),coordinateForm);
-        heightTools.append(coordinates);
-        canvas.addEventListener('pointerdown',event=>{
-          if(!['height','human'].includes(operation.value)||event.button!==0)return;
-          if(operation.value==='human'&&humanMode==='view')return;
-          if(!latest().project){mapStatus.textContent='請先生成或匯入地圖';return;}
-          event.preventDefault();strokeOperation=operation.value;pointerId=event.pointerId;points=[mapPoint(event)];canvas.setPointerCapture(pointerId);
-        });
-        canvas.addEventListener('pointermove',event=>{
-          if(pointerId!==event.pointerId||(strokeOperation==='height'&&tool.value==='line'))return;
-          const next=mapPoint(event),previous=points.at(-1);
-          if(Math.hypot((next[0]-previous[0])*Math.cos(next[1]*Math.PI/180),next[1]-previous[1])>0.7)points.push(next);
-        });
-        canvas.addEventListener('pointerup',event=>{
-          if(pointerId!==event.pointerId)return;
-          const end=mapPoint(event);
-          if(strokeOperation==='human'){
-            pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
-            try{
-              if(candidate||recalculating||editingHeight||hasHeightDraft())throw new Error('請先完成目前的地圖操作');
-              if(humanMode==='add')humanAction({type:'add',point:end,start:roadStart});
-              else humanAction({type:'paint',points:[...points,end],radius:humanRadius,id:humanMode==='erase'?0:humanSelected});
-            }catch(error){mapStatus.textContent=error.message;}
-            return;
-          }
-          if(points.length===1||tool.value==='line')points.push(end);
-          const selected=points.length<=256?points:points.filter((_,index)=>index%Math.ceil((points.length-1)/255)===0);
-          if(selected.at(-1)!==points.at(-1))selected.push(points.at(-1));
-          pointerId=undefined;canvas.releasePointerCapture(event.pointerId);
-          stageHeight(selected);
-        });
-        canvas.addEventListener('pointercancel',event=>{if(pointerId===event.pointerId){pointerId=undefined;points=[];}});
-        canvas.addEventListener('keydown',event=>{
-          if(!hasHeightDraft()||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='z')return;
-          event.preventDefault();moveHeightHistory(event.shiftKey?'redo':'undo');
-        });
-        canvas.tabIndex=0;
-        operation.onchange=()=>{
-          humanControls.hidden=operation.value!=='human';
-          heightTools.style.display=operation.value==='human'?'none':'';
-          if(operation.value==='human'){
-            if(drawOptions.humanLayer!==humanLayer)setMapDisplay({humanLayer});
-            showHumanControls();
-          }
-          updateMapPointer();
-        };
-      }
-      if(active.project?.naturalGeography)right.append(button('編輯河流',async()=>{
-        if(candidate||recalculating||editingHeight||hasHeightDraft())throw new Error('請先完成目前的地圖操作');
-        await flush();
-        const head=requireCurrentMap(),base=head.item.project;
-        if(!savedMapReady)throw new Error('請等待地圖載入');
-        const modal=dialog('河流批次編輯');
-        const list=el('select',null,{ariaLabel:'選擇河流'});
-        const details=panel();
-        const map=el('canvas',null,{width:720,height:360,ariaLabel:'河道控制點預覽'});
-        const riverStatus=el('p','');
-        const checkpoint=mapCheckpoint('rivers',active.id);
-        const cacheRivers=()=>checkpoint.save({base,geography,geometryChanged});
-        const recovered=checkpoint.load();
-        let geography=base.naturalGeography,geometryChanged=false,applied=false;
-        if(recovered&&JSON.stringify(recovered.base)!==JSON.stringify(base)){
-          modal.append(el('p','此裝置的河流草稿以舊版本為基準，請先保留或捨棄草稿。'),
-            button('下載舊河流草稿',()=>download(active.title+'-河流草稿.json',{
-              schema:1,project:{...recovered.base,naturalGeography:recovered.geography},
-            })),button('捨棄舊河流草稿',()=>{
-              if(!confirm('要捨棄此裝置的舊河流草稿嗎？'))return;
-              checkpoint.clear();modal.close();
-            }));
-          return;
-        }
-        if(recovered){
-          geography=recovered.geography;
-          geometryChanged=recovered.geometryChanged;
-          riverStatus.textContent='已恢復此裝置未儲存的河流草稿';
-        }
-        const close=()=>{
-          if(recalculating)return;
-          if((formDirty||geography!==base.naturalGeography)&&!applied&&!confirm('要捨棄尚未儲存的河流修改嗎？'))return;
-          checkpoint.clear();modal.close();
-        };
-        modal.querySelector('button').onclick=close;
-        modal.addEventListener('cancel',event=>{event.preventDefault();close();});
-        const baseDrawing=currentDrawing;
-        let planned=[],selectedPoint=-1,creating=false,formDirty=false,previewView=drawOptions.view;
-        const previewRivers=()=>{
-          if(!baseDrawing)return;
-          const currentRiver=geography.rivers.find(river=>river.id===list.value);
-          const changed=new Set(base.naturalGeography.rivers.filter(river=>
-            geography.rivers.find(next=>next.id===river.id)?.geometry!==river.geometry).map(river=>river.id));
-          const draftRivers=geography.rivers.filter(river=>changed.has(river.id)||river.id===currentRiver?.id||
-            !base.naturalGeography.rivers.some(old=>old.id===river.id));
-          const riverLines=draftRivers.filter(river=>river.id!==list.value).map(river=>unwrapRing(river.geometry));
-          if(planned.length)riverLines.push(unwrapRing(planned));
-          const drawing={...baseDrawing,natural:{...baseDrawing.natural,rivers:baseDrawing.natural?.rivers?.filter(river=>
-            !changed.has(river.id)&&river.id!==list.value)}};
-          drawMap(map,drawing,{...drawOptions,view:previewView,rivers:true,riverDraft:{lines:riverLines,points:planned,selectedPoint}});
-        };
-        const showRiver=(id=list.value,newRiver=false)=>{
-          formDirty=false;
-          list.replaceChildren(el('option','選擇河流',{value:''}),...geography.rivers.map(r=>el('option',r.name,{value:r.id})));
-          const river=geography.rivers.find(r=>r.id===id);
-          list.value=river?.id??'';
-          editingRiver=list.value;
-          creating=newRiver;
-          selectedPoint=-1;
-          planned=river&&!newRiver?river.geometry.map(point=>[...point]):[];
-          if(river&&!newRiver)previewView=centerMapView(river.geometry[Math.floor(river.geometry.length/2)],3,map.width,map.height);
-          else previewView=normalizeMapView({},map.width,map.height);
-          details.replaceChildren();
-          map.onclick=map.onpointerdown=map.onpointermove=map.onpointerup=map.onpointercancel=null;
-          previewRivers();
-          if(!river&&!newRiver)return;
-          let name=river?.name??'',notes=river?.notes??'';
-          const stageRiver=patch=>{
-            geography=patchSessionRiver(geography,{id:river.id,...patch});
-            geometryChanged ||= Boolean(patch.geometry);
-            cacheRivers();riverStatus.textContent='河流草稿尚未儲存';
-          };
-          const title=input('河流名稱',name,value=>{
-            name=value;
-            if(newRiver)formDirty=true;
-            else{stageRiver({name:value});list.selectedOptions[0].textContent=value||'（未命名河流）';}
-          });
-          title.firstElementChild.maxLength=160;
-          const note=input('備註',notes,value=>{
-            notes=value;
-            if(newRiver)formDirty=true;
-            else stageRiver({notes:value});
-          },'textarea');
-          note.firstElementChild.maxLength=10000;
-          const pointList=el('select',null,{ariaLabel:'選擇控制點'});
-          const updatePoints=()=>{
-            pointList.replaceChildren(el('option',creating?'在地圖上新增控制點':'選擇要移動的控制點',{value:'-1'}),
-              ...planned.map(([x,y],i)=>el('option',(i+1)+'｜'+x.toFixed(2)+', '+y.toFixed(2),{value:String(i)})));
-            pointList.value=String(selectedPoint);
-            previewRivers();
-          };
-          pointList.onchange=()=>{selectedPoint=Number(pointList.value);previewRivers();};
-          const screenPoint=event=>{
-            const rect=map.getBoundingClientRect();
-            return [(event.clientX-rect.left)*map.width/rect.width,(event.clientY-rect.top)*map.height/rect.height];
-          };
-          const mapCoordinate=([x,y])=>{
-            const sourceX=(x-map.width/2-previewView.x)/previewView.zoom+map.width/2;
-            const sourceY=(y-map.height/2-previewView.y)/previewView.zoom+map.height/2;
-            return [Math.max(-180,Math.min(180,sourceX/map.width*360-180)),Math.max(-90,Math.min(90,90-sourceY/map.height*180))];
-          };
-          const pointLocked=index=>river&&((index===0&&river.sourceLakeId)||(index===planned.length-1&&(river.parentId||river.mouthLakeId)));
-          let drag,suppressClick=false;
-          map.style.touchAction=newRiver?'pan-y':'none';
-          map.onpointerdown=event=>{
-            suppressClick=false;
-            if(recalculating||applied||newRiver||event.button!==0)return;
-            const [x,y]=screenPoint(event);
-            const index=planned.findIndex(([longitude,latitude])=>{
-              const px=((longitude+180)/360*map.width-map.width/2)*previewView.zoom+map.width/2+previewView.x;
-              const py=((90-latitude)/180*map.height-map.height/2)*previewView.zoom+map.height/2+previewView.y;
-              return Math.hypot(px-x,py-y)<12;
-            });
-            if(index<0)return;
-            suppressClick=true;selectedPoint=index;updatePoints();
-            if(pointLocked(index)){
-              riverStatus.textContent='這個端點與下游河流或湖泊相連，無法直接移動';return;
-            }
-            drag={pointerId:event.pointerId,index,start:[...planned[index]],moved:false};
-            map.setPointerCapture(event.pointerId);
-          };
-          map.onpointermove=event=>{
-            if(drag?.pointerId!==event.pointerId)return;
-            planned[drag.index]=mapCoordinate(screenPoint(event));drag.moved=true;previewRivers();
-          };
-          const endDrag=(event,cancel)=>{
-            if(drag?.pointerId!==event.pointerId)return;
-            if(cancel)planned[drag.index]=drag.start;
-            else if(drag.moved)stageRiver({geometry:planned});
-            drag=undefined;updatePoints();
-          };
-          map.onpointerup=event=>endDrag(event,false);
-          map.onpointercancel=event=>endDrag(event,true);
-          map.onclick=event=>{
-            if(suppressClick){suppressClick=false;return;}
-            if(recalculating||applied||(selectedPoint<0&&!creating))return;
-            if(pointLocked(selectedPoint)){
-              riverStatus.textContent='這個端點與下游河流或湖泊相連，無法直接移動';return;
-            }
-            const point=mapCoordinate(screenPoint(event));
-            if(selectedPoint<0){
-              if(planned.length>=1000)return;
-              planned.push(point);
-            }else planned[selectedPoint]=point;
-            if(newRiver)formDirty=true;
-            else stageRiver({geometry:planned});
-            updatePoints();
-          };
-          const parent=el('select',null,{ariaLabel:'下游河流'});
-          parent.append(el('option','無下游河流',{value:''}),...geography.rivers.map(r=>el('option',r.name,{value:r.id})));
-          parent.onchange=()=>{formDirty=true;};
-          details.append(title,note,pointList,...(newRiver?[parent,button('移除最後一個控制點',()=>{
-            planned.pop();selectedPoint=-1;formDirty=true;updatePoints();
-          })]:[]),group(...(newRiver?[button('完成新增河流',()=>{
-            const id='river-custom-'+crypto.randomUUID();
-            const next=addSessionRiver(geography,id,planned,parent.value||null);
-            geography=name.trim()||notes?patchSessionRiver(next,{id,...(name.trim()?{name:name.trim()}:{}),notes}):next;
-            geometryChanged=true;cacheRivers();
-            riverStatus.textContent='新增河流已加入草稿';
-            showRiver(id);
-          })]:[button('刪除河流',()=>{
-            if(!confirm('要將此河流加入待刪除清單嗎？'))return;
-            geography=deleteSessionRiver(geography,river.id);
-            geometryChanged=true;cacheRivers();
-            riverStatus.textContent='已加入待儲存的河流修改';
-            showRiver('');
-          }),button('定位至主地圖',()=>{
-            const point=river.geometry[Math.floor(river.geometry.length/2)];
-            setMapDisplay({view:centerMapView(point,Math.max(drawOptions.view.zoom,3),canvas.width,canvas.height),rivers:true});
-            if(geography===base.naturalGeography)modal.close();
-            canvas.scrollIntoView({block:'nearest'});
-          })])));
-          updatePoints();
-        };
-        const mayLeaveForm=()=>!formDirty||confirm('要捨棄這筆尚未加入批次的河道修改嗎？');
-        let editingRiver=geography.rivers[0]?.id??'';
-        list.onchange=()=>{if(mayLeaveForm()){editingRiver=list.value;showRiver();}else list.value=editingRiver;};
-        const addRiver=button('新增河流',()=>{if(mayLeaveForm())showRiver('',true);});
-        const regenerate=button('重新生成河網',async()=>{
-          if(recalculating||applied||!confirm('重新生成會取代目前所有河道與名稱，保留湖泊與水位，也會捨棄此視窗的未儲存河道修改。確定繼續？'))return;
-          recalculating=true;
-          try{
-            await flush();
-            const saved=requireCurrentMap();
-            if(JSON.stringify(saved.item.project)!==JSON.stringify(base))throw new Error('原始地圖已更新，請重新開啟並確認');
-            const result=await requestMap('regenerateRivers',base,progress=>{
-              riverStatus.textContent='正在重新生成河網 '+Math.round(progress.fraction*100)+'%';
-            });
-            if(!right.isConnected||!modal.open)return;
-            if(requireCurrentMap().id!==saved.id)throw new Error('地圖版本已更新，請重新確認');
-            update({project:result.project});
-            applied=true;checkpoint.clear();addRiver.disabled=true;list.disabled=true;map.onclick=null;details.replaceChildren();
-            displayDrawing(result.drawing);redraw();
-            await flush();
-            say('河網已重新生成並儲存');
-            modal.close();
-          }catch(error){riverStatus.textContent=error.message;}
-          finally{recalculating=false;}
-        });
-        modal.append(list,addRiver,map,details,riverStatus,button('儲存整批修改',async()=>{
-          if(recalculating)return;
-          if(applied){
-            await flush();modal.close();return;
-          }
-          if(formDirty)throw new Error('請先完成新增河流');
-
-          if(geography===base.naturalGeography)return;
-          if(geography.rivers.some(river=>!river.name.trim())){riverStatus.textContent='請填寫每一條河流的名稱';return;}
-          recalculating=true;
-          riverStatus.textContent='正在驗證並儲存河流…';
-          try{
-            await flush();
-            const saved=requireCurrentMap();
-            if(JSON.stringify(saved.item.project)!==JSON.stringify(base))throw new Error('原始地圖已更新，請重新開啟並確認');
-            const result=await requestMap('editRivers',{...base,naturalGeography:geography,riverEdit:{
-              version:1,geometryChanged,wasDirty:false,base:base.naturalGeography,
-            }});
-            if(!modal.open||!right.isConnected)return;
-            if(requireCurrentMap().id!==saved.id)throw new Error('地圖版本已更新，請重新開啟並確認');
-            update({project:result.project});
-            applied=true;checkpoint.clear();
-            list.disabled=true;addRiver.disabled=true;map.onclick=null;details.replaceChildren();
-            displayDrawing(result.drawing);redraw();
-            await flush();
-            say('河流修改已儲存');
-            modal.close();
-          }catch(error){
-            riverStatus.textContent=/loops|cycle/i.test(error.message)?'河道形成循環，請調整控制點後重試。'
-              :/connected/i.test(error.message)?'無法連接這些控制點，請縮小移動範圍後重試。':error.message;
-          }
-          finally{recalculating=false;}
-        },true),regenerate);
-        showRiver(geography.rivers[0]?.id);
-      }));
-      if(active.project?.climateVersion===2)right.append(button('重新計算自然環境',async()=>{
-        if(candidate||recalculating||editingHeight||hasHeightDraft())throw new Error('請先完成目前的地圖操作');
-        recalculating=true;
-        try{
+  if(active.kind==='map'){
+    const host=el('div',null,{className:'world-map-workspace'});
+    right.prepend(host);
+    const generation=accountGeneration;
+    const close=()=>void switchItem(active.parent,{skipMapFlush:true}).catch(handleDriveError);
+    void import('../src/components/FictioWorldMap.tsx').then(({mountWorldMap})=>{
+      if(!host.isConnected||generation!==accountGeneration)return;
+      mapWorkspace=mountWorldMap(host,{
+        item:latest(),revision:displayedRevision?.id??'',
+        driveState,onReconnect:()=>void reconnect().catch(handleDriveError),
+        onHistory:()=>showHistory(active.id),
+        maps:items('map').filter(map=>map.parent===active.parent&&!map.deleted),
+        onSelect:id=>switchItem(id),
+        checkpoint:mapCheckpoint('workspace',active.id),
+        previousHeight:mapCheckpoint('height',active.id),
+        previousRivers:mapCheckpoint('rivers',active.id),
+        onClose:close,onError:handleDriveError,
+        async onSave(project,base,title){
+          if(generation!==accountGeneration||!host.isConnected)throw new Error('地圖工作區已變更');
           await flush();
-          const base=displayedRevision;
-          const project=latest().project;
-          if(!base||current(active.id).length!==1)throw new Error('請先確認地圖版本');
-          const result=await requestMap('recalculateNature',project,progress=>{
-            mapStatus.textContent='正在重新計算自然環境 '+Math.round(progress.fraction*100)+'%';
-          });
-          if(!right.isConnected)return;
-          if(latest().project!==project||current(active.id).some(row=>row.id!==displayedRevision.id))
-            throw new Error('地圖版本已更新，請重新開啟後再試');
-          update({project:result.project});displayDrawing(result.drawing);redraw();
+          await refresh();
+          const currentVersions=current(active.id);
+          const [head]=currentVersions;
+          if(head&&currentVersions.length===1&&head.item.title===title&&
+             JSON.stringify(head.item.project)===JSON.stringify(project))return head.id;
+          if(currentVersions.length>1||(head?.id??'')!==base)
+            throw new Error('地圖版本已更新，請從版本紀錄確認變更');
+          update({project,title});
           await flush();
-          mapStatus.textContent='自然環境已重新計算並儲存';
-        }catch(error){mapStatus.textContent=error.message;}
-        finally{recalculating=false;}
-      }));
-      right.append(
-        ...(active.project?[button('匯出地圖備份',()=>download((active.title||'世界地圖')+'.json',{schema:1,project:active.project}))]:[]));
-      const importFile=el('input',null,{type:'file',accept:'application/json,.json',ariaLabel:'匯入地圖備份'});
-      const importButton=button('匯入地圖備份',async()=>{
-        if(recalculating||editingHeight||hasHeightDraft())throw new Error('請先儲存或取消高度編輯');
-        const file=importFile.files?.[0];if(!file)throw new Error('請先選取地圖備份檔');
-        const data=JSON.parse(await file.text());
-        if(data.format!=='nexus-global-map'&&(data.schema!==1||!data.project))throw new Error('備份格式無法識別');
-        const result=await requestMap('load',data.format==='nexus-global-map'?data:data.project);
-        if(!right.isConnected)return;
-        displayDrawing(result.drawing);update({project:result.project});await flush();render();
+          return displayedRevision.id;
+        },
       });
-      right.append(group(importFile,importButton));
-    }
-      right.append(canvas,mapStatus,legend);
-    if(mode==='read')right.append(button('全螢幕檢視地圖',()=>openFullMap(canvas,active.title,()=>drawOptions.view,view=>{drawOptions.view=view;redraw();})));
-    if(active.project)loadSavedMap(active.project,right,drawing=>{
-      if(!candidate){displayDrawing(drawing);redraw();}
-    },{restore:drawing=>{if(!candidate){savedMapReady=true;restoreMapHeight?.(drawing);redraw();}}});
+    }).catch(error=>{
+      if(!host.isConnected)return;
+      host.append(el('p',error.message,{role:'alert'}),button('重試載入地圖',render));
+    });
+    if(!active.project)right.append(button('取消並返回世界觀',close));
+    app.append(workspace);
+    return;
   }
   if (active.parent && active.kind!=='chapter') right.append(button(mapSetup?.id===active.id?'取消並返回世界觀':'返回作品',()=>switchItem(active.parent)));
   app.append(workspace);
@@ -2506,6 +1993,7 @@ async function preview(file,item) {
   image.onerror=()=>say('瀏覽器無法解碼這個圖片格式');
   modal.append(image,group(el('a','下載原始圖片',{href:url,download:file.name})));
 }
+let assetView='grid';
 async function assetsView() {
   const host=panel(el('p','正在讀取 Google Drive 素材…'));
   app.append(host);
@@ -2564,7 +2052,13 @@ async function assetsView() {
         render();
       })));
     }
-    const list=el('div',null,{className:'stack list'});
+    const list=el('div',null,{className:'list asset-gallery'});
+    list.dataset.view=assetView;
+    toolbar.append(button(assetView==='grid'?'切換清單':'切換縮圖',()=>{
+      assetView=assetView==='grid'?'list':'grid';
+      list.dataset.view=assetView;
+      toolbar.lastElementChild.textContent=assetView==='grid'?'切換清單':'切換縮圖';
+    }));
     const show = (term='') => {
       list.replaceChildren();
       const display=[...new Map([...files,...(inTrash?[]:external)].map(file=>[file.id,file])).values()];
@@ -2711,12 +2205,14 @@ function restoreDialog() {
   },true));
 }
 function render() {
+  mapWorkspace?.close();
+  mapWorkspace=undefined;
   if(route()==='map'){
     history.replaceState(null,'','#world');
   }
   const page=route();
   document.querySelector('#ordo-indicator').textContent=user?'ORDO 已登入':'ORDO 未登入';
-  document.querySelector('#drive-indicator').textContent=drive?'Drive 已連結':'Drive 未連結';
+  setDriveState(driveState);
   document.body.classList.toggle('public-reader',page==='share');
   if(page==='novel'){
     selected=location.hash.slice(1).split('/')[1]||undefined;
@@ -2741,9 +2237,10 @@ function render() {
   if (page==='home') {
     const hero=el('section',null,{className:'intro'});
     hero.append(el('h1','FICTIO'),el('p','在同一個工作區整理角色、故事與世界，將創作和原始素材保存在自己的 Google Drive。'));
-    if (!drive) hero.append(button('連結 Google Drive',connect,true));
+    if (!drive) hero.append(connectionButton());
     app.append(hero);
     if(drive){
+      hero.querySelector('p')?.remove();
       const quick=group(...['character','world','novel'].map(kind=>button('新增'+kinds[kind],()=>{
         quickCreate=kind;location.hash=kind;
       },kind==='character')));
@@ -2752,7 +2249,10 @@ function render() {
     if(drive) {
       const recent=items().filter(item=>!item.deleted && ['character','world','novel'].includes(item.kind))
         .sort((a,b)=>current(b.id)[0].savedAt.localeCompare(current(a.id)[0].savedAt)).slice(0,8);
-      if(recent.length) app.append(panel(el('h2','最近編輯'),group(...recent.map(item=>button(item.title,async()=>{
+      if(recent.length){
+        const grid=el('div',null,{className:'work-browser-items','data-view':'grid'});
+        grid.append(...recent.map(item=>{
+          const open=button(null,async()=>{
         if(item.kind==='novel'){
           await flush();
           mode='read';
@@ -2762,22 +2262,36 @@ function render() {
           await switchItem(item.id);
           location.hash=item.kind;
         }
-      })))));
+          });
+          open.className='work-list-link';
+          open.append(workCover(item),el('strong',item.title));
+          return open;
+        }));
+        app.append(panel(el('h2','最近編輯'),grid));
+      }
     }
     return;
   }
-  app.append(el('h1',page==='settings'?'帳號與設定':labels[page]??'創作工作區'));
+  if(!selected||!['character','world','novel','templates'].includes(page))
+    app.append(el('h1',page==='settings'?'帳號與設定':labels[page]??'創作工作區'));
   if (page==='settings') {
     const settings=panel(el('h2','Google Drive'),el('p',drive?'已連結 '+(profile.displayName??'Google Drive'):'尚未連結'));
-    settings.append(group(button(drive?'重新授權':'連結 Google Drive',connect,true)));
+    settings.append(group(drive&&driveState==='connected'?button('重新授權',connect):connectionButton()));
     if(drive) {
       settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
         await flush();
         if (user) {
           await dataAccess.sharePublication(account.share,'unbind_drive',user.id,{expectedOwner:user.id});
-          driveConnections.delete(user.id);
+          rememberDriveConnection(user.id,null);
         }
-        drive=profile=folders=folder=selected=undefined;records=[];external=[];say('已中斷此瀏覽器的連結');render();
+        accountGeneration++;
+        driveAttempt=undefined;
+        drive.invalidate();
+        drive=dataAccess=profile=folders=folder=selected=undefined;
+        records=[];external=[];
+        setDriveState('disconnected');
+        say('已中斷 Drive 連結');
+        render();
       })));
     }
     settings.append(el('h2','ORDO 帳號'));
@@ -2794,8 +2308,8 @@ function render() {
     app.append(settings);
     return;
   }
-  if (!drive && page==='template') {resourceLibrary();if(!location.hash.split('/')[1])app.append(panel(el('p','連結 Google Drive 後可管理私人模板及下載投稿。'),button('連結 Google Drive',connect,true)));return;}
-  if (!drive) {app.append(panel(el('p','請先連結 Google Drive 以開啟創作工作區。'),button('連結 Google Drive',connect,true)));return;}
+  if (!drive && page==='template') {resourceLibrary();if(!location.hash.split('/')[1])app.append(panel(el('p','連結 Google Drive 後可管理私人模板及下載投稿。'),connectionButton()));return;}
+  if (!drive) {app.append(panel(el('p','請先連結 Google Drive 以開啟創作工作區。'),connectionButton()));return;}
   if (page==='trash') {
     const deleted=items().filter(item=>item.deleted);
     app.append(panel(el('h2','創作項目'),...(deleted.length?deleted.map(item=>{
@@ -2804,7 +2318,9 @@ function render() {
       return panel(el('h3',item.title),el('p',[kinds[item.kind],parent?.title??'創作清單',
         new Date(revision.savedAt).toLocaleString('zh-TW')].join(' · ')),group(button('預覽',()=>{
         const view=dialog(item.title);
-        view.append(el('p',item.body||'此項目沒有正文',{className:'preview'}));
+        if(item.kind==='character')view.append(readCharacter(item));
+        else if(item.kind==='world')view.append(readWorld(item));
+        else view.append(el('p',item.body||normalizeNovelSettings(item.novel_settings).synopsis||'這個項目沒有正文',{className:'preview'}));
       }),button('還原',async()=>{
       await flush();
       await refresh();
@@ -2831,28 +2347,49 @@ function render() {
   else if(page==='templates')editor('template');
   else if (Object.hasOwn(kinds,page))editor(page);
 }
-window.addEventListener('hashchange',()=>{
+window.addEventListener('scroll',()=>{
+  const browse=browserStates.get(route()==='templates'?'template':route());
+  if(browse&&document.querySelector('.workspace[data-editing="false"]'))browse.scroll=window.scrollY;
+},{passive:true});
+window.addEventListener('hashchange',async event=>{
+  try{await mapWorkspace?.flush();}catch(error){history.replaceState(null,'',event.oldURL);handleDriveError(error);return;}
   query='';
   workListOpen=undefined;
   if(narrowNav.matches)setNavigation(false);
   if(route()!=='world')mapSetup=undefined;
   render();
 });
-function refreshOnReturn() { void refresh().catch(error=>say(error.message)); }
+function handleDriveError(error){
+  if(error instanceof DriveConnectionError)driveFailure(error);
+  else say(error.message);
+}
+function refreshOnReturn(){
+  if(drive&&!drive.expired)void refresh().catch(handleDriveError);
+}
 window.addEventListener('focus',refreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') refreshOnReturn();});
+window.addEventListener('storage',event=>{
+  if(!user||event.key!==driveConnectionKey(user.id)||event.newValue!==null)return;
+  drive?.invalidate();
+  setDriveState('revoked');
+  preserveDraft();
+  say('Drive 連結已在另一個分頁中斷。尚未儲存的草稿已保留。');
+});
 window.addEventListener('offline',()=>{
   preserveDraft();
+  if(drive)setDriveState('network');
   if (draft) say('網路已中斷，未儲存的修改已保留');
 });
-window.addEventListener('online',()=>{void refresh().then(flush).catch(error=>say(error.message));void activeResourceDraft?.flush().catch(error=>say(error.message));});
+window.addEventListener('online',()=>{void (drive ? refresh().then(()=>setDriveState('connected')).then(flush) : connectDrive(true)).catch(handleDriveError);void activeResourceDraft?.flush().catch(error=>say(error.message));});
 window.addEventListener('beforeunload',event=>{if(draft||activeResourceDraft?.hasChanges()){event.preventDefault();event.returnValue='';}});
 render();
 if (account.enabled) {
   const syncAccount = () => {
     const generation=accountGeneration;
     return account.user().then(value=>{
-      if (generation===accountGeneration) return changeAccount(value);
+      if(generation!==accountGeneration)return;
+      if(!value&&!user){setDriveState('disconnected');render();return;}
+      return changeAccount(value);
     }).catch(error=>say(error.message));
   };
   account.watch(id=>{

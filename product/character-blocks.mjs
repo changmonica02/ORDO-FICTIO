@@ -1,4 +1,4 @@
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 export function normalizeCharacterBlocks(source,documentId){
  const data=structuredClone(source);if(data.blocks_version>=2)return stabilizeCharacterFields(data);const seen=new Set();
@@ -151,7 +151,10 @@ export function materializeCharacterTable(data, component){
  if(component.type!=="table_view")return component;
  const collection=data.tableCollections?.[component.tableId];
  if(!collection)return null;
- return {...component,...collection,title:component.title,type:"statistics"};
+ const keyword=String(component.collectionFilter??"").trim().toLocaleLowerCase();
+ const statistics=keyword?collection.statistics.filter(row=>Object.values(row.cells??{}).some(id=>
+  String(data.fieldValues?.[id]??"").toLocaleLowerCase().includes(keyword))):collection.statistics;
+ return {...component,...collection,statistics,title:component.title,type:"statistics"};
 }
 export function validateCharacterBlocks(data){
  const ids=new Set();

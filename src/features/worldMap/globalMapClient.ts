@@ -24,5 +24,5 @@ export class GlobalMapClient {
 // otherwise turn this into a shared fragment bootstrap even with a URL variable.
 function createClassicWorker(assetUrl:URL){return new Worker(assetUrl);}
 export function createGlobalMapClient(){
- return new GlobalMapClient(createClassicWorker(new URL('../../../.cache/global-map-worker.js',import.meta.url)));
+ return new GlobalMapClient(createClassicWorker(new URL('/global-map-worker.js',import.meta.url)));
 }

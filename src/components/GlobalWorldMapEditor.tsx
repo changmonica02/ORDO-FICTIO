@@ -1,0 +1,275 @@
+"use client";
+import { OutlinedField } from "./OutlinedField";
+import {applyHeightSession,heightSessionDrawing} from '../features/worldMap/heightSession';
+import GlobalHumanTools from './GlobalHumanTools';
+import {emptyHuman,expandHuman,generateHuman,paintHuman,nearestCell,roadPath,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
+
+import {Globe, CircleAlert, Droplets, Layers, Mountain, Waves, Wrench, X} from 'lucide-react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import type {RegisterMapFlush} from './WorldMapSyncStatus';
+import {WorldMapSyncStatus} from './WorldMapSyncStatus';
+import {readGlobalMapProject,globalMapBlob} from '../features/worldMap/globalMapProject';
+import {takeGeneratedMap} from '../features/worldMap/generatedMapHandoff';
+import {createGlobalMapClient,type GlobalMapClient,type GlobalMapResult,type HeightBrush} from '../features/worldMap/globalMapClient';
+import {globalMapText} from '../features/worldMap/globalMapMessages';
+import {downloadMapBlob} from '../features/worldMap/coreClient';
+import {useLanguage} from '../lib/LanguageContext';
+import type {GlobalMapDrawing} from '../features/worldMap/globalMapGeometry';
+import GlobalMapCanvas from './GlobalMapCanvas';
+import {generationStageLabel,type GenerationProgress} from '../features/worldMap/globalMapProgress';
+import GlobalMapDisplayPanel from './GlobalMapDisplayPanel';
+import GlobalMapHeightTools from './GlobalMapHeightTools';
+import {newMapDisplay} from '../features/worldMap/globalMapDisplay';
+import type {GlobalMapProject} from '../features/worldMap/globalMapProject';
+import GlobalRiverTools from './GlobalRiverTools';
+import {patchSessionRiver,deleteSessionRiver,addSessionRiver} from '../features/worldMap/riverSession';
+import type {NaturalFeaturePatch} from '../features/worldMap/globalMapProject';
+import GlobalMapParameters,{newGlobalMapSettings} from './GlobalMapParameters';
+import {validateGlobalSettings} from '../features/worldMap/globalMapProject';
+import ModalDialog from './ModalDialog';
+const sidebarToolClass='flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[11px] leading-tight transition-colors hover:bg-current/5 aria-expanded:bg-blue-500/10 aria-expanded:text-blue-700 aria-pressed:bg-blue-500/10 aria-pressed:text-blue-700 dark:aria-expanded:text-blue-300 dark:aria-pressed:text-blue-300 focus-visible:outline-2 focus-visible:outline-blue-600';
+const mapTools=[
+ {key:'height',icon:Mountain,zh:'高度',en:'Height'},
+ {key:'coast',icon:Waves,zh:'海岸線',en:'Coast'},
+ {key:'rivers',icon:Droplets,zh:'河流',en:'Rivers'},
+] as const;
+
+export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,repository,beforeSave,onSaved,onClose,registerFlush,cloudState,editing=true,mapSelector,onImport,initialDisplay,driveControls,onHistory,onDisplayChange}:{
+ map:{id:string;world_id:string;title:string;revision:string};
+ blob:Blob|null;draftToken?:string;draftConflict?:{token:string;blob:Blob};
+ repository:{
+  stageDraft:(world:string,id:string,revision:string,blob:Blob)=>Promise<string>;
+  clearDraft:(world:string,id:string,token:string)=>Promise<void>;
+  save:(world:string,id:string,revision:string,blob:Blob)=>Promise<{map:{revision:string}}>;
+ };
+ initialDisplay?:ReturnType<typeof newMapDisplay>;
+ onImport?:()=>void;onHistory?:()=>void;driveControls?:ReactNode;
+ onDisplayChange?:(display:ReturnType<typeof newMapDisplay>)=>void;
+ beforeSave:()=>Promise<void>;onSaved:()=>Promise<void>;onClose:()=>void;registerFlush?:RegisterMapFlush;
+ cloudState?:{status:string;error?:string|null;pendingPushes?:number};editing?:boolean;mapSelector?:ReactNode|((checkpoint:()=>Promise<void>)=>ReactNode);
+}){
+ const {language}=useLanguage(),text=globalMapText(language);
+ const [model,setModel]=useState<GlobalMapResult>(),[candidate,setCandidate]=useState<GlobalMapResult>();
+ const [loadingDrawing,setLoadingDrawing]=useState<GlobalMapDrawing>();
+ const [settings,setSettings]=useState(newGlobalMapSettings),[replacing,setReplacing]=useState(false);
+ const [working,setWorking]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(false),[dirty,setDirty]=useState(Boolean(draftToken));
+ const [conflict,setConflict]=useState(draftConflict),[fullView,setFullView]=useState(false);
+ const [brush,setBrush]=useState<Omit<HeightBrush,'longitude'|'latitude'>>({radius:5,strength:2,tool:'raise',mode:'preserve',target:'land'}),[painting,setPainting]=useState(false);
+ const [display,setDisplay]=useState(()=>initialDisplay??newMapDisplay()),[panel,setPanel]=useState<'tools'|'human'|'display'|null>(null),[tool,setTool]=useState<'height'|'coast'|'rivers'>('height');
+ const changeDisplay=(value:ReturnType<typeof newMapDisplay>)=>{setDisplay(value);onDisplayChange?.(value);};
+ const [humanLayer,setHumanLayer]=useState<HumanLayer>('states'),[humanRadius,setHumanRadius]=useState(2),[humanMode,setHumanMode]=useState('view'),[humanSelected,setHumanSelected]=useState(0),[humanVisible,setHumanVisible]=useState(false),[humanError,setHumanError]=useState(''),[roadStart,setRoadStart]=useState<number>();
+ const [undoStack,setUndoStack]=useState<GlobalMapProject[]>([]),[redoStack,setRedoStack]=useState<GlobalMapProject[]>([]);
+ const [riverId,setRiverId]=useState(''),[riverMode,setRiverMode]=useState<'data'|'vectors'>('vectors'),[riverDirty,setRiverDirty]=useState(false),[creatingRiver,setCreatingRiver]=useState(false),[newRiverPoints,setNewRiverPoints]=useState<number[][]>([]),[newRiverParent,setNewRiverParent]=useState('');
+ const riverBaseline=useRef<{value:GlobalMapResult;dirty:boolean}|undefined>(undefined),riverPending=useRef(false),riverGeometryPending=useRef(false),riverDraftTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),newRiverRef=useRef<number[][]>([]);
+ const selectedRiverId=model?.project.naturalGeography?.rivers.some(r=>r.id===riverId)?riverId:model?.project.naturalGeography?.rivers[0]?.id??'';
+ const riverFeature=model?.project.naturalGeography?.rivers.find(r=>r.id===selectedRiverId);
+ const selectRiver=(id:string)=>{setRiverId(id);setError(false);setNaturalError('');};
+ const [lineStart,setLineStart]=useState<[number,number]>();
+ const [loadAttempt,setLoadAttempt]=useState(0);
+ const [progress,setProgress]=useState<GenerationProgress>();
+ const [discardPrompt,setDiscardPrompt]=useState(false),[infoOpen,setInfoOpen]=useState(false),[naturalError,setNaturalError]=useState('');
+ const moreMenu=useRef<HTMLDetailsElement>(null);
+ useEffect(()=>{const dismiss=(e:PointerEvent)=>{if(moreMenu.current&&!e.composedPath().includes(moreMenu.current))moreMenu.current?.removeAttribute('open');};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);},[]);
+ const client=useRef<GlobalMapClient|null>(null),alive=useRef(true),current=useRef<GlobalMapResult|undefined>(undefined);
+ const revision=useRef(map.revision),token=useRef(draftToken),unsaved=useRef(Boolean(draftToken)),active=useRef<Promise<void>|null>(null),generating=useRef(false);
+ const latest=useRef({beforeSave,onSaved,editing,conflict,replacing});useLayoutEffect(()=>{latest.current={beforeSave,onSaved,editing,conflict,replacing};});
+ const heightPending=useRef(false),draftCheckpoint=useRef<Promise<void>>(Promise.resolve());
+ const saveRef=useRef<()=>Promise<void>>(async()=>{});
+ const surface=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  let live=true;alive.current=true;const c=createGlobalMapClient();client.current=c;revision.current=map.revision;token.current=draftToken;unsaved.current=Boolean(draftToken);
+  void (async()=>{if(!blob)throw Error('Missing global map');const project=await readGlobalMapProject(blob);if(!live)return;const loadingProject=project.riverEdit?{...project,riverEdit:undefined,naturalGeography:project.riverEdit.base}:project;const loaded=(!draftToken?takeGeneratedMap(map.id,loadingProject):undefined)??await c.request('load',loadingProject,{onProgress:progress=>{if(live)setProgress(progress);},onPreview:drawing=>{if(live)setLoadingDrawing(drawing);}});const value=project.riverEdit?{project,drawing:loaded.drawing}:loaded;if(live){if(project.riverEdit){riverBaseline.current={value:loaded,dirty:project.riverEdit.wasDirty};riverPending.current=true;riverGeometryPending.current=project.riverEdit.geometryChanged;setRiverDirty(true);unsaved.current=true;setTool('rivers');setPanel('tools');}setLoadingDrawing(undefined);current.current=value;setModel(value);heightPending.current=Boolean(draftToken&&value.project.environmentTerrain);if(heightPending.current){setPainting(true);setTool('height');}setSettings(value.project.settings);setError(false);setDirty(Boolean(draftToken||project.riverEdit));}})().catch(()=>{if(live)setError(true);}).finally(()=>{if(live)setWorking(false);});
+  return()=>{live=false;alive.current=false;c.close();client.current=null;};
+ // A metadata-only revision from our own save must not reload the old input Blob.
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[blob,draftToken,loadAttempt]);
+ useLayoutEffect(()=>{saveRef.current=()=>{
+  if(active.current)return active.current;
+  if(newRiverRef.current.length){setNaturalError('請先完成或取消新增河流。');setError(true);return Promise.reject(Error('Finish or cancel the new river'));}
+  if(!latest.current.editing||!unsaved.current)return Promise.resolve();
+  if(current.current?.project.naturalGeography?.rivers.some(r=>!r.name.trim())){setNaturalError('河流名稱不能留白。');setError(true);return Promise.reject(Error('River name is required'));}
+  if(!current.current||latest.current.conflict)return Promise.reject(Error('Map is not ready for saving'));
+  const task=(async()=>{
+   setSaving(true);setError(false);
+   try{
+    if(riverDraftTimer.current)clearTimeout(riverDraftTimer.current);
+    await draftCheckpoint.current;
+    if(heightPending.current){
+     // Preserve the local source heights even if the final environment pass fails.
+     token.current=await repository.stageDraft(map.world_id,map.id,revision.current,globalMapBlob(current.current!.project));
+     setWorking(true);setProgress(undefined);
+     const value=await client.current!.request('recalculateNature',current.current!.project,{language,onProgress:p=>{if(alive.current)setProgress(p);}});
+     current.current=value;if(alive.current)setModel(value);heightPending.current=false;
+    }
+    if(riverPending.current){
+     token.current=await repository.stageDraft(map.world_id,map.id,revision.current,globalMapBlob(current.current!.project));
+     setWorking(true);setProgress(undefined);
+     const value=await client.current!.request('editRivers',current.current!.project,{language,onProgress:p=>{if(alive.current)setProgress(p);}});
+     current.current=value;if(alive.current)setModel(value);riverPending.current=false;riverGeometryPending.current=false;
+    }
+    const snapshot=globalMapBlob(current.current!.project);
+    token.current=await repository.stageDraft(map.world_id,map.id,revision.current,snapshot);
+    await latest.current.beforeSave();
+    const result=await repository.save(map.world_id,map.id,revision.current,snapshot);
+    // Adopt a successful commit before any optional UI callback or cleanup can fail.
+    revision.current=result.map.revision;unsaved.current=false;riverBaseline.current=undefined;if(alive.current)setRiverDirty(false);if(alive.current)setDirty(false);
+    if(token.current){await repository.clearDraft(map.world_id,map.id,token.current);token.current=undefined;}
+    await latest.current.onSaved();
+   }catch(e){if(alive.current)setError(true);throw e;}
+   finally{if(alive.current){setSaving(false);setWorking(false);}}
+  })();active.current=task;void task.finally(()=>{active.current=null;}).catch(()=>{});return task;
+ };});
+ useEffect(()=>registerFlush?.(`global:${map.id}`,async()=>{if(latest.current.replacing)throw Error('Confirm or cancel the replacement before leaving');await saveRef.current();}),[registerFlush,map.id]);
+ useEffect(()=>{const guard=(e:BeforeUnloadEvent)=>{if(unsaved.current||newRiverRef.current.length||latest.current.replacing||active.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[]);
+ const generate=async()=>{
+  if(generating.current||active.current||!client.current)return;
+  try{validateGlobalSettings(settings);}catch{setError(true);return;}
+  generating.current=true;setWorking(true);setError(false);setProgress(undefined);
+  try{const value=await client.current.request('generate',settings,{language,onProgress:value=>{if(alive.current)setProgress(value);}});if(alive.current)setCandidate(value);}
+  catch{if(alive.current)setError(true);}finally{generating.current=false;if(alive.current)setWorking(false);}
+ };
+ const apply=async()=>{
+  if(!candidate||working||saving||conflict||JSON.stringify(candidate.project.settings)!==JSON.stringify(settings))return;
+  setUndoStack([]);setRedoStack([]);current.current=candidate;setModel(candidate);setCandidate(undefined);setReplacing(false);unsaved.current=true;setDirty(true);
+  await saveRef.current();
+ };
+ const naturalAction=async(action:'regenerateRivers'|'recalculateNature')=>{
+  if(generating.current||active.current||!client.current||!current.current||!editing||conflict||replacing)throw Error('Map is busy');
+  generating.current=true;setWorking(true);setError(false);setNaturalError('');setProgress(undefined);
+  try{const value=await client.current.request(action,current.current.project,{language,onProgress:value=>{if(alive.current)setProgress(value);}});setUndoStack([]);setRedoStack([]);current.current=value;setModel(value);if(action==='regenerateRivers'){setRiverId('');}unsaved.current=true;setDirty(true);await saveRef.current();}
+  catch(e){const message=e instanceof Error?e.message:'';setNaturalError(language==='zh-TW'?( /loops|cycle/.test(message)?'河道不可折返或形成循環水路，請調整控制點後重試。':/connected/.test(message)?'這些控制點無法連成河道，請縮小移動範圍後重試。':'河道未套用，請檢查控制點與儲存狀態。'):message);setError(true);throw e;}finally{generating.current=false;setWorking(false);}
+ };
+ const finishHeight=async()=>{try{await saveRef.current();setPainting(false);setLineStart(undefined);return true;}catch{return false;}};
+ const leavePaintingThen=async(next:()=>void)=>{if(newRiverRef.current.length){setNaturalError('請先完成或取消新增河流。');setError(true);return;}if((painting||heightPending.current||riverBaseline.current)&&!await finishHeight())return;if(creatingRiver){setCreatingRiver(false);setNewRiverPoints([]);newRiverRef.current=[];}next();};
+ const paint=async(longitude:number,latitude:number,points?:[number,number][])=>{
+  if(generating.current||active.current||!current.current||!editing||conflict||replacing)return;
+  if(brush.tool==='line'&&!lineStart){setLineStart([longitude,latitude]);return;}
+  const stroke=brush.tool==='line'?{...brush,longitude:lineStart![0],latitude:lineStart![1],end:[longitude,latitude] as [number,number]}:{...brush,longitude,latitude};
+  setLineStart(undefined);setError(false);
+  try{
+   const previous=current.current.project,value=applyHeightSession(current.current,{...(points?{stroke:{brush,points}}:{brush:stroke})});
+   if(value===current.current)return;
+   setUndoStack(stack=>[...stack.slice(-11),previous]);setRedoStack([]);current.current=value;setModel(value);heightPending.current=true;setPainting(true);unsaved.current=true;setDirty(true);
+   const snapshot=globalMapBlob(value.project);
+   draftCheckpoint.current=draftCheckpoint.current.catch(()=>{}).then(async()=>{token.current=await repository.stageDraft(map.world_id,map.id,revision.current,snapshot);}).catch(()=>{if(alive.current)setError(true);});
+  }catch{setError(true);}
+ };
+ const restoreHeight=async(direction:'undo'|'redo')=>{
+  const stack=direction==='undo'?undoStack:redoStack,target=stack.at(-1);
+  if(!target||generating.current||active.current||!client.current||!current.current||!editing||conflict||replacing)return;
+  if(painting||heightPending.current){
+   const previous=current.current.project,value={project:target,drawing:heightSessionDrawing(target,current.current.drawing)};
+   if(direction==='undo'){setUndoStack(stack=>stack.slice(0,-1));setRedoStack(stack=>[...stack,previous]);}else{setRedoStack(stack=>stack.slice(0,-1));setUndoStack(stack=>[...stack,previous]);}
+   current.current=value;setModel(value);heightPending.current=Boolean(target.environmentTerrain);unsaved.current=true;setDirty(true);setLineStart(undefined);
+   draftCheckpoint.current=draftCheckpoint.current.catch(()=>{}).then(async()=>{token.current=await repository.stageDraft(map.world_id,map.id,revision.current,globalMapBlob(target));}).catch(()=>{if(alive.current)setError(true);});return;
+  }
+  generating.current=true;setWorking(true);setError(false);setProgress(undefined);setLineStart(undefined);
+  try{const previous=current.current.project,value=await client.current.request('load',target,{language,onProgress:value=>{if(alive.current)setProgress(value);}});
+   if(direction==='undo'){setUndoStack(stack=>stack.slice(0,-1));setRedoStack(stack=>[...stack,previous]);}
+   else{setRedoStack(stack=>stack.slice(0,-1));setUndoStack(stack=>[...stack,previous]);}
+   current.current=value;setModel(value);unsaved.current=true;setDirty(true);await saveRef.current();
+  }catch{setError(true);}finally{generating.current=false;setWorking(false);}
+ };
+ const changeRivers=(next:NonNullable<GlobalMapProject['naturalGeography']>,geometry=false)=>{
+  if(!current.current||active.current||generating.current||!editing||conflict||replacing)return;
+  if(!riverBaseline.current){riverBaseline.current={value:current.current,dirty:unsaved.current};setUndoStack(stack=>[...stack.slice(-11),current.current!.project]);setRedoStack([]);}
+  const value={...current.current,project:{...current.current.project,naturalGeography:next,riverEdit:{version:1 as const,geometryChanged:riverGeometryPending.current||geometry,wasDirty:riverBaseline.current.dirty,base:riverBaseline.current.value.project.naturalGeography!}}};current.current=value;setModel(value);riverPending.current=true;riverGeometryPending.current ||= geometry;setRiverDirty(true);unsaved.current=true;setDirty(true);setError(false);setNaturalError('');
+  if(riverDraftTimer.current)clearTimeout(riverDraftTimer.current);
+  riverDraftTimer.current=setTimeout(()=>{if(!riverBaseline.current)return;try{const snapshot=globalMapBlob(current.current!.project);draftCheckpoint.current=draftCheckpoint.current.catch(()=>{}).then(async()=>{token.current=await repository.stageDraft(map.world_id,map.id,revision.current,snapshot);}).catch(()=>{if(alive.current)setError(true);});}catch{/* A temporarily empty name remains editable; final save validates it. */}},350);
+ };
+ useEffect(()=>()=>{if(riverDraftTimer.current)clearTimeout(riverDraftTimer.current);},[]);
+ const patchRiver=(patch:NaturalFeaturePatch)=>{try{if(current.current?.project.naturalGeography)changeRivers(patchSessionRiver(current.current.project.naturalGeography,patch),!!patch.geometry);}catch(e){setNaturalError(String(e));setError(true);}};
+ const deleteRiver=(id:string)=>{try{if(current.current?.project.naturalGeography){changeRivers(deleteSessionRiver(current.current.project.naturalGeography,id));if(selectedRiverId===id)setRiverId('');}}catch(e){setNaturalError(String(e));setError(true);}};
+ const cancelRivers=async()=>{
+  const baseline=riverBaseline.current;if(!baseline||active.current||generating.current)return;
+  generating.current=true;setSaving(true);if(riverDraftTimer.current)clearTimeout(riverDraftTimer.current);
+  try{await draftCheckpoint.current;if(baseline.dirty)token.current=await repository.stageDraft(map.world_id,map.id,revision.current,globalMapBlob(baseline.value.project));else if(token.current){await repository.clearDraft(map.world_id,map.id,token.current);token.current=undefined;}
+   current.current=baseline.value;setModel(baseline.value);riverBaseline.current=undefined;riverPending.current=false;riverGeometryPending.current=false;setRiverDirty(false);unsaved.current=baseline.dirty;setDirty(baseline.dirty);setUndoStack(stack=>stack.slice(0,-1));setError(false);setNaturalError('');
+  }catch{setError(true);}finally{generating.current=false;setSaving(false);}
+ };
+ const cancelNewRiver=()=>{setCreatingRiver(false);setNewRiverPoints([]);newRiverRef.current=[];setNewRiverParent('');};
+ const finishNewRiver=()=>{try{const base=current.current?.project.naturalGeography;if(!base)return;const id=`river-custom-${crypto.randomUUID()}`;changeRivers(addSessionRiver(base,id,newRiverPoints,newRiverParent||null),true);setRiverId(id);cancelNewRiver();}catch(e){setNaturalError(String(e));setError(true);}};
+ const baselineRivers=riverBaseline.current?.value.project.naturalGeography?.rivers;
+ const activeRivers=model?.project.naturalGeography?.rivers??[];
+ const draftRivers=baselineRivers?activeRivers.filter(r=>baselineRivers.find(old=>old.id===r.id)?.geometry!==r.geometry):[];
+ const hiddenRivers=baselineRivers?.filter(r=>!activeRivers.some(next=>next.id===r.id)).map(r=>r.id)??[];
+ const human=model?.project.humanGeography??emptyHuman();
+ const changeHuman=(value:HumanGeography)=>{if(!current.current||busy||conflict||replacing)return;const previous=current.current.project;setUndoStack(stack=>[...stack.slice(-11),previous]);setRedoStack([]);const next={...current.current,project:{...previous,humanGeography:value}};current.current=next;setModel(next);unsaved.current=true;setDirty(true);draftCheckpoint.current=draftCheckpoint.current.catch(()=>{}).then(async()=>{token.current=await repository.stageDraft(map.world_id,map.id,revision.current,globalMapBlob(next.project));}).catch(()=>{if(alive.current)setError(true);});};
+ const humanPoints=(points:[number,number][])=>{if(!model)return;try{setHumanError('');let h=structuredClone(human);const cell=nearestCell(model.drawing,...points[0]);if(cell<0||model.project.terrain.heights[cell]<0)throw Error('請選擇陸地');if(humanLayer==='roads'){if(roadStart===undefined){setRoadStart(cell);return;}if(roadStart===cell)throw Error('請選擇不同的終點');const cells=roadPath(model.drawing,roadStart,cell),id=Math.max(0,...h.roads.map(x=>x.id))+1;h.roads.push({id,name:`道路 ${id}`,cells});setRoadStart(undefined);}else{if(humanMode==='add'){if(h[humanLayer].length>=512)throw Error('已達數量上限');const parent=humanLayer==='provinces'?h.state[cell]??0:0;if(humanLayer==='provinces'&&!parent)throw Error('請先建立國家，再在國境內建立省份');if(h[humanLayer].some(e=>e.center===cell))throw Error('此地格已有中心');const id=Math.max(0,...h[humanLayer].map(x=>x.id))+1;h[humanLayer].push({id,name:`${humanLayer==='states'?'國家':humanLayer==='cultures'?'文化':'省份'} ${id}`,color:'#'+((id*2654435761)>>>8).toString(16).padStart(6,'0').slice(-6),center:cell,parent});h=expandHuman(h,model.drawing,humanLayer);setHumanSelected(id);}else{h=paintHuman(h,model.drawing,humanLayer,humanMode==='erase'?0:humanSelected,points,humanRadius);}}changeHuman(h);}catch(e){setHumanError(e instanceof Error?e.message:'無法套用人文修改');}};
+ const close=async()=>{if(replacing){setDiscardPrompt(true);return;}try{await saveRef.current();setPainting(false);setLineStart(undefined);onClose();}catch{/* Keep the working map and recovery export visible. */}};
+ const matches=candidate&&JSON.stringify(candidate.project.settings)===JSON.stringify(settings);
+ const checkpointForSwitch=async()=>{
+  if(newRiverRef.current.length||latest.current.replacing||latest.current.conflict)throw Error('Map edit is incomplete');
+  if(active.current)await active.current;
+  if(!unsaved.current||!current.current)return;
+  if(riverDraftTimer.current)clearTimeout(riverDraftTimer.current);
+  const snapshot=globalMapBlob(current.current.project);
+  await draftCheckpoint.current;
+  token.current=await repository.stageDraft(map.world_id,map.id,revision.current,snapshot);
+ };
+ const busy=working||saving;
+ useLayoutEffect(()=>{
+  if(!editing&&!fullView)return;
+  const previous=(surface.current?.getRootNode() as ShadowRoot|Document)?.activeElement as HTMLElement|null,overflow=document.body.style.overflow;
+  document.body.style.overflow='hidden';surface.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  return()=>{document.body.style.overflow=overflow;if(previous?.isConnected)previous.focus();};
+ },[editing,fullView]);
+ return <div ref={surface} onKeyDown={e=>{if((e.target as Element).closest('dialog'))return;if(e.key==='Escape'&&!busy){e.preventDefault();if(painting){void finishHeight();}else if(panel){setPanel(null);}else if(editing)void close();else setFullView(false);}if(editing&&!busy&&!riverBaseline.current&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!(e.target as Element).closest('input,textarea,select,[contenteditable]')){e.preventDefault();void restoreHeight(e.shiftKey?'redo':'undo');}if(e.key==='Tab'&&(editing||fullView)){const items=[...(surface.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex="0"]')??[])].filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(e.shiftKey&&(surface.current?.getRootNode() as ShadowRoot|Document).activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&(surface.current?.getRootNode() as ShadowRoot|Document).activeElement===last){e.preventDefault();first?.focus();}}}} role={editing||fullView?'dialog':undefined} aria-modal={editing||fullView?true:undefined} aria-label={text('title')} className={editing||fullView?'fixed inset-0 z-50 flex h-dvh min-w-0 flex-col bg-[var(--color-bg)] text-[var(--color-text)]':'relative flex min-w-0 flex-col'}>
+  <header className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2 [&_button]:min-h-11 [&_button]:rounded-lg [&_button]:border [&_button]:px-3 [&_button:disabled]:opacity-40">
+   {editing?<button disabled={saving||(working&&!!model)} onClick={()=>void close()}>{text('close')}</button>:fullView&&<button onClick={()=>setFullView(false)}>{text('cancel')}</button>}
+   <strong className="mr-auto min-w-0 flex-1 truncate">{map.title}</strong>
+   {driveControls}
+   {mapSelector&&<fieldset disabled={busy||!!conflict||replacing}>{typeof mapSelector==='function'?mapSelector(checkpointForSwitch):mapSelector}</fieldset>}
+   {(editing||fullView)&&model&&<details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-lg border px-3">{language==='zh-TW'?'時間':'Time'} · {display.month+1}{language==='zh-TW'?' 月':''}</summary><div className="absolute right-0 top-full z-40 w-48 rounded-lg border bg-[var(--color-bg)] p-3 shadow-lg"><OutlinedField label={language==='zh-TW'?'月份':'Month'}><select aria-label={language==='zh-TW'?'月份':'Month'} className="min-h-11 w-full bg-transparent" value={display.month} onChange={e=>changeDisplay({...display,month:Number(e.target.value)})}>{Array.from({length:12},(_,i)=><option key={i} value={i}>{i+1}{language==='zh-TW'?' 月':''}</option>)}</select></OutlinedField><p className="text-xs opacity-70">{language==='zh-TW'?'切換月均氣候與河流流量；不推進歷史。':'Monthly climate and discharge; no historical simulation.'}</p></div></details>}
+   {model&&<button aria-label={language==='zh-TW'?'詳細資訊':'Map information'} onClick={()=>setInfoOpen(true)}><CircleAlert aria-hidden="true" size={20}/></button>}
+   {model&&<details ref={moreMenu} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();moreMenu.current?.removeAttribute('open');}}} onClick={e=>{if((e.target as Element).closest('button'))moreMenu.current?.removeAttribute('open');}} className="relative"><summary aria-label={language==='zh-TW'?'更多操作':'More actions'} className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border">⋯</summary><div className="absolute right-0 top-full z-40 grid w-56 gap-2 rounded-xl border bg-[var(--color-bg)] p-2 shadow-lg">
+    {editing&&<><button disabled={busy||!!conflict||replacing||dirty} onClick={()=>{setPainting(false);setPanel(null);setSettings(current.current!.project.settings);setReplacing(true);setCandidate(undefined);}}>{text('replace')}</button><button disabled={busy||!!conflict||replacing||!dirty} onClick={()=>void saveRef.current().catch(()=>{})}>{text('save')}</button><button disabled={busy||painting||riverDirty||!!conflict||replacing||!model.project.environmentTerrain} onClick={()=>void naturalAction('recalculateNature').catch(()=>{})}>{language==='zh-TW'?'重新計算自然環境':'Recalculate natural environment'}</button></>}
+    {onHistory&&<button disabled={busy||dirty||!!conflict} onClick={onHistory}>版本紀錄</button>}
+    {editing&&onImport&&<button disabled={busy||dirty||!!conflict||replacing} onClick={onImport}>匯入地圖備份</button>}
+    <button disabled={busy} onClick={()=>downloadMapBlob(globalMapBlob(current.current!.project),map.title,'nexus-map.json')}>{text('export')}</button>
+   </div></details>}
+   {!editing&&!fullView&&<button onClick={()=>setFullView(true)}>{text('readonly')}</button>}
+  </header>
+  {error&&<p role="alert" className="shrink-0 break-words p-3 text-red-600">{naturalError||text(model?'failed':'loadFailed')}</p>}
+  {error&&!model&&!working&&<button className="min-h-11 border px-3" onClick={()=>{setError(false);setWorking(true);setLoadAttempt(value=>value+1);}}>重試載入地圖</button>}
+  {conflict&&<section role="alert" className="shrink-0 p-3 text-amber-700"><p>{text('conflict')}</p><button className="min-h-11 border px-3" onClick={()=>downloadMapBlob(conflict.blob,map.title+'-recovery','nexus-map.json')}>{text('exportDraft')}</button><button className="min-h-11 border px-3" disabled={saving} onClick={()=>setDiscardPrompt(true)}>{text('discardDraft')}</button></section>}
+  {editing&&replacing&&<section className="max-h-[42dvh] shrink-0 overflow-y-auto border-b p-3">
+   <p className="mb-2 font-medium">{text('candidate')}</p><GlobalMapParameters settings={settings} onChange={setSettings} disabled={busy}/>
+   <div className="mt-2 flex flex-wrap gap-2 [&_button]:min-h-11 [&_button]:rounded-lg [&_button]:border [&_button]:px-3 [&_button:disabled]:opacity-40"><button disabled={busy} onClick={()=>void generate()}>{text('generate')}</button><button disabled={busy||!matches||!!conflict} onClick={()=>void apply().catch(()=>{})}>{text('apply')}</button><button disabled={busy} onClick={()=>{setReplacing(false);setCandidate(undefined);setError(false);}}>{text('discard')}</button></div>
+   {!busy&&candidate&&!matches&&<p>{text('controlsChanged')}</p>}
+  </section>}
+  {model?.project.environmentTerrain&&!painting&&<p role="status" className="shrink-0 border-b px-3 py-1 text-xs text-amber-700 dark:text-amber-300">{language==='zh-TW'?'地形已修改；氣候、水文與生態仍為上次計算結果。請由更多操作重新計算自然環境。':'Terrain changed; climate, water and ecosystems use the last calculation. Recalculate from More actions.'}</p>}
+  <div className={editing||fullView?'relative flex min-h-0 flex-1':'relative flex h-[clamp(16rem,40dvh,28rem)]'}>
+   {(editing||fullView)&&model&&!replacing&&<>
+    <nav aria-label={language==='zh-TW'?'地圖選單':'Map menu'} className="z-30 flex w-14 shrink-0 flex-col gap-1 border-r border-current/10 bg-[var(--color-bg)] p-1.5">
+     {editing&&<button className={sidebarToolClass} aria-expanded={panel==='tools'} aria-controls="global-map-side-panel" onClick={()=>{if(tool==='rivers'&&(riverDirty||creatingRiver)){setPanel(panel==='tools'?null:'tools');return;}void leavePaintingThen(()=>{if(panel==='tools')setPanel(null);else{setPanel('tools');setPainting(false);setLineStart(undefined);}});}}><Wrench aria-hidden="true" size={18}/><span>{language==='zh-TW'?'工具':'Tools'}</span></button>}
+     {editing&&<button className={sidebarToolClass} aria-expanded={panel==='human'} aria-controls="global-map-side-panel" onClick={()=>{void leavePaintingThen(()=>{setPanel(panel==='human'?null:'human');setPainting(false);setHumanMode('view');setHumanVisible(true);setRoadStart(undefined);});}}><Globe aria-hidden="true" size={18}/><span>人文</span></button>}
+     <button className={sidebarToolClass} aria-expanded={panel==='display'} aria-controls="global-map-side-panel" onClick={()=>{void leavePaintingThen(()=>{setPanel(panel==='display'?null:'display');setHumanVisible(false);setPainting(false);setLineStart(undefined);});}}><Layers aria-hidden="true" size={18}/><span>{language==='zh-TW'?'顯示':'Display'}</span></button>
+    </nav>
+    {panel&&<aside id="global-map-side-panel" aria-label={language==='zh-TW'?(panel==='tools'?'工具':panel==='human'?'人文':'顯示'):(panel==='tools'?'Tools':'Display')} className="absolute left-16 top-2 z-20 flex max-h-[calc(100%_-_4.5rem)] w-[min(18rem,calc(100%_-_4.5rem))] flex-col overflow-hidden rounded-xl bg-[var(--color-bg)] shadow-lg ring-1 ring-black/10 sm:left-[4.25rem] sm:top-3 sm:w-[min(19rem,calc(100%_-_5rem))]">
+     <header className="flex shrink-0 items-center justify-between border-b border-current/10 pl-3 pr-1"><h2 className="font-semibold">{language==='zh-TW'?(panel==='tools'?'工具':panel==='human'?'人文':'顯示'):(panel==='tools'?'Tools':'Display')}</h2><button aria-label={language==='zh-TW'?'關閉面板':'Close panel'} className="grid min-h-11 min-w-11 place-items-center rounded-lg hover:bg-current/5 focus-visible:outline-2 focus-visible:outline-blue-600" onClick={()=>setPanel(null)}><X aria-hidden="true" size={16}/></button></header>
+     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+      {panel==='human'?<><label className="mb-2 flex min-h-11 items-center gap-2"><input type="checkbox" checked={humanVisible} onChange={e=>setHumanVisible(e.target.checked)}/>顯示人文圖層</label><div className="mb-2 flex gap-2"><button disabled={busy||!undoStack.length} onClick={()=>void restoreHeight('undo')}>復原</button><button disabled={busy||!redoStack.length} onClick={()=>void restoreHeight('redo')}>重做</button><button disabled={busy||!dirty} onClick={()=>void saveRef.current().catch(()=>{})}>儲存</button></div><GlobalHumanTools value={human} layer={humanLayer} onLayer={v=>{setHumanLayer(v);setHumanMode('view');setHumanSelected(0);setRoadStart(undefined);setHumanError('');}} radius={humanRadius} onRadius={setHumanRadius} mode={humanMode} onMode={v=>{setHumanMode(v);setRoadStart(undefined);}} selected={humanSelected} onSelect={setHumanSelected} onChange={changeHuman} onGenerate={count=>{try{changeHuman(generateHuman(human,model.drawing,humanLayer as 'cultures'|'states'|'provinces',count));setHumanSelected(0);}catch(e){setHumanError(String(e));}}} onExpand={()=>{try{changeHuman(expandHuman(human,model.drawing,humanLayer as 'cultures'|'states'|'provinces'));}catch(e){setHumanError(String(e));}}} disabled={busy||!!conflict} error={roadStart!==undefined?'請點選道路終點':humanError}/></>:panel==='display'?<GlobalMapDisplayPanel drawing={{...model.drawing,human}} value={display} onChange={changeDisplay} zh={language==='zh-TW'}/>:<>
+       <div className="mb-3 grid grid-cols-3 gap-1 border-b border-current/10 pb-2">{mapTools.map(({key,icon:Icon,zh,en})=><button key={key} className={sidebarToolClass} aria-pressed={tool===key} onClick={()=>{void leavePaintingThen(()=>{setTool(key);setPainting(false);setLineStart(undefined);});}}><Icon aria-hidden="true" size={18}/><span>{language==='zh-TW'?zh:en}</span></button>)}</div>
+       {tool==='height'?<GlobalMapHeightTools brush={brush} onChange={value=>{setBrush(value);setLineStart(undefined);}} painting={painting} onPainting={()=>{if(painting){void finishHeight();return;}setPainting(true);setLineStart(undefined);if(window.innerWidth<640){setPanel(null);surface.current?.querySelector('canvas')?.focus();}}} disabled={busy||!!conflict} lineStarted={!!lineStart} onApply={(lon,lat)=>void paint(lon,lat)} onUndo={()=>void restoreHeight('undo')} onRedo={()=>void restoreHeight('redo')} canUndo={!!undoStack.length} canRedo={!!redoStack.length} zh={language==='zh-TW'}/>:tool==='coast'?<section className="space-y-3"><h3 className="font-semibold">{language==='zh-TW'?'海岸線':'Coastline'}</h3><p className="text-sm">{language==='zh-TW'?'海岸線由正式高度資料推導。使用自由模式抬升或降低海岸，會同步更新海陸與海岸。獨立的海岸頂點編輯工具尚未完成。':'Coasts follow authoritative heights. Free mode changes land and sea. Direct coast vertex editing is not yet available.'}</p><button disabled={busy||!!conflict} className="min-h-11 rounded border px-3" onClick={()=>{setBrush({...brush,mode:'free'});setTool('height');setPainting(true);if(window.innerWidth<640){setPanel(null);surface.current?.querySelector('canvas')?.focus();}}}>{language==='zh-TW'?'使用自由高度工具':'Use free height tools'}</button></section>:<GlobalRiverTools rivers={activeRivers} selectedId={selectedRiverId} onSelect={selectRiver} mode={riverMode} onMode={setRiverMode} disabled={busy||!!conflict} onPatch={patchRiver} onDelete={deleteRiver} creating={creatingRiver} pointCount={newRiverPoints.length} onCreate={()=>{setCreatingRiver(true);setNewRiverPoints([]);newRiverRef.current=[];setNewRiverParent('');if(window.innerWidth<640)setPanel(null);}} onFinishCreate={finishNewRiver} onCancelCreate={cancelNewRiver} onRemovePoint={()=>{const points=newRiverPoints.slice(0,-1);setNewRiverPoints(points);newRiverRef.current=points;}} parentId={newRiverParent} onParent={setNewRiverParent} dirty={riverDirty} onSave={()=>void saveRef.current().catch(()=>{})} onCancel={()=>void cancelRivers()} onRegenerate={()=>void naturalAction('regenerateRivers').catch(()=>{})}/>}
+      </>}
+     </div>
+    </aside>}
+   </>}
+   <div aria-busy={working} className="relative min-h-0 min-w-0 flex-1">
+    {((replacing?candidate??model:model)?.drawing??loadingDrawing)&&<GlobalMapCanvas riverDrafts={draftRivers} hiddenRiverIds={hiddenRivers} riverCreation={editing&&creatingRiver&&tool==='rivers'&&!replacing&&!busy&&!conflict?{points:newRiverPoints,onPoint:point=>{if(newRiverPoints.length>=1000)return;if(!newRiverPoints.length&&current.current?.drawing.scalarMesh?.heights){const cell=nearestCell(current.current.drawing,...point);if(cell>=0&&current.current.project.terrain.heights[cell]<0){setNaturalError('請在陸地點選河流起點。');setError(true);return;}}setError(false);const points=[...newRiverPoints,point];newRiverRef.current=points;setNewRiverPoints(points);}}:undefined} human={human} humanLayer={humanLayer} showHuman={humanVisible} onHumanPaint={editing&&panel==='human'&&humanMode==='add'&&!busy&&!conflict?((lon,lat)=>humanPoints([[lon,lat]])):undefined} onHumanStroke={editing&&panel==='human'&&['paint','erase'].includes(humanMode)&&!busy&&!conflict?humanPoints:undefined} riverEditor={editing&&tool==='rivers'&&(panel==='tools'||panel===null)&&riverMode==='vectors'&&!creatingRiver&&!busy&&!replacing&&!conflict?{rivers:model?.project.naturalGeography?.rivers??[],selectedId:selectedRiverId,geometry:riverFeature?.geometry,onSelect:selectRiver,onChange:geometry=>patchRiver({id:selectedRiverId,geometry})}:undefined} editingHeight={editing&&painting&&panel!=='display'&&tool==='height'&&!replacing?brush:undefined} lineStart={lineStart} paintRadius={creatingRiver?undefined:brush.radius} display={editing||fullView?(painting&&panel!=='display'&&tool==='height'&&model?.drawing.scalarMesh?.heights?{...display,mode:'heightmap'}:display):undefined} onStroke={editing&&painting&&panel!=='display'&&tool==='height'&&brush.tool!=='line'&&!busy&&!replacing&&!conflict?(points=>void paint(points[0][0],points[0][1],points)):undefined} onPaint={editing&&painting&&panel!=='display'&&tool==='height'&&brush.tool==='line'&&!busy&&!replacing&&!conflict?((lon,lat)=>void paint(lon,lat)):undefined} drawing={(replacing?candidate??model:model)?.drawing??loadingDrawing!}/>}
+    {creatingRiver&&editing&&panel!=='tools'&&<div className="absolute bottom-16 right-2 z-20 flex max-w-[95%] flex-wrap gap-2 rounded-lg border bg-[var(--color-bg)] p-2 text-sm"><span className="self-center">新增河流：{newRiverPoints.length} 點</span><button disabled={busy||newRiverPoints.length<2} className="min-h-11 rounded border px-3" onClick={finishNewRiver}>完成新增河流</button><button disabled={busy} className="min-h-11 rounded border px-3" onClick={cancelNewRiver}>取消新增</button></div>}
+    {riverDirty&&editing&&!creatingRiver&&!(panel==='tools'&&tool==='rivers')&&<div className="absolute bottom-16 right-2 z-20 flex gap-2 rounded-lg border bg-[var(--color-bg)] p-2 text-sm"><button disabled={busy||creatingRiver} className="min-h-11 rounded border px-3" onClick={()=>void saveRef.current().catch(()=>{})}>儲存河流編輯</button><button disabled={busy||creatingRiver} className="min-h-11 rounded border px-3" onClick={()=>void cancelRivers()}>取消本次編輯</button></div>}
+    {editing&&painting&&!replacing&&<div className="absolute right-2 top-2 z-20 flex max-w-[85%] items-center gap-2 rounded-lg border bg-[var(--color-bg)]/95 p-1 text-xs"><span>{language==='zh-TW'?(brush.tool==='line'?(lineStart?'選擇終點':'選擇起點'):'拖曳繪製，放開後套用'):'Paint on the map'}</span><button disabled={busy} className="min-h-11 rounded border px-3" onClick={()=>void finishHeight()}>{language==='zh-TW'?'儲存並退出':'Save and exit'}</button></div>}
+    {working&&<p role="status" className={loadingDrawing&&!model?'pointer-events-none absolute right-3 top-3 z-10 rounded-lg bg-[var(--color-bg)]/95 px-3 py-2 text-sm shadow':'absolute inset-0 z-10 grid place-items-center bg-[var(--color-bg)]/80'}>{progress?`${generationStageLabel(progress,language)} · ${Math.round(progress.fraction*100)}%`:text('busy')}</p>}
+    {!working&&!model&&<p className="p-4">{text('missing')}</p>}
+   </div>
+  </div>
+
+  <WorldMapSyncStatus localLabel={model?(dirty?text('pending'):text('saved')):text(working?'busy':'missing')} cloudState={cloudState}/>
+  {infoOpen&&model&&<ModalDialog aria-label={language==='zh-TW'?'詳細資訊':'Map information'} dismissOnBackdrop onDismiss={()=>setInfoOpen(false)} className="w-[min(94vw,32rem)] rounded-xl border bg-[var(--color-bg)] p-5 text-[var(--color-text)] backdrop:bg-black/40"><header className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">{language==='zh-TW'?'詳細資訊':'Map information'}</h2><button aria-label={language==='zh-TW'?'關閉':'Close'} className="min-h-11 min-w-11" onClick={()=>setInfoOpen(false)}><X size={20}/></button></header><dl className="grid grid-cols-2 gap-3 text-sm">{(language==='zh-TW'?[
+ ['陸地佔比',`${model.drawing.landPercent.toFixed(3)}%`],['陸地面積',`${Math.round(4*Math.PI*6371**2*model.drawing.landPercent/100).toLocaleString()} km²`],['海洋面積',`${Math.round(4*Math.PI*6371**2*(1-model.drawing.landPercent/100)).toLocaleString()} km²`],['一天時間','24 小時'],['總人口','尚未推演'],['國家數量',String(human.states.length)],['河流數量',String(model.project.naturalGeography?.rivers.length??0)],['湖泊數量',String(model.project.naturalGeography?.lakes.length??0)]
+ ]:[['Land share',`${model.drawing.landPercent.toFixed(3)}%`],['Land area',`${Math.round(4*Math.PI*6371**2*model.drawing.landPercent/100).toLocaleString()} km²`],['Day length','24 hours'],['Population','Not simulated'],['Countries','Not simulated']]).map(([label,value])=><div key={label}><dt className="opacity-65">{label}</dt><dd className="mt-1 font-medium">{value}</dd></div>)}</dl></ModalDialog>}
+  {discardPrompt&&<ModalDialog aria-label={text(conflict?'discardDraft':'discard')} onDismiss={()=>setDiscardPrompt(false)} busy={saving} className="w-[min(94vw,30rem)] rounded-xl border bg-[var(--color-bg)] p-4 text-[var(--color-text)] backdrop:bg-black/40"><p>{text(conflict?'discardConfirm':'leaveCandidate')}</p><div className="mt-3 flex gap-2 [&_button]:min-h-11 [&_button]:border [&_button]:px-3"><button disabled={saving} onClick={()=>setDiscardPrompt(false)}>{text('cancel')}</button><button disabled={saving} onClick={()=>{if(conflict){setSaving(true);void repository.clearDraft(map.world_id,map.id,conflict.token).then(()=>{if(alive.current){setConflict(undefined);setDiscardPrompt(false);}}).catch(()=>setError(true)).finally(()=>{if(alive.current)setSaving(false);});}else{setCandidate(undefined);setReplacing(false);setDiscardPrompt(false);}}}>{text(conflict?'discardDraft':'discard')}</button></div></ModalDialog>}
+ </div>;
+}

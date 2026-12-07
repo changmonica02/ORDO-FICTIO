@@ -7,20 +7,27 @@ const folderType = 'application/vnd.google-apps.folder';
 const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,appProperties,capabilities(canEdit,canDelete)';
 const quote = value => "'" + String(value).replaceAll('\\','\\\\').replaceAll("'","\\'") + "'";
 
-export function authorize() {
+export class DriveConnectionError extends Error {
+  constructor(code,message) {
+    super(message);
+    this.code=code;
+  }
+}
+
+export function authorize({hint}={}) {
   return new Promise((resolve,reject) => {
     const oauth = globalThis.google?.accounts?.oauth2;
-    if (!oauth) return reject(new Error('Google 授權服務尚未就緒'));
+    if (!oauth) return reject(new DriveConnectionError('unavailable','Google 授權服務尚未就緒，請稍候重試'));
     oauth.initTokenClient({
       client_id:'160395590924-t1jgbslvon8mcqh6d1obbrhvu6f7ublv.apps.googleusercontent.com',
       scope:scope.join(' '),
       callback(result) {
         if (result.error || !oauth.hasGrantedAllScopes(result,...scope)) {
-          reject(new Error('請授予 FICTIO 檔案與應用程式資料權限'));
+          reject(new DriveConnectionError('authorization','請授予 FICTIO 檔案與應用程式資料權限'));
         } else resolve(new Drive(result.access_token,Number(result.expires_in)));
       },
-      error_callback:() => reject(new Error('Google 授權視窗已關閉或無法開啟')),
-    }).requestAccessToken({prompt:'select_account'});
+      error_callback:() => reject(new DriveConnectionError('authorization','Google 授權視窗已關閉或無法開啟')),
+    }).requestAccessToken(hint ? {prompt:'',login_hint:hint} : {prompt:'select_account'});
   });
 }
 
@@ -31,13 +38,23 @@ export class Drive {
     this.#token = token;
     this.#expires = Date.now() + seconds*1000;
   }
+  static restore(session) {
+    if (typeof session?.token!=='string' || !session.token || !Number.isFinite(session.expiresAt) ||
+        session.expiresAt<=Date.now() || session.expiresAt>Date.now()+3600_000) return null;
+    const client=new Drive(session.token);
+    client.#expires=session.expiresAt;
+    return client;
+  }
+  get expired() { return Date.now()>=this.#expires; }
+  get session() { return {token:this.#token,expiresAt:this.#expires}; }
+  invalidate() { this.#expires=0; this.#token=''; }
   async request(path,{params,body,method='GET',base=drive,resource,format='json'}={}) {
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
     const headers = {Authorization:'Bearer '+this.#token};
     if (resource?.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = resource.id+'/'+resource.resourceKey;
     for (let attempt = 0; ; attempt += 1) {
-      if (Date.now() >= this.#expires) throw new Error('Drive 授權已到期，請重新連結');
+      if (Date.now() >= this.#expires) throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
       let response;
       try {
         response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.timeout(30_000)});
@@ -46,10 +63,13 @@ export class Drive {
           await this.waitBeforeRetry(attempt);
           continue;
         }
-        throw new Error('無法連線至 Google Drive，請檢查網路後重試');
+        throw new DriveConnectionError('network','無法連線至 Google Drive，請檢查網路後重試');
       }
       if (response.ok) return response.status === 204 ? undefined : response[format]();
-      if (response.status === 401) throw new Error('Drive 授權已失效，請重新連結');
+      if (response.status === 401) {
+        this.invalidate();
+        throw new DriveConnectionError('revoked','Drive 授權已失效，請重新授權');
+      }
       if (response.status === 409) throw Object.assign(new Error('Drive 檔案識別碼已存在'),{status:409});
       if (response.status === 404) throw new Error('檔案已移除或尚未授權，請透過 Google Picker 重新選取');
       const detail = await response.json().catch(()=>null);
@@ -79,7 +99,7 @@ export class Drive {
   async share(publication,operation,slug,details) {
     if (Date.now() >= this.#expires) {
       if (operation === 'revoke') return publication(operation,slug,details);
-      throw new Error('Drive 授權已到期，請重新連結');
+      throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
     }
     return publication(operation,slug,{...details,driveToken:this.#token});
   }
@@ -133,7 +153,7 @@ export class Drive {
       body:new Blob(parts,{type:'multipart/related; boundary='+boundary})});
   }
   async identity() {
-    const profile = await this.request('about',{params:{fields:'user(permissionId,displayName)'}});
+    const profile = await this.request('about',{params:{fields:'user(permissionId,displayName,emailAddress)'}});
     if (!profile.user?.permissionId) throw new Error('無法確認目前的 Drive 帳號');
     return profile.user;
   }

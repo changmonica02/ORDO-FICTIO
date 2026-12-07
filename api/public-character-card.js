@@ -315,7 +315,7 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
   let actor, retainedImages;
   try {
     const state = await rpc('status',{slug});
-    const binding = operation === 'bind_drive' || operation === 'unbind_drive';
+    const binding = ['bind_drive','verify_drive','unbind_drive'].includes(operation);
     if (state.ownerConflict || (!binding && operation !== 'cleanup' && state.generation !== body.generation)) throw new ShareError('card_state');
     if (operation === 'update' && !state.published) throw new ShareError('card_state');
     if (operation === 'revoke') {
@@ -326,7 +326,10 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
       actor = (await drive('about',{params:{fields:'user(permissionId)'}})).user?.permissionId;
       if (!actor) throw new ShareError('drive_session',401);
       if (binding) {
-        if (await rpc(operation,{driveActor:actor}) !== true) throw new ShareError('drive_binding');
+        if (await rpc(operation,{driveActor:actor}) !== true) {
+          actor=undefined;
+          throw new ShareError('drive_binding');
+        }
         return {ok:true};
       }
       if (await rpc('verify_drive',{driveActor:actor}) !== true) {
@@ -412,8 +415,8 @@ export default async function handler(req,res) {
   const body = req.body ?? {};
   const {slug,operation,driveToken} = body;
   if (typeof slug !== 'string' || !slugPattern.test(slug) ||
-      !['status','publish','update','revoke','cleanup','bind_drive','unbind_drive'].includes(operation) ||
-      (!['status','cleanup','bind_drive','unbind_drive'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
+      !['status','publish','update','revoke','cleanup','bind_drive','verify_drive','unbind_drive'].includes(operation) ||
+      (!['status','cleanup','bind_drive','verify_drive','unbind_drive'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
       (['publish','update'].includes(operation) && !(filePattern.test(body.cardFile ?? '') && filePattern.test(body.projectFolder ?? '') && uuidPattern.test(body.revision ?? ''))) ||
       (driveToken !== undefined && (typeof driveToken !== 'string' || !/^[A-Za-z0-9._~-]{1,4096}$/.test(driveToken)))) {
     return res.status(400).json({error:'input'});
