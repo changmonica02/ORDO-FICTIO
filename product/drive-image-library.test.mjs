@@ -69,3 +69,20 @@ test('outside, non-image and trashed picker results are rejected',async()=>{
   await assert.rejects(drive.verifyImageSetSelection({id:'removed'},root),/圖片已移至 Google Drive 垃圾桶/);
  });
 });
+
+test('concurrent reads of the same Asset ID share one Drive verification request',async()=>{
+ const original=globalThis.fetch;let requests=0;
+ globalThis.fetch=async()=>{requests++;await Promise.resolve();return new Response(JSON.stringify({error:{message:'not found'}}),{status:404,headers:{'Content-Type':'application/json'}});};
+ const asset={assetId:'asset',fileId:'image',name:'portrait.png',mimeType:'image/png',sha256:'a'.repeat(64),state:'active'};
+ const client=new Drive('token');
+ client.openImageLibrary=async()=>({state:'ready',root:{id:root},index:{assets:[asset]}});
+ try{
+  const scope={ownerId:'ordo',driveId:'drive',rootFolderId:root};
+  const results=await Promise.all([
+   client.readImageReference({scope,assetId:'asset'}),
+   client.readImageReference({scope,assetId:'asset'}),
+  ]);
+  assert.equal(requests,1);
+  assert.deepEqual(results.map(result=>result.state),['unavailable','unavailable']);
+ }finally{globalThis.fetch=original;}
+});

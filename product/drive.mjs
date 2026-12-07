@@ -70,6 +70,8 @@ export class Drive {
   #recordRequests=new Map();
   #thumbnailRequests=new Map();
   #thumbnailCache=new Map();
+  #imageLibraryRequests=new Map();
+  #imageReferenceRequests=new Map();
   #token;
   #expires;
   constructor(token,seconds=3600) {
@@ -194,7 +196,15 @@ export class Drive {
     }
     return this.create(meta,content);
   }
-  async openImageLibrary({ownerId,driveId,confirmRecreate=false}={}){
+  openImageLibrary(options={}){
+    const {ownerId,driveId,confirmRecreate=false}=options;
+    const key=[ownerId,driveId,confirmRecreate?'recreate':'normal'].join(':');
+    if(this.#imageLibraryRequests.has(key))return this.#imageLibraryRequests.get(key);
+    const task=this.#openImageLibrary(options).finally(()=>this.#imageLibraryRequests.delete(key));
+    this.#imageLibraryRequests.set(key,task);
+    return task;
+  }
+  async #openImageLibrary({ownerId,driveId,confirmRecreate=false}={}){
     if(!validDriveId(ownerId)||!validDriveId(driveId))throw new Error('請先確認 ORDO 與 Google Drive 帳號');
     const stored=await this.#readImageIndex({ownerId,driveId});
     if(stored.file){
@@ -532,7 +542,15 @@ export class Drive {
     return this.request('files/'+encodeURIComponent(fileId),{params:{alt:'media'},
       resource:{...file,id:fileId},format:'blob'});
   }
-  async readImageReference({scope,assetId}={}) {
+  readImageReference(options={}){
+    const {scope,assetId}=options;
+    const key=[scope?.ownerId,scope?.driveId,scope?.rootFolderId,assetId].join(':');
+    if(this.#imageReferenceRequests.has(key))return this.#imageReferenceRequests.get(key);
+    const task=this.#readImageReference(options).finally(()=>this.#imageReferenceRequests.delete(key));
+    this.#imageReferenceRequests.set(key,task);
+    return task;
+  }
+  async #readImageReference({scope,assetId}={}) {
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)
       return {state:opened.state==='trashed'?'trashed':'unavailable',asset:opened.index?.assets.find(row=>row.assetId===assetId)??null};
