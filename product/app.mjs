@@ -73,6 +73,32 @@ function group(...nodes) {
   node.append(...nodes);
   return node;
 }
+function loadSavedMap(project,host,renderDrawing,{restore=()=>{},ready=()=>{}}={}){
+  const message=el('p','正在讀取世界地圖…',{role:'status'});
+  let retry;
+  const load=async()=>{
+    retry.hidden=true;
+    message.textContent='正在讀取世界地圖…';
+    try{
+      const result=await requestMap('load',project,progress=>{
+        if(message.isConnected)message.textContent='正在載入地圖資料 '+Math.round(progress.fraction*100)+'%';
+      },{onPreview:drawing=>{if(message.isConnected)renderDrawing(drawing);}});
+      if(!message.isConnected)return;
+      renderDrawing(result.drawing);
+      restore(result.drawing);
+      ready();
+      message.textContent='地圖已載入';
+    }catch(error){
+      if(!message.isConnected)return;
+      message.textContent='無法載入世界地圖：'+error.message;
+      retry.hidden=false;
+    }
+  };
+  retry=button('重試載入地圖',load);
+  host.append(message,retry);
+  queueMicrotask(()=>{if(message.isConnected)void load();});
+}
+
 function updateMapLegend(host,mode,drawing) {
   const rows=mapLegendItems(mode,drawing.climate?.codes,drawing.natural?.ecosystems);
   host.hidden=!rows.length;
@@ -314,7 +340,6 @@ function readWorld(item){
       const map=items('map').find(candidate=>candidate.id===component.mapId&&candidate.parent===item.id&&!candidate.deleted);
       if(!map?.project){host.append(el('p','世界地圖尚未建立或目前沒有可閱讀的地圖。'));return host;}
       const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
-      const status=el('p','正在讀取世界地圖…');
       const display={...map.mapDisplay,...component.mapView};
       const options={...display,human:map.project.humanGeography,view:normalizeMapView(display.view)};
       let drawing;
@@ -325,11 +350,9 @@ function readWorld(item){
         const field=el('label',label);field.append(toggle);controls.append(field);
         toggle.onchange=()=>{options[key]=toggle.checked;redraw();};
       }
-      host.append(controls,canvas,status,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title,
+      host.append(controls,canvas,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title,
         ()=>options.view,view=>{options.view=view;redraw();})));
-      void requestMap('load',map.project).then(result=>{
-        if(canvas.isConnected){drawing=result.drawing;status.textContent='';redraw();}
-      }).catch(error=>{if(status.isConnected)status.textContent=error.message;});
+      loadSavedMap(map.project,host,value=>{drawing=value;redraw();});
       return host;
     },
   }));
@@ -1069,6 +1092,18 @@ function editor(k) {
     right.append(active.kind==='world'?readWorld(active):readCharacter(active));
   } else if(isCharacterEditor) {
     const structuredData=active.kind==='world'?worldDataForItem(active):characterDataForItem(active);
+    if(active.kind==='world'){
+      const maps=items('map').filter(item=>item.parent===active.id&&!item.deleted);
+      const mapActions=maps.map(map=>button(
+        (maps.length===1?'開啟世界地圖工作區':'開啟地圖 · '+map.title),()=>switchItem(map.id),true));
+      if(!maps.length)mapActions.push(button('建立世界地圖',async()=>{
+        await flush();
+        const existing=items('map').find(item=>item.parent===active.id&&!item.deleted);
+        if(existing)await switchItem(existing.id);
+        else await newEntry('map',active.id);
+      },true));
+      right.append(group(...mapActions));
+    }
     right.append(renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active),
@@ -1098,17 +1133,13 @@ function editor(k) {
               onChange({...component,mapId:picker.value});
               render();
             },true));
-          }else if(mapMode==='layout'){
-            host.append(el('p','尚未建立世界地圖。地圖區塊可共用同一個世界地圖專案。'),
-              button('建立世界地圖',()=>newEntry('map',active.id),true));
-          }else host.append(el('p','請先在版面設計模式建立世界地圖。'));
+          }else host.append(el('p','請先在世界觀工作區建立主地圖。'));
           return host;
         }
         const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
-        const mapStatus=el('p',map.project?'正在讀取世界地圖…':'尚未生成地圖');
         const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
         const display={...map.mapDisplay,...component.mapView};
-        host.append(canvas,mapStatus,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title,()=>view,next=>{view=next;redraw();})));
+        host.append(canvas,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title,()=>view,next=>{view=next;redraw();})));
         let view=normalizeMapView(display.view);
         let currentDrawing,layer;
         const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view,
@@ -1187,10 +1218,12 @@ function editor(k) {
             changeMapView({detailsExpanded:details.open});
         };
         host.append(details,legend);
-        if(mapMode!=='read')host.append(button('開啟世界地圖工作區',()=>switchItem(map.id)));
-        if(map.project)void requestMap('load',map.project).then(result=>{
-          if(canvas.isConnected){currentDrawing=result.drawing;updateMapModeSelect(layer,{...currentDrawing,human:map.project?.humanGeography},drawOptions.mode);redraw();}
-        }).catch(error=>{if(mapStatus.isConnected)mapStatus.textContent=error.message;});
+        if(map.project)loadSavedMap(map.project,host,drawing=>{
+          currentDrawing=drawing;
+          updateMapModeSelect(layer,{...drawing,human:map.project.humanGeography},drawOptions.mode);
+          redraw();
+        });
+        else host.append(el('p','尚未生成地圖'));
         return host;
       },
     }));
@@ -1547,13 +1580,13 @@ function editor(k) {
   }
   if (active.kind==='map') {
     const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖'});
-    const mapStatus=el('p','');
+    const mapStatus=el('p','',{role:'status'});
     const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
     const display=active.mapDisplay??{};
     const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view:normalizeMapView(display.view),relief:display.relief!==false,
       rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents),humanLayer:display.humanLayer,
       borders:Boolean(display.borders),names:Boolean(display.names),geology:Boolean(display.geology)};
-    let currentDrawing,layer,restoreMapHeight,staleHeight=false,recalculating=false,editingHeight=false;
+    let currentDrawing,layer,restoreMapHeight,savedMapReady=false,staleHeight=false,recalculating=false,editingHeight=false;
     const heightCheckpoint=mapCheckpoint('height',active.id);
     const heightSession=()=>heightSessions.get(active.id);
     const cacheHeight=session=>{
@@ -1651,13 +1684,13 @@ function editor(k) {
         const humanUndo=[],humanRedo=[];
         const currentHuman=()=>latest().project?.humanGeography??emptyHuman();
         const applyHuman=value=>{
-          if(recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
+          if(!savedMapReady||recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
           requireCurrentMap();
           update({project:{...latest().project,humanGeography:value}});
           updateMapModeSelect(layer,{...currentDrawing,human:value},drawOptions.mode);redraw();
         };
         const humanAction=action=>{
-          if(recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
+          if(!savedMapReady||recalculating||editingHeight||hasHeightDraft()||candidate)throw new Error('請先完成目前的地圖操作');
           requireCurrentMap();
           const previous=currentHuman();
           const result=changeHumanGeography(previous,currentDrawing,humanLayer,action);
@@ -1877,7 +1910,7 @@ function editor(k) {
           if(!radius.checkValidity()||!strength.checkValidity()){mapStatus.textContent='筆刷半徑需為 1～30 度，強度需為 0.1～100。';return;}
           if(recalculating||editingHeight){mapStatus.textContent='正在處理地形與自然環境';return;}
           if(staleHeight){mapStatus.textContent='請保留或捨棄此裝置的舊高度草稿後再編輯';return;}
-          if(candidate||!currentDrawing){mapStatus.textContent='請完成預覽或等待地圖載入';return;}
+          if(candidate||!savedMapReady){mapStatus.textContent='請完成預覽或等待地圖載入';return;}
           const brush={radius:radius.valueAsNumber,strength:strength.valueAsNumber,tool:tool.value,mode:editMode.value,target:target.value};
           try{
             requireCurrentMap();
@@ -1967,7 +2000,7 @@ function editor(k) {
         if(candidate||recalculating||editingHeight||hasHeightDraft())throw new Error('請先完成目前的地圖操作');
         await flush();
         const head=requireCurrentMap(),base=head.item.project;
-        if(!currentDrawing)throw new Error('請等待地圖載入');
+        if(!savedMapReady)throw new Error('請等待地圖載入');
         const modal=dialog('河流批次編輯');
         const list=el('select',null,{ariaLabel:'選擇河流'});
         const details=panel();
@@ -2224,18 +2257,18 @@ function editor(k) {
         if(recalculating||editingHeight||hasHeightDraft())throw new Error('請先儲存或取消高度編輯');
         const file=importFile.files?.[0];if(!file)throw new Error('請先選取地圖備份檔');
         const data=JSON.parse(await file.text());
-        if(data.schema!==1||!data.project)throw new Error('備份格式無法識別');
-        const result=await requestMap('load',data.project);
+        if(data.format!=='nexus-global-map'&&(data.schema!==1||!data.project))throw new Error('備份格式無法識別');
+        const result=await requestMap('load',data.format==='nexus-global-map'?data:data.project);
         if(!right.isConnected)return;
         displayDrawing(result.drawing);update({project:result.project});await flush();render();
       });
       right.append(group(importFile,importButton));
     }
-      right.append(mapStatus,canvas,legend);
+      right.append(canvas,mapStatus,legend);
     if(mode==='read')right.append(button('全螢幕檢視地圖',()=>openFullMap(canvas,active.title,()=>drawOptions.view,view=>{drawOptions.view=view;redraw();})));
-    if(active.project) void requestMap('load',active.project).then(result=>{
-      if(right.isConnected&&!candidate){displayDrawing(result.drawing);restoreMapHeight?.(result.drawing);redraw();}
-    }).catch(error=>{mapStatus.textContent=error.message;});
+    if(active.project)loadSavedMap(active.project,right,drawing=>{
+      if(!candidate){displayDrawing(drawing);redraw();}
+    },{restore:drawing=>{if(!candidate){savedMapReady=true;restoreMapHeight?.(drawing);redraw();}}});
   }
   if (active.parent && active.kind!=='chapter') right.append(button('返回作品',()=>switchItem(active.parent)));
   app.append(workspace);

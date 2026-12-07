@@ -41,3 +41,33 @@ test('高度筆畫保留先前地形，河道改點同步支流且刪除只移�
   assert.equal(removed.rivers[0].parentId,null);
   assert.deepEqual(removed.lakes,[{inletIds:['tributary'],outletId:null}]);
 });
+
+test('載入既有地圖時先接收岸線預覽，直到完整資料回傳才完成', async () => {
+  const previousWorker = globalThis.Worker;
+  const preview = {land: []};
+  const complete = {land: [], climate: {}};
+  const seen = [];
+  globalThis.Worker = class {
+    postMessage({id, action, project, previewFirst, ...payload}) {
+      assert.equal(action, 'load');
+      assert.equal(project.format, 'nexus-global-map');
+      assert.equal(previewFirst, true);
+      assert.equal(payload.onPreview, undefined);
+      queueMicrotask(() => {
+        this.onmessage({data: {id, previewDrawing: preview}});
+        this.onmessage({data: {id, progress: {fraction: 0.9}}});
+        this.onmessage({data: {id, drawing: complete}});
+      });
+    }
+  };
+  try {
+    const {requestMap} = await import('./map.mjs?progressive-load');
+    const result = await requestMap('load', {format: 'nexus-global-map'},
+      progress => seen.push(progress.fraction), {onPreview: drawing => seen.push(drawing)});
+    assert.deepEqual(seen, [preview, 0.9]);
+    assert.equal(result.drawing, complete);
+  } finally {
+    if (previousWorker) globalThis.Worker = previousWorker;
+    else delete globalThis.Worker;
+  }
+});

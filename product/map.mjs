@@ -57,6 +57,7 @@ function mapWorker() {
   worker.onmessage=({data})=>{
     const request=pending.get(data.id);
     if(!request) return;
+    if(data.previewDrawing){request.onPreview?.(data.previewDrawing);return;}
     if(data.progress){request.onProgress(data.progress);return;}
     if(request.action==='preview'){
       clearTimeout(request.timer);
@@ -87,8 +88,9 @@ export function requestMap(action,value,onProgress=()=>{},options={}) {
       pending.delete(id);
       reject(new Error('地圖作業逾時'));
     },120000);
-    pending.set(id,{action,resolve:value=>{clearTimeout(timer);pending.delete(id);resolve(value);},reject,onProgress,timer});
-    try{mapWorker().postMessage({id,action,language:'zh-TW',...(['generate','preview'].includes(action)?{settings:value}:{project:value}),...options});}
+    const {onPreview,...payload}=options;
+    pending.set(id,{action,onPreview,resolve:value=>{clearTimeout(timer);pending.delete(id);resolve(value);},reject,onProgress,timer});
+    try{mapWorker().postMessage({id,action,language:'zh-TW',...(['generate','preview'].includes(action)?{settings:value}:{project:value}),...payload,...(onPreview?{previewFirst:true}:{})});}
     catch(error){clearTimeout(timer);pending.delete(id);reject(error instanceof Error?error:new Error(String(error)));}
   });
 }
