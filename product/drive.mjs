@@ -317,14 +317,31 @@ export class Drive {
     return {state:'ready',root:opened.root,files:await this.addImageReferences({
       scope:{...scope,rootFolderId:opened.root.id},files})};
   }
-  async uploadImageLibraryImages(files,scope) {
+  async verifyImageSetFolder(folderId,rootFolderId) {
+    if(!validDriveId(folderId)||!validDriveId(rootFolderId))throw new Error('FICTIO 圖片集資料夾識別無效');
+    const queue=[folderId],visited=new Set();
+    for(let depth=0;depth<32&&queue.length;depth++){
+      const current=queue.shift();
+      if(visited.has(current))continue;
+      visited.add(current);
+      if(visited.size>64)throw new Error('無法安全確認資料夾歸屬，請回到圖片集根目錄');
+      const folder=await this.request('files/'+encodeURIComponent(current),{
+        params:{fields:'id,mimeType,parents,trashed'}});
+      if(folder.trashed||folder.mimeType!==folderType)throw new Error('只能在 FICTIO 圖片集內的資料夾上傳');
+      if(folder.id===rootFolderId)return folder;
+      queue.push(...(folder.parents??[]));
+    }
+    throw new Error('只能在 FICTIO 圖片集及其下層資料夾上傳');
+  }
+  async uploadImageLibraryImages(files,scope,{parentFolderId=scope.rootFolderId}={}) {
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready')return opened;
     if(!Array.isArray(files))throw new TypeError('上傳圖片清單無效');
+    await this.verifyImageSetFolder(parentFolderId,opened.root.id);
     const uploaded=[];
     for(let offset=0;offset<files.length;offset+=4){
       uploaded.push(...await Promise.all(files.slice(offset,offset+4)
-        .map(file=>this.upload(file,opened.root.id))));
+        .map(file=>this.upload(file,parentFolderId))));
     }
     const selected=[];
     for(let offset=0;offset<uploaded.length;offset+=4){
@@ -335,8 +352,8 @@ export class Drive {
       scope:{...scope,rootFolderId:opened.root.id},files:selected});
     return {state:'ready',root:opened.root,files:referenced};
   }
-  async uploadImageLibraryImage(file,scope) {
-    const result=await this.uploadImageLibraryImages([file],scope);
+  async uploadImageLibraryImage(file,scope,options) {
+    const result=await this.uploadImageLibraryImages([file],scope,options);
     return result.state==='ready'?{...result,file:result.files[0]}:result;
   }
   async relinkImageReference({scope,file}={}){
