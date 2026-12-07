@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Drive} from './drive.mjs';
+
+const root='library-root';
+async function withFiles(files,run){
+ const original=globalThis.fetch;
+ globalThis.fetch=async input=>{
+  const id=decodeURIComponent(new URL(input).pathname.split('/').pop());
+  const value=files[id];
+  return value?new Response(JSON.stringify(value),{status:200,headers:{'Content-Type':'application/json'}}):
+    new Response(JSON.stringify({error:{message:'not found'}}),{status:404,headers:{'Content-Type':'application/json'}});
+ };
+ try{return await run();}finally{globalThis.fetch=original;}
+}
+test('Picker selection under the image-set root is accepted',async()=>{
+ await withFiles({'image-1':{id:'image-1',name:'portrait.png',mimeType:'image/png',parents:[root],sha256Checksum:'a'.repeat(64),size:'12',trashed:false}},async()=>{
+  const result=await new Drive('token').verifyImageSetSelection({id:'image-1'},root);
+  assert.equal(result.id,'image-1');assert.equal(result.pickerAuthorized,true);
+  assert.deepEqual(result.ancestorIds,[root]);
+ });
+});
+test('nested image ancestry is checked one folder at a time',async()=>{
+ await withFiles({
+  image:{id:'image',name:'scene.webp',mimeType:'image/webp',parents:['folder-2'],trashed:false},
+  'folder-2':{id:'folder-2',mimeType:'application/vnd.google-apps.folder',parents:['folder-1'],trashed:false},
+  'folder-1':{id:'folder-1',mimeType:'application/vnd.google-apps.folder',parents:[root],trashed:false},
+ },async()=>{
+  const result=await new Drive('token').verifyImageSetSelection({id:'image'},root);
+  assert.equal(result.id,'image');assert.deepEqual(new Set(result.ancestorIds),new Set(['folder-2','folder-1',root]));
+ });
+});
+test('outside, non-image and trashed picker results are rejected',async()=>{
+ await withFiles({
+  outside:{id:'outside',name:'x.png',mimeType:'image/png',parents:['foreign'],trashed:false},
+  foreign:{id:'foreign',mimeType:'application/vnd.google-apps.folder',parents:['drive-root'],trashed:false},
+  text:{id:'text',name:'notes.txt',mimeType:'text/plain',parents:[root],trashed:false},
+  removed:{id:'removed',name:'gone.png',mimeType:'image/png',parents:[root],trashed:true},
+ },async()=>{
+  const drive=new Drive('token');
+  await assert.rejects(drive.verifyImageSetSelection({id:'outside'},root),/只能選取 FICTIO 圖片集/);
+  await assert.rejects(drive.verifyImageSetSelection({id:'text'},root),/只能選取 FICTIO 圖片集/);
+  await assert.rejects(drive.verifyImageSetSelection({id:'removed'},root),/只能選取 FICTIO 圖片集/);
+ });
+});
