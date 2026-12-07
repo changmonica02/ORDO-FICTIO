@@ -827,7 +827,7 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
               const scope=await openSharedImageLibrary(access);if(!scope)return;
               const result=await access.uploadImageLibraryImages([...upload.files],scope);
               if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
-              const added=result.files.map(file=>({...file,libraryAssetId:file.assetId}));
+              const added=result.files.map(file=>({...file,libraryAssetId:file.assetId,libraryScope:scope}));
               const ids=[...new Set([...selected.assetIds,...added.map(file=>file.id)])];
               await save(outfits.map(value=>value.id===selected.id?{...value,assetIds:ids}:value),selected.id,added);
             }catch(error){say(error.message);}finally{upload.value='';}

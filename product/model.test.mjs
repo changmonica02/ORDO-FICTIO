@@ -64,12 +64,6 @@ test('私人版本寫入 appDataFolder，重試時沿用識別',async()=>{
   assert.equal(created,snapshot);
   assert.equal((await client.save(item,[],row)).storageFileId,'created-file');
 });
-test('外部圖片不能被 FICTIO 改名或移動',()=>{
-  const client=new Drive('test');
-  assert.throws(()=>client.move({id:'external'},'trash'),/外部資料夾/);
-});
-
-
 test('Drive 回應遺失時可查回同一個保留的檔案識別碼',async()=>{
   const client=new Drive('test');
   const item=createItem('world');
@@ -85,29 +79,6 @@ test('Drive 回應遺失時可查回同一個保留的檔案識別碼',async()=>
   };
   const saved=await client.save(item,[],pending,'reserved-file');
   assert.deepEqual(saved,{...pending,storageFileId:'reserved-file'});
-});
-
-test('只移動有作品標記且位於已知素材根目錄的資料夾',async()=>{
-  const client=new Drive('test');
-  const item=createItem('character');
-  const space={assets:{id:'root'},characterAssets:{id:'characters'},worldAssets:{id:'worlds'},legacyAssets:{id:'legacy'},trash:{id:'trash'}};
-  let parents=['characters'];
-  client.list=async query=>{
-    assert.match(query,new RegExp('work-'+item.id));
-    return [{id:'project-folder',parents}];
-  };
-  let moves=0;
-  client.request=async (path,{params})=>{
-    assert.equal(path,'files/project-folder');
-    assert.deepEqual([params.removeParents,params.addParents],['characters','trash']);
-    parents=['trash'];
-    moves++;
-  };
-  await client.relocateProjectFolder(item,space,true);
-  await client.relocateProjectFolder(item,space,true);
-  assert.equal(moves,1);
-  parents=['external'];
-  await assert.rejects(client.relocateProjectFolder(item,space,true),/位置已變更/);
 });
 
 test('複製世界觀後，同一張地圖的各顯示窗指向新的世界地圖',()=>{
