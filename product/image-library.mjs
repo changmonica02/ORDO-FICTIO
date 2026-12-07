@@ -42,7 +42,7 @@ export async function sha256Hex(bytes){
   const digest=await globalThis.crypto.subtle.digest('SHA-256',data);
   return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
-export function findExactRelink(index,{scope,sha256,fileId,authorized=true}={}){
+export function findExactRelink(index,{scope,sha256,fileId,authorized=false}={}){
   const binding=scopeOf(scope),valid=validateImageIndex(index,binding);
   if(!valid||!authorized||!validHash(sha256)||!validId(fileId))return {kind:'none'};
   const matches=valid.assets.filter(asset=>asset.state==='missing'&&asset.sha256===sha256.toLowerCase());
