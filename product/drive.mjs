@@ -5,7 +5,7 @@ const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
 const scope = ['drive.appdata','drive.file'].map(name => 'https://www.googleapis.com/auth/'+name);
 const folderType = 'application/vnd.google-apps.folder';
-const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,version,appProperties,capabilities(canEdit,canDelete)';
+const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,version,sha256Checksum,appProperties,capabilities(canEdit,canDelete)';
 const quote = value => "'" + String(value).replaceAll('\\','\\\\').replaceAll("'","\\'") + "'";
 
 export class DriveConnectionError extends Error {
@@ -577,16 +577,58 @@ export class Drive {
   move(file,target,values={}) {
     return this.patch(file,values,{addParents:target,removeParents:file.parents?.join(',') ?? ''});
   }
-  pick(key) {
+  async verifyImageSetSelection(selected,rootFolderId) {
+    if(!rootFolderId||!selected?.id)throw new Error('請先開啟已綁定的 FICTIO 圖片集');
+    const file=await this.request('files/'+encodeURIComponent(selected.id),{
+      params:{fields:'id,name,mimeType,parents,trashed,resourceKey,sha256Checksum,size,webViewLink,thumbnailLink'},
+      resource:selected,
+    });
+    const ancestorIds=new Set(),visited=new Set();
+    let queue=[...(file.parents??[])],inside=false;
+    for(let depth=0;depth<32&&queue.length;depth++){
+      const next=[];
+      for(const parentId of queue){
+        if(parentId===rootFolderId){inside=true;break;}
+        if(visited.has(parentId))continue;
+        visited.add(parentId);ancestorIds.add(parentId);
+        if(visited.size>64)throw new Error('無法安全確認圖片集資料夾歸屬，請重新選取圖片');
+        const parent=await this.request('files/'+encodeURIComponent(parentId),{
+          params:{fields:'id,mimeType,parents,trashed'},resource:selected,
+        });
+        if(parent.trashed||parent.mimeType!==folderType)continue;
+        next.push(...(parent.parents??[]));
+      }
+      if(inside)break;
+      queue=next;
+    }
+    const {isAuthorizedLibraryImage}=await import('./image-library.mjs');
+    if(!inside||!isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true}))
+      throw new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片');
+    return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};
+  }
+  pick(key,{rootFolderId}={}) {
     return new Promise((resolve,reject) => {
       if (!key || !globalThis.gapi) return reject(new Error('Google Picker 尚未設定完成'));
       if (Date.now() >= this.#expires) return reject(new Error('請重新連結 Google Drive'));
+      if(rootFolderId&&!validDriveId(rootFolderId))return reject(new Error('圖片集尚未完成綁定'));
       gapi.load('picker',{callback:() => {
         const p = google.picker;
+        const view=new p.DocsView(p.ViewId.DOCS_IMAGES).setIncludeFolders(true).setSelectFolderEnabled(false);
+        if(rootFolderId)view.setParent(rootFolderId);
         new p.PickerBuilder().setAppId('160395590924').setDeveloperKey(key).setOAuthToken(this.#token)
-          .addView(p.ViewId.DOCS_IMAGES).enableFeature(p.Feature.MULTISELECT_ENABLED)
-          .setCallback(result => {
-            if (result.action === p.Action.PICKED) resolve(result.docs.map(({id,name,mimeType,resourceKey}) => ({id,name,mimeType,resourceKey})));
+          .addView(view).enableFeature(p.Feature.MULTISELECT_ENABLED)
+          .setCallback(async result => {
+            if (result.action === p.Action.PICKED) {
+              try{
+                const selected=result.docs.map(({id,name,mimeType,resourceKey})=>({id,name,mimeType,resourceKey}));
+                if(!rootFolderId){resolve(selected);return;}
+                const verified=[];
+                for(let offset=0;offset<selected.length;offset+=4){
+                  verified.push(...await Promise.all(selected.slice(offset,offset+4).map(file=>this.verifyImageSetSelection(file,rootFolderId))));
+                }
+                resolve(verified);
+              }catch(error){reject(error);}
+            }
             if (result.action === p.Action.CANCEL) resolve([]);
           }).build().setVisible(true);
       },onerror:() => reject(new Error('Google Picker 載入失敗')),timeout:10000,ontimeout:() => reject(new Error('Google Picker 載入逾時'))});
