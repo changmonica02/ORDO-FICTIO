@@ -33,6 +33,17 @@ test('Picker selection under the image-set root is accepted',async()=>{
   assert.deepEqual(result.ancestorIds,[root]);
  });
 });
+test('uploads are limited to the bound image set and descendant folders',async()=>{
+ await withFiles({
+  'subfolder':{id:'subfolder',mimeType:'application/vnd.google-apps.folder',parents:[root],trashed:false},
+  foreign:{id:'foreign',mimeType:'application/vnd.google-apps.folder',parents:['other-root'],trashed:false},
+  'other-root':{id:'other-root',mimeType:'application/vnd.google-apps.folder',parents:['drive-root'],trashed:false},
+ },async()=>{
+  const client=new Drive('token');
+  assert.equal((await client.verifyImageSetFolder('subfolder',root)).id,'subfolder');
+  await assert.rejects(client.verifyImageSetFolder('foreign',root),/只能在 FICTIO 圖片集/);
+ });
+});
 test('nested image ancestry is checked one folder at a time',async()=>{
  await withFiles({
   image:{id:'image',name:'scene.webp',mimeType:'image/webp',parents:['folder-2'],trashed:false},
