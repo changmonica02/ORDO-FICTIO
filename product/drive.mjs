@@ -68,7 +68,6 @@ export class Drive {
   #indexInFlight;
   #legacyIndex;
   #recordRequests=new Map();
-  #folderRequests=new Map();
   #thumbnailRequests=new Map();
   #thumbnailCache=new Map();
   #token;
@@ -483,50 +482,19 @@ export class Drive {
     }
     throw new Error('圖片已移出此作品的素材資料夾，請重新匯入');
   }
-  async readProjectAsset(file,item,workspace) {
-    if(file?.libraryAssetId&&file.libraryScope){
-      const result=await this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId});
-      if(result.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
-      return this.original(result.file);
-    }
-    const folder=item.deleted?await this.projectMaterialFolder(item,workspace):await this.activeProjectFolder(item,workspace);
-    if(!folder)throw new Error('找不到對應作品的素材資料夾');
-    return this.original(await this.verifyProjectImage(file,folder));
+  async readProjectAsset(file){
+    if(!file?.libraryAssetId||!file.libraryScope)throw new Error('圖片缺少 FICTIO 圖片集引用');
+    const result=await this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId});
+    if(result.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
+    return this.original(result.file);
   }
-  projectThumbnail(file,item,workspace){
-    if(file?.libraryAssetId&&file.libraryScope){
-      const key='library:'+file.libraryScope.ownerId+':'+file.libraryAssetId;
-      if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
-      const task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
-        .then(result=>result.state==='ready'?this.thumbnail(result.file):null)
-        .finally(()=>this.#thumbnailRequests.delete(key));
-      this.#thumbnailRequests.set(key,task);
-      return task;
-    }
-    const key=item.id+':'+item.deleted+':'+file.id;
+  projectThumbnail(file){
+    if(!file?.libraryAssetId||!file.libraryScope)return Promise.resolve(null);
+    const key='library:'+file.libraryScope.ownerId+':'+file.libraryAssetId;
     if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
-    const folderKey=item.id+':'+item.deleted;
-    if(!this.#folderRequests.has(folderKey)){
-      const lookup=(item.deleted?this.projectMaterialFolder(item,workspace):this.activeProjectFolder(item,workspace))
-        .finally(()=>this.#folderRequests.delete(folderKey));
-      this.#folderRequests.set(folderKey,lookup);
-    }
-    const task=(async()=>{
-      const folder=await this.#folderRequests.get(folderKey);
-      if(!folder)throw new Error('找不到對應作品的素材資料夾');
-      const live=await this.verifyProjectImage(file,folder);
-      if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
-      const prior=this.#thumbnailCache.get(key);
-      if(live.version&&prior?.version===live.version)return prior.blob;
-      const thumbnail=await this.thumbnail(live).catch(()=>null);
-      if(thumbnail){
-        if(this.#thumbnailCache.size>=100)this.#thumbnailCache.delete(this.#thumbnailCache.keys().next().value);
-        if(!this.expired&&live.version)this.#thumbnailCache.set(key,{version:live.version,blob:thumbnail});
-        return thumbnail;
-      }
-      // Drive may not have generated a thumbnail for a newly uploaded image.
-      return this.original(live);
-    })().finally(()=>this.#thumbnailRequests.delete(key));
+    const task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
+      .then(result=>result.state==='ready'?this.thumbnail(result.file).catch(()=>null):null)
+      .finally(()=>this.#thumbnailRequests.delete(key));
     this.#thumbnailRequests.set(key,task);
     return task;
   }

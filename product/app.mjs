@@ -185,7 +185,7 @@ function readWorkIndex(){
 }
 function saveWorkIndex(){
   const key=workIndexKey();
-  if(!key||!folders)return;
+  if(!key)return;
   const works=items().filter(item=>!item.deleted&&['character','world','novel','template'].includes(item.kind))
     .map(({id,title,kind})=>({id,title,kind,savedAt:current(id)[0].savedAt}));
   try{sessionStorage.setItem(key,JSON.stringify({expiresAt:Date.now()+3600_000,works}));}catch{}
@@ -298,14 +298,12 @@ function connectDrive(restore){
       cachedWorks=readWorkIndex();
       setDriveState('syncing');
       if(!hadWorkspace)render();
-      const [space,latest]=await Promise.all([access.openWorkspace(),access.listRevisionIndex()]);
+      const latest=await access.listRevisionIndex();
       if(generation!==accountGeneration)return;
       drive?.invalidate();
       drive=next;
       dataAccess=access;
       profile=identity;
-      folders=space;
-      folder??=space.assets.id;
       records=latest;
       workspaceLoading=false;
       cachedWorks=undefined;
