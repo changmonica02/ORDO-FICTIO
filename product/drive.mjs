@@ -1,5 +1,6 @@
 import { validRevision, revision, workCoverId } from './model.mjs';
 import {wordCount} from './novel-editor.mjs';
+import {createImageIndex,createImageAsset,validateImageIndex,findExactRelink,relinkImageAsset,markImageMissing} from './image-library.mjs';
 
 const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
@@ -86,10 +87,10 @@ export class Drive {
   get expired() { return Date.now()>=this.#expires; }
   get session() { return {token:this.#token,expiresAt:this.#expires}; }
   invalidate() { this.#expires=0; this.#token=''; this.#recordCache.clear(); this.#legacyIndex=undefined; this.#thumbnailCache.clear(); }
-  async request(path,{params,body,method='GET',base=drive,resource,format='json'}={}) {
+  async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={}}={}) {
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
-    const headers = {Authorization:'Bearer '+this.#token};
+    const headers = {Authorization:'Bearer '+this.#token,...extraHeaders};
     if (resource?.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = resource.id+'/'+resource.resourceKey;
     for (let attempt = 0; ; attempt += 1) {
       if (Date.now() >= this.#expires) throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
@@ -103,12 +104,13 @@ export class Drive {
         }
         throw new DriveConnectionError('network','無法連線至 Google Drive，請檢查網路後重試');
       }
-      if (response.ok) return response.status === 204 ? undefined : response[format]();
+      if (response.ok) return response.status === 204 ? undefined : format==='response' ? response : response[format]();
       if (response.status === 401) {
         this.invalidate();
         throw new DriveConnectionError('revoked','Drive 授權已失效，請重新授權');
       }
       if (response.status === 409) throw Object.assign(new Error('Drive 檔案識別碼已存在'),{status:409});
+      if (response.status === 412) throw Object.assign(new Error('雲端圖片索引已在其他裝置變更，請重新載入'),{status:412,code:'revision_conflict'});
       if (response.status === 404) throw Object.assign(new Error('檔案已移除或尚未授權，請透過 Google Picker 重新選取'),{status:404});
       const detail = await response.json().catch(()=>null);
       const reasons = detail?.error?.errors?.map(({reason})=>reason) ?? [];
@@ -194,6 +196,111 @@ export class Drive {
     const profile = await this.request('about',{params:{fields:'user(permissionId,displayName,emailAddress)'}});
     if (!profile.user?.permissionId) throw new Error('無法確認目前的 Drive 帳號');
     return profile.user;
+  }
+  async #imageIndexFile(scope){
+    const rows=await this.list("appProperties has { key = 'fictioImageIndex' and value = '1' } and appProperties has { key = 'fictioOwner' and value = "+quote(scope.ownerId)+" } and appProperties has { key = 'fictioDrive' and value = "+quote(scope.driveId)+" }",'appDataFolder','id,version,appProperties');
+    if(rows.length>1)throw Object.assign(new Error('圖片索引出現多個同版本來源，請重新載入以保護跨裝置資料'),{code:'index_conflict'});
+    return rows[0]??null;
+  }
+  async #readImageIndex(scope){
+    const file=await this.#imageIndexFile(scope);
+    if(!file)return {index:createImageIndex(scope),file:null,etag:null};
+    const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response'});
+    const parsed=await response.json().catch(()=>null);
+    const index=validateImageIndex(parsed,scope);
+    if(!index)throw new Error('圖片索引格式或帳號綁定不符，已停止讀取以保護素材引用');
+    return {index,file,etag:response.headers.get('ETag')};
+  }
+  async #writeImageIndex(scope,index,{file,etag}={}){
+    const content=new Blob([JSON.stringify(index)],{type:'application/json'});
+    const meta={name:'FICTIO 圖片集索引.json',parents:['appDataFolder'],
+      appProperties:{fictioImageIndex:'1',fictioOwner:scope.ownerId,fictioDrive:scope.driveId}};
+    if(file){
+      if(!etag)throw new Error('無法確認圖片索引版本，請重新載入後重試');
+      return this.request('files/'+encodeURIComponent(file.id),{base:upload,method:'PATCH',
+        params:{uploadType:'media',fields:'id,version'},headers:{'If-Match':etag},body:content});
+    }
+    return this.create(meta,content);
+  }
+  async openImageLibrary({ownerId,driveId,confirmRecreate=false}={}){
+    if(!validDriveId(ownerId)||!validDriveId(driveId))throw new Error('請先確認 ORDO 與 Google Drive 帳號');
+    let stored=await this.#readImageIndex({ownerId,driveId,rootFolderId:'pending'});
+    const files=await this.#imageIndexFile({ownerId,driveId});
+    if(files){
+      stored=await this.#readImageIndex({ownerId,driveId,rootFolderId:JSON.parse(await this.request('files/'+encodeURIComponent(files.id),{params:{alt:'media'}})).rootFolderId});
+      const rootId=stored.index.rootFolderId;
+      try{
+        const root=await this.request('files/'+encodeURIComponent(rootId),{params:{fields:metadata+',trashed'}});
+        if(root.trashed)return {state:'trashed',root,index:stored.index};
+        return {state:'ready',root,index:stored.index};
+      }catch(error){
+        if(error.status!==404)throw error;
+        if(!confirmRecreate)return {state:'missing',rootFolderId:rootId,index:stored.index};
+        const marker=crypto.randomUUID();
+        const root=await this.create({name:'FICTIO圖片集',mimeType:folderType,parents:['root'],
+          appProperties:{fictioImageLibraryRoot:'1',fictioImageRootMarker:marker,fictioOwner:ownerId,fictioDrive:driveId}});
+        const nextScope={ownerId,driveId,rootFolderId:root.id};
+        const next=createImageIndex(nextScope,{revision:stored.index.revision+1,
+          assets:stored.index.assets.map(asset=>({...asset,state:'missing'}))});
+        await this.#writeImageIndex(nextScope,next,{file:stored.file,etag:stored.etag});
+        return {state:'ready',root,index:next};
+      }
+    }
+    const markerQuery="appProperties has { key = 'fictioImageLibraryRoot' and value = '1' } and appProperties has { key = 'fictioOwner' and value = "+quote(ownerId)+" } and appProperties has { key = 'fictioDrive' and value = "+quote(driveId)+" }";
+    const roots=await this.list(markerQuery,'drive',metadata);
+    if(roots.length>1)throw new Error('發現多個 FICTIO 圖片集根資料夾，請先確認資料夾位置');
+    let root=roots[0];
+    if(!root){
+      const sameName=await this.list("mimeType = "+quote(folderType)+" and name = "+quote('FICTIO圖片集')+" and 'root' in parents",'drive',metadata);
+      if(sameName.length)throw new Error('雲端硬碟已有同名資料夾，請先在 Google Drive 確認位置；FICTIO 不會接管它');
+      const marker=crypto.randomUUID();
+      root=await this.create({name:'FICTIO圖片集',mimeType:folderType,parents:['root'],
+        appProperties:{fictioImageLibraryRoot:'1',fictioImageRootMarker:marker,fictioOwner:ownerId,fictioDrive:driveId}});
+    }
+    const scope={ownerId,driveId,rootFolderId:root.id};
+    const index=createImageIndex(scope);
+    const created=await this.#writeImageIndex(scope,index);
+    if(!created?.id)throw new Error('無法確認 FICTIO 圖片集索引已建立');
+    return {state:'ready',root,index};
+  }
+  async saveImageLibraryIndex({scope,index,expectedRevision}={}){
+    const binding={ownerId:scope?.ownerId,driveId:scope?.driveId,rootFolderId:scope?.rootFolderId};
+    const current=await this.#readImageIndex(binding);
+    if(current.index.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入'),{code:'revision_conflict'});
+    const valid=validateImageIndex(index,binding);
+    if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
+    const next={...valid,revision:expectedRevision+1};
+    const file=await this.#writeImageIndex(binding,next,{file:current.file,etag:current.etag});
+    return {index:next,fileId:file.id,version:file.version};
+  }
+  async addImageReference({scope,file,ancestorIds,pickerAuthorized}={}){
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
+    const current=await this.#readImageIndex(scope);
+    const asset=createImageAsset(file,{scope,ancestorIds,pickerAuthorized});
+    const existing=current.index.assets.find(row=>row.fileId===asset.fileId&&row.state==='active');
+    if(existing)return existing;
+    const index={...current.index,assets:[...current.index.assets,asset]};
+    await this.saveImageLibraryIndex({scope,index,expectedRevision:current.index.revision});
+    return asset;
+  }
+  async relinkImageReference({scope,file,ancestorIds,pickerAuthorized}={}){
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
+    if(!isAuthorizedLibraryImage(file,{rootFolderId:scope.rootFolderId,ancestorIds,pickerAuthorized}))throw new Error('只能重新連結圖片集內已授權的圖片');
+    const sha=file.sha256Checksum?.toLowerCase()??null;
+    const current=await this.#readImageIndex(scope);
+    const match=findExactRelink(current.index,{scope,sha256:sha,fileId:file.id,authorized:pickerAuthorized});
+    if(match.kind!=='relink')return match;
+    const next=relinkImageAsset(current.index,{scope,assetId:match.assetId,fileId:file.id,sha256:sha,authorized:true,expectedRevision:current.index.revision});
+    await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
+    return {kind:'relink',assetId:match.assetId,fileId:file.id};
+  }
+  async markImageReferenceMissing({scope,assetId}={}){
+    const current=await this.#readImageIndex(scope);
+    const next=markImageMissing(current.index,assetId,{scope,expectedRevision:current.index.revision});
+    if(next!==current.index)await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
+    return next;
   }
   async folder(name,parent,key) {
     if (key) {
