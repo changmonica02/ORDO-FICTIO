@@ -14,6 +14,18 @@ async function withFiles(files,run){
  };
  try{return await run();}finally{globalThis.fetch=original;}
 }
+test('404 while reading an image stays unavailable and preserves its reference',async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(JSON.stringify({error:{message:'not found'}}),{status:404,headers:{'Content-Type':'application/json'}});
+ const asset={assetId:'asset',fileId:'image',name:'portrait.png',mimeType:'image/png',sha256:'a'.repeat(64),state:'active'};
+ const client=new Drive('token');
+ client.openImageLibrary=async()=>({state:'ready',root:{id:root},index:{assets:[asset]}});
+ try{
+  const result=await client.readImageReference({scope:{ownerId:'ordo',driveId:'drive',rootFolderId:root},assetId:'asset'});
+  assert.equal(result.state,'unavailable');
+  assert.equal(result.asset.state,'active');
+ }finally{globalThis.fetch=original;}
+});
 test('Picker selection under the image-set root is accepted',async()=>{
  await withFiles({'image-1':{id:'image-1',name:'portrait.png',mimeType:'image/png',parents:[root],sha256Checksum:'a'.repeat(64),size:'12',trashed:false}},async()=>{
   const result=await new Drive('token').verifyImageSetSelection({id:'image-1'},root);
