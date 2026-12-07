@@ -159,21 +159,22 @@ test('讀取過往重複包裝的角色卡與世界觀，下一次寫入使用�
  }
 });
 
-test('作品副本中的頭像、相冊及套裝引用重對至副本素材',async()=>{
+test('作品副本共用同一批圖片集引用並保留邏輯套裝',async()=>{
  const {remapWorkAssets}=await import('./character-data.mjs');
- const item={id:'old',kind:'character',title:'角色',assets:[{id:'old-image'}],character_data:{
+ const item={id:'old',kind:'character',title:'角色',assets:[{id:'image-a',assetId:'stable-a'}],character_data:{
   ...createBlankCharacterData({id:'old',title:'角色'}),
-  basic:{name:'角色',avatarAssetId:'old-image'},wardrobe:{selectedOutfitFolderId:'old-outfit'},
-  sections:[{id:'section',type:'group',contents:[{id:'gallery',type:'gallery',galleryAssetIds:['old-image','outside']}]}],
+  basic:{name:'角色',avatarAssetId:'image-a'},
+  wardrobe:{selectedOutfitId:'outfit-a',outfits:[{id:'outfit-a',name:'日常服',assetIds:['image-a'],coverAssetId:'image-a',notes:''}]},
+  sections:[{id:'section',type:'group',contents:[{id:'gallery',type:'gallery',galleryAssetIds:['image-a']}]}],
  }};
- const files=new Map([['old-image',{id:'new-image'}]]);
- const outfits=new Map([['old-outfit','new-outfit']]);
- const copy=remapWorkAssets(item,{files,outfits});
- assert.deepEqual(copy.assets,[{id:'new-image'}]);
- assert.equal(copy.character_data.basic.avatarAssetId,'new-image');
- assert.deepEqual(copy.character_data.sections[0].contents[0].galleryAssetIds,['new-image']);
- assert.equal(copy.character_data.wardrobe.selectedOutfitFolderId,'new-outfit');
- assert.equal(item.character_data.basic.avatarAssetId,'old-image');
+ const files=new Map([['image-a',{id:'image-a',assetId:'stable-a'}]]);
+ const copy=remapWorkAssets(item,{files,outfits:new Map()});
+ assert.equal(copy.assets[0].assetId,'stable-a');
+ assert.equal(copy.character_data.basic.avatarAssetId,'image-a');
+ assert.deepEqual(copy.character_data.sections[0].contents[0].galleryAssetIds,['image-a']);
+ assert.equal(copy.character_data.wardrobe.selectedOutfitId,'outfit-a');
+ assert.deepEqual(copy.character_data.wardrobe.outfits[0].assetIds,['image-a']);
+ assert.equal(item.character_data.basic.avatarAssetId,'image-a');
 });
 
 test('模板只保留明確勾選的內容，並重新連結巢狀元件與集合公式',async()=>{
