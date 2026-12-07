@@ -593,9 +593,14 @@ export class Drive {
         if(visited.has(parentId))continue;
         visited.add(parentId);ancestorIds.add(parentId);
         if(visited.size>64)throw new Error('無法安全確認圖片集資料夾歸屬，請重新選取圖片');
-        const parent=await this.request('files/'+encodeURIComponent(parentId),{
-          params:{fields:'id,mimeType,parents,trashed'},resource:selected,
-        });
+        let parent;
+        try{
+          parent=await this.request('files/'+encodeURIComponent(parentId),{
+            params:{fields:'id,mimeType,parents,trashed'},resource:selected,
+          });
+        }catch{
+          throw new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片；無法確認這張圖片的資料夾歸屬');
+        }
         if(parent.trashed||parent.mimeType!==folderType)continue;
         next.push(...(parent.parents??[]));
       }
