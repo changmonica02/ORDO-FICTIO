@@ -1377,7 +1377,7 @@ function editor(k) {
     await saveCopiedWorks(copies.map(item=>revision(item,[])),sources);
     selected=copies[0].id;
     mode='edit';
-    say('已建立完整且獨立的副本');
+    say('已建立獨立創作副本；圖片沿用共用圖片集引用');
     if(copies[0].kind==='novel')showNovelRoute(copies[0]);
     else render();
   };
@@ -2287,7 +2287,7 @@ async function saveCopiedWorks(rows,sources,{restore=false}={}) {
 }
 function restoreDialog() {
   const view=dialog('從備份還原');
-  view.append(el('p','還原會新增獨立的副本並保留原有創作。備份含創作資料與素材識別。可讀取的原圖會複製至新作品，請先確認來源素材仍在原作品資料夾。'));
+  view.append(el('p','還原會新增獨立的創作副本並保留原有創作。圖片會沿用同一帳號 FICTIO 圖片集中的引用；無法讀取的圖片會保留空值與引用，可在圖片集重新連結。還原不會複製、移動或刪除私人原圖。'));
   const file=el('input',null,{type:'file',accept:'application/json,.json'});
   view.append(file,button('還原為副本',async()=>{
     await flush();
