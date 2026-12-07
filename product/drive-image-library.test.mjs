@@ -53,6 +53,6 @@ test('outside, non-image and trashed picker results are rejected',async()=>{
   const drive=new Drive('token');
   await assert.rejects(drive.verifyImageSetSelection({id:'outside'},root),/只能選取 FICTIO 圖片集/);
   await assert.rejects(drive.verifyImageSetSelection({id:'text'},root),/只能選取 FICTIO 圖片集/);
-  await assert.rejects(drive.verifyImageSetSelection({id:'removed'},root),/只能選取 FICTIO 圖片集/);
+  await assert.rejects(drive.verifyImageSetSelection({id:'removed'},root),/圖片已移至 Google Drive 垃圾桶/);
  });
 });
