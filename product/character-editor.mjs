@@ -943,7 +943,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const viewComponent=materializeCharacterTable(data,component);
         if(isContainer(component)){
           surface.dataset.container='true';
-          surface.style.borderColor=component.appearance?.border===true?'':'transparent';
+          surface.style.borderColor=component.appearance?.border===true?'var(--line)':'transparent';
           surface.style.backgroundColor=component.appearance?.background??'transparent';
           surface.style.padding='.2rem 0';
           if(component.showTitle!==false)target.append(node('h3',component.title));
@@ -1066,7 +1066,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const changeAppearance=patch=>{
               commit(updateAt(data,activeTab,component.id,value=>({...value,appearance:{...value.appearance,...patch}})));
               Object.assign(surface.style,patch.background?{backgroundColor:patch.background}:patch.align?{textAlign:patch.align}:{});
-              if(patch.border!==undefined)surface.style.borderColor=patch.border?'':'transparent';
+              if(patch.border!==undefined)surface.style.borderColor=patch.border?'var(--line)':'transparent';
               if(patch.density)surface.dataset.density=patch.density;
             };
             appearance.append(field('背景色',component.appearance?.background??(isContainer(component)?'#ffffff':'#fffdf8'),background=>changeAppearance({background}),{type:'color'}));
