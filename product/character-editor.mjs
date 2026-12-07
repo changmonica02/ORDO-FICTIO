@@ -998,6 +998,21 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 commit(updateCharacterNode(data,component.id,()=>null,activeTab));
                 selectedComponent=undefined;render();
               }));
+            if(['image','gallery'].includes(component.type)){
+              const presentation=node('details');
+              presentation.append(node('summary','圖片呈現'));
+              const fit=node('select',null,{ariaLabel:'圖片顯示方式'});
+              for(const [value,label] of [['contain','完整顯示'],['cover','填滿並裁切']])fit.append(node('option',label,{value}));
+              fit.value=component.imageFit??'contain';
+              fit.onchange=()=>commit(updateAt(data,activeTab,component.id,current=>({...current,imageFit:fit.value})));
+              const fitLabel=node('label','圖片顯示方式');fitLabel.append(fit);
+              const ratio=node('select',null,{ariaLabel:'圖片比例'});
+              for(const [value,label] of [['natural','原始比例'],['1 / 1','正方形'],['4 / 5','直式 4:5'],['16 / 9','橫式 16:9']])ratio.append(node('option',label,{value}));
+              ratio.value=component.imageAspectRatio??'natural';
+              ratio.onchange=()=>commit(updateAt(data,activeTab,component.id,current=>({...current,imageAspectRatio:ratio.value==='natural'?null:ratio.value})));
+              const ratioLabel=node('label','顯示比例');ratioLabel.append(ratio);
+              presentation.append(fitLabel,ratioLabel);right.append(presentation);
+            }
             const appearance=node('details');
             appearance.append(node('summary','外觀'));
             const changeAppearance=patch=>{

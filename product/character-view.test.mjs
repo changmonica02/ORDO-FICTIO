@@ -84,3 +84,21 @@ test('以分離欄位資料繪製統計、雷達及數值型別內容',()=>{
   assert.equal(renderedTable.children.at(-1).children[1].textContent,'5 枚');
  }finally{globalThis.document=previous;}
 });
+
+test('image components support contained and cropped aspect-ratio previews',()=>{
+ const previous=globalThis.document;
+ class Element{
+  constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};}
+  append(...children){this.children.push(...children);}
+ }
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+  const root=renderCharacterComponent({id:'image-1',type:'image',title:'立繪',imageFit:'cover',imageAspectRatio:'4 / 5',galleryAssetIds:['drive-image-1']},new Map(),{
+   assets:[{id:'drive-image-1',name:'角色.png',mimeType:'image/png'}],
+   onAssetPreview:image=>{image.src='blob:preview';}
+  });
+  const image=root.children.find(child=>child.className==='gallery').children[0].children[0];
+  assert.equal(image.style.objectFit,'cover');
+  assert.equal(image.style.aspectRatio,'4 / 5');
+ }finally{globalThis.document=previous;}
+});
