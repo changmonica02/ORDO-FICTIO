@@ -258,3 +258,15 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 }
 .character-basic-value button:is(:hover,:focus-visible){border-color:var(--line);background:var(--white)}
 .character-content-edit{min-height:44px;background:transparent;color:var(--accent);margin-top:.25rem}
+.character-image-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem}
+.character-image-actions p{margin:0;flex-basis:100%}
+.character-image-actions p:empty{display:none}
+.cached-work-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));padding:0;gap:.5rem;list-style:none}
+.cached-work-list button{width:100%;text-align:left}
+.settings-grid,.trash-results{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr));
+ align-items:start;gap:.75rem
+}
+.settings-grid .panel>h2,.trash-works h2{margin:0}
+.trash-works{margin-bottom:1rem}
+.trash-results :is(h3,p){margin:.3rem 0}

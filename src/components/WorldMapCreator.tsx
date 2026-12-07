@@ -13,7 +13,7 @@ import GlobalMapParameters,{newGlobalMapSettings} from './GlobalMapParameters';
 import GlobalMapCanvas from './GlobalMapCanvas';
 
 /** Preview is land-only; the persisted map is generated only after confirmation. */
-export default function WorldMapCreator({initialName,onCancel,onCreate,onImport}:{initialName:string;onCancel:()=>void;onImport?:()=>void;onCreate:(name:string,blob:Blob,result:GlobalMapResult)=>Promise<void>}){
+export default function WorldMapCreator({initialName,onCancel,onCreate,onImport}:{initialName:string;onCancel:()=>void;onImport?:(name:string)=>void;onCreate:(name:string,blob:Blob,result:GlobalMapResult)=>Promise<void>}){
  const {language}=useLanguage(),text=globalMapText(language);
  const [name,setName]=useState(initialName),[settings,setSettings]=useState(newGlobalMapSettings);
  const [preview,setPreview]=useState<{key:string;drawing:GlobalMapDrawing}|null>(null);
@@ -55,6 +55,6 @@ export default function WorldMapCreator({initialName,onCancel,onCreate,onImport}
   </div>
   {creating&&<div role="status" className="my-3 space-y-1 text-sm"><p>{generationStageLabel(progress,language)} · {Math.round(progress.fraction*100)}%</p><progress aria-label={language==='zh-TW'?'推演進度':'Generation progress'} className="h-2 w-full" value={progress.fraction} max={1}/></div>}
   {error&&<p role="alert" className="my-2 text-red-600">{text(error as 'failed'|'invalid'|'incompatible')}</p>}
-  <div className="mt-4 flex flex-wrap justify-end gap-2">{onImport&&<button type="button" disabled={creating} className="border" onClick={onImport}>匯入地圖備份</button>}<button type="button" disabled={creating||previewing||!ready||!name.trim()} className="border font-medium" onClick={()=>void submit()}>{creating?text('busy'):text('create')}</button></div>
+  <div className="mt-4 flex flex-wrap justify-end gap-2">{onImport&&<button type="button" disabled={creating} className="border" onClick={()=>onImport(name.trim())}>匯入地圖備份</button>}<button type="button" disabled={creating||previewing||!ready||!name.trim()} className="border font-medium" onClick={()=>void submit()}>{creating?text('busy'):text('create')}</button></div>
  </ModalDialog>;
 }

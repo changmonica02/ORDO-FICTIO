@@ -413,7 +413,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
   }
   return host;
 }
-function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=()=>{}){
+function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=()=>{},imageActions){
   const basic={...(data.basic??{})},host=node('section',null,{className:'character-basic-editor'});
   if(mode==='read'&&!isWorld)host.setAttribute('aria-label',basic.name||'未命名角色');
   if(!isWorld){
@@ -431,6 +431,7 @@ function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=(
     };
     select.onchange=()=>{onChange({...data,basic:{...basic,avatarAssetId:select.value}},false);showPhoto();};
     host.append(preview);showPhoto();
+    if(mode==='use'&&imageActions)host.append(imageActions());
   }
   const fields=isWorld?[['name','世界名稱']]:[['name','姓名'],['age','年齡'],['gender','性別'],['race','種族']];
   for(const [key,label] of fields){
@@ -468,9 +469,9 @@ function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=(
 function cloneBlock(block){
   return {...clone(block),id:crypto.randomUUID(),contents:(block.contents??[]).map(component=>({...clone(component),id:crypto.randomUUID()}))};
 }
-export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSave,onWorldMap=()=>null,onAssetPreview=()=>{},onWardrobe,toolbar}={}){
+export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSave,onWorldMap=()=>null,onAssetPreview=()=>{},onAddImages,onWardrobe,toolbar}={}){
   data=stabilizeCharacterFields(data);
-  const assets=item.assets??[];
+  let assets=item.assets??[];
   const previousTab=selectedTabs.get(item.id);
   let activeTab=(previousTab==='wardrobe'&&onWardrobe)||data.tabs?.some(tab=>tab.id===previousTab)?previousTab:'base';
   const supportsDashboard=item.kind==='character'||(item.kind==='template'&&item.templateCategory!=='world');
@@ -507,6 +508,27 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(mode==='layout'&&supportsDashboard){undo.push(data);if(undo.length>40)undo.shift();redo.length=0;}
     else if(supportsDashboard){undo.length=0;redo.length=0;}
     data=stabilizeCharacterFields(next);onChange(data,rename);refreshValues();
+  };
+  const imageActions=(attach,remove)=>{
+    const controls=node('div',null,{className:'character-image-actions'});
+    const add=async files=>{
+      if(files&&!files.length)return;
+      const imported=await onAddImages(files);
+      if(!imported?.length||!root.isConnected)return;
+      assets=[...new Map([...assets,...imported].map(file=>[file.id,file])).values()];
+      attach(imported.map(file=>file.id));
+      render();
+    };
+    const upload=node('input',null,{type:'file',accept:'image/png,image/jpeg,image/webp,image/avif,image/gif',hidden:true});
+    const message=node('p','',{role:'status'});
+    const run=async files=>{
+      try{await add(files);}catch(error){message.textContent=error.message;}
+      finally{upload.value='';}
+    };
+    upload.onchange=()=>void run([...upload.files]);
+    controls.append(upload,button('上傳圖片',()=>upload.click()),button('從 Drive 選圖',()=>run()),
+      ...(remove?[button('移除圖片引用',()=>{remove();render();})]:[]),message);
+    return controls;
   };
   const openComponentForm=component=>{
     const modal=node('dialog',null,{className:'character-component-dialog',ariaLabel:'編輯元件'});
@@ -626,7 +648,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     const content=node('div',null,{className:'character-editor-content'});
     const blockDrag=dragging=>content.classList.toggle('character-editor-block-drag',dragging);
-    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,assets,onAssetPreview));
+    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,assets,onAssetPreview,onAddImages?()=>imageActions(
+      ([id])=>commit({...data,basic:{...data.basic,avatarAssetId:id}}),
+      data.basic?.avatarAssetId?()=>commit({...data,basic:{...data.basic,avatarAssetId:''}}):null):undefined));
     const blocks=tabSections(data,activeTab);
     const left=node('aside',null,{className:'character-workbench-panel',ariaLabel:'版面工具'});
     const right=node('aside',null,{className:'character-workbench-panel',ariaLabel:'元件屬性'});
@@ -754,6 +778,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           edit.setAttribute('aria-label','編輯 '+component.title);
           edit.className='character-content-edit';
           target.append(edit);
+        }
+        if(mode==='use'&&component.type==='gallery'&&onAddImages){
+          target.append(imageActions(ids=>commit(updateAt(data,activeTab,component.id,value=>({
+            ...value,galleryAssetIds:[...new Set([...(value.galleryAssetIds??[]),...ids])],
+          })))));
         }
         if(dashboard){
           const select=button('選取 '+component.title,()=>{selectedComponent=component.id;showProperties();render();});

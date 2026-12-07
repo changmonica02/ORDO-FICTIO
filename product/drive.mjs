@@ -228,6 +228,17 @@ export class Drive {
       throw new Error('找不到使用中的作品素材資料夾，請確認位置或重新匯入');
     return folder;
   }
+  async openWardrobeFolder(item,workspace,{create=false}={}) {
+    const existing=await this.projectMaterialFolder(item,workspace);
+    if(!existing&&!create)return {root:null,wardrobe:null};
+    const root=existing??await this.projectMaterialFolder(item,workspace,{create:true});
+    const allowed=[workspace.characterAssets,workspace.legacyAssets,...(item.deleted?[workspace.trashCharacters,workspace.trash]:[])].filter(Boolean);
+    if(!root?.parents?.some(parent=>allowed.some(folder=>folder.id===parent)))
+      throw new Error('找不到使用中的角色素材資料夾');
+    const key='work-'+item.id+':wardrobe';
+    const wardrobe=create?await this.folder('衣櫃',root.id,key):await this.findFolder('衣櫃',root.id,key);
+    return {root,wardrobe};
+  }
   async verifyProjectImage(file,folder) {
     const inspect=resource=>this.request('files/'+encodeURIComponent(resource.id),{
       params:{fields:'id,name,mimeType,parents,resourceKey,trashed',supportsAllDrives:true},resource,
@@ -247,7 +258,8 @@ export class Drive {
     throw new Error('圖片已移出此作品的素材資料夾，請重新匯入');
   }
   async readProjectAsset(file,item,workspace) {
-    const folder=await this.activeProjectFolder(item,workspace);
+    const folder=item.deleted?await this.projectMaterialFolder(item,workspace):await this.activeProjectFolder(item,workspace);
+    if(!folder)throw new Error('找不到對應作品的素材資料夾');
     return this.original(await this.verifyProjectImage(file,folder));
   }
   async copyProjectImages(source,item,workspace,{allowTrashedSource=false}={}) {

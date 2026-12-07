@@ -100,7 +100,7 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
    draft=undefined;
   },
  };
- async function importMap(){
+ async function importMap(name=currentItem.title){
   const picker=document.createElement('input');
   picker.type='file';
   picker.accept='application/json,.json';
@@ -115,7 +115,7 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
     const project=value.format==='nexus-global-map'?value:value.project;
     await readGlobalMapProject(globalMapBlob(project));
     if(currentItem.project&&!confirm('要以匯入的地圖取代目前版本嗎？可從版本紀錄復原。'))return;
-    await commit(project,currentItem.title,base);
+    await commit(project,name||currentItem.title,base);
     showEditor();
    }catch(error){onError(error instanceof Error?error:new Error(String(error)));}
   };
@@ -143,7 +143,7 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
    driveControls={<DriveControls/>}/>);
  }
  if(item.project)showEditor();
- else root.render(<WorldMapCreator onImport={()=>void importMap()} initialName={item.title} onCancel={onClose} onCreate={async(title,_blob,result)=>{
+ else root.render(<WorldMapCreator onImport={name=>void importMap(name)} initialName={item.title} onCancel={onClose} onCreate={async(title,_blob,result)=>{
    await commit(result.project,title);
    rememberGeneratedMap(item.id,result);
    showEditor();
