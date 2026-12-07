@@ -483,11 +483,25 @@ export class Drive {
     throw new Error('圖片已移出此作品的素材資料夾，請重新匯入');
   }
   async readProjectAsset(file,item,workspace) {
+    if(file?.libraryAssetId&&file.libraryScope){
+      const result=await this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId});
+      if(result.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
+      return this.original(result.file);
+    }
     const folder=item.deleted?await this.projectMaterialFolder(item,workspace):await this.activeProjectFolder(item,workspace);
     if(!folder)throw new Error('找不到對應作品的素材資料夾');
     return this.original(await this.verifyProjectImage(file,folder));
   }
   projectThumbnail(file,item,workspace){
+    if(file?.libraryAssetId&&file.libraryScope){
+      const key='library:'+file.libraryScope.ownerId+':'+file.libraryAssetId;
+      if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
+      const task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
+        .then(result=>result.state==='ready'?this.thumbnail(result.file):null)
+        .finally(()=>this.#thumbnailRequests.delete(key));
+      this.#thumbnailRequests.set(key,task);
+      return task;
+    }
     const key=item.id+':'+item.deleted+':'+file.id;
     if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
     const folderKey=item.id+':'+item.deleted;
