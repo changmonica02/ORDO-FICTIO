@@ -2166,7 +2166,14 @@ function showHistory(id) {
   }
 }
 async function preview(file,item) {
-  const blob=item?await dataAccess.readProjectAsset(file,item,folders):await dataAccess.readAsset(file);
+  let blob;
+  if(file.libraryAssetId){
+    const scope=await openSharedImageLibrary(dataAccess);
+    if(!scope) return;
+    const resolved=await dataAccess.readImageReference({scope,assetId:file.libraryAssetId});
+    if(resolved.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
+    blob=await dataAccess.readAsset(resolved.file);
+  }else blob=item?await dataAccess.readProjectAsset(file,item,folders):await dataAccess.readAsset(file);
   if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(blob.type)) throw new Error('無法預覽此圖片格式');
   const url=URL.createObjectURL(blob);
   const modal=dialog(file.name);
