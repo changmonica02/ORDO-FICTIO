@@ -16,7 +16,9 @@ function fixture({anonymous=true,outsideImage=false,wrongRoot=false,wardrobe=fal
   const item={id:slug,kind:'character',title:'角色',body:'private body',fields:[],
     assets,character_data:{blocks_version:3,basicBlock:{id:'basic',enabled:true},
       basic:{name:'角色',avatarAssetId:'avatar-asset'},fieldDefinitions:{},fieldValues:{},
-      sections:[{id:'gallery',type:'gallery',title:'相冊',galleryAssetIds:['gallery-asset']}],tabs:[],
+      sections:[{id:'section',type:'group',title:'內容',contents:[
+        {id:'gallery',type:'gallery',title:'相冊',galleryAssetIds:['gallery-asset']},
+      ]}],tabs:[],
       ...(wardrobe?{wardrobe:{order:['outfit-one'],selectedOutfitId:'outfit-one',outfits:[
         {id:'outfit-one',name:'旅裝',assetIds:['unused-asset'],coverAssetId:'unused-asset',notes:'備註'},
       ]}}:{})}};
