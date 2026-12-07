@@ -1773,29 +1773,44 @@ function editor(k) {
     update({...changes,...(rename?{title:data.basic.name}:{})});
     if(rename)heading.textContent=data.basic.name;
   };
+  const openSharedImageLibrary=async access=>{
+    if(!user||!profile?.permissionId)throw new Error('請先登入 ORDO 並確認已綁定 Google Drive');
+    const binding={ownerId:user.id,driveId:profile.permissionId};
+    let opened=await access.openImageLibrary(binding);
+    if(opened.state==='missing'){
+      if(!confirm('找不到原本綁定的 FICTIO 圖片集。確認原資料夾已遺失後，是否建立新的圖片集？既有圖片引用會保留為空值。'))return null;
+      opened=await access.openImageLibrary({...binding,confirmRecreate:true});
+    }
+    if(opened.state==='trashed')throw new Error('FICTIO 圖片集目前在 Google Drive 垃圾桶；請先在 Drive 還原資料夾後重試');
+    if(opened.state!=='ready'||!opened.root?.id)throw new Error('無法確認 FICTIO 圖片集狀態，請稍後重試');
+    return {...binding,rootFolderId:opened.root.id};
+  };
   const pickImages = async (replaced,{uploads,category,single=false}={}) => {
     const client=drive;
     const access=dataAccess;
-    const picked=uploads??await access.selectExternalImages(config.pickerKey);
-    if (!picked.length || client!==drive || !right.isConnected) return;
-    if ((replaced||single) && picked.length!==1) throw new Error('替換圖片時請選取一張圖片');
+    const scope=await openSharedImageLibrary(access);
+    if(!scope||client!==drive||!right.isConnected)return;
+    let files;
+    if(uploads){
+      const result=await access.uploadImageLibraryImages(uploads,scope);
+      if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒，圖片未建立引用');
+      files=result.files;
+    }else{
+      const result=await access.pickImageLibraryImages(config.pickerKey,scope);
+      if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒，圖片未建立引用');
+      files=result.files;
+    }
+    if (!files.length || client!==drive || !right.isConnected) return;
+    if ((replaced||single) && files.length!==1) throw new Error('替換圖片時請選取一張圖片');
     const state=k==='character' && user ? await shareStatus(active.id) : null;
     if (client!==drive || !right.isConnected) return;
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
-    const target=category?await access.openCharacterMediaFolder(active,folders,category):await access.activeProjectFolder(active,folders,{create:true});
-    const files=[];
-    for(const file of picked){
-      if(client!==drive||!right.isConnected)return;
-      files.push(await (uploads?access.uploadAsset(file,target.id):access.importProjectImage(file,target)));
-    }
-    if (client!==drive || !right.isConnected) return;
+    const images=files.map(file=>({...file,libraryAssetId:file.assetId}));
     const before=latest().assets;
-    const after=replaced ? before.map(file=>file.id===replaced ? files[0] : file) : [...before,...files];
+    const after=replaced ? before.map(file=>file.id===replaced ? images[0] : file) : [...before,...images];
     update({assets:[...new Map(after.map(file=>[file.id,file])).values()]});
-    if (state?.published) {
-      preserveDraft();
-    }
-    return files;
+    if (state?.published) preserveDraft();
+    return images;
   };
   if (branches.length>1) {
     right.append(el('p','有多個裝置儲存了不同版本。選擇一個版本合併；其他內容仍可在歷史中查看。',{className:'notice'}),
