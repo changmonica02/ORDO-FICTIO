@@ -130,3 +130,26 @@ test('跨分頁表格引用保留原資料，移除原顯示元件後仍可求�
  assert.notEqual(duplicate.tableId,table.tableId);
  assert.ok([...evaluateCharacterFormulas(duplicated).values()].some(value=>value.value===10));
 });
+
+test('條件與集合公式使用型別、同列欄及穩定集合參照',()=>{
+ const collection={id:'table-component',type:'statistics',tableId:'skills',tableColumns:[
+  {id:'trained',label:'熟練',type:'checkbox'},{id:'score',label:'數值',type:'number'},
+  {id:'half',label:'困難',type:'formula',formula:'FLOOR(@{score} / 2)'},
+ ],statistics:[
+  {id:'first',trained:true,score:71},{id:'second',trained:false,score:14},
+ ]};
+ const formula=(id,formula)=>({id,type:'formula',formula});
+ const data=stabilizeCharacterFields({blocks_version:3,basic:{name:''},sections:[{id:'block',type:'group',contents:[
+  collection,formula('total','SUMIF(${skills|trained}, "=", TRUE, ${skills|half})'),
+  formula('count','COUNTIF(${skills|score}, ">=", 14)'),
+  formula('guard','IF(AND(1 < 2, NOT(FALSE)), ROUND(1 / 3, 2), 1 / 0)'),
+  formula('bad','SUMIF(${skills|trained}, "=", 1, ${skills|half})'),
+ ]}]});
+ const results=evaluateCharacterFormulas(data);
+ assert.equal(results.get('total').value,35);
+ assert.equal(results.get('count').value,2);
+ assert.equal(results.get('guard').value,0.33);
+ assert.match(results.get('bad').error,/相同資料型別/);
+ data.sections[0].contents[0].statistics.pop();
+ assert.equal(evaluateCharacterFormulas(data).get('count').value,1);
+});

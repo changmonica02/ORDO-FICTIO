@@ -53,3 +53,62 @@ test('warm revision scans reuse unchanged content and coalesce simultaneous read
  await client.records();
  assert.equal(reads,2);
 });
+
+test('可重建索引僅讀取缺少索引的版本，冷啟動可按需讀取個別版本',async()=>{
+ const fixture={schema:1,id:'v1',parents:[],savedAt:'2026-12-07T00:00:00.000Z',
+  item:{id:'work',kind:'novel',title:'作品',parent:null,body:'完整正文',assets:[],fields:[],links:[]}};
+ const files=[{id:'revision-file',version:'1',appProperties:{fictioRecord:'1',fictioRevision:'v1',fictioItem:'work'}}];
+ let indexBody, reads=0, indexReads=0;
+ const connect=()=>{
+  const client=new Drive('test');
+  client.list=async()=>files;
+  client.request=async path=>{
+   if(path==='files/index'){indexReads++;return indexBody;}
+   assert.equal(path,'files/revision-file');
+   reads++;
+   return fixture;
+  };
+  client.create=async (meta,blob)=>{
+   assert.deepEqual(meta.parents,['appDataFolder']);
+   indexBody=JSON.parse(await blob.text());
+   const file={id:'index',version:'1',appProperties:{fictioRecordIndex:'1'}};
+   files.push(file);
+   return file;
+  };
+  return client;
+ };
+ const rebuilt=await connect().recordIndex();
+ assert.equal(rebuilt[0].item.body,'完整正文');
+ assert.equal(reads,1);
+ const fresh=connect();
+ const cold=await fresh.recordIndex();
+ assert.equal(cold[0].indexOnly,true);
+ assert.equal(cold[0].item.title,'作品');
+ assert.equal(reads,1);
+ assert.equal(indexReads,1);
+ const [one,two]=await Promise.all([fresh.loadRevision('revision-file','1'),fresh.loadRevision('revision-file','1')]);
+ assert.equal(one.item.body,'完整正文');
+ assert.equal(one,two);
+ assert.equal(reads,2);
+ files.splice(files.findIndex(file=>file.id==='revision-file'),1);
+ assert.deepEqual(await connect().recordIndex(),[]);
+});
+
+test('索引保留互相分支及永久刪除標記，清單不取回正文',async()=>{
+ const client=new Drive('test');
+ const revisions=[
+  ['base',[],{}],['left',['base'],{}],['right',['base'],{}],
+  ['deleted',['left','right'],{deleted:true,purged:true,purgePending:false}],
+ ];
+ client.list=async()=>revisions.map(([id,parents,state])=>({
+  id:'file-'+id,version:'1',appProperties:{fictioRecord:'1',fictioRevision:id,fictioItem:'work'},
+  description:JSON.stringify({schema:1,id,parents,savedAt:'2026-12-07T00:00:00.000Z',
+   item:{id:'work',kind:'world',title:'世界',parent:null,body:'',assets:[],fields:[],links:[],...state}}),
+ }));
+ client.request=async()=>assert.fail('索引有效時不應下載正文');
+ const {heads}=await import('./model.mjs');
+ const rows=await client.recordIndex();
+ assert.deepEqual(heads(rows.slice(0,3)).map(row=>row.id),['left','right']);
+ assert.equal(heads(rows)[0].item.purged,true);
+ assert.equal(heads(rows)[0].id,'deleted');
+});

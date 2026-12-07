@@ -1,4 +1,7 @@
 import config from './config.mjs';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server.browser';
+import FeatureIcon from '../src/components/FeatureIcon.tsx';
 import {authorize,Drive,DriveConnectionError} from './drive.mjs';
 import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
@@ -17,6 +20,17 @@ const status = document.querySelector('#status');
 const navToggle=document.querySelector('#navigation-toggle');
 const shell=document.querySelector('.shell');
 const narrowNav=matchMedia('(max-width: 850px)');
+function icon(node,feature){
+  const template=document.createElement('template');
+  template.innerHTML=renderToStaticMarkup(createElement(FeatureIcon,{feature,size:17}));
+  node.prepend(template.content);
+  return node;
+}
+icon(navToggle,'menu');
+for(const link of shell.querySelectorAll('#site-navigation a')){
+  const page=link.hash.slice(1);
+  icon(link,({templates:'folder',template:'creative',assets:'folder'})[page]??page);
+}
 let workListOpen, mapSetup, quickCreate, lastWorkspace;
 const browserStates=new Map();
 function setNavigation(open){
@@ -178,6 +192,42 @@ function recordIndex(){
 }
 function versions(id) { return recordIndex().get(id)??[]; }
 function current(id) { return heads(versions(id)); }
+async function loadRevisionDetails(rows){
+  const access=dataAccess;
+  const details=[];
+  for(let offset=0;offset<rows.length;offset+=8){
+    details.push(...await Promise.all(rows.slice(offset,offset+8).map(async row=>{
+      if(!row.indexOnly)return row;
+      const full=await access.readRevision(row.storageFileId,row.storageVersion);
+      if(full.id!==row.id||full.item.id!==row.item.id||
+        full.savedAt!==row.savedAt||JSON.stringify(full.parents)!==JSON.stringify(row.parents))
+        throw new Error('作品索引與原始版本不符，請重新整理後再開啟。');
+      return full;
+    })));
+  }
+  if(access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
+  const byFile=new Map(details.map(row=>[row.storageFileId,row]));
+  records=records.map(row=>{
+    const full=byFile.get(row.storageFileId);
+    return row.indexOnly&&full?.storageVersion===row.storageVersion?full:row;
+  });
+  return details;
+}
+function selectedWorkRows(id){
+  const item=current(id)[0]?.item;
+  if(!item)return [];
+  const root=['chapter','map'].includes(item.kind)?item.parent:item.id;
+  const kind=current(root)[0]?.item.kind;
+  const children=kind==='novel'?'chapter':kind==='world'?'map':null;
+  return [...new Set([root,id,...(children?items(children).filter(entry=>entry.parent===root&&!entry.deleted).map(entry=>entry.id):[])])]
+    .flatMap(current);
+}
+async function completeBackup(){
+  const access=dataAccess;
+  const full=await access.listRevisions();
+  if(access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
+  return full;
+}
 function items(kind) {
   return [...recordIndex().values()].map(rows=>heads(rows)[0].item)
     .filter(item=>!item.purged&&(!kind||item.kind===kind));
@@ -228,7 +278,7 @@ function connectDrive(restore){
       cachedWorks=readWorkIndex();
       setDriveState('syncing');
       if(!hadWorkspace)render();
-      const [space,latest]=await Promise.all([access.openWorkspace(),access.listRevisions()]);
+      const [space,latest]=await Promise.all([access.openWorkspace(),access.listRevisionIndex()]);
       if(generation!==accountGeneration)return;
       drive?.invalidate();
       drive=next;
@@ -323,10 +373,14 @@ function refresh() {
   const access=dataAccess;
   const initialIds=new Set(records.map(row=>row.id));
   const task=(async()=>{
-    const latest=await access.listRevisions();
+    const latest=await access.listRevisionIndex();
     if(client!==drive)return;
     // Keep a write acknowledged while this read was in flight.
-    const merged=new Map(latest.map(row=>[row.id,row]));
+    const retained=new Map(records.filter(row=>!row.indexOnly).map(row=>[row.id,row]));
+    const merged=new Map(latest.map(row=>{
+      const prior=retained.get(row.id);
+      return [row.id,row.indexOnly&&prior?.storageFileId===row.storageFileId&&prior.storageVersion===row.storageVersion?prior:row];
+    }));
     for(const row of records)if(!initialIds.has(row.id))merged.set(row.id,row);
     records=[...merged.values()];
     saveWorkIndex();
@@ -347,6 +401,7 @@ function assertWorkWritable(item){
   }
 }
 function edit(item,parents=current(item.id).map(row => row.id),onSave) {
+  if(item.indexOnly)throw new Error('請先重新開啟作品以讀取最新內容');
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
   draft = {item:structuredClone(item),parents,onSave};
   selected = item.id;
@@ -416,7 +471,8 @@ async function moveWorkToTrash(id) {
   assertSession();
   const rows=current(id);
   if(rows.length!==1||rows[0].item.deleted)throw new Error('請先確認作品版本');
-  const row=rows[0];
+  const [row]=await loadRevisionDetails(rows);
+  assertSession();
   const item=row.item;
   if(item.kind==='character'&&user){
     const state=await shareStatus(id);
@@ -456,7 +512,8 @@ async function permanentlyDeleteWork(id){
   verify();
   const rows=current(id);
   if(rows.length!==1||!rows[0].item.deleted)throw new Error('請先確認垃圾桶版本');
-  let row=rows[0];
+  let [row]=await loadRevisionDetails(rows);
+  verify();
   if(row.item.purged&&!row.item.purgePending)return;
   if(!row.item.purged){
     if(row.item.kind==='character'&&user){
@@ -527,6 +584,35 @@ function linkedItem(item, type) {
   if (item.kind==='chapter') return type.kind==='novel' && type.id===item.parent;
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
 }
+const visibleThumbnails=[];
+let activeThumbnails=0;
+function startThumbnails(){
+  while(activeThumbnails<4&&visibleThumbnails.length){
+    const request=visibleThumbnails.shift();
+    if(!request.image.isConnected||request.client!==drive||request.client.expired)continue;
+    activeThumbnails++;
+    void request.read().then(blob=>{
+      const {image,client,file}=request;
+      if(client!==drive||client.expired||!image.isConnected||image.dataset.assetId!==file.id)return;
+      const url=URL.createObjectURL(blob);
+      image.onload=image.onerror=()=>URL.revokeObjectURL(url);
+      image.src=url;
+    }).catch(error=>{
+      if(request.image.isConnected)request.image.alt=(request.file.name??'作品圖片')+'（'+error.message+'）';
+    }).finally(()=>{activeThumbnails--;startThumbnails();});
+  }
+}
+const thumbnailObserver=new IntersectionObserver(entries=>{
+  for(const {isIntersecting,target} of entries){
+    if(!isIntersecting)continue;
+    thumbnailObserver.unobserve(target);
+    const request=thumbnailRequests.get(target);
+    thumbnailRequests.delete(target);
+    if(request)visibleThumbnails.push(request);
+  }
+  startThumbnails();
+},{rootMargin:'100px'});
+const thumbnailRequests=new WeakMap();
 function characterPhotoPreview(image,file,item,publicReader=false){
   image.dataset.assetId=file.id;
   if(image.classList.contains('gallery-image')||image.classList.contains('character-basic-photo')){
@@ -545,15 +631,9 @@ function characterPhotoPreview(image,file,item,publicReader=false){
   if(publicReader){if(file.url)image.src=file.url;return;}
   const client=drive,access=dataAccess;
   if(!access){image.hidden=true;return;}
-  void access.readProjectAsset(file,item,folders).then(blob=>{
-    if(client!==drive||!image.isConnected||image.dataset.assetId!==file.id)return;
-    const url=URL.createObjectURL(blob);
-    image.onload=()=>URL.revokeObjectURL(url);
-    image.onerror=()=>URL.revokeObjectURL(url);
-    image.src=url;
-  }).catch(error=>{
-    if(image.isConnected){image.alt=(file.name??'作品圖片')+'（'+error.message+'）';}
-  });
+  const workspace=folders;
+  thumbnailRequests.set(image,{image,client,file,read:()=>access.readProjectThumbnail(file,item,workspace)});
+  thumbnailObserver.observe(image);
 }
 function readCharacter(card,publicReader=false,toolbar) {
   const item={...card,kind:card.kind??'character'};
@@ -716,8 +796,8 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
     const saveWardrobe=async changes=>{
       if(draft&&draft.item.id!==item.id)await flush();
       if(!visible())return;
-      const rows=current(item.id);
-      if(rows.length!==1||rows[0].item.deleted)throw new Error('請先確認角色卡版本');
+      const rows=await loadRevisionDetails(current(item.id));
+      if(!visible()||rows.length!==1||rows[0].item.deleted)throw new Error('請先確認角色卡版本');
       const existing=draft?.item.id===item.id?draft:null;
       const source=existing?.item??rows[0].item;
       const data=characterDataForItem(source);
@@ -842,7 +922,9 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
           const imported=[];
           for(const file of picked)imported.push(await access.importProjectImage(file,outfit));
           await flush();
-          const row=current(item.id)[0],assets=row.item.assets??[];
+          const [row]=await loadRevisionDetails(current(item.id));
+          if(!row||!visible())return;
+          const assets=row.item.assets??[];
           edit({...row.item,assets:[...new Map([...assets,...imported].map(file=>[file.id,file])).values()]},[row.id],onSave);
           await flush();await reloadImages(outfit.id);
         }));
@@ -1023,6 +1105,7 @@ async function publicationPanel(host,id) {
       await flush();
       await refresh();
       if (current(id).length!==1) throw new Error('請先處理角色卡版本衝突');
+      await loadRevisionDetails(current(id));
       if (!confirm('公開整張角色卡？這張角色卡的 Drive 素材資料夾與其內容（包含未放在卡面上的檔案）會設為知道連結者可查看。')) return;
       await writeShare(state.published?'update':'publish',row(),await shareStatus(id),{allowCreate:true});
       render();
@@ -1234,7 +1317,7 @@ function resourceLibrary(){
        await flush();
        const result=await account.resource('download',{resource_id:row.id,request_id:crypto.randomUUID()},{expectedOwner:user?.id});
        if(!list.isConnected)return;
-       const local=current(matching.id)[0];
+       const [local]=await loadRevisionDetails(current(matching.id));
        if(!local||local.item.deleted)throw new Error('找不到私人模板');
        const data=row.category==='world'?result.payload.world_data:result.payload.character_data;
        if(!data)throw new Error('此資源的資料格式與模板種類不符');
@@ -1308,9 +1391,10 @@ function resourceLibrary(){
       for(const version of versions)base.append(el('option','已發布的 v'+version.version_number,{value:version.id}));
       const title=el('input',null,{ariaLabel:'投稿名稱',value:resource.title,maxLength:120});
       const summary=el('textarea',null,{ariaLabel:'投稿簡介',value:resource.summary,maxLength:1000});
-      modal.append(base,button('預覽所選模板結構',()=>{
+      modal.append(base,button('預覽所選模板結構',async()=>{
        if(base.value==='local'&&local){
-        const item=current(local.id)[0]?.item;
+        const [localRow]=await loadRevisionDetails(current(local.id));
+        const item=localRow?.item;
         if(!item||item.deleted)throw new Error('找不到私人模板');
         const data=snapshotCharacterTemplate(characterDataForItem(item));
         showResourceStructure('私人模板結構',resource.category==='world'?{world_data:data}:{character_data:data},resource.category);
@@ -1324,7 +1408,8 @@ function resourceLibrary(){
        let payload=version?.payload;
        if(base.value==='local'&&local){
         await flush();
-        const item=current(local.id)[0]?.item;
+        const [localRow]=await loadRevisionDetails(current(local.id));
+        const item=localRow?.item;
         if(!item||item.deleted)throw new Error('找不到私人模板');
         const content=snapshotCharacterTemplate(characterDataForItem(item));
         payload=resource.category==='world'?{world_data:content}:{character_data:content};
@@ -1371,7 +1456,8 @@ function resourceLibrary(){
 
 function workCover(item){
   const cover=el('span',null,{className:'work-cover'});
-  const file=item.kind==='novel'?novelCoverAsset(item):
+  const indexedCover=current(item.id)[0]?.coverId;
+  const file=indexedCover?item.assets.find(asset=>asset.id===indexedCover):item.kind==='novel'?novelCoverAsset(item):
     item.assets.find(asset=>asset.id===(item.character_data??item.world_data)?.basic?.avatarAssetId);
   if(file){
     const image=el('img',null,{alt:'',loading:'lazy'});
@@ -1415,6 +1501,14 @@ function editor(k) {
   };
   const duplicateItem = async source => {
     await flush();
+    const included=new Set([source.id]),childrenByParent=new Map();
+    for(const item of items()){
+      if(item.deleted||!item.parent)continue;
+      if(!childrenByParent.has(item.parent))childrenByParent.set(item.parent,[]);
+      childrenByParent.get(item.parent).push(item.id);
+    }
+    for(const id of included)for(const child of childrenByParent.get(id)??[])included.add(child);
+    await loadRevisionDetails([...included].flatMap(current));
     const snapshot=items(),ids=new Map();
     const originals=new Map(snapshot.map(item=>[item.id,item]));
     const copies=cloneSubtree(snapshot,source.id,ids);
@@ -1448,7 +1542,7 @@ function editor(k) {
         const title=prompt('作品名稱',item.title)?.trim();
         if(!title||title===item.title)return;
         await flush();
-        const heads=current(item.id);
+        const heads=await loadRevisionDetails(current(item.id));
         if(heads.length!==1||heads[0].item.deleted)throw new Error('請先確認作品版本');
         const source=heads[0].item;
         const renamed=source.kind==='character'
@@ -1563,6 +1657,26 @@ function editor(k) {
     app.append(workspace);
     return;
   }
+  const needed=selectedWorkRows(selected).filter(row=>row.indexOnly);
+  if(needed.length){
+    const message=el('p','正在讀取作品…',{role:'status'});
+    const read=async()=>{
+      try{
+        await loadRevisionDetails(needed);
+        if(message.isConnected)render();
+      }catch(error){
+        if(message.isConnected){
+          message.textContent=error.message;
+          right.append(button('重新讀取',async()=>{await refresh();render();}));
+          handleDriveError(error);
+        }
+      }
+    };
+    right.append(message);
+    app.append(workspace);
+    void read();
+    return;
+  }
   const branches = current(active.id);
   // Keep the revision the user actually saw as the edit base across background refreshes.
   let displayedRevision = branches[0];
@@ -1581,16 +1695,16 @@ function editor(k) {
     update({...changes,...(rename?{title:data.basic.name}:{})});
     if(rename)heading.textContent=data.basic.name;
   };
-  const pickImages = async (replaced,{uploads}={}) => {
+  const pickImages = async (replaced,{uploads,category,single=false}={}) => {
     const client=drive;
     const access=dataAccess;
     const picked=uploads??await access.selectExternalImages(config.pickerKey);
     if (!picked.length || client!==drive || !right.isConnected) return;
-    if (replaced && picked.length!==1) throw new Error('替換圖片時請選取一張圖片');
+    if ((replaced||single) && picked.length!==1) throw new Error('替換圖片時請選取一張圖片');
     const state=k==='character' && user ? await shareStatus(active.id) : null;
     if (client!==drive || !right.isConnected) return;
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
-    const target=await access.activeProjectFolder(active,folders,{create:true});
+    const target=category?await access.openCharacterMediaFolder(active,folders,category):await access.activeProjectFolder(active,folders,{create:true});
     const files=[];
     for(const file of picked){
       if(client!==drive||!right.isConnected)return;
@@ -1627,8 +1741,9 @@ function editor(k) {
         onHistory:()=>showHistory(active.id),
         maps:[...(world.project?[world]:[]),...worldMaps],
         onTrash:()=>moveWorkToTrash(world.id).catch(handleDriveError),
-        onExportWorld:()=>download(world.title+'-世界觀.json',{schema:1,revisions:records.filter(row=>
-          row.item.id===world.id||row.item.parent===world.id)}),
+        onExportWorld:()=>void loadRevisionDetails(records.filter(row=>
+          row.item.id===world.id||row.item.parent===world.id)).then(revisions=>
+          download(world.title+'-世界觀.json',{schema:1,revisions})).catch(handleDriveError),
         onSelect:id=>switchItem(id),
         checkpoint:mapCheckpoint('workspace',active.id),
         previousHeight:mapCheckpoint('height',active.id),
@@ -1638,7 +1753,7 @@ function editor(k) {
           if(generation!==accountGeneration||!host.isConnected)throw new Error('地圖工作區已變更');
           await flush();
           await refresh();
-          const currentVersions=current(active.id);
+          const currentVersions=await loadRevisionDetails(current(active.id));
           const [head]=currentVersions;
           if(head&&currentVersions.length===1&&head.item.title===title&&
              JSON.stringify(head.item.project)===JSON.stringify(project))return head.id;
@@ -1723,7 +1838,7 @@ function editor(k) {
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       toolbar:active.kind==='character'?editorTools:undefined,
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active),
-      onAddImages:active.kind==='character'?uploads=>pickImages(undefined,{uploads}):undefined,
+      onAddImages:active.kind==='character'?(uploads,options)=>pickImages(undefined,{uploads,...options}):undefined,
       onWardrobe:active.kind==='character'?()=>privateWardrobe(active,'edit',acceptSave):undefined,
       onChange:changeCharacter,
       onSave:async(data, rename)=>{
@@ -1795,10 +1910,31 @@ function editor(k) {
       const source=current(active.id)[0].item;
       const template=createItem('template');
       template.title=source.title+'模板';
-      template.character_data=snapshotCharacterTemplate(characterDataForItem(source));
-      edit(template,[]);
-      await flush();
-      location.hash='templates';
+      const data=characterDataForItem(source);
+      const selection=dialog('儲存為私人模板');
+      const fields=el('fieldset');
+      fields.append(el('legend','選取要保留的預設內容'));
+      const choices=new Map();
+      for(const [id,definition] of Object.entries(data.fieldDefinitions??{})){
+        const value=data.fieldValues?.[id];
+        if(definition.orphaned||['formula','image'].includes(definition.type)||value==null||value==='')continue;
+        const control=el('input',null,{type:'checkbox'});
+        const label=el('label');
+        label.append(control,document.createTextNode(definition.label+' · '+String(value).slice(0,140)));
+        fields.append(label);
+        choices.set(id,control);
+      }
+      if(!choices.size)fields.append(el('p','目前沒有可保留的欄位值。'));
+      selection.append(fields,button('建立私人模板',async()=>{
+        if(!right.isConnected)throw new Error('請重新開啟角色卡以儲存模板');
+        await flush();
+        template.character_data=snapshotCharacterTemplate(data,{defaultFields:[...choices]
+          .filter(([,control])=>control.checked).map(([id])=>id)});
+        edit(template,[]);
+        await flush();
+        selection.close();
+        location.hash='templates';
+      },true));
     }));
     if(active.kind==='template')right.append(button(active.templateCategory==='world'?'以此模板建立世界觀':'以此模板建立角色卡',async()=>{
       await flush();
@@ -2081,10 +2217,16 @@ function dialog(title) {
 function showHistory(id) {
   const modal=dialog('版本紀錄');
   for (const row of versions(id).slice().sort((a,b)=>b.savedAt.localeCompare(a.savedAt))) {
-    modal.append(group(el('span',row.item.title+'　'+new Date(row.savedAt).toLocaleString('zh-TW')),button('檢視',()=>{
-      const detail=dialog(row.item.title);
-      detail.append(el('p',row.item.body,{className:'preview'}),button('還原為新版本',async()=>{
-        await flush();edit(row.item,current(id).map(head=>head.id));await flush();detail.close();modal.close();render();
+    modal.append(group(el('span',row.item.title+'　'+new Date(row.savedAt).toLocaleString('zh-TW')),button('檢視',async()=>{
+      const [full]=await loadRevisionDetails([row]);
+      if(!modal.isConnected)return;
+      const detail=dialog(full.item.title);
+      if(full.item.kind==='character')detail.append(readCharacter(full.item));
+      else if(full.item.kind==='world')detail.append(readWorld(full.item));
+      else detail.append(el('p',full.item.body,{className:'preview'}));
+      detail.append(button('還原為新版本',async()=>{
+        await flush();await refresh();edit(full.item,current(id).map(head=>head.id));
+        await flush();detail.close();modal.close();render();
       }));
     })));
   }
@@ -2111,7 +2253,7 @@ async function assetsView() {
       const ids=new Set(files.map(file=>file.id));
       if (client !== drive) throw new Error('Drive 連結已變更，請重新開啟素材');
       const revisionsByItem = new Map();
-      for (const row of [...records,...latest]) {
+      for (const row of [...records.filter(row=>!row.indexOnly),...latest]) {
         const revisions = revisionsByItem.get(row.item.id) ?? [];
         revisions.push(row);
         revisionsByItem.set(row.item.id,revisions);
@@ -2477,7 +2619,7 @@ function render() {
     else identity.append(el('p','中央帳號尚未啟用。'));
     if(config.drivePreview) settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。'));
     if(drive) settings.append(group(button('匯出創作備份',async()=>{
-      await flush();await refresh();download('fictio-backup.json',{schema:1,revisions:records});
+      await flush();download('fictio-backup.json',{schema:1,revisions:await completeBackup()});
     }),button('從備份還原',()=>restoreDialog())));
 
     const overview=el('div',null,{className:'settings-grid'});
@@ -2505,15 +2647,22 @@ function render() {
       const revision=current(item.id)[0];
       const parent=item.parent?current(item.parent)[0]?.item:null;
       return panel(el('h3',item.title),el('p',[kinds[item.kind],parent?.title??'創作清單',
-        new Date(revision.savedAt).toLocaleString('zh-TW')].join(' · ')),group(...(item.purgePending?[]:[button('預覽',()=>{
-        const view=dialog(item.title);
-        if(item.kind==='character')view.append(readCharacter(item));
-        else if(item.kind==='world')view.append(readWorld(item));
-        else view.append(el('p',item.body||normalizeNovelSettings(item.novel_settings).synopsis||'這個項目沒有正文',{className:'preview'}));
+        new Date(revision.savedAt).toLocaleString('zh-TW')].join(' · ')),group(...(item.purgePending?[]:[button('預覽',async()=>{
+        const [row]=await loadRevisionDetails([revision]);
+        if(!results.isConnected)return;
+        const full=row.item;
+        const view=dialog(full.title);
+        if(full.kind==='character')view.append(readCharacter(full));
+        else if(full.kind==='world'){
+          const child=items('map').find(map=>map.parent===full.id&&!map.deleted);
+          if(child)await loadRevisionDetails(current(child.id));
+          if(view.isConnected)view.append(readWorld(full));
+        }
+        else view.append(el('p',full.body||normalizeNovelSettings(full.novel_settings).synopsis||'這個項目沒有正文',{className:'preview'}));
       }),button('還原',async()=>{
       await flush();
       await refresh();
-      const latest=current(item.id);
+      const latest=await loadRevisionDetails(current(item.id));
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
       if(latest[0].item.purged)throw new Error('此項目已開始永久刪除');
       assertWorkWritable(latest[0].item);
@@ -2524,7 +2673,7 @@ function render() {
     }),button('重試移動作品素材',async()=>{
       await flush();
       await refresh();
-      const latest=current(item.id);
+      const latest=await loadRevisionDetails(current(item.id));
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
       await dataAccess.moveProjectMaterialFolder(latest[0].item,folders,true);
       say('作品素材位置已確認');

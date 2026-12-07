@@ -92,7 +92,7 @@ export function publicSnapshot(card) {
   };
   if(snapshot.basicBlock)snapshot.basicBlock={id:snapshot.basicBlock.id,enabled:snapshot.basicBlock.enabled!==false};
   function redact(block, original) {
-    if(block.type==='gallery'){
+    if(block.type==='gallery'||block.type==='image'){
       block.galleryAssetIds=(original.galleryAssetIds??[]).filter(id=>assets.has(id));
       for(const id of block.galleryAssetIds)visibleAssets.add(id);
     }
@@ -109,6 +109,11 @@ export function publicSnapshot(card) {
     }
     block.contents?.forEach((child,index)=>redact(child,original.contents[index]));
   }
+  snapshot.media=Object.fromEntries(['illustrations','misc'].map(category=>{
+    const ids=(Array.isArray(data.media?.[category])?data.media[category]:[]).filter(id=>assets.has(id));
+    for(const id of ids)visibleAssets.add(id);
+    return [category,ids];
+  }));
   snapshot.sections.forEach((section,index)=>redact(section,data.sections[index]));
   snapshot.tabs.forEach((tab,index)=>tab.sections.forEach((section,sectionIndex)=>redact(section,data.tabs[index].sections[sectionIndex])));
   snapshot.tableCollections=Object.fromEntries(Object.entries(snapshot.tableCollections??{}).filter(([id])=>visibleTables.has(id)));

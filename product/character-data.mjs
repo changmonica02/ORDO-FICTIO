@@ -1,4 +1,4 @@
-import {normalizeCharacterBlocks,validateCharacterBlocks} from "./character-blocks.mjs";
+import {normalizeCharacterBlocks,validateCharacterBlocks,remapCharacterFormula} from "./character-blocks.mjs";
 
 export function createBlankCharacterData(item){
  const id=item?.id??crypto.randomUUID();
@@ -39,7 +39,7 @@ export function withCharacterData(item,data){
  return {...item,character_data:structuredClone(data)};
 }
 
-export function snapshotCharacterTemplate(source){
+export function snapshotCharacterTemplate(source,{defaultFields}={}){
  const normalized=normalizeCharacterBlocks(source,source.id??"template");
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
@@ -71,7 +71,11 @@ export function snapshotCharacterTemplate(source){
   return next;
  };
  const definitions=structuredClone(normalized.fieldDefinitions??{});
- const fieldValues=Object.fromEntries(Object.keys(definitions).map(id=>[id,""]));
+ const selected=new Set(defaultFields??(normalized.isTemplate?Object.keys(definitions):[]));
+ const fieldValues=Object.fromEntries(Object.entries(definitions).map(([id,definition])=>[
+  id,selected.has(id)&&!definition.orphaned&&definition.type!=="image"&&definition.type!=="formula"
+   ? (normalized.fieldValues?.[id]??"") : "",
+ ]));
  return {isTemplate:true,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
   sections:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
@@ -96,7 +100,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  const sections=clean.sections.map(instantiate);
  const tabs=clean.tabs.map(tab=>({...tab,id:newId(tab.id),sections:tab.sections.map(instantiate)}));
  const remap=section=>{
-  const remapFormula=source=>source.replace(/@\{([^{}]+)\}|@([A-Za-z0-9_:-]+)/g,(match,braced,bare)=>"@{"+(idMap.get(braced??bare)??(braced??bare))+"}");
+  const remapFormula=source=>remapCharacterFormula(source,idMap);
   if(section.type==="formula"&&typeof section.formula==="string")section.formula=remapFormula(section.formula);
   for(const column of section.tableColumns??[])if(typeof column.formula==="string")column.formula=remapFormula(column.formula);
   for(const child of section.contents??[])remap(child);
@@ -109,7 +113,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
   return [target.tableId,{title:target.title,tableColumns:target.tableColumns,statistics:target.statistics}];
  }));
  const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
- const fieldValues=Object.fromEntries(Object.keys(fieldDefinitions).map(id=>[id,""]));
+ const fieldValues=Object.fromEntries(Object.entries(clean.fieldValues).map(([id,value])=>[newId(id),value]));
  return {...clean,tableCollections,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
   basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
@@ -152,6 +156,15 @@ export function remapWorkAssets(item,{files,outfits}){
  });
  copy[key]={...data,basic:{...data.basic,...(data.basic.avatarAssetId?{avatarAssetId:files.get(data.basic.avatarAssetId)?.id??null}:{})},
   sections:data.sections.map(remap),tabs:(data.tabs??[]).map(tab=>({...tab,sections:tab.sections.map(remap)}))};
+ if(data.media){
+  copy[key].media=Object.fromEntries(['illustrations','misc'].map(category=>[
+   category,(data.media[category]??[]).flatMap(id=>files.has(id)?[files.get(id).id]:[]),
+  ]));
+ }
+ copy[key].fieldValues={...data.fieldValues};
+ for(const [id,definition] of Object.entries(data.fieldDefinitions??{})){
+  if(definition.type==='image')copy[key].fieldValues[id]=files.get(data.fieldValues[id])?.id??'';
+ }
  if(data.wardrobe){
   copy[key].wardrobe={...data.wardrobe,selectedOutfitFolderId:outfits.get(data.wardrobe.selectedOutfitFolderId)??null,
     order:(data.wardrobe.order??[]).map(id=>outfits.get(id)).filter(Boolean),

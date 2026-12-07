@@ -31,9 +31,42 @@ export function authorize({hint}={}) {
   });
 }
 
+const recordQuery="appProperties has { key = 'fictioRecord' and value = '1' }";
+const indexQuery="appProperties has { key = 'fictioRecordIndex' and value = '1' }";
+const indexLimit=800_000;
+
+function summarizeRevision({schema,id,parents,savedAt,item}) {
+  const coverId=(item.character_data??item.world_data)?.basic?.avatarAssetId??item.novel_settings?.coverAssetId;
+  const file=item.assets.find(asset=>asset.id===coverId);
+  const assets=file?[Object.fromEntries(['id','name','mimeType','resourceKey']
+    .filter(key=>Object.hasOwn(file,key)).map(key=>[key,file[key]]))]:[];
+  const details=Object.fromEntries(['id','kind','parent','title','deleted','purged','purgePending',
+    'templateCategory','templateSourceId','templateSourceVersionId','migrationSourceId'].filter(key=>Object.hasOwn(item,key))
+    .map(key=>[key,item[key]]));
+  return {schema,id,parents,savedAt,item:{...details,body:'',assets,fields:[],links:item.links},
+    ...(file?{coverId:file.id}:{}),...(item.project?{hasProject:true}:{})};
+}
+
+function revisionDescription(row){
+  const description=JSON.stringify(summarizeRevision(row));
+  return description.length<=16_384?{description}:{};
+}
+
+function parseIndexSummary(value){
+  if(!validRevision(value)||typeof value.savedAt!=='string'||!Number.isFinite(Date.parse(value.savedAt)))return null;
+  if(value.item.body!==''||value.item.fields.length||value.item.assets.length>1)return null;
+  return value;
+}
+
 export class Drive {
   #recordCache=new Map();
   #recordsInFlight;
+  #indexInFlight;
+  #legacyIndex;
+  #recordRequests=new Map();
+  #folderRequests=new Map();
+  #thumbnailRequests=new Map();
+  #thumbnailCache=new Map();
   #token;
   #expires;
   constructor(token,seconds=3600) {
@@ -49,7 +82,7 @@ export class Drive {
   }
   get expired() { return Date.now()>=this.#expires; }
   get session() { return {token:this.#token,expiresAt:this.#expires}; }
-  invalidate() { this.#expires=0; this.#token=''; this.#recordCache.clear(); }
+  invalidate() { this.#expires=0; this.#token=''; this.#recordCache.clear(); this.#legacyIndex=undefined; this.#thumbnailCache.clear(); }
   async request(path,{params,body,method='GET',base=drive,resource,format='json'}={}) {
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
@@ -228,6 +261,12 @@ export class Drive {
       throw new Error('找不到使用中的作品素材資料夾，請確認位置或重新匯入');
     return folder;
   }
+  async openCharacterMediaFolder(item,workspace,category) {
+    const label={illustrations:'插圖',misc:'雜圖'}[category];
+    if(item.kind!=='character'||!label)throw new Error('找不到角色素材分類');
+    const root=await this.activeProjectFolder(item,workspace,{create:true});
+    return this.folder(label,root.id,'work-'+item.id+':'+category);
+  }
   async openWardrobeFolder(item,workspace,{create=false}={}) {
     const existing=await this.projectMaterialFolder(item,workspace);
     if(!existing&&!create)return {root:null,wardrobe:null};
@@ -241,7 +280,7 @@ export class Drive {
   }
   async verifyProjectImage(file,folder) {
     const inspect=resource=>this.request('files/'+encodeURIComponent(resource.id),{
-      params:{fields:'id,name,mimeType,parents,resourceKey,trashed',supportsAllDrives:true},resource,
+      params:{fields:'id,name,mimeType,parents,resourceKey,trashed,version,thumbnailLink',supportsAllDrives:true},resource,
     });
     const live=await inspect(file);
     if(live.trashed||!live.mimeType?.startsWith('image/'))throw new Error('原始圖片已移除或格式不受支援');
@@ -261,6 +300,34 @@ export class Drive {
     const folder=item.deleted?await this.projectMaterialFolder(item,workspace):await this.activeProjectFolder(item,workspace);
     if(!folder)throw new Error('找不到對應作品的素材資料夾');
     return this.original(await this.verifyProjectImage(file,folder));
+  }
+  projectThumbnail(file,item,workspace){
+    const key=item.id+':'+item.deleted+':'+file.id;
+    if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
+    const folderKey=item.id+':'+item.deleted;
+    if(!this.#folderRequests.has(folderKey)){
+      const lookup=(item.deleted?this.projectMaterialFolder(item,workspace):this.activeProjectFolder(item,workspace))
+        .finally(()=>this.#folderRequests.delete(folderKey));
+      this.#folderRequests.set(folderKey,lookup);
+    }
+    const task=(async()=>{
+      const folder=await this.#folderRequests.get(folderKey);
+      if(!folder)throw new Error('找不到對應作品的素材資料夾');
+      const live=await this.verifyProjectImage(file,folder);
+      if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+      const prior=this.#thumbnailCache.get(key);
+      if(live.version&&prior?.version===live.version)return prior.blob;
+      const thumbnail=await this.thumbnail(live).catch(()=>null);
+      if(thumbnail){
+        if(this.#thumbnailCache.size>=100)this.#thumbnailCache.delete(this.#thumbnailCache.keys().next().value);
+        if(!this.expired&&live.version)this.#thumbnailCache.set(key,{version:live.version,blob:thumbnail});
+        return thumbnail;
+      }
+      // Drive may not have generated a thumbnail for a newly uploaded image.
+      return this.original(live);
+    })().finally(()=>this.#thumbnailRequests.delete(key));
+    this.#thumbnailRequests.set(key,task);
+    return task;
   }
   async copyProjectImages(source,item,workspace,{allowTrashedSource=false}={}) {
     const files=new Map(),outfits=new Map();
@@ -348,23 +415,94 @@ export class Drive {
     return operation;
   }
   async readRecords() {
-    const files=await this.list("appProperties has { key = 'fictioRecord' and value = '1' }",'appDataFolder','id,version');
-    const result=new Map();
-    for(let index=0;index<files.length;index+=8){
-      await Promise.all(files.slice(index,index+8).map(async file=>{
-        const cached=this.#recordCache.get(file.id);
-        if(file.version&&cached?.version===file.version){
-          result.set(file.id,cached);
-          return;
-        }
-        const value=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'}});
-        if(!validRevision(value))throw new Error('雲端有無法辨識的創作資料，請先匯出備份');
-        result.set(file.id,{version:file.version,row:{...value,storageFileId:file.id}});
-      }));
+    const files=await this.list(recordQuery,'appDataFolder','id,version');
+    const result=await this.readRevisionBatch(files,file=>this.loadRevision(file.id,file.version));
+    const live=new Set(files.map(file=>file.id));
+    for(const id of this.#recordCache.keys())if(!live.has(id))this.#recordCache.delete(id);
+    return result;
+  }
+  async readRevisionBatch(rows, action) {
+    const result=[];
+    for(let index=0;index<rows.length;index+=8){
+      result.push(...await Promise.all(rows.slice(index,index+8).map(action)));
     }
     if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
-    this.#recordCache=result;
-    return files.map(file=>result.get(file.id).row);
+    return result;
+  }
+  loadRevision(fileId,version) {
+    const cached=this.#recordCache.get(fileId);
+    if(version&&cached?.version===version)return Promise.resolve(cached.row);
+    const key=fileId+':'+(version??'');
+    if(this.#recordRequests.has(key))return this.#recordRequests.get(key);
+    const task=(async()=>{
+      const value=await this.request('files/'+encodeURIComponent(fileId),{params:{alt:'media'}});
+      if(!validRevision(value))throw new Error('雲端有無法辨識的創作資料，請先匯出備份');
+      if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+      const row={...value,storageFileId:fileId,storageVersion:version};
+      if(version)this.#recordCache.set(fileId,{version,row});
+      return row;
+    })().finally(()=>this.#recordRequests.delete(key));
+    this.#recordRequests.set(key,task);
+    return task;
+  }
+  recordIndex(){
+    if(this.#indexInFlight)return this.#indexInFlight;
+    const task=this.readRecordIndex().finally(()=>{this.#indexInFlight=undefined;});
+    this.#indexInFlight=task;
+    return task;
+  }
+  async readRecordIndex(){
+    const files=await this.list('('+recordQuery+' or '+indexQuery+')','appDataFolder','id,version,description,appProperties');
+    const revisions=files.filter(file=>file.appProperties?.fictioRecord==='1');
+    const indexFile=files.filter(file=>file.appProperties?.fictioRecordIndex==='1').sort((a,b)=>a.id.localeCompare(b.id))[0];
+    if(indexFile&&(this.#legacyIndex?.id!==indexFile.id||this.#legacyIndex?.version!==indexFile.version)){
+      try{
+        const stored=await this.request('files/'+encodeURIComponent(indexFile.id),{params:{alt:'media'}});
+        const entries=stored?.schema===1&&Array.isArray(stored.entries)?stored.entries:[];
+        this.#legacyIndex={version:indexFile.version,id:indexFile.id,entries:new Map(entries
+          .filter(entry=>typeof entry?.id==='string'&&typeof entry.version==='string'&&parseIndexSummary(entry.summary))
+          .map(entry=>[entry.id,entry]))};
+      }catch(error){
+        if(this.expired)throw error;
+        this.#legacyIndex=undefined;
+      }
+    }
+    const legacy=this.#legacyIndex?.entries??new Map(),rebuild=new Map();
+    const rows=await this.readRevisionBatch(revisions,async file=>{
+      const cached=this.#recordCache.get(file.id);
+      if(file.version&&cached?.version===file.version)return cached.row;
+      let summary;
+      if(file.description?.length<=16_384){
+        try{summary=parseIndexSummary(JSON.parse(file.description));}catch{}
+        if(summary?.id!==file.appProperties?.fictioRevision||summary?.item.id!==file.appProperties?.fictioItem)summary=null;
+      }
+      if(!summary){
+        const prior=legacy.get(file.id);
+        if(prior&&prior.version===file.version){summary=prior.summary;rebuild.set(file.id,prior);}
+        else{
+          const row=await this.loadRevision(file.id,file.version);
+          if(file.version)rebuild.set(file.id,{id:file.id,version:file.version,summary:summarizeRevision(row)});
+          return row;
+        }
+      }
+      return {...summary,item:{...summary.item,indexOnly:true},storageFileId:file.id,storageVersion:file.version,indexOnly:true};
+    });
+    const live=new Map(revisions.map(file=>[file.id,file.version]));
+    for(const id of this.#recordCache.keys())if(!live.has(id))this.#recordCache.delete(id);
+    const entries=new Map([...legacy].filter(([id,entry])=>live.get(id)===entry.version));
+    for(const [id,entry] of rebuild)entries.set(id,entry);
+    if([...entries].some(([id,entry])=>legacy.get(id)!==entry)||entries.size!==legacy.size){
+      const content=new Blob([JSON.stringify({schema:1,entries:[...entries.values()]})],{type:'application/json'});
+      if(content.size<=indexLimit){
+        try{
+          const file=indexFile
+            ? await this.request('files/'+encodeURIComponent(indexFile.id),{base:upload,method:'PATCH',params:{uploadType:'media',fields:'id,version'},body:content})
+            : await this.create({name:'FICTIO 作品索引.json',parents:['appDataFolder'],appProperties:{fictioRecordIndex:'1'}},content);
+          if(file?.id)this.#legacyIndex={id:file.id,version:file.version,entries};
+        }catch(error){if(this.expired)throw error;}
+      }
+    }
+    return rows;
   }
   async reserveRevisionFile() {
     const response = await this.request('files/generateIds',{params:{count:1,space:'appDataFolder',type:'files'}});
@@ -379,6 +517,7 @@ export class Drive {
         file = await this.create({
           ...(reservedId ? {id:reservedId} : {}),
           name:pending.id+'.json',parents:['appDataFolder'],
+          ...revisionDescription(pending),
           appProperties:{fictioRecord:'1',fictioRevision:pending.id,fictioItem:item.id},
         },new Blob([JSON.stringify(pending)],{type:'application/json'}));
       } catch(error) {
@@ -388,12 +527,15 @@ export class Drive {
       }
     }
     if (!file?.id) throw new Error('無法確認版本已寫入 Google Drive');
-    return {...pending,storageFileId:file.id};
+    const row={...pending,storageFileId:file.id,...(file.version?{storageVersion:file.version}:{})};
+    if(file.version)this.#recordCache.set(file.id,{version:file.version,row});
+    return row;
   }
   async deleteRevision(row) {
     if (!row?.storageFileId) throw new Error('找不到創作資料的 Drive 檔案識別碼');
     try{await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE'});}
     catch(error){if(error.status!==404)throw error;}
+    this.#recordCache.delete(row.storageFileId);
   }
   upload(file,parent) {
     if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');

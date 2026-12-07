@@ -270,3 +270,7 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 .settings-grid .panel>h2,.trash-works h2{margin:0}
 .trash-works{margin-bottom:1rem}
 .trash-results :is(h3,p){margin:.3rem 0}
+
+#site-navigation a{display:flex;align-items:center;gap:.55rem}
+#navigation-toggle svg{margin-inline-end:.35rem;vertical-align:middle}
+.character-editor>section[aria-label="插圖"],.character-editor>section[aria-label="雜圖"]{align-content:start}
