@@ -1,6 +1,6 @@
 import { validRevision, revision, workCoverId } from './model.mjs';
 import {wordCount} from './novel-editor.mjs';
-import {createImageIndex,createImageAsset,validateImageIndex,findExactRelink,relinkImageAsset,markImageMissing} from './image-library.mjs';
+import {createImageIndex,createImageAsset,validateImageIndex,findExactRelink,relinkImageAsset,markImageMissing,isAuthorizedLibraryImage,sha256Hex} from './image-library.mjs';
 
 const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
@@ -204,10 +204,11 @@ export class Drive {
   }
   async #readImageIndex(scope){
     const file=await this.#imageIndexFile(scope);
-    if(!file)return {index:createImageIndex(scope),file:null,etag:null};
+    if(!file)return {index:null,file:null,etag:null};
     const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response'});
     const parsed=await response.json().catch(()=>null);
-    const index=validateImageIndex(parsed,scope);
+    const binding={ownerId:scope.ownerId,driveId:scope.driveId,rootFolderId:scope.rootFolderId??parsed?.rootFolderId};
+    const index=validateImageIndex(parsed,binding);
     if(!index)throw new Error('圖片索引格式或帳號綁定不符，已停止讀取以保護素材引用');
     return {index,file,etag:response.headers.get('ETag')};
   }
@@ -224,10 +225,8 @@ export class Drive {
   }
   async openImageLibrary({ownerId,driveId,confirmRecreate=false}={}){
     if(!validDriveId(ownerId)||!validDriveId(driveId))throw new Error('請先確認 ORDO 與 Google Drive 帳號');
-    let stored=await this.#readImageIndex({ownerId,driveId,rootFolderId:'pending'});
-    const files=await this.#imageIndexFile({ownerId,driveId});
-    if(files){
-      stored=await this.#readImageIndex({ownerId,driveId,rootFolderId:JSON.parse(await this.request('files/'+encodeURIComponent(files.id),{params:{alt:'media'}})).rootFolderId});
+    const stored=await this.#readImageIndex({ownerId,driveId});
+    if(stored.file){
       const rootId=stored.index.rootFolderId;
       try{
         const root=await this.request('files/'+encodeURIComponent(rootId),{params:{fields:metadata+',trashed'}});
