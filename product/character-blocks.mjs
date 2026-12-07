@@ -22,8 +22,12 @@ export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has
  if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
  if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="relations")value.relations=[];if(type==="palette")value.palette=[];if(type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
 }
-const FIELD_TYPES=new Set(["text","long_text","number"]);
-const TABLE_TYPES=new Set(["text","long_text","number"]);
+export const CHARACTER_TABLE_TYPES=Object.freeze([
+ ["text","短文字"],["long_text","長文字"],["number","數值"],["formula","公式"],
+ ["checkbox","核取方塊"],["color","色票"],["image","圖片"],["dice","骰子表達式"],["option","選項"],
+]);
+const TABLE_TYPES=new Set(CHARACTER_TABLE_TYPES.map(([type])=>type));
+const FIELD_TYPES=TABLE_TYPES;
 export function stabilizeCharacterFields(data){
  const fieldDefinitions={...(data.fieldDefinitions??{})},fieldValues={...(data.fieldValues??{})};
  if(data.blocks_version===2){for(const [id,definition] of Object.entries(fieldDefinitions)){const value=fieldValues[id];if(definition.type==="text"&&value!==""&&value!==null&&value!==undefined&&Number.isFinite(Number(value)))fieldDefinitions[id]={...definition,type:"number"};}}
@@ -190,7 +194,43 @@ export function updateCharacterFieldDefinition(data,id,patch){
  if(next.type==="number"&&next.max!==undefined&&(!Number.isFinite(Number(next.max))||Number(next.max)<=0))throw Error("數值上限不合法");
  return {...data,fieldDefinitions:{...(data.fieldDefinitions??{}),[id]:next}};
 }
+export function duplicateCharacterComponent(data, component, {shareValues=false}={}){
+ const duplicate=structuredClone(component);
+ const id=()=>crypto.randomUUID();
+ const ids=new Map(), definitions={}, values={};
+ const copyId=key=>{
+  if(!ids.has(key))ids.set(key,id());
+  return ids.get(key);
+ };
+ duplicate.id=copyId(component.id);
+ const fieldId=source=>{
+  if(shareValues||!data.fieldDefinitions?.[source])return source;
+  const next=copyId(source);
+  const definition=data.fieldDefinitions[source];
+  definitions[next]={...definition,id:next,...Object.fromEntries(
+   ["tableId","rowId","columnId"].filter(key=>definition[key]).map(key=>[key,copyId(definition[key])]))};
+  if(Object.hasOwn(data.fieldValues??{},source))values[next]=structuredClone(data.fieldValues[source]);
+  return next;
+ };
+ for(const key of ["keyValues","stats","tags","ratings","tendency","palette","relations","gallery","externalLinks","music"]){
+  if(!duplicate[key])continue;
+  duplicate[key]=duplicate[key].map(entry=>({...entry,id:copyId(entry.id),...Object.fromEntries(
+   Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,value])=>[name,fieldId(value)]))}));
+ }
+ if(duplicate.richTextFieldId)duplicate.richTextFieldId=fieldId(duplicate.richTextFieldId);
+ if(duplicate.tableId){
+  duplicate.tableId=copyId(component.tableId);
+  duplicate.tableColumns=duplicate.tableColumns.map(column=>({...column,id:copyId(column.id)}));
+  duplicate.statistics=duplicate.statistics.map(row=>({id:copyId(row.id),cells:Object.fromEntries(
+   Object.entries(row.cells??{}).map(([column,field])=>[copyId(column),fieldId(field)]))}));
+  for(const column of duplicate.tableColumns){
+   if(column.formula)column.formula=column.formula.replace(/@\{([^{}]+)\}/g,(match,source)=>ids.has(source)?"@{"+ids.get(source)+"}":match);
+  }
+ }
+ return {duplicate,data:{...data,fieldDefinitions:{...data.fieldDefinitions,...definitions},fieldValues:{...data.fieldValues,...values}}};
+}
 function tokenizeFormula(source){
+ if(source.length>4096)throw Error("公式過於複雜");
  const tokens=[];let offset=0;
  while(offset<source.length){
   const rest=source.slice(offset);if(/^\s+/.test(rest)){offset+=rest.match(/^\s+/)[0].length;continue;}
@@ -200,7 +240,7 @@ function tokenizeFormula(source){
   if(ref){tokens.push({type:"reference",value:ref[1]});offset+=ref[0].length;continue;}
   const legacy=rest.match(/^@([A-Za-z0-9_:-]+)/);
   if(legacy){tokens.push({type:"reference",value:legacy[1]});offset+=legacy[0].length;continue;}
-  const fn=rest.match(/^(SUM|MIN|MAX|AVG)\b/i);
+  const fn=rest.match(/^(SUM|MIN|MAX|AVG|FLOOR)\b/i);
   if(fn){tokens.push({type:"function",value:fn[1].toUpperCase()});offset+=fn[0].length;continue;}
   const char=rest[0];if("+-*/(),".includes(char)){tokens.push({type:char});if(tokens.length>512)throw Error("公式過於複雜");offset++;continue;}
   throw Error("公式含有不支援的字元");
@@ -221,6 +261,7 @@ function evaluateFormulaExpression(source,resolve){
    const values=[expression()];while(tokens[cursor]?.type===","){cursor++;values.push(expression());}
    if(tokens[cursor++]?.type!==")")throw Error("函式括號不完整");
    if(!values.length)throw Error("函式至少需要一個數值參數");
+   if(token.value==="FLOOR"){if(values.length!==1)throw Error("FLOOR 只接受一個參數");return Math.floor(values[0]);}
    if(token.value==="SUM")return values.reduce((sum,value)=>sum+value,0);
    if(token.value==="MIN")return Math.min(...values);
    if(token.value==="MAX")return Math.max(...values);
@@ -238,11 +279,24 @@ export function evaluateCharacterFormulas(data){
   const definition=data.fieldDefinitions?.[id];if(definition?.type!=="number"||definition.orphaned||value===""||value===null||value===undefined)continue;
   const numeric=Number(value);if(Number.isFinite(numeric))fields.set(id,numeric);
  }
- for(const component of componentsIn(data))if(component.type==="formula")formulas.set(component.id,String(component.formula??""));
+ for(const component of componentsIn(data)){
+  if(component.type==="formula")formulas.set(component.id,{source:String(component.formula??"")});
+  if(component.type==="statistics")for(const row of component.statistics??[]){
+   for(const column of component.tableColumns??[]){
+    const field=row.cells?.[column.id];
+    if(column.type==="formula"&&field&&!data.fieldDefinitions?.[field]?.orphaned)
+     formulas.set(field,{source:String(column.formula??""),row:row.cells});
+   }
+  }
+ }
  const results=new Map();
  const resolve=(id,stack)=>{
   if(stack.has(id))throw Error("偵測到公式循環引用");
-  if(formulas.has(id)){const next=new Set(stack);next.add(id);return evaluateFormulaExpression(formulas.get(id),ref=>resolve(ref,next));}
+  if(formulas.has(id)){
+   if(stack.size>128)throw Error("公式引用層級過深");
+   const formula=formulas.get(id),next=new Set(stack);next.add(id);
+   return evaluateFormulaExpression(formula.source,ref=>resolve(formula.row?.[ref]??ref,next));
+  }
   if(!fields.has(id))throw Error("找不到欄位識別碼，或欄位已移除、不是數值或沒有值："+id);
   return fields.get(id);
  };

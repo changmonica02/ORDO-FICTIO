@@ -96,3 +96,17 @@ test("角色值與自訂表格儲存格都使用穩定欄位並驗證列欄 ID",
  const invalid=structuredClone(data);invalid.sections[0].contents[1].statistics[0].cells[valueColumn.id]="missing";
  assert.throws(()=>validateCharacterBlocks(invalid),/引用不存在/);
 });
+
+test('逐列公式解析至同列欄位且可跨元件引用結果', async () => {
+ const {evaluateCharacterFormulas,stabilizeCharacterFields}=await import('./character-blocks.mjs');
+ const table={id:'table-component',type:'statistics',tableId:'table',
+  tableColumns:[{id:'skill',type:'number',label:'技能'},{id:'hard',type:'formula',label:'困難',formula:'FLOOR(@{skill}/2)'}],
+  statistics:[{id:'row-a',skill:63,cells:{}},{id:'row-b',skill:25,cells:{}}]};
+ const data=stabilizeCharacterFields({sections:[{id:'group',type:'group',contents:[table,{id:'total',type:'formula',formula:'@{table-component:row-a:hard}+@{table-component:row-b:hard}'}]}]});
+ const results=evaluateCharacterFormulas(data);
+ assert.equal(results.get('table-component:row-a:hard').value,31);
+ assert.equal(results.get('table-component:row-b:hard').value,12);
+ assert.equal(results.get('total').value,43);
+ data.sections[0].contents[0].tableColumns[1].formula='@{hard}';
+ assert.match(evaluateCharacterFormulas(data).get('total').error,/循環/);
+});

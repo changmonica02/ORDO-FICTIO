@@ -20,6 +20,17 @@ const mapOverlays=[['borders','國界'],['names','地名'],['geology','地質疊
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
+const navToggle=document.querySelector('#navigation-toggle');
+const shell=document.querySelector('.shell');
+const narrowNav=matchMedia('(max-width: 850px)');
+let workListOpen, mapSetup;
+function setNavigation(open){
+  shell.dataset.navOpen=String(open);
+  navToggle.setAttribute('aria-expanded',String(open));
+}
+setNavigation(!narrowNav.matches);
+navToggle.addEventListener('click',()=>setNavigation(shell.dataset.navOpen!=='true'));
+narrowNav.addEventListener('change',event=>setNavigation(!event.matches));
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'素材管理',trash:'垃圾桶'};
 let drive, dataAccess, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let external = [], user;
@@ -272,6 +283,7 @@ async function flush() {
 }
 async function switchItem(id) {
   await flush();
+  if(mapSetup?.id!==id)mapSetup=undefined;
   selected = id;
   mode = 'edit';
   render();
@@ -308,27 +320,47 @@ function characterPhotoPreview(image,file,item,publicReader=false){
 function readCharacter(card,publicReader=false) {
   const item={...card,kind:card.kind??'character'};
   const profile=characterDataForItem(item);
-  return panel(renderCharacterEditor(item,profile,{mode:'read',onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader)}));
+  return panel(renderCharacterEditor(item,profile,{mode:'read',onWardrobe:publicReader?()=>publicWardrobe(card):()=>privateWardrobe(item,'read'),onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader)}));
+}
+function wardrobeLayout(outfits, gallery, controls=[]) {
+  const stage=el('div',null,{className:'wardrobe-stage',ariaLabel:'立繪預留區'});
+  const materials=el('details',null,{className:'wardrobe-materials',open:true});
+  materials.append(el('summary','套裝素材'),...controls,gallery);
+  const host=el('section',null,{className:'wardrobe-layout',ariaLabel:'衣櫃'});
+  host.append(stage,outfits,materials);
+  return host;
 }
 function publicWardrobe(card) {
-  const host=panel(el('h2','衣櫃'));
-  const outfits=group(),gallery=el('div',null,{className:'wardrobe-gallery'});
+  const outfits=el('div',null,{className:'wardrobe-outfits',ariaLabel:'套裝'});
+  const gallery=el('div',null,{className:'wardrobe-gallery'});
+  const all=card.wardrobe??[];
   const show=selected=>{
-    outfits.replaceChildren(...card.wardrobe.map(outfit=>{
+    outfits.replaceChildren(...all.map(outfit=>{
       const choose=button(outfit.name,()=>show(outfit));
-      choose.setAttribute('aria-pressed',String(outfit.id===selected.id));
+      const cover=outfit.images.find(file=>file.id===outfit.coverId)??outfit.images[0];
+      if(cover)choose.prepend(el('img',null,{src:cover.url,alt:'',loading:'lazy',referrerPolicy:'no-referrer'}));
+      choose.setAttribute('aria-pressed',String(outfit.id===selected?.id));
       return choose;
     }));
-    gallery.replaceChildren(...selected.images.map(file=>{
+    gallery.replaceChildren(...(selected?.images??[]).map(file=>{
       const image=el('img',null,{src:file.url,alt:file.name,loading:'lazy',referrerPolicy:'no-referrer'});
-      image.onerror=()=>{image.alt=file.name+'（無法讀取）';};
-      const link=el('a','檢視原圖',{href:file.url,target:'_blank',rel:'noopener noreferrer'});
-      return panel(image,el('p',file.name),link);
+      const zoom=button('放大 '+file.name,()=>{
+        const modal=dialog(file.name);
+        modal.append(el('img',null,{src:file.url,alt:file.name,referrerPolicy:'no-referrer'}),
+          el('a','檢視原圖',{href:file.url,target:'_blank',rel:'noopener noreferrer'}));
+      });
+      zoom.prepend(image);
+      return zoom;
     }));
-    if(!selected.images.length)gallery.append(el('p','此套裝沒有可查看的圖片'));
+    if(!selected?.images.length)gallery.append(el('p','此套裝沒有可查看的圖片'));
   };
-  host.append(outfits,gallery);
-  show(card.wardrobe.find(outfit=>outfit.id===card.selectedOutfitId)??card.wardrobe[0]);
+  if(!all.length)outfits.append(el('p','尚未建立套裝'));
+  else show(all.find(outfit=>outfit.id===card.selectedOutfitId)??all[0]);
+  return wardrobeLayout(outfits,gallery);
+}
+function privateWardrobe(item,mode,onSave){
+  const host=el('div');
+  queueMicrotask(()=>{if(host.isConnected)void openCharacterWardrobe(item,host,mode,onSave);});
   return host;
 }
 function readWorld(item){
@@ -359,17 +391,15 @@ function readWorld(item){
 }
 
 
-async function openCharacterWardrobe(item,host,editorMode){
+async function openCharacterWardrobe(item,host,editorMode,onSave){
   host.querySelector('[data-character-wardrobe]')?.remove();
   const view=panel(el('p','正在讀取角色衣櫃…'));
   view.dataset.characterWardrobe='1';
   host.append(view);
-  let urls=[];
-  const release=()=>{for(const url of urls)URL.revokeObjectURL(url);urls=[];};
   try{
     await flush();
     const client=drive;
-    const root=await dataAccess.projectMaterialFolder(item,folders,{create:true});
+    const root=await dataAccess.projectMaterialFolder(item,folders,{create:editorMode!=='read'});
     if(!root)throw new Error('找不到角色專屬素材資料夾');
     const children=await dataAccess.listAssets(root.id);
     const wardrobe=children.find(file=>file.mimeType==='application/vnd.google-apps.folder'&&
@@ -378,30 +408,51 @@ async function openCharacterWardrobe(item,host,editorMode){
     let outfits=(await dataAccess.listAssets(wardrobe.id))
       .filter(file=>file.mimeType==='application/vnd.google-apps.folder')
       .sort((a,b)=>a.name.localeCompare(b.name,'zh-TW'));
-    const profile=characterDataForItem(current(item.id)[0]?.item??item);
+    let profile=characterDataForItem(current(item.id)[0]?.item??item);
+    const sortOutfits=()=>{
+      const order=profile.wardrobe?.order??[];
+      const rank=id=>order.includes(id)?order.indexOf(id):order.length;
+      outfits.sort((a,b)=>rank(a.id)-rank(b.id)||a.name.localeCompare(b.name,'zh-TW'));
+    };
+    sortOutfits();
     let selectedId=profile.wardrobe?.selectedOutfitFolderId;
     if(!outfits.some(folder=>folder.id===selectedId))selectedId=outfits[0]?.id??null;
     const editable=editorMode!=='read';
+    let keepMaterialsOpen=true;
+    let request=0;
+    const saveWardrobe=async changes=>{
+      await flush();
+      if(client!==drive||!view.isConnected)return;
+      const rows=current(item.id);
+      if(rows.length!==1||rows[0].item.deleted)throw new Error('請先確認角色卡版本');
+      const row=rows[0],data=characterDataForItem(row.item);
+      profile={...data,wardrobe:{...data.wardrobe,...changes}};
+      edit(withCharacterData(row.item,profile),[row.id],onSave);
+      await flush();
+    };
     const saveSelection=async id=>{
       selectedId=id;
-      if(editable){
-        await flush();
-        const row=current(item.id)[0];
-        const data=characterDataForItem(row.item);
-        edit(withCharacterData(row.item,{...data,wardrobe:{...(data.wardrobe??{}),selectedOutfitFolderId:id}}),[row.id]);
-        await flush();
-      }
+      if(editable)await saveWardrobe({selectedOutfitFolderId:id});
       await show();
     };
     const show=async()=>{
       if(!view.isConnected||client!==drive)return;
-      release();
+      const generation=++request;
       const outfit=outfits.find(folder=>folder.id===selectedId);
-      const files=outfit?(await dataAccess.listAssets(outfit.id)).filter(file=>file.mimeType?.startsWith('image/')):[];
-      if(!view.isConnected||client!==drive)return;
+      const foldersWithImages=await Promise.all(outfits.map(async folder=>[folder.id,
+        (await dataAccess.listAssets(folder.id)).filter(file=>file.mimeType?.startsWith('image/'))]));
+      if(!view.isConnected||client!==drive||generation!==request)return;
+      const images=new Map(foldersWithImages),files=images.get(outfit?.id)??[];
       const list=el('div',null,{className:'wardrobe-outfits'});
       for(const folder of outfits){
-        const choose=button((folder.id===selectedId?'✓ ':'')+folder.name,()=>saveSelection(folder.id));
+        const choose=button(folder.name,()=>saveSelection(folder.id));
+        const imagesOfOutfit=images.get(folder.id);
+        const cover=imagesOfOutfit.find(file=>file.id===profile.wardrobe?.covers?.[folder.id])??imagesOfOutfit[0];
+        if(cover){
+          const thumbnail=el('img',null,{alt:'',loading:'lazy'});
+          characterPhotoPreview(thumbnail,cover,item);
+          choose.prepend(thumbnail);
+        }
         choose.setAttribute('aria-pressed',String(folder.id===selectedId));
         list.append(choose);
       }
@@ -412,10 +463,10 @@ async function openCharacterWardrobe(item,host,editorMode){
         image.onerror=()=>{image.alt=file.name+'（無法預覽）';};
         const open=button('檢視原圖',()=>preview(file,item));
         card.append(image,el('p',file.name),open);gallery.append(card);
-        void dataAccess.readProjectAsset(file,item,folders).then(blob=>{
-          if(!image.isConnected)return;
-          const url=URL.createObjectURL(blob);urls.push(url);image.src=url;
-        }).catch(()=>{if(image.isConnected)image.alt=file.name+'（無法預覽）';});
+        characterPhotoPreview(image,file,item);
+        if(editable)card.append(button('設為套裝封面',async()=>{
+          await saveWardrobe({covers:{...profile.wardrobe?.covers,[outfit.id]:file.id}});await show();
+        }));
       }
       const controls=[];
       if(editable){
@@ -436,7 +487,7 @@ async function openCharacterWardrobe(item,host,editorMode){
           const updated=await dataAccess.renameFolder(outfit,name,wardrobe.id);
           outfits=outfits.map(folder=>folder.id===outfit.id?updated:folder)
             .sort((a,b)=>a.name.localeCompare(b.name,'zh-TW'));
-          await show();
+          sortOutfits();await show();
         }));
         if(outfit)controls.push(button('新增套裝圖片',async()=>{
           const picked=await dataAccess.selectExternalImages(config.pickerKey);
@@ -445,21 +496,66 @@ async function openCharacterWardrobe(item,host,editorMode){
           for(const file of picked)imported.push(await dataAccess.importProjectImage(file,outfit));
           await flush();
           const row=current(item.id)[0],assets=row.item.assets??[];
-          edit({...row.item,assets:[...new Map([...assets,...imported].map(file=>[file.id,file])).values()]},[row.id]);
+          edit({...row.item,assets:[...new Map([...assets,...imported].map(file=>[file.id,file])).values()]},[row.id],onSave);
           await flush();await show();
         }));
       }
-      const stage=el('div',null,{className:'wardrobe-stage'});
-      stage.append(el('p','立繪展示區（保留位置）'));
       const top=el('div',null,{className:'wardrobe-toolbar'});
-      top.append(el('h3','衣櫃'),button('關閉衣櫃',()=>{release();view.remove();}));
-      if(!outfits.length&&!editable)top.append(el('p','尚未建立套裝'));
-      view.replaceChildren(top,list,...controls,stage,gallery);
+      if(controls.length)top.append(...controls);
+      if(!outfits.length)list.append(el('p','尚未建立套裝'));
+      if(!files.length)gallery.append(el('p','此套裝尚無圖片'));
+      const materialTools=[];
+      if(editable&&outfit){
+        const upload=el('input',null,{type:'file',accept:'image/*',multiple:true});
+        const uploadLabel=el('label','上傳套裝圖片');uploadLabel.append(upload);
+        upload.onchange=()=>void (async()=>{
+          try{
+            const published=user?await shareStatus(item.id):null;
+            if(published?.published&&!confirm('這張角色卡目前已公開。要將選取的圖片上傳至公開的角色素材資料夾嗎？'))return;
+            for(const file of Array.from(upload.files??[])){
+              if(client!==drive||!view.isConnected)return;
+              await dataAccess.uploadAsset(file,outfit.id);
+            }
+            await saveWardrobe({});await show();
+          }catch(error){say(error.message);}
+          finally{upload.value='';}
+        })();
+        materialTools.push(uploadLabel);
+        const index=outfits.indexOf(outfit);
+        for(const [delta,label] of [[-1,'套裝前移'],[1,'套裝後移']]){
+          if(!outfits[index+delta])continue;
+          top.append(button(label,async()=>{
+            const order=outfits.map(folder=>folder.id);
+            [order[index],order[index+delta]]=[order[index+delta],order[index]];
+            await saveWardrobe({order});sortOutfits();await show();
+          }));
+        }
+        top.append(button('移至素材垃圾桶',async()=>{
+          if(!confirm('將套裝連同圖片移至 FICTIO 素材垃圾桶？'))return;
+          const referenced=new Set((current(item.id)[0]?.item.assets??[]).map(file=>file.id));
+          const check=async folder=>{
+            for(const child of await dataAccess.listAssets(folder)){
+              if(referenced.has(child.id))throw new Error('此套裝含有角色卡正在使用的素材，請先移除圖片引用');
+              if(child.mimeType==='application/vnd.google-apps.folder')await check(child.id);
+            }
+          };
+          await check(outfit.id);
+          if(client!==drive||!view.isConnected)return;
+          await dataAccess.moveAsset(outfit,folders.trashAssets?.id??folders.trash.id,
+            {appProperties:{originalParent:wardrobe.id,fictioOutfit:'1'}});
+          outfits=outfits.filter(value=>value.id!==outfit.id);
+          await saveSelection(outfits[Math.min(index,outfits.length-1)]?.id??null);
+        }));
+      }
+      const oldMaterials=view.querySelector('.wardrobe-materials');
+      if(oldMaterials)keepMaterialsOpen=oldMaterials.open;
+      const layout=wardrobeLayout(list,gallery,materialTools);
+      layout.querySelector('.wardrobe-materials').open=keepMaterialsOpen;
+      view.replaceChildren(top,layout);
     };
     await show();
   }catch(error){
-    release();
-    view.replaceChildren(el('p',error.message),button('關閉衣櫃',()=>view.remove()));
+    view.replaceChildren(el('p',error.message),button('重試載入衣櫃',()=>openCharacterWardrobe(item,host,editorMode,onSave)));
   }
 }
 function novelReader(item,settings){
@@ -897,7 +993,7 @@ function resourceLibrary(){
 }
 
 function editor(k) {
-  const active = draft && draft.item.id === selected ? draft.item : current(selected)[0]?.item;
+  const active = draft && draft.item.id === selected ? draft.item : current(selected)[0]?.item ?? (mapSetup?.id===selected?mapSetup:undefined);
   const search = input('搜尋'+kinds[k],query,value => {
     query=value;
     showItems();
@@ -907,7 +1003,8 @@ function editor(k) {
     const item = createItem(kind,parent);
     item.title = '未命名'+kinds[kind];
     if(kind==='character'&&templateId) item.character_data=builtInCharacterData(templateId,item.id,item.title);
-    edit(item,[]);
+    if(kind==='map'){mapSetup=item;selected=item.id;}
+    else edit(item,[]);
     mode = 'edit';
     if(kind==='novel')showNovelRoute(item);
     else render();
@@ -925,13 +1022,36 @@ function editor(k) {
     if(copies[0].kind==='novel')showNovelRoute(copies[0]);
     else render();
   };
-  const rows = entries => entries.map(item=>group(button(item.title,async()=>{
-    if(item.kind!=='novel'){await switchItem(item.id);return;}
-    await flush();
-    mode='read';
-    showNovelRoute(item,{replace:active?.kind==='novel'});
-  }),
-    button('複製',()=>duplicateItem(item))));
+  const rows = entries => entries.map(item=>{
+    const open=button(item.title,async()=>{
+      if(item.kind!=='novel'){
+        if(matchMedia('(max-width: 850px)').matches)workListOpen=false;
+        await switchItem(item.id);return;
+      }
+      await flush();
+      mode='read';
+      showNovelRoute(item,{replace:active?.kind==='novel'});
+    });
+    open.classList.add('work-list-link');
+    if(item.id===active?.id)open.setAttribute('aria-current','true');
+    const more=el('details',null,{className:'work-list-more'});
+    more.append(el('summary','更多',{ariaLabel:item.title+'的管理操作'}),
+      button('複製',()=>duplicateItem(item)),
+      button('重新命名',async()=>{
+        const title=prompt('作品名稱',item.title)?.trim();
+        if(!title||title===item.title)return;
+        await flush();
+        const heads=current(item.id);
+        if(heads.length!==1||heads[0].item.deleted)throw new Error('請先確認作品版本');
+        const source=heads[0].item;
+        const renamed=source.kind==='character'
+          ?withCharacterData({...source,title},{...characterDataForItem(source),basic:{...characterDataForItem(source).basic,name:title}})
+          :{...source,title};
+        edit(renamed,[heads[0].id]);await flush();render();
+      }));
+    const row=el('div',null,{className:'work-list-row'});
+    row.append(open,more);return row;
+  });
   const list = el('div',null,{className:'stack list'});
   const sort = el('select',null,{ariaLabel:'排序'});
   sort.append(el('option','最近更新',{value:'updated'}),el('option','名稱',{value:'title'}));
@@ -972,6 +1092,22 @@ function editor(k) {
       }));
     }
   }
+  const sidebarButton=button('作品清單',()=>{
+    workListOpen=left.hidden;
+    left.hidden=!workListOpen;
+    workspace.dataset.listOpen=String(workListOpen);
+    sidebarButton.setAttribute('aria-expanded',String(workListOpen));
+  });
+  sidebarButton.className='work-list-toggle';
+  left.id='work-list';
+  left.classList.add('work-list');
+  right.classList.add('work-main');
+  sidebarButton.setAttribute('aria-controls',left.id);
+  const listOpen=!active||active.deleted||workListOpen!==false;
+  left.hidden=!listOpen;
+  workspace.dataset.listOpen=String(listOpen);
+  sidebarButton.setAttribute('aria-expanded',String(listOpen));
+  if(k!=='novel')app.append(sidebarButton);
   workspace.append(left,right);
   if (!active || active.deleted || (active.kind !== k && active.kind !== (k === 'novel'?'chapter':k==='world'?'entry':k) && !(k==='world'&&active.kind==='map'&&current(active.parent)[0]?.item.kind==='world'))) {
     right.append(el('p',k==='template'?'從清單開啟私人模板。':'從清單開啟'+kinds[k]+'，或新增一個項目。'));
@@ -983,15 +1119,17 @@ function editor(k) {
   let displayedRevision = branches[0];
   const acceptSave = row => { displayedRevision=row; };
   if(draft?.item.id===active.id) draft.onSave=acceptSave;
-  const latest = () => draft?.item.id === active.id ? draft.item : displayedRevision?.item ?? active;
+  const latest = () => draft?.item.id === active.id ? draft.item : displayedRevision?.item ?? (mapSetup?.id===active.id?mapSetup:active);
   const update = changes => {
+    if(mapSetup?.id===active.id&&!changes.project&&!draft){mapSetup={...mapSetup,...changes};return;}
     const parents=draft?.item.id===active.id ? draft.parents : displayedRevision ? [displayedRevision.id] : [];
     edit({...latest(),...changes},parents,acceptSave);
+    if(changes.project&&mapSetup?.id===active.id)mapSetup=undefined;
   };
   const changeCharacter=(data,rename)=>{
     const item=latest();
     const changes=active.kind==='world'?{world_data:withWorldData(item,data).world_data}
-      : {character_data:withCharacterData(item,data).character_data};
+      : {character_data:withCharacterData(item,{...data,wardrobe:characterDataForItem(item).wardrobe}).character_data};
     update({...changes,...(rename?{title:data.basic.name}:{})});
   };
   const pickImages = async replaced => {
@@ -1029,7 +1167,7 @@ function editor(k) {
   }
   const isCharacterEditor=active.kind==='character'||active.kind==='template'||active.kind==='world';
   if(isCharacterEditor){
-    const modes=[['edit','使用模式'],['read','閱讀模式'],['layout','版面設計']];
+    const modes=active.kind==='character'?[['edit','編輯模式'],['read','檢視模式']]:[['edit','編輯模式'],['read','檢視模式'],['layout','版面設計']];
     const modeButtons=modes.map(([value,label])=>{
       const control=button(label,async()=>{await flush();mode=value;render();});
       control.setAttribute('aria-pressed',String((mode==='edit'?'edit':mode)===value));
@@ -1037,11 +1175,13 @@ function editor(k) {
     });
     right.append(group(...modeButtons));
   }
-  right.append(group(...(isCharacterEditor?[]:[button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();})]),
+  if(!(active.kind==='character'&&mode==='read')&&mapSetup?.id!==active.id)right.append(group(...(isCharacterEditor?[]:[button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();})]),
     button('立即儲存',async()=>{await flush();await refresh();render();}),
-    button('版本紀錄',()=>showHistory(active.id)),
-    button('複製完整作品',()=>duplicateItem(active)),
-    button('移至垃圾桶',async()=>{
+    workActions(active)));
+  function workActions(active){
+    const more=el('details',null,{className:'work-actions'});
+    more.append(el('summary','更多操作'),button('版本紀錄',()=>showHistory(active.id)),
+      button('複製完整作品',()=>duplicateItem(active)),button('移至垃圾桶',async()=>{
       if (!confirm('將此項目移至垃圾桶？原始圖片會保留。')) return;
       if (active.kind==='character' && user) {
         const state=await shareStatus(active.id);
@@ -1058,13 +1198,15 @@ function editor(k) {
       if(active.kind==='novel')showNovelRoute(null,{replace:true});
       else if(active.kind==='chapter')showNovelRoute(current(active.parent)[0]?.item,{replace:true});
       else render();
-    })));
-  if (active.kind==='character' && user) {
+    }));
+    return more;
+  }
+  if (active.kind==='character' && user && mode!=='read') {
     const sharing=panel();
     right.append(sharing);
     void publicationPanel(sharing,active.id);
   }
-  if (active.kind==='character' && active.assets.length) {
+  if (active.kind==='character' && active.assets.length && mode!=='read') {
     right.append(button('檢查公開圖片權限',async()=>{
       const refs=[...new Map(latest().assets.map(file=>[file.id,file])).values()];
       const results=await Promise.all(refs.map(async file=>{
@@ -1107,6 +1249,7 @@ function editor(k) {
     right.append(renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active),
+      onWardrobe:active.kind==='character'?()=>privateWardrobe(active,'edit',acceptSave):undefined,
       onChange:changeCharacter,
       onSave:async(data, rename)=>{
         if(!right.isConnected)throw new Error('此編輯畫面已更新，請重新開啟。');
@@ -1227,7 +1370,6 @@ function editor(k) {
         return host;
       },
     }));
-    if(active.kind==='character')right.append(group(button('開啟衣櫃與套裝',()=>openCharacterWardrobe(active,right,mode))));
     if(active.kind==='character'||active.kind==='world')right.append(group(button('開啟作品素材資料夾',async()=>{
       await flush();
       const item=current(active.id)[0]?.item;
@@ -2270,7 +2412,7 @@ function editor(k) {
       if(!candidate){displayDrawing(drawing);redraw();}
     },{restore:drawing=>{if(!candidate){savedMapReady=true;restoreMapHeight?.(drawing);redraw();}}});
   }
-  if (active.parent && active.kind!=='chapter') right.append(button('返回作品',()=>switchItem(active.parent)));
+  if (active.parent && active.kind!=='chapter') right.append(button(mapSetup?.id===active.id?'取消並返回世界觀':'返回作品',()=>switchItem(active.parent)));
   app.append(workspace);
 }
 function dialog(title) {
@@ -2405,14 +2547,40 @@ async function assetsView() {
     const show = (term='') => {
       list.replaceChildren();
       const display=[...new Map([...files,...(inTrash?[]:external)].map(file=>[file.id,file])).values()];
-      for (const file of display.filter(file=>file.name.toLocaleLowerCase().includes(term.toLocaleLowerCase()))) {
+      const matches=display.filter(file=>file.name.toLocaleLowerCase().includes(term.toLocaleLowerCase()));
+      if(!matches.length)list.append(el('p',term?'沒有符合搜尋的素材':'這個資料夾目前沒有素材'));
+      for (const file of matches) {
         const isFolder=file.mimeType==='application/vnd.google-apps.folder';
         if (isFolder) {
+          if(inTrash&&file.appProperties?.fictioOutfit==='1')list.append(panel(group(el('span','套裝 · '+file.name),button('復原',async()=>{
+            const original=file.appProperties.originalParent;
+            if(!original)throw new Error('找不到套裝的原始位置');
+            await dataAccess.moveAsset(file,original,{appProperties:{originalParent:null}});
+            render();
+          }))));
           if(!inTrash && !(atRoot && file.id===folders.trash.id)) list.append(button('資料夾　'+file.name,()=>{folder=file.id;render();}));
           continue;
         }
         if (!file.mimeType?.startsWith('image/')) continue;
-        const actions=group(button(file.name,()=>preview(file)));
+        const open=button(file.name,()=>preview(file));
+        open.classList.add('asset-thumbnail');
+        if(!inTrash){
+          const image=el('img',null,{alt:'',loading:'lazy'});
+          open.prepend(image);
+          const observer=new IntersectionObserver(entries=>{
+            if(!entries.some(entry=>entry.isIntersecting))return;
+            observer.disconnect();
+            if(!image.isConnected||client!==drive)return;
+            void dataAccess.readAsset(file).then(blob=>{
+              if(!image.isConnected||client!==drive)return;
+              const url=URL.createObjectURL(blob);
+              image.onload=image.onerror=()=>URL.revokeObjectURL(url);
+              image.src=url;
+            }).catch(()=>image.remove());
+          },{rootMargin:'100px'});
+          observer.observe(image);
+        }
+        const actions=group(open);
         if (file.appProperties?.fictioAsset==='1') {
           if (inTrash) {
             actions.append(button('復原',async()=>{
@@ -2447,6 +2615,7 @@ async function assetsView() {
       }
     };
     show();
+    list.classList.add('asset-gallery');
     host.append(input('搜尋圖片或資料夾','',show),list);
   } catch(error) {host.replaceChildren(el('p',error.message));}
 }
@@ -2525,6 +2694,9 @@ function render() {
     history.replaceState(null,'','#world');
   }
   const page=route();
+  document.querySelector('#ordo-indicator').textContent=user?'ORDO 已登入':'ORDO 未登入';
+  document.querySelector('#drive-indicator').textContent=drive?'Drive 已連結':'Drive 未連結';
+  document.body.classList.toggle('public-reader',page==='share');
   if(page==='novel'){
     selected=location.hash.slice(1).split('/')[1]||undefined;
   }
@@ -2535,7 +2707,6 @@ function render() {
       if(location.hash!=='#share/'+slug) return;
       if(!card) {app.replaceChildren(el('h1','這張角色卡目前無法公開瀏覽'));return;}
       app.replaceChildren(readCharacter(card,true));
-      if(card.wardrobe?.length)app.append(publicWardrobe(card));
       for (const file of card.character_data ? [] : card.assets ?? []) {
         app.append(panel(el('img',null,{src:file.url,alt:file.name,loading:'lazy',referrerPolicy:'no-referrer'})));
       }
@@ -2630,6 +2801,9 @@ function render() {
 }
 window.addEventListener('hashchange',()=>{
   query='';
+  workListOpen=undefined;
+  if(narrowNav.matches)setNavigation(false);
+  if(route()!=='world')mapSetup=undefined;
   render();
 });
 function refreshOnReturn() { void refresh().catch(error=>say(error.message)); }

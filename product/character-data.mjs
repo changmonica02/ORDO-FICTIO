@@ -66,7 +66,7 @@ export function snapshotCharacterTemplate(source){
  };
  const definitions=structuredClone(normalized.fieldDefinitions??{});
  const fieldValues=Object.fromEntries(Object.keys(definitions).map(id=>[id,""]));
- return {isTemplate:true,blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
+ return {isTemplate:true,componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
   sections:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
 }
@@ -90,14 +90,16 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  const sections=clean.sections.map(instantiate);
  const tabs=clean.tabs.map(tab=>({...tab,id:newId(tab.id),sections:tab.sections.map(instantiate)}));
  const remap=section=>{
-  if(section.type==="formula"&&typeof section.formula==="string")section.formula=section.formula.replace(/@\{([^{}]+)\}|@([A-Za-z0-9_:-]+)/g,(match,braced,bare)=>"@{"+(idMap.get(braced??bare)??(braced??bare))+"}");
+  const remapFormula=source=>source.replace(/@\{([^{}]+)\}|@([A-Za-z0-9_:-]+)/g,(match,braced,bare)=>"@{"+(idMap.get(braced??bare)??(braced??bare))+"}");
+  if(section.type==="formula"&&typeof section.formula==="string")section.formula=remapFormula(section.formula);
+  for(const column of section.tableColumns??[])if(typeof column.formula==="string")column.formula=remapFormula(column.formula);
   for(const child of section.contents??[])remap(child);
  };
  for(const block of sections)for(const child of block.contents??[])remap(child);
  for(const tab of tabs)for(const block of tab.sections)for(const child of block.contents??[])remap(child);
  const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
  const fieldValues=Object.fromEntries(Object.keys(fieldDefinitions).map(id=>[id,""]));
- return {...clean,isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
+ return {...clean,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
   basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
 }
@@ -139,7 +141,13 @@ export function remapWorkAssets(item,{files,outfits}){
  });
  copy[key]={...data,basic:{...data.basic,...(data.basic.avatarAssetId?{avatarAssetId:files.get(data.basic.avatarAssetId)?.id??null}:{})},
   sections:data.sections.map(remap),tabs:(data.tabs??[]).map(tab=>({...tab,sections:tab.sections.map(remap)}))};
- if(data.wardrobe?.selectedOutfitFolderId)
-  copy[key].wardrobe={...data.wardrobe,selectedOutfitFolderId:outfits.get(data.wardrobe.selectedOutfitFolderId)??null};
+ if(data.wardrobe){
+  copy[key].wardrobe={...data.wardrobe,selectedOutfitFolderId:outfits.get(data.wardrobe.selectedOutfitFolderId)??null,
+    order:(data.wardrobe.order??[]).map(id=>outfits.get(id)).filter(Boolean),
+    covers:Object.fromEntries(Object.entries(data.wardrobe.covers??{}).flatMap(([folder,id])=>{
+      const target=outfits.get(folder), image=files.get(id);
+      return target&&image?[[target,image.id??image]]:[];
+    }))};
+ }
  return copy;
 }

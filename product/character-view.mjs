@@ -43,7 +43,19 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     for(const dataRow of section.statistics??[]){
      const tr=node("tr");for(const column of columns){const id=dataRow.cells?.[column.id],raw=id?fieldValue(id,""): "",value=column.type==="number"?(raw===""?"":Number(raw)):raw;
       if(column.type==="number"&&value!=="")totals.set(column.id,totals.get(column.id)+value);
-      const cell=node("td",value===""?"":column.type==="number"?String(value)+(column.unit?" "+column.unit:""):value??"");tr.append(cell);
+      const cell=node("td");
+      if(column.type==="image"){
+       const file=assets.find(item=>item.id===value);
+       if(file){const image=node("img");image.alt=file.name??"表格圖片";onAssetPreview(image,file);cell.append(image);}
+       else if(value)cell.textContent="找不到此角色素材";
+      }else if(column.type==="formula"){
+       const result=formulaValues.get(id),output=node("output",result?.error?"公式錯誤："+result.error:result?.value??"");
+       output.dataset.formulaOutput=id;cell.append(output);
+      }else if(column.type==="checkbox")cell.textContent=value===true?"✓":"";
+      else if(column.type==="color"&&/^#[0-9a-f]{6}$/i.test(value)){
+       const swatch=node("span",value,"swatch");swatch.style.setProperty("--swatch",value);cell.append(swatch);
+      }else cell.textContent=value===""?"":column.type==="number"?String(value)+(column.unit?" "+column.unit:""):value??"";
+      tr.append(cell);
      }table.append(tr);
     }
     const totalRow=node("tr");for(let index=0;index<columns.length;index++){const column=columns[index];totalRow.append(node(index===0?"th":"td",column.type==="number"?String(totals.get(column.id))+(column.unit?" "+column.unit:""):index===0?"合計":""));}table.append(totalRow);

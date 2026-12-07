@@ -117,6 +117,10 @@ export function publicSnapshot(card) {
   }));
   snapshot.fieldValues=Object.fromEntries(Object.keys(snapshot.fieldDefinitions).flatMap(id=>{
     const value=data.fieldValues?.[id];
+    if(snapshot.fieldDefinitions[id].type==='image'){
+      if(!assets.has(value))return [];
+      visibleAssets.add(value);
+    }
     return typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value)?[[id,value]]:[];
   }));
   return {id:card.id,title:card.title,body:'',fields:[],character_data:snapshot,assets:[...visibleAssets].map(id=>assets.get(id))};
@@ -343,11 +347,16 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
       await shareCharacterFolder(drive,rpc,actor,folder,body.allowCreate===true);
       const outfits=await wardrobeContents(drive,folder,slug,deadline);
       const images=await collectBatches(liveImages,file=>anonymousImage(file,fetcher),deadline);
+      const wardrobeConfig=saved.item.character_data?characterDataForItem(saved.item).wardrobe:null;
+      const order=Array.isArray(wardrobeConfig?.order)?wardrobeConfig.order:[];
+      const rank=id=>order.includes(id)?order.indexOf(id):order.length;
       const wardrobe=[];
-      for(const outfit of outfits){
-        wardrobe.push({id:outfit.id,name:outfit.name,images:await collectBatches(outfit.files,file=>anonymousImage(file,fetcher),deadline)});
+      for(const outfit of outfits.sort((a,b)=>rank(a.id)-rank(b.id))){
+        const images=await collectBatches(outfit.files,file=>anonymousImage(file,fetcher),deadline);
+        const coverId=wardrobeConfig?.covers?.[outfit.id];
+        wardrobe.push({id:outfit.id,name:outfit.name,images,...(images.some(image=>image.id===coverId)?{coverId}:{})});
       }
-      const selectedOutfitId=saved.item.character_data?characterDataForItem(saved.item).wardrobe?.selectedOutfitFolderId:null;
+      const selectedOutfitId=wardrobeConfig?.selectedOutfitFolderId;
       const published={...snapshot,assets:images,...(wardrobe.length?{wardrobe,
         selectedOutfitId:wardrobe.some(outfit=>outfit.id===selectedOutfitId)?selectedOutfitId:wardrobe[0].id}:{})};
       if(Buffer.byteLength(JSON.stringify(published))>256_000)throw new ShareError('snapshot',400);
