@@ -1978,9 +1978,11 @@ function editor(k) {
           if(!isSupportedNovelCover(file)){say('封面請使用 PNG、JPEG 或 WebP，且檔案須不超過 3 MB。');coverFile.value='';return;}
           try{
             await flush();
-            const client=drive,target=await dataAccess.projectMaterialFolder(latest(),folders,{create:true});
-            if(!target||!target.parents?.includes(folders.novelAssets.id))throw new Error('小說素材資料夾目前無法使用');
-            const saved=await dataAccess.uploadAsset(file,target.id);
+            const client=drive,scope=await openSharedImageLibrary(dataAccess);
+            if(!scope)return;
+            const result=await dataAccess.uploadImageLibraryImages([file],scope);
+            if(result.state!=='ready'||!result.files[0])throw new Error('FICTIO 圖片集尚未就緒');
+            const saved={...result.files[0],libraryAssetId:result.files[0].assetId,libraryScope:scope};
             if(client!==drive||!right.isConnected)return;
             const currentItem=latest();
             edit({...currentItem,assets:[...new Map([...(currentItem.assets??[]),saved].map(asset=>[asset.id,asset])).values()],
@@ -2099,17 +2101,12 @@ function editor(k) {
       select.append(...related.map(candidate=>el('option',candidate.title,{value:candidate.id})));
       right.append(group(select,button('建立關聯',()=>{update({links:[...new Set([...latest().links,select.value])]});render();})));
     }
-    if(k!=='template'&&active.kind!=='map') right.append(button('開啟作品素材資料夾',async()=>{
+    if(k!=='template'&&active.kind!=='map') right.append(button('開啟 FICTIO 圖片集',async()=>{
       await flush();
       const item=current(active.id)[0]?.item;
       if (!item || item.deleted) throw new Error('請先儲存作品');
-      const client=drive;
-      const target=await dataAccess.projectMaterialFolder(item,folders,{create:true});
-      if (client!==drive || !right.isConnected) return;
-      if (!target.parents?.some(parent=>[folders.characterAssets.id,folders.worldAssets.id,folders.legacyAssets?.id].filter(Boolean).includes(parent))) throw new Error('素材資料夾目前位於垃圾桶');
-      folder=target.id;
       location.hash='assets';
-    }),button('從 Drive 選取參考圖片',async()=>{if(await pickImages())render();}));
+    }),button('從 FICTIO 圖片集選取圖片',async()=>{if(await pickImages())render();}));
   }
   for (const id of active.links) {
     const linked = current(id)[0]?.item;
@@ -2257,8 +2254,8 @@ async function assetsView(){
   }catch(error){host.replaceChildren(el('p',error.message,{role:'alert'}));}
 }
 async function saveCopiedWorks(rows,sources,{restore=false}={}) {
-  const client=drive,access=dataAccess,workspace=folders;
-  const saved=[],prepared=new Map(),targets=new Map();
+  const client=drive,access=dataAccess;
+  const saved=[],prepared=new Map();
   const ensureCurrent=()=>{
     if(client!==drive||access!==dataAccess)throw new Error('Drive 帳號已切換，請重新操作');
   };
@@ -2267,15 +2264,9 @@ async function saveCopiedWorks(rows,sources,{restore=false}={}) {
       ensureCurrent();
       const item=row.item;
       if(!prepared.has(item.id)){
-        targets.set(item.id,item);
-        prepared.set(item.id,await access.copyProjectImages(sources.get(item.id),item,workspace,{allowTrashedSource:restore}));
-      }
-    }
-    if(restore){
-      for(const item of targets.values()){
-        ensureCurrent();
-        if(heads(rows.filter(row=>row.item.id===item.id)).every(row=>row.item.deleted))
-          await access.moveProjectMaterialFolder(item,workspace,true);
+        const source=sources.get(item.id);
+        const files=new Map((source.assets??[]).map(file=>[file.id,file]));
+        prepared.set(item.id,{files,outfits:new Map()});
       }
     }
     for(const row of rows){
@@ -2291,10 +2282,7 @@ async function saveCopiedWorks(rows,sources,{restore=false}={}) {
     for(const row of saved.slice().reverse()){
       try{await access.deleteRevision(row);}catch(cleanup){failures.push(cleanup.message);}
     }
-    for(const item of targets.values()){
-      try{await access.moveProjectMaterialFolder(item,workspace,true);}catch(cleanup){failures.push(cleanup.message);}
-    }
-    if(failures.length)throw new Error(error.message+'。未能完全復原副本位置，請檢查新建的副本與素材垃圾桶：'+failures.join('、'));
+    if(failures.length)throw new Error(error.message+'。未能清除失敗的副本紀錄：'+failures.join('、'));
     throw error;
   }
 }
