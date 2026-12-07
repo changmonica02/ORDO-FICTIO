@@ -13,7 +13,30 @@ export function normalizeCharacterBlocks(source,documentId){
 }
 export function characterBlocks(data,tabId="base"){return tabId==="base"?data.sections:(data.tabs?.find(t=>t.id===tabId)?.sections??[])}
 export function replaceCharacterBlocks(data,blocks,tabId="base"){return tabId==="base"?{...data,sections:blocks}:{...data,tabs:data.tabs?.map(t=>t.id===tabId?{...t,sections:blocks}:t)}}
-export function moveCharacterComponent(data,id,targetBlock,beforeId,tabId="base"){if(id===beforeId)return data;const blocks=characterBlocks(data,tabId),component=blocks.flatMap(b=>b.contents??[]).find(c=>c.id===id);if(!component||!blocks.some(b=>b.id===targetBlock))throw Error("找不到組件或目標區塊；原資料已保留。");const next=blocks.map(b=>({...b,contents:(b.contents??[]).filter(c=>c.id!==id)})),target=next.find(b=>b.id===targetBlock),index=beforeId?target.contents.findIndex(c=>c.id===beforeId):-1;target.contents.splice(index<0?target.contents.length:index,0,component);return replaceCharacterBlocks(data,next,tabId)}
+export function moveCharacterComponent(data,id,targetBlock,beforeId,tabId="base"){
+ if(id===beforeId)return data;
+ const blocks=structuredClone(characterBlocks(data,tabId));
+ const find=(nodes,key,parent=null)=>{
+  for(const value of nodes??[]){
+   if(value.id===key)return {value,parent};
+   const nested=find(value.contents,key,value);
+   if(nested)return nested;
+  }
+  return null;
+ };
+ const source=find(blocks,id),destination=find(blocks,targetBlock);
+ if(!source||!destination||!Array.isArray(destination.value.contents))
+  throw Error("找不到組件或目標容器；原資料已保留。");
+ const contains=(value,key)=>value.id===key||(value.contents??[]).some(child=>contains(child,key));
+ if(contains(source.value,targetBlock))return data;
+ const sourceList=source.parent?.contents??blocks;
+ const sourceIndex=sourceList.findIndex(value=>value.id===id);
+ sourceList.splice(sourceIndex,1);
+ const target=destination.value.contents;
+ const index=beforeId?target.findIndex(value=>value.id===beforeId):-1;
+ target.splice(index<0?target.length:index,0,source.value);
+ return replaceCharacterBlocks(data,blocks,tabId);
+}
 export function reorderCharacterBlock(data,id,beforeId,tabId="base"){if(id===beforeId)return data;const blocks=characterBlocks(data,tabId),block=blocks.find(b=>b.id===id);if(!block)throw Error("找不到區塊");const rest=blocks.filter(b=>b.id!==id),index=beforeId?rest.findIndex(b=>b.id===beforeId):-1;rest.splice(index<0?rest.length:index,0,block);return replaceCharacterBlocks(data,rest,tabId)}
 export function characterHierarchy(blocks){
  return (blocks??[]).flatMap(component=>[component,...characterHierarchy(component.contents)]);
