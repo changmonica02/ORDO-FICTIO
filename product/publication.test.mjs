@@ -101,7 +101,7 @@ function fixture({anonymous=true,outsideImage=false,wrongRoot=false,wardrobe=fal
       parents:['root'],appProperties:propsForFolder('image-root'),ownedByMe:true};
     if(path==='files/in-set')return {id:'in-set',mimeType:folderType,trashed:false,
       parents:['image-root'],appProperties:{},ownedByMe:true};
-    if(/^files\\/deep-\\d+$/.test(path)){const depth=Number(path.split('-').at(-1));return {id:'deep-'+depth,mimeType:folderType,trashed:false,
+    if(path.startsWith('files/deep-')){const depth=Number(path.split('-').at(-1));return {id:'deep-'+depth,mimeType:folderType,trashed:false,
       parents:[depth===0?'image-root':'deep-'+(depth-1)],appProperties:{},ownedByMe:true};}
     if(path==='files/outside')return {id:'outside',mimeType:folderType,trashed:false,
       parents:['drive-root'],appProperties:{},ownedByMe:true};
