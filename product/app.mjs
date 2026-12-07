@@ -45,7 +45,7 @@ function setNavigation(open){
 setNavigation(!narrowNav.matches);
 navToggle.addEventListener('click',()=>setNavigation(shell.dataset.navOpen!=='true'));
 narrowNav.addEventListener('change',event=>setNavigation(!event.matches));
-const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'素材管理',trash:'垃圾桶'};
+const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
 let drive, dataAccess, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let external = [], user, workspaceLoading, cachedWorks, refreshInFlight;
 const driveConnectionKey=owner=>'fictio-drive:'+owner;
