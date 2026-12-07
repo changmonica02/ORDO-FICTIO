@@ -203,9 +203,11 @@ function imageSetScope(drive,rootId,ownerId,driveId) {
     },
     async contains(parents){
       if(!Array.isArray(parents)||parents.length!==1)return false;
-      let id=parents[0];
-      for(let depth=0;depth<12;depth++){
+      let id=parents[0];const visited=new Set();
+      for(let depth=0;depth<32;depth++){
         if(id===rootId)return true;
+        if(visited.has(id))return false;
+        visited.add(id);
         const entry=await folder(id);
         if(entry.parents?.length!==1)return false;
         id=entry.parents[0];

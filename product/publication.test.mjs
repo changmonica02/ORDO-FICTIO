@@ -7,7 +7,7 @@ const slug='test-card-12345';
 const revision='abcdefab-1234-1234-1234-123456789abc';
 const folderType='application/vnd.google-apps.folder';
 
-function fixture({anonymous=true,outsideImage=false,wrongRoot=false,wardrobe=false}={}){
+function fixture({anonymous=true,outsideImage=false,wrongRoot=false,wardrobe=false,deepImage=false}={}){
   const assets=[
     {id:'avatar-asset',fileId:'source-avatar',name:'avatar.png',mimeType:'image/png'},
     {id:'gallery-asset',fileId:'source-gallery',name:'gallery.png',mimeType:'image/png'},
@@ -101,11 +101,13 @@ function fixture({anonymous=true,outsideImage=false,wrongRoot=false,wardrobe=fal
       parents:['root'],appProperties:propsForFolder('image-root'),ownedByMe:true};
     if(path==='files/in-set')return {id:'in-set',mimeType:folderType,trashed:false,
       parents:['image-root'],appProperties:{},ownedByMe:true};
+    if(/^files\\/deep-\\d+$/.test(path)){const depth=Number(path.split('-').at(-1));return {id:'deep-'+depth,mimeType:folderType,trashed:false,
+      parents:[depth===0?'image-root':'deep-'+(depth-1)],appProperties:{},ownedByMe:true};}
     if(path==='files/outside')return {id:'outside',mimeType:folderType,trashed:false,
       parents:['drive-root'],appProperties:{},ownedByMe:true};
     if(path==='files/drive-root')return {id:'drive-root',mimeType:folderType,trashed:false,parents:[],appProperties:{},ownedByMe:true};
     if(/^files\/source-/.test(path))return {id:path.split('/')[1],name:path.split('/')[1]+'.png',mimeType:'image/png',
-      trashed:false,parents:[outsideImage?'outside':'in-set'],resourceKey:'source-key'};
+      trashed:false,parents:[outsideImage?'outside':deepImage?'deep-19':'in-set'],resourceKey:'source-key'};
     if(fileParents.has(path.split('/')[1]))return fileParents.get(path.split('/')[1]);
     if(path==='files/publication-card')return {id:'publication-card',mimeType:folderType,parents:['publication-root'],
       appProperties:propsForFolder('publication-card'),ownedByMe:true,trashed:false};
@@ -163,7 +165,7 @@ test('rejects images outside the pinned image-set root and rejects an unmarked r
   assert.deepEqual(wrong.mutations,[]);
 });
 
-test('logical wardrobe publishes only outfit references from character data',async()=>{
+test('publications accept authorized images in deeply nested image-set folders',async()=>{\n  const app=fixture({deepImage:true});\n  await app.run('publish');\n  assert.deepEqual(app.snapshot().assets.map(image=>image.id),['avatar-asset','gallery-asset']);\n});\n\ntest('logical wardrobe publishes only outfit references from character data',async()=>{
   const app=fixture({wardrobe:true});
   await app.run('publish');
   const saved=app.snapshot();
