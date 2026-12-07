@@ -1773,18 +1773,6 @@ function editor(k) {
     update({...changes,...(rename?{title:data.basic.name}:{})});
     if(rename)heading.textContent=data.basic.name;
   };
-  const openSharedImageLibrary=async access=>{
-    if(!user||!profile?.permissionId)throw new Error('請先登入 ORDO 並確認已綁定 Google Drive');
-    const binding={ownerId:user.id,driveId:profile.permissionId};
-    let opened=await access.openImageLibrary(binding);
-    if(opened.state==='missing'){
-      if(!confirm('找不到原本綁定的 FICTIO 圖片集。確認原資料夾已遺失後，是否建立新的圖片集？既有圖片引用會保留為空值。'))return null;
-      opened=await access.openImageLibrary({...binding,confirmRecreate:true});
-    }
-    if(opened.state==='trashed')throw new Error('FICTIO 圖片集目前在 Google Drive 垃圾桶；請先在 Drive 還原資料夾後重試');
-    if(opened.state!=='ready'||!opened.root?.id)throw new Error('無法確認 FICTIO 圖片集狀態，請稍後重試');
-    return {...binding,rootFolderId:opened.root.id};
-  };
   const pickImages = async (replaced,{uploads,category,single=false}={}) => {
     const client=drive;
     const access=dataAccess;
