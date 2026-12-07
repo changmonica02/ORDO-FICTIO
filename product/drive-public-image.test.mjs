@@ -69,7 +69,7 @@ test('creates separate stable roots and keeps the legacy root discoverable',asyn
   const created=[];
   client.folder=async(name,parent,key)=>{created.push({name,parent,key});return {id:key,name};};
   client.list=async query=>{
-    if(query.includes("value = 'assets'")) return [{id:'legacy-assets',name:'創作素材'}];
+    if(query.includes("'root' in parents")) return [{id:'legacy-assets',name:'創作素材',appProperties:{fictioFolder:'assets'}}];
     return [];
   };
   const workspace=await client.workspace();

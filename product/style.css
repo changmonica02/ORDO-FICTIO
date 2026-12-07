@@ -182,3 +182,79 @@ h1{font-size:clamp(1.65rem,4vw,2.65rem);margin:.3rem 0 .6rem}
  .character-workbench-panel:first-child{top:max(4.2rem,var(--work-editor-bottom,4.2rem));max-height:calc(100dvh - max(4.7rem,var(--work-editor-bottom,4.7rem)))}
 }
 .character-stat-ring{display:inline-block;width:2rem;aspect-ratio:1;border-radius:50%;margin-inline:.5rem;vertical-align:middle;background:conic-gradient(var(--accent) calc(var(--stat-fraction) * 1turn),var(--line) 0);mask:radial-gradient(transparent 48%,#000 51%)}
+
+body:has(.workspace[data-editing="true"]){
+ height:100dvh;display:flex;flex-direction:column;overflow:hidden
+}
+body:has(.workspace[data-editing="true"])>.site-header{display:none}
+body:has(.workspace[data-editing="true"])>.shell,
+body:has(.workspace[data-editing="true"]) .content,
+body:has(.workspace[data-editing="true"]) #app{
+ flex:1;min-height:0;display:flex;flex-direction:column
+}
+body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
+.workspace[data-editing="true"]{
+ flex:1;min-height:0;margin-top:0;gap:.65rem;align-items:stretch;
+ grid-template-rows:minmax(0,1fr)
+}
+.workspace[data-editing="true"] .work-main{
+ max-height:none;min-width:0;min-height:0;overflow:auto
+}
+.workspace[data-editing="true"] .work-list{
+ position:relative;top:auto;max-height:none;min-height:0
+}
+.workspace[data-editing="true"] .work-editor-bar{top:0}
+.workspace:has(.character-editor) .work-main{display:flex;flex-direction:column;overflow:visible}
+.work-main>.character-editor{flex:1;min-height:0}
+.character-editor:has(>.character-tabbar){
+ display:flex;flex-direction:column;gap:0
+}
+.character-editor:has(>.character-tabbar)>:is(.character-editor-content,.character-workbench,.wardrobe-workspace){
+ min-height:0;flex:1;overflow:auto
+}
+.character-editor>.character-tabbar{
+ flex:0 0 auto;display:flex;flex-direction:row;flex-wrap:nowrap;
+ order:0;width:100%;gap:.4rem;overflow-x:auto;overflow-y:hidden;
+ overscroll-behavior-inline:contain;padding:.35rem .25rem max(.35rem,env(safe-area-inset-bottom))
+}
+.character-editor>.character-tabbar>*{flex:0 0 auto;min-height:44px}
+.work-main>.character-editor>.character-tabbar{position:static}
+.character-editor .wardrobe-workspace{display:flex;flex-direction:column}
+.character-wardrobe{min-height:0;flex:1;display:flex}
+.character-wardrobe>.wardrobe-layout{
+ flex:1;min-height:0;align-items:stretch;grid-template-rows:minmax(0,1fr) minmax(0,42%)
+}
+.character-wardrobe .wardrobe-materials,.character-wardrobe .wardrobe-outfits{
+ min-height:0;max-height:none;overscroll-behavior:contain
+}
+.character-wardrobe .wardrobe-outfits{grid-auto-rows:max-content;align-content:start}
+.character-wardrobe .wardrobe-stage{min-height:0;margin:.45rem 0 0}
+.wardrobe-outfit{position:relative;min-width:0}
+.wardrobe-outfit>button{width:100%;padding:.35rem}
+.wardrobe-outfit img:not([src]){background:var(--paper)}
+.wardrobe-outfit-actions{position:absolute;top:.25rem;right:.25rem}
+.wardrobe-outfit-actions summary{min-height:44px;min-width:44px;justify-content:center}
+.wardrobe-outfit-actions .work-actions-menu{position:fixed;inset:auto auto auto auto;min-width:min(12rem,75vw)}
+.work-list-more>button:last-child,.work-actions-menu>button:last-child[data-danger]{color:var(--accent)}
+.work-list-more button{white-space:nowrap}
+@media(max-width:850px){
+ .workspace[data-editing="true"] .work-list:not([hidden]){
+  position:fixed;top:.35rem;left:.35rem;bottom:.35rem;z-index:9;
+  width:min(22rem,85vw);background:var(--white);box-shadow:0 .4rem 1.4rem #261c1726
+ }
+ .workspace[data-editing="true"][data-list-open="true"]{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:650px){
+ .character-wardrobe>.wardrobe-layout{grid-template-rows:minmax(0,1fr) minmax(0,43%) minmax(0,35%)}
+ .character-wardrobe>.wardrobe-layout:has(.wardrobe-materials:not([open])){
+  grid-template-rows:minmax(0,1fr) minmax(0,43%) auto
+ }
+}
+.character-basic-value{display:grid;align-content:start;gap:.15rem;min-width:0}
+.character-basic-value span{color:var(--muted);font-size:.85rem}
+.character-basic-value button{
+ text-align:left;padding-inline:.45rem;min-height:44px;
+ background:transparent;border-color:transparent;overflow-wrap:anywhere
+}
+.character-basic-value button:is(:hover,:focus-visible){border-color:var(--line);background:var(--white)}
+.character-content-edit{min-height:44px;background:transparent;color:var(--accent);margin-top:.25rem}

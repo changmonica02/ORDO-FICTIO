@@ -52,6 +52,11 @@ export function validRevision(value) {
 }
 export function heads(revisions) {
   const unique = new Map(revisions.map(row => [row.id,row]));
+  const markers=[...unique.values()].filter(row=>row.item?.purged===true);
+  if(markers.length){
+    const complete=markers.filter(row=>!row.item.purgePending);
+    return (complete.length?complete:markers).sort((a,b)=>b.savedAt.localeCompare(a.savedAt)||a.id.localeCompare(b.id)).slice(0,1);
+  }
   const ancestors = new Set([...unique.values()].flatMap(row => row.parents));
   return [...unique.values()].filter(row => !ancestors.has(row.id))
     .sort((a,b) => b.savedAt.localeCompare(a.savedAt) || a.id.localeCompare(b.id));

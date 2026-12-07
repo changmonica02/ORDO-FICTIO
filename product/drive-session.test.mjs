@@ -35,3 +35,21 @@ test('恢復只驗證既有 Drive 綁定，解除後的舊權杖不會重新綁�
     drive:async()=>({user:{permissionId:'actor'}})}),/drive_binding/);
   assert.deepEqual(actions,['acquire','status','verify_drive','release']);
 });
+
+test('warm revision scans reuse unchanged content and coalesce simultaneous reads',async()=>{
+ const client=new Drive('test');
+ let version='1',lists=0,reads=0;
+ const value={schema:1,id:'revision',parents:[],item:{id:'work',kind:'world',title:'World',body:'',assets:[],fields:[],links:[]}};
+ client.list=async()=>{lists++;return [{id:'file',version}];};
+ client.request=async()=>{reads++;return value;};
+ const [first,second]=await Promise.all([client.records(),client.records()]);
+ assert.deepEqual(first,second);
+ assert.equal(lists,1);
+ assert.equal(reads,1);
+ await client.records();
+ assert.equal(lists,2);
+ assert.equal(reads,1);
+ version='2';
+ await client.records();
+ assert.equal(reads,2);
+});

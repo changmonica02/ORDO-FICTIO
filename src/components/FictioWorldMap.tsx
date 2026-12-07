@@ -6,7 +6,7 @@ import {newMapDisplay} from '../features/worldMap/globalMapDisplay';
 import {globalMapBlob,readGlobalMapProject,type GlobalMapProject} from '../features/worldMap/globalMapProject';
 import {rememberGeneratedMap} from '../features/worldMap/generatedMapHandoff';
 
-type MapItem={id:string;parent:string;title:string;project?:GlobalMapProject;mapDisplay?:Partial<ReturnType<typeof newMapDisplay>>};
+type MapItem={id:string;parent:string|null;title:string;project?:GlobalMapProject;mapDisplay?:Partial<ReturnType<typeof newMapDisplay>>};
 type Checkpoint={load:()=>any;save:(value:any)=>void;clear:()=>void};
 type Workspace={
  item:MapItem;
@@ -18,13 +18,15 @@ type Workspace={
  onClose:()=>void;
  onError:(error:Error)=>void;
  onHistory:()=>void;
+ onTrash?:()=>void;
+ onExportWorld:()=>void;
  maps:MapItem[];
  onSelect:(id:string)=>Promise<void>;
  driveState:string;
  onReconnect:()=>void;
 };
 
-export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,onSave,onClose,onError,onHistory,maps,onSelect,driveState,onReconnect}:Workspace){
+export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,onSave,onClose,onError,onHistory,onTrash,onExportWorld,maps,onSelect,driveState,onReconnect}:Workspace){
  const shadow=host.attachShadow({mode:'open'});
  const stylesheet=document.createElement('link');
  stylesheet.rel='stylesheet';
@@ -124,11 +126,13 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
   const saved=globalMapBlob(currentItem.project);
   const recovered=draft?globalMapBlob(draft.project):null;
   const matching=draft?.revision===currentRevision;
-  root.render(<GlobalWorldMapEditor map={{id:item.id,world_id:item.parent,title:currentItem.title,revision:currentRevision}}
+  root.render(<GlobalWorldMapEditor map={{id:item.id,world_id:item.parent??item.id,title:currentItem.title,revision:currentRevision}}
    blob={matching?recovered:saved} draftToken={matching?draft?.token:undefined}
    draftConflict={draft&&!matching&&recovered?{token:draft.token,blob:recovered}:undefined}
    repository={repository} beforeSave={async()=>{}} onSaved={async()=>{}} onClose={onClose}
    registerFlush={registerFlush} onImport={()=>void importMap()} initialDisplay={initialDisplay} onHistory={onHistory}
+   workActions={<><button type="button" onClick={onExportWorld}>匯出世界觀資料</button>
+    {onTrash&&<button type="button" onClick={onTrash}>移至垃圾桶</button>}</>}
    onDisplayChange={value=>{try{sessionStorage.setItem(displayKey,JSON.stringify(value));}catch{}}}
    mapSelector={maps.length>1?<select aria-label="切換世界地圖" value={item.id}
     className="max-w-36 min-h-11 rounded-lg border px-2" onChange={event=>{

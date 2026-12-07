@@ -34,7 +34,7 @@ const mapTools=[
  {key:'rivers',icon:Droplets,zh:'河流',en:'Rivers'},
 ] as const;
 
-export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,repository,beforeSave,onSaved,onClose,registerFlush,cloudState,editing=true,mapSelector,onImport,initialDisplay,driveControls,onHistory,onDisplayChange}:{
+export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,repository,beforeSave,onSaved,onClose,registerFlush,cloudState,editing=true,mapSelector,onImport,initialDisplay,driveControls,onHistory,onDisplayChange,workActions}:{
  map:{id:string;world_id:string;title:string;revision:string};
  blob:Blob|null;draftToken?:string;draftConflict?:{token:string;blob:Blob};
  repository:{
@@ -43,7 +43,7 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
   save:(world:string,id:string,revision:string,blob:Blob)=>Promise<{map:{revision:string}}>;
  };
  initialDisplay?:ReturnType<typeof newMapDisplay>;
- onImport?:()=>void;onHistory?:()=>void;driveControls?:ReactNode;
+ onImport?:()=>void;onHistory?:()=>void;driveControls?:ReactNode;workActions?:ReactNode;
  onDisplayChange?:(display:ReturnType<typeof newMapDisplay>)=>void;
  beforeSave:()=>Promise<void>;onSaved:()=>Promise<void>;onClose:()=>void;registerFlush?:RegisterMapFlush;
  cloudState?:{status:string;error?:string|null;pendingPushes?:number};editing?:boolean;mapSelector?:ReactNode|((checkpoint:()=>Promise<void>)=>ReactNode);
@@ -224,6 +224,7 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
    {model&&<button aria-label={language==='zh-TW'?'詳細資訊':'Map information'} onClick={()=>setInfoOpen(true)}><CircleAlert aria-hidden="true" size={20}/></button>}
    {model&&<details ref={moreMenu} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();moreMenu.current?.removeAttribute('open');}}} onClick={e=>{if((e.target as Element).closest('button'))moreMenu.current?.removeAttribute('open');}} className="relative"><summary aria-label={language==='zh-TW'?'更多操作':'More actions'} className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border">⋯</summary><div className="absolute right-0 top-full z-40 grid w-56 gap-2 rounded-xl border bg-[var(--color-bg)] p-2 shadow-lg">
     {editing&&<><button disabled={busy||!!conflict||replacing||dirty} onClick={()=>{setPainting(false);setPanel(null);setSettings(current.current!.project.settings);setReplacing(true);setCandidate(undefined);}}>{text('replace')}</button><button disabled={busy||!!conflict||replacing||!dirty} onClick={()=>void saveRef.current().catch(()=>{})}>{text('save')}</button><button disabled={busy||painting||riverDirty||!!conflict||replacing||!model.project.environmentTerrain} onClick={()=>void naturalAction('recalculateNature').catch(()=>{})}>{language==='zh-TW'?'重新計算自然環境':'Recalculate natural environment'}</button></>}
+    {workActions&&<fieldset className="grid gap-2" disabled={busy||!!conflict||replacing}>{workActions}</fieldset>}
     {onHistory&&<button disabled={busy||dirty||!!conflict} onClick={onHistory}>版本紀錄</button>}
     {editing&&onImport&&<button disabled={busy||dirty||!!conflict||replacing} onClick={onImport}>匯入地圖備份</button>}
     <button disabled={busy} onClick={()=>downloadMapBlob(globalMapBlob(current.current!.project),map.title,'nexus-map.json')}>{text('export')}</button>

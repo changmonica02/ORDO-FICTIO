@@ -4,7 +4,7 @@ const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
 const scope = ['drive.appdata','drive.file'].map(name => 'https://www.googleapis.com/auth/'+name);
 const folderType = 'application/vnd.google-apps.folder';
-const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,appProperties,capabilities(canEdit,canDelete)';
+const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,version,appProperties,capabilities(canEdit,canDelete)';
 const quote = value => "'" + String(value).replaceAll('\\','\\\\').replaceAll("'","\\'") + "'";
 
 export class DriveConnectionError extends Error {
@@ -32,6 +32,8 @@ export function authorize({hint}={}) {
 }
 
 export class Drive {
+  #recordCache=new Map();
+  #recordsInFlight;
   #token;
   #expires;
   constructor(token,seconds=3600) {
@@ -47,7 +49,7 @@ export class Drive {
   }
   get expired() { return Date.now()>=this.#expires; }
   get session() { return {token:this.#token,expiresAt:this.#expires}; }
-  invalidate() { this.#expires=0; this.#token=''; }
+  invalidate() { this.#expires=0; this.#token=''; this.#recordCache.clear(); }
   async request(path,{params,body,method='GET',base=drive,resource,format='json'}={}) {
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
@@ -71,7 +73,7 @@ export class Drive {
         throw new DriveConnectionError('revoked','Drive 授權已失效，請重新授權');
       }
       if (response.status === 409) throw Object.assign(new Error('Drive 檔案識別碼已存在'),{status:409});
-      if (response.status === 404) throw new Error('檔案已移除或尚未授權，請透過 Google Picker 重新選取');
+      if (response.status === 404) throw Object.assign(new Error('檔案已移除或尚未授權，請透過 Google Picker 重新選取'),{status:404});
       const detail = await response.json().catch(()=>null);
       const reasons = detail?.error?.errors?.map(({reason})=>reason) ?? [];
       if (reasons.includes('storageQuotaExceeded')) throw new Error('Google Drive 容量不足，請釋出空間後重試');
@@ -131,13 +133,13 @@ export class Drive {
     } while (pageToken);
     return {name:live.name,state:live.capabilities?.canShare ? 'can-request-public' : 'cannot-share'};
   }
-  async list(q,space='drive') {
+  async list(q,space='drive',fields=metadata) {
     let pageToken;
     const result = [];
     do {
       const response = await this.request('files',{params:{
         q:q+(space==='drive'?' and trashed = false':''), spaces:space, pageSize:100,
-        fields:'nextPageToken,files('+metadata+')', ...(pageToken ? {pageToken} : {}),
+        fields:'nextPageToken,files('+fields+')', ...(pageToken ? {pageToken} : {}),
       }});
       result.push(...(response.files ?? []));
       pageToken = response.nextPageToken;
@@ -163,7 +165,7 @@ export class Drive {
       if (matches.length > 1) throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
       if (matches.length) return matches[0];
     }
-    return this.create({name,mimeType:folderType,parents:[parent],appProperties:{fictioFolder:key ?? 'user'}});
+    return this.create({name,mimeType:folderType,parents:[parent],appProperties:{fictioFolder:key ?? 'user',...(!key?{fictioAsset:'1'}:{})}});
   }
   async findFolder(name,parent,key) {
     const matches=await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents and appProperties has { key = '+quote('fictioFolder')+' and value = '+quote(key)+' }');
@@ -172,15 +174,22 @@ export class Drive {
   }
   async workspace() {
     const root = await this.folder('FICTIO','root','root');
-    const characterAssets = await this.folder('角色素材',root.id,'character-assets');
-    const worldAssets = await this.folder('世界觀素材',root.id,'world-assets');
-    const novelAssets = await this.folder('小說素材',root.id,'novel-assets');
-    const legacyAssets = await this.findFolder('創作素材',root.id,'assets');
-    const trash = await this.folder('垃圾桶',root.id,'trash');
-    const trashCharacters = await this.folder('已刪除角色',trash.id,'trash-characters');
-    const trashWorlds = await this.folder('已刪除世界觀',trash.id,'trash-worlds');
-    const trashAssets = await this.folder('已刪除素材',trash.id,'trash-assets');
+    const [characterAssets,worldAssets,novelAssets,legacyAssets,trash]=await this.workspaceFolders(root.id,[
+      ['角色素材','character-assets'],['世界觀素材','world-assets'],['小說素材','novel-assets'],
+      ['創作素材','assets',false],['垃圾桶','trash'],
+    ]);
+    const [trashCharacters,trashWorlds,trashAssets]=await this.workspaceFolders(trash.id,[
+      ['已刪除角色','trash-characters'],['已刪除世界觀','trash-worlds'],['已刪除素材','trash-assets'],
+    ]);
     return {root,assets:root,characterAssets,worldAssets,novelAssets,legacyAssets,trash,trashCharacters,trashWorlds,trashAssets};
+  }
+  async workspaceFolders(parent,definitions) {
+    const children=await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents');
+    return Promise.all(definitions.map(([name,key,create=true])=>{
+      const matches=children.filter(file=>file.appProperties?.fictioFolder===key);
+      if(matches.length>1)throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
+      return matches[0]??(create?this.folder(name,parent,key):null);
+    }));
   }
   async renameFolder(folder,name,parent) {
     const nextName=String(name??'').trim();
@@ -285,33 +294,65 @@ export class Drive {
     if (!folder) return;
     const activeRoots=[workspace.characterAssets,workspace.worldAssets,workspace.novelAssets,workspace.legacyAssets].filter(Boolean).map(root=>root.id);
     const trashRoots=[workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets,workspace.trash].filter(Boolean).map(root=>root.id);
+    const original=folder.appProperties?.fictioOriginalParent;
+    const defaultParent=item.kind==='character'?workspace.characterAssets.id:item.kind==='novel'?workspace.novelAssets.id:workspace.worldAssets.id;
     const destination=trashed
       ? item.kind==='character' ? (workspace.trashCharacters??workspace.trash).id : item.kind==='novel' ? (workspace.trashAssets??workspace.trash).id : (workspace.trashWorlds??workspace.trash).id
-      : item.kind==='character' ? workspace.characterAssets.id : item.kind==='novel' ? workspace.novelAssets.id : workspace.worldAssets.id;
-    if (folder.parents?.includes(destination)) return;
+      : activeRoots.includes(original)?original:defaultParent;
+    if (folder.parents?.includes(destination)||(!trashed&&folder.parents?.some(parent=>activeRoots.includes(parent)))) return;
     const source=trashed
       ? folder.parents?.find(parent=>activeRoots.includes(parent))
       : folder.parents?.find(parent=>trashRoots.includes(parent));
     if (!source || !folder.parents?.includes(source)) throw new Error('作品素材資料夾的位置已變更');
     return this.request('files/'+encodeURIComponent(folder.id),{
-      method:'PATCH',body:new Blob(['{}'],{type:'application/json'}),params:{addParents:destination,removeParents:source,fields:metadata},
+      method:'PATCH',body:new Blob([JSON.stringify({appProperties:{fictioOriginalParent:trashed?source:null}})],{type:'application/json'}),params:{addParents:destination,removeParents:source,fields:metadata},
+    });
+  }
+  async purgeProjectFolder(item,workspace,{checkOnly=false}={}) {
+    const folder=await this.projectMaterialFolder(item,workspace);
+    if(!folder)return;
+    const roots=[workspace.trash,workspace.trashCharacters,workspace.trashWorlds,workspace.trashAssets]
+      .filter(Boolean).map(root=>root.id);
+    if(!folder.parents?.some(parent=>roots.includes(parent)))
+      throw new Error('請先將作品素材移至 FICTIO 垃圾桶');
+    const inspect=async parent=>{
+      for(const child of await this.children(parent)){
+        if(child.mimeType===folderType&&child.appProperties?.fictioFolder)await inspect(child.id);
+        else if(child.appProperties?.fictioAsset!=='1')throw new Error('資料夾包含外部管理的素材，請先在 Google Drive 安置。');
+      }
+    };
+    await inspect(folder.id);
+    if(!checkOnly)await this.request('files/'+encodeURIComponent(folder.id),{
+      method:'PATCH',body:new Blob(['{"trashed":true}'],{type:'application/json'}),resource:folder,params:{fields:'id,trashed'},
     });
   }
   children(parent) {
     return this.list(quote(parent)+' in parents');
   }
-  async records() {
-    const files = await this.list("appProperties has { key = 'fictioRecord' and value = '1' }",'appDataFolder');
-    const result = [];
-    for (let index=0; index<files.length; index+=8) {
-      const batch = await Promise.all(files.slice(index,index+8).map(async file => {
-        const value = await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'}});
-        if (!validRevision(value)) throw new Error('雲端有無法辨識的創作資料，請先匯出備份');
-        return {...value,storageFileId:file.id};
+  records() {
+    if(this.#recordsInFlight)return this.#recordsInFlight;
+    const operation=this.readRecords().finally(()=>{this.#recordsInFlight=undefined;});
+    this.#recordsInFlight=operation;
+    return operation;
+  }
+  async readRecords() {
+    const files=await this.list("appProperties has { key = 'fictioRecord' and value = '1' }",'appDataFolder','id,version');
+    const result=new Map();
+    for(let index=0;index<files.length;index+=8){
+      await Promise.all(files.slice(index,index+8).map(async file=>{
+        const cached=this.#recordCache.get(file.id);
+        if(file.version&&cached?.version===file.version){
+          result.set(file.id,cached);
+          return;
+        }
+        const value=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'}});
+        if(!validRevision(value))throw new Error('雲端有無法辨識的創作資料，請先匯出備份');
+        result.set(file.id,{version:file.version,row:{...value,storageFileId:file.id}});
       }));
-      result.push(...batch);
     }
-    return result;
+    if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+    this.#recordCache=result;
+    return files.map(file=>result.get(file.id).row);
   }
   async reserveRevisionFile() {
     const response = await this.request('files/generateIds',{params:{count:1,space:'appDataFolder',type:'files'}});
@@ -339,11 +380,25 @@ export class Drive {
   }
   async deleteRevision(row) {
     if (!row?.storageFileId) throw new Error('找不到創作資料的 Drive 檔案識別碼');
-    await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE'});
+    try{await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE'});}
+    catch(error){if(error.status!==404)throw error;}
   }
   upload(file,parent) {
     if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');
     return this.create({name:file.name,parents:[parent],appProperties:{fictioAsset:'1'}},file);
+  }
+  wardrobeImages(parent) {
+    return this.list(quote(parent)+' in parents','drive',metadata+',thumbnailLink');
+  }
+  async thumbnail(file) {
+    if(!file.thumbnailLink||this.expired)return null;
+    const url=new URL(file.thumbnailLink);
+    if(url.protocol!=='https:'||url.username||url.password||url.port||
+      url.hostname!=='lh3.googleusercontent.com')return null;
+    const response=await fetch(url,{headers:{Authorization:'Bearer '+this.#token},
+      redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)});
+    if(!response.ok||!response.headers.get('Content-Type')?.startsWith('image/'))return null;
+    return response.blob();
   }
   original(file) {
     return this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},resource:file,format:'blob'});

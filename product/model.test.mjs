@@ -121,3 +121,13 @@ test('複製世界觀後，同一張地圖的各顯示窗指向新的世界地�
  assert.equal(copy.world_data.tabs[0].sections[0].contents[1].mapId,null);
  assert.equal(world.world_data.sections[0].contents[0].mapId,map.id);
 });
+
+test('永久刪除標記阻止舊裝置版本復活',()=>{
+ const item=createItem('world');
+ const original=revision(item,[]);
+ const marker=revision({...item,deleted:true,purged:true,purgePending:true},[original.id]);
+ const late=revision({...item,title:'另一台裝置的草稿'},[original.id]);
+ assert.deepEqual(heads([late,original,marker]),[marker]);
+ const complete=revision({...marker.item,purgePending:false},[marker.id]);
+ assert.deepEqual(heads([late,marker,complete]),[complete]);
+});

@@ -415,7 +415,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
 }
 function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=()=>{}){
   const basic={...(data.basic??{})},host=node('section',null,{className:'character-basic-editor'});
-  host.append(node('h2',basic.name||'未命名角色'));
+  if(mode==='read'&&!isWorld)host.setAttribute('aria-label',basic.name||'未命名角色');
   if(!isWorld){
     const photos=assets.filter(file=>file.id&&file.mimeType?.startsWith('image/'));
     const select=node('select',null,{ariaLabel:'角色照片',disabled:mode!=='use'});
@@ -434,8 +434,34 @@ function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=(
   }
   const fields=isWorld?[['name','世界名稱']]:[['name','姓名'],['age','年齡'],['gender','性別'],['race','種族']];
   for(const [key,label] of fields){
-    if(mode==='read'){if(key!=='name'&&basic[key])host.append(node('p',label+'　'+basic[key]));}
-    else host.append(field(label,basic[key],value=>onChange({...data,basic:{...basic,[key]:value}},key==='name'),{disabled:mode!=='use'}));
+    if(mode!=='use'){
+      if(basic[key])host.append(node('p',label+'　'+basic[key]));
+      continue;
+    }
+    const display=node('div',null,{className:'character-basic-value'});
+    let value=basic[key]??'';
+    const showValue=()=>{
+      display.replaceChildren(node('span',label),button(value||'新增'+label,()=>{
+        const editor=node('input',null,{value,ariaLabel:label});
+        editor.addEventListener('blur',()=>{
+          if(editor.value!==value){
+            value=editor.value;
+            basic[key]=value;
+            onChange({...data,basic:{...basic}},key==='name');
+          }
+          showValue();
+        },{once:true});
+        editor.onkeydown=event=>{
+          if(event.key==='Escape')editor.value=value;
+          if(event.key==='Escape'||event.key==='Enter'){event.preventDefault();editor.blur();display.querySelector('button')?.focus();}
+        };
+        display.replaceChildren(node('span',label),editor);
+        editor.focus();
+        editor.select();
+      }));
+    };
+    showValue();
+    host.append(display);
   }
   return host;
 }
@@ -716,29 +742,18 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(component.size?.height)target.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
         const viewComponent=materializeCharacterTable(data,component);
-        const editableDirect=mode==='use'&&supportsDashboard&&
-          ['key_value','rich_text','tags','statistics','relations','links','music'].includes(component.type);
-        if(editableDirect)target.append(node('h3',component.title));
-        else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,evaluateCharacterFormulas(data),
+        target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,evaluateCharacterFormulas(data),
           {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}):node('p','尚未連結資料表格')));
         if((mode==='use'&&!supportsDashboard)||(mode==='layout'&&!dashboard)){
           const editButton=button('⚙',()=>openComponentForm(component));
           editButton.setAttribute('aria-label','編輯元件 '+component.title);
           target.append(editButton);
         }
-        if(mode==='use'&&!['heading','divider'].includes(component.type)){
-          target.append(itemForm(component,mode,next=>{
-            const current=tabSections(data,activeTab).flatMap(block=>block.contents).find(value=>value.id===component.id);
-            const redraw=next.statistics?.length!==current?.statistics?.length;
-            commit(updateAt(data,activeTab,component.id,value=>mergeFormChanges(component,next,value)));
-            if(redraw)render();
-          },data,assets,{
-            onValueChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value)),
-            onDefinitionChange:(id,patch)=>commit(updateCharacterFieldDefinition(data,id,patch)),
-            onCreateField:(id,label,type,value,extra={})=>commit({...data,fieldDefinitions:{...(data.fieldDefinitions??{}),[id]:{id,label,type,...extra}},fieldValues:{...(data.fieldValues??{}),[id]:value}}),
-            onArchiveFields:ids=>commit({...data,fieldDefinitions:{...(data.fieldDefinitions??{}),...Object.fromEntries(ids.filter(Boolean).map(id=>[id,{...data.fieldDefinitions?.[id],orphaned:true}]))}}),
-            onColumnTypeChange:(id,type,unit)=>{if(!id||!data.fieldDefinitions?.[id])return;const old=data.fieldValues?.[id],value=old===''||old===undefined?(type==='number'?0:''):(type==='number'?Number(old):String(old));commit({...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{...data.fieldDefinitions[id],type,unit}},fieldValues:{...data.fieldValues,[id]:value}})}
-          }));
+        if(mode==='use'&&supportsDashboard&&!['heading','divider','formula'].includes(component.type)){
+          const edit=button('編輯',()=>openComponentForm(component));
+          edit.setAttribute('aria-label','編輯 '+component.title);
+          edit.className='character-content-edit';
+          target.append(edit);
         }
         if(dashboard){
           const select=button('選取 '+component.title,()=>{selectedComponent=component.id;showProperties();render();});

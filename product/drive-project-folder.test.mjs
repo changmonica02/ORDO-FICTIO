@@ -45,3 +45,20 @@ test('作品讀取檢查真實祖先並拒絕已移出的圖片與捷徑',async(
  await assert.rejects(drive.readProjectAsset(records.shortcut,{},workspace),/格式/);
  assert.deepEqual(reads,['img']);
 });
+
+test('permanent deletion refuses external originals before trashing a managed folder',async()=>{
+ const drive=new Drive('test');
+ const workspace={trash:{id:'trash'}};
+ drive.projectMaterialFolder=async()=>({id:'project',parents:['trash']});
+ let children=[{id:'external',mimeType:'image/png'}];
+ drive.children=async()=>children;
+ const writes=[];
+ drive.request=async (path,{method})=>writes.push([path,method]);
+ await assert.rejects(drive.purgeProjectFolder({},workspace),/外部管理/);
+ assert.deepEqual(writes,[]);
+ children=[{id:'owned',mimeType:'image/png',appProperties:{fictioAsset:'1'}}];
+ await drive.purgeProjectFolder({},workspace,{checkOnly:true});
+ assert.deepEqual(writes,[]);
+ await drive.purgeProjectFolder({},workspace);
+ assert.deepEqual(writes,[['files/project','PATCH']]);
+});
