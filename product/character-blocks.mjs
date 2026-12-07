@@ -27,7 +27,7 @@ export const CHARACTER_TABLE_TYPES=Object.freeze([
  ["checkbox","核取方塊"],["color","色票"],["image","圖片"],["dice","骰子表達式"],["option","選項"],
 ]);
 const TABLE_TYPES=new Set(CHARACTER_TABLE_TYPES.map(([type])=>type));
-const FIELD_TYPES=TABLE_TYPES;
+const FIELD_TYPES=new Set([...TABLE_TYPES,"date"]);
 export function stabilizeCharacterFields(data){
  const fieldDefinitions={...(data.fieldDefinitions??{})},fieldValues={...(data.fieldValues??{})};
  if(data.blocks_version===2){for(const [id,definition] of Object.entries(fieldDefinitions)){const value=fieldValues[id];if(definition.type==="text"&&value!==""&&value!==null&&value!==undefined&&Number.isFinite(Number(value)))fieldDefinitions[id]={...definition,type:"number"};}}
@@ -152,8 +152,9 @@ export function materializeCharacterTable(data, component){
  const collection=data.tableCollections?.[component.tableId];
  if(!collection)return null;
  const keyword=String(component.collectionFilter??"").trim().toLocaleLowerCase();
- const statistics=keyword?collection.statistics.filter(row=>Object.values(row.cells??{}).some(id=>
-  String(data.fieldValues?.[id]??"").toLocaleLowerCase().includes(keyword))):collection.statistics;
+ const rows=collection.statistics??[];
+ const statistics=keyword?rows.filter(row=>Object.values(row.cells??{}).some(id=>
+  String(data.fieldValues?.[id]??"").toLocaleLowerCase().includes(keyword))):rows;
  return {...component,...collection,statistics,title:component.title,type:"statistics"};
 }
 export function validateCharacterBlocks(data){
@@ -204,6 +205,23 @@ export function validateCharacterBlocks(data){
   }
  }
 }
+export function characterFieldDependents(data,id,owningComponent){
+ const matches=new Set();
+ const refers=formula=>typeof formula==="string"&&[...formula.matchAll(/@\{([^{}]+)\}|@([A-Za-z0-9_:-]+)/g)]
+  .some(([,braced,bare])=>(braced??bare)===id);
+ const referenced=(value,key="")=>{
+  if(value===id&&(key==="fieldId"||key.endsWith("FieldId")))return true;
+  if(!value||typeof value!=="object")return false;
+  return Object.entries(value).some(([name,entry])=>name!=="contents"&&
+   (name==="cells"?Object.values(entry??{}).includes(id):referenced(entry,name)));
+ };
+ for(const component of componentsIn(data)){
+  if((component.id!==owningComponent&&referenced(component))||refers(component.formula)||component.tableColumns?.some(column=>refers(column.formula)))
+   matches.add(component.title||"未命名元件");
+ }
+ return [...matches];
+}
+
 export function characterFieldDefinition(data,id){return data.fieldDefinitions?.[id]??null}
 export function characterFieldValue(data,id){return Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:undefined}
 export function updateCharacterFieldValue(data,id,value){

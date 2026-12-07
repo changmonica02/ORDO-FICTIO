@@ -73,6 +73,13 @@ export const account = {
     if(!response.ok||!Array.isArray(result))throw new Error('創作資源庫目前無法載入，請稍後重試');
     return result;
   },
+  async resourcePreview(id) {
+    const response=await fetch('/api/fictio-resources?'+new URLSearchParams({id,preview:'structure'}),{cache:'no-store'});
+    if(!response.ok)throw new Error(response.status===404?'目前沒有可預覽的發布版本':'無法載入資源預覽，請重試');
+    const result=await response.json();
+    if(!result?.payload)throw new Error('無法辨識目前的發布版本');
+    return result;
+  },
   async resource(operation,payload={}, {expectedOwner}={}) {
     if(!client)throw new Error('請先登入 ORDO 帳號');
     const {data,error}=await client.auth.getSession();

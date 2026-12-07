@@ -48,3 +48,33 @@ test('stable links and pagination resolve through the public catalog RPC',async(
  const page=await handleResourceRequest({method:'GET',url:'/api/fictio-resources?offset=24'},{env,fetcher});
  assert.equal(page.body.p_offset,24);
 });
+
+test('anonymous preview returns published structure only and can never open drafts',async()=>{
+ const id='33333333-3333-4333-8333-333333333333';
+ const current='55555555-5555-4555-8555-555555555555';
+ const row={id,status:'published',category:'character',title:'Character',latest_version_id:current,
+  version:{id:current,resource_id:id,version_number:2,payload:{character_data:{
+   sections:[{title:'Group',type:'group',contents:[{title:'Table',type:'statistics',tableColumns:[{label:'Name',type:'text',id:'hidden-column'}],statistics:[{value:'hidden value'}]}]}],
+   tabs:[{title:'Page',sections:[]}],fieldValues:{hidden:'private'},
+  }}}};
+ const request={method:'GET',url:'/api/fictio-resources?id='+id+'&preview=structure'};
+ const fetcher=async(url,init)=>{
+  const query=new URL(url).searchParams;
+  assert.equal(query.get('id'),'eq.'+id);
+  assert.equal(query.get('status'),'eq.published');
+  assert.match(query.get('select'),/latest_version_fk/);
+  assert.equal(init.headers.apikey,'sb_secret_test');
+  return response(200,[row]);
+ };
+ const accepted=await handleResourceRequest(request,{env,fetcher,ownerVerifier:()=>assert.fail('Preview must allow guests')});
+ assert.equal(accepted.status,200);
+ assert.deepEqual(accepted.body.payload.character_data,{
+  sections:[{title:'Group',type:'group',contents:[{title:'Table',type:'statistics',columns:[{label:'Name',type:'text'}]}]}],
+  tabs:[{title:'Page',sections:[]}],
+ });
+ row.status='withdrawn';
+ assert.equal((await handleResourceRequest(request,{env,fetcher})).status,404);
+ row.status='published';
+ row.version.id='outdated';
+ assert.equal((await handleResourceRequest(request,{env,fetcher})).status,404);
+});

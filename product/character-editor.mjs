@@ -2,21 +2,27 @@ import {
   CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent,
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
-  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks,
+  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents,
 } from './character-blocks.mjs';
 import {mountCharacterGrid,characterGridDrag} from './character-grid.mjs';
 import {renderCharacterComponent} from './character-view.mjs';
 
 const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
 const selectedTabs=new Map();
-const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=false,fieldId}={})=>{
+const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=false,fieldId,choices=[]}={})=>{
   const wrap=node('label',label,{className:'character-editor-field'});
   const input=node(tag,null,tag==='input'?{type,disabled}:{disabled});
-  input.value=value??'';
+  if(tag==='select'){
+    input.append(node('option','請選擇',{value:''}));
+    for(const choice of choices)input.append(node('option',choice,{value:choice}));
+  }
+  if(type==='checkbox')input.checked=value===true;
+  else input.value=value??'';
   if(fieldId)input.dataset.fieldId=fieldId;
   if(min!==undefined)input.min=min;
   if(max!==undefined)input.max=max;
-  input.oninput=()=>onChange(tag==='input'&&type==='number'?(input.value===''?'':Number(input.value)):input.value);
+  input.oninput=()=>onChange(type==='checkbox'?input.checked:
+    ['number','range'].includes(type)?(input.value===''?'':Number(input.value)):input.value);
   wrap.append(input);
   return wrap;
 };
@@ -79,6 +85,10 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
   const add=(key,value)=>onChange({...section,[key]:[...(section[key]??[]),value]});
   const addField=(key,label,type,value='',extra={})=>{const id=crypto.randomUUID();fieldActions.onCreateField?.(id,label,type,value,extra);add(key,{id,fieldId:id});};
   const archiveField=fieldId=>fieldActions.onArchiveFields?.([fieldId]);
+  const confirmReferences=ids=>{
+    const dependencies=[...new Set(ids.flatMap(id=>characterFieldDependents(data,id,section.id)))];
+    return !dependencies.length||confirm('仍有元件或公式使用這些欄位（'+dependencies.join('、')+'）。移除後，原值會保留，但相依公式會標示引用錯誤。要繼續嗎？');
+  };
   const binding=(id,type,change)=>{
     const select=node('select',null,{ariaLabel:'連結既有欄位'});
     select.append(node('option','連結既有欄位',{value:''}));
@@ -107,18 +117,27 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
     case 'key_value':
       (section.keyValues??[]).forEach((entry,i)=>{
         const id=entry.fieldId??entry.id,definition=data.fieldDefinitions?.[id]??{label:entry.key??'欄位',type:'text'};
-        const changeType=type=>fieldActions.onDefinitionChange?.(id,{type});
-        const typeSelect=node('select',null,{disabled:!structural,ariaLabel:'欄位資料類型'});
-        for(const [value,label] of CHARACTER_TABLE_TYPES.slice(0,3))typeSelect.append(node('option',label,{value}));
-        typeSelect.value=definition.type??'text';typeSelect.onchange=()=>changeType(typeSelect.value);
-        const valueField=field('內容',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:entry.value,v=>fieldActions.onValueChange?.(id,v),{
-          tag:definition.type==='long_text'?'textarea':'input',type:definition.type==='number'?'number':'text',disabled:structural,fieldId:id
+        const typeSelect=node('select',null,{ariaLabel:'欄位資料類型'});
+        for(const [value,label] of [
+          ...CHARACTER_TABLE_TYPES.filter(([type])=>['text','long_text','number','checkbox','color','option'].includes(type)),
+          ['date','日期'],
+        ])typeSelect.append(node('option',label,{value}));
+        typeSelect.value=definition.type??'text';
+        typeSelect.onchange=()=>fieldActions.onDefinitionChange?.(id,{type:typeSelect.value});
+        const type=definition.type;
+        const valueField=field(definition.label,Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:entry.value,
+          value=>fieldActions.onValueChange?.(id,value),{
+          tag:type==='long_text'?'textarea':type==='option'?'select':'input',
+          type:['number','checkbox','color','date'].includes(type)?type:'text',choices:definition.choices,
+          disabled:structural,fieldId:id
         });
+        if(!structural){row([valueField]);return;}
         row([
-          field('欄位名稱',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
-          ...(structural?[typeSelect,node('code',id??'未設定識別碼'),binding(id,null,fieldId=>updateList('keyValues',i,{fieldId}))]:[]),
-          valueField
-        ],()=>{archiveField(id);remove('keyValues',i)});
+          field('欄位名稱',definition.label,label=>fieldActions.onDefinitionChange?.(id,{label})),
+          typeSelect,node('code',id??'未設定識別碼'),binding(id,null,fieldId=>updateList('keyValues',i,{fieldId})),
+          ...(type==='option'?[field('選項（以頓號分隔）',(definition.choices??[]).join('、'),text=>
+             fieldActions.onDefinitionChange?.(id,{choices:text.split('、').map(choice=>choice.trim()).filter(Boolean)}))]:[]),
+        ],()=>remove('keyValues',i));
       });
       if(structural)host.append(button('新增欄位',()=>addField('keyValues','新欄位','text','')));
       break;
@@ -137,14 +156,32 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       if(section.richTextFieldId)host.append(field('補充文字',data.fieldValues?.[section.richTextFieldId]??'',value=>fieldActions.onValueChange?.(section.richTextFieldId,value),{tag:'textarea',disabled:structural}));
       break;
     case 'stats':case 'radar':
+      if(structural&&section.type==='stats'){
+        const style=node('select',null,{ariaLabel:'數值顯示'});
+        for(const [value,label] of [['progress','進度條'],['number','數值'],['slider','滑桿'],['counter','計數器'],['uses','使用次數'],['ring','環形數值']])
+          style.append(node('option',label,{value}));
+        style.value=section.numericPresentation??'progress';
+        style.onchange=()=>onChange({...section,numericPresentation:style.value});
+        host.append(style);
+      }
       (section.stats??[]).forEach((stat,i)=>{
         const id=stat.fieldId??stat.id,definition=data.fieldDefinitions?.[id]??{label:stat.label??'項目',max:stat.max??100};
         row([
           field('項目',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
           ...(structural?[node('code',id??'未設定識別碼'),binding(id,'number',fieldId=>updateList('stats',i,{fieldId}))]:[]),
-          field('數值',Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:stat.value,v=>fieldActions.onValueChange?.(id,v),{type:'number',disabled:structural,fieldId:id}),
+          field(definition.label,Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:stat.value,
+            value=>fieldActions.onValueChange?.(id,value),{
+              type:section.numericPresentation==='slider'&&!structural?'range':'number',
+              min:0,max:definition.max??100,disabled:structural,fieldId:id
+            }),
+          ...(!structural&&['counter','uses'].includes(section.numericPresentation)?[-1,1].map(delta=>button(
+            delta<0?'−':'＋',()=>{
+              const control=host.querySelector('[data-field-id="'+CSS.escape(id)+'"]');
+              const value=Number(control?.value??stat.value??0);
+              fieldActions.onValueChange?.(id,Math.max(0,Math.min(definition.max??100,value+delta)));
+            })):[]),
           field('上限',definition.max??100,v=>fieldActions.onDefinitionChange?.(id,{max:Number(v)}),{type:'number',min:1,disabled:!structural})
-        ],()=>{archiveField(id);remove('stats',i)});
+        ],()=>remove('stats',i));
       });
       if(structural)host.append(button('新增分數',()=>addField('stats','新項目','number',0,{max:100,unit:''})));
       break;
@@ -232,6 +269,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
           if(index>0)fields.push(button('欄位前移',()=>reorder(-1)));
           if(index<columns.length-1)fields.push(button('欄位後移',()=>reorder(1)));
           fields.push(button('移除欄',()=>{
+            if(!confirmReferences([column.id,...rows.map(row=>row.cells?.[column.id]).filter(Boolean)]))return;
             for(const row of rows)archiveField(row.cells?.[column.id]);
             onChange({...section,tableColumns:columns.filter(item=>item.id!==column.id),statistics:rows.map(row=>{const cells={...(row.cells??{})};delete cells[column.id];return {...row,cells}})});
           }));
@@ -280,6 +318,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
         }
         const operations=[];
         operations.push(button('移除列',()=>{
+          if(!confirmReferences(Object.values(tableRow.cells??{})))return;
           for(const id of Object.values(tableRow.cells??{}))archiveField(id);
           onChange({...section,statistics:rows.filter(item=>item.id!==tableRow.id)});
         }));
@@ -603,6 +642,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(panelTab==='data'){
         for(const [id,definition] of Object.entries(data.fieldDefinitions??{})){
           const fieldRow=node('details');fieldRow.append(node('summary',definition.label||'未命名欄位'),node('code','@{'+id+'}'));
+          const dependencies=characterFieldDependents(data,id);
+          fieldRow.append(node('p',dependencies.length?'使用於 '+dependencies.join('、'):'尚未連結元件或公式'));
           left.append(fieldRow);
         }
         if(!Object.keys(data.fieldDefinitions??{}).length)left.append(node('p','此角色卡尚無資料欄位'));

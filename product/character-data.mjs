@@ -44,6 +44,7 @@ export function snapshotCharacterTemplate(source){
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
   if(section.size)next.size=structuredClone(section.size);
+  if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;
   if(section.appearance)next.appearance=structuredClone(section.appearance);
   if(section.tableId)next.tableId=section.tableId;
   if(section.type==="table_view"){

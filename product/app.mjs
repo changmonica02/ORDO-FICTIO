@@ -849,6 +849,11 @@ function resourceStructure(data){
       const row=el('li',null);
       row.append(el('span',item.title+' '),el('small',item.type));
       if(item.contents?.length)row.append(sections(item.contents));
+      const columns=item.columns??item.tableColumns;
+      if(columns?.length){const names=el('ul',null);
+        for(const column of columns)names.append(el('li',column.label+' · '+column.type));
+        row.append(names);
+      }
       list.append(row);
     }
     return list;
@@ -928,6 +933,10 @@ function resourceLibrary(){
     const card=panel(title,
       el('p',(row.category==='character'?'角色卡':'世界觀')+'・作者 '+row.author_name+'・v'+row.version_number+'・下載 '+row.download_count+' 次'),
       el('p',row.summary||'沒有補充說明'),el('p','包含 '+row.structure_preview.sections+' 個區塊、'+row.structure_preview.tabs+' 個分頁'));
+    card.append(button('預覽模板結構',async()=>{
+      const preview=await account.resourcePreview(row.id);
+      if(list.isConnected)showResourceStructure(preview.title+' · v'+preview.version_number,preview.payload,preview.category);
+    }));
     if(row.source_resource_id)card.append(group(el('span','改編來源'),el('a',row.source_author_name||'原始投稿',{href:'#template/'+row.source_resource_id})));
     if(administrator)card.append(button(row.official?'取消官方標記':'標示為官方',async()=>{
      await account.resource('admin_official',{resource_id:row.id,official:!row.official},{expectedOwner:resourceOwner});

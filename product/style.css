@@ -181,3 +181,4 @@ h1{font-size:clamp(1.65rem,4vw,2.65rem);margin:.3rem 0 .6rem}
 @media(max-width:1099px){
  .character-workbench-panel:first-child{top:max(4.2rem,var(--work-editor-bottom,4.2rem));max-height:calc(100dvh - max(4.7rem,var(--work-editor-bottom,4.7rem)))}
 }
+.character-stat-ring{display:inline-block;width:2rem;aspect-ratio:1;border-radius:50%;margin-inline:.5rem;vertical-align:middle;background:conic-gradient(var(--accent) calc(var(--stat-fraction) * 1turn),var(--line) 0);mask:radial-gradient(transparent 48%,#000 51%)}

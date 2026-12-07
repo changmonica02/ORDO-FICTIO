@@ -10,11 +10,18 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "heading": break;
   case "divider": article.append(node("hr"));break;
   case "group": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues}));break;
-  case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=fieldValue(id,item.value??"");list.append(node("dt",definition?.label??item.key??""),node("dd",value))}article.append(list);break;}
+  case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=fieldValue(id,item.value??"");list.append(node("dt",definition?.label??item.key??""),node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value))}article.append(list);break;}
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
   case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文"),value=fieldValue(section.richTextFieldId,section.richText??"");detail.append(summary,node("p",value,"preview"));article.append(detail);break;}
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[]){const id=tag.fieldId??tag.id;list.append(node("span",fieldValue(id,typeof tag==="string"?tag:""),"tag"));}article.append(list);if(section.richTextFieldId)article.append(node("p",fieldValue(section.richTextFieldId,""),"preview"));break}
-  case "stats": {const list=node("ul");for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");row.append(node("span",label+": "+val+" / "+max));const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);list.append(row)}article.append(list);break}
+  case "stats": {const list=node("ul");for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");row.append(node("span",label+": "+val+" / "+max));if(section.numericPresentation==="ring"){
+    const ring=node("span",null,"character-stat-ring");
+    ring.style.setProperty("--stat-fraction",String(Math.max(0,Math.min(1,val/max))));
+    ring.setAttribute("aria-hidden","true");row.append(ring);
+   }else if(!["number","counter","uses"].includes(section.numericPresentation)){
+    const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);
+   }
+   list.append(row)}article.append(list);break}
   case "radar": {
    const stats=(section.stats??[]).map(item=>{const id=item.fieldId??item.id,definition=fieldDefinitions[id]??item;return {...item,id,label:definition.label??item.label??"",value:fieldValue(id,item.value??0),max:definition.max??item.max};}).filter(item=>item&&String(item.label??"").trim());
    if(!stats.length){article.append(node("p","尚無雷達圖項目"));break;}
