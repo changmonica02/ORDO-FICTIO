@@ -726,7 +726,7 @@ function readWorld(item){
   return host;
 }
 
-async function openSharedImageLibrary(access=dataAccess){
+async function openSharedImageLibrary(access=dataAccess,{includeIndex=false}={}){
   if(!user||!profile?.permissionId)throw new Error('請先登入 ORDO 並確認已綁定 Google Drive');
   const binding={ownerId:user.id,driveId:profile.permissionId};
   let opened=await access.openImageLibrary(binding);
@@ -736,7 +736,7 @@ async function openSharedImageLibrary(access=dataAccess){
   }
   if(opened.state==='trashed')throw new Error('FICTIO 圖片集目前在 Google Drive 垃圾桶；請先在 Drive 還原資料夾後重試');
   if(opened.state!=='ready'||!opened.root?.id)throw new Error('無法確認 FICTIO 圖片集狀態，請稍後重試');
-  return {...binding,rootFolderId:opened.root.id};
+  return {...binding,rootFolderId:opened.root.id,...(includeIndex?{index:opened.index}: {})};
 }
 async function openCharacterWardrobe(item,host,editorMode,onSave){
   const view=el('div',null,{className:'character-wardrobe'});
@@ -2171,7 +2171,7 @@ async function assetsView(){
   app.append(host);
   try{
     const client=drive,access=dataAccess;
-    const scope=await openSharedImageLibrary(access);
+    const scope=await openSharedImageLibrary(access,{includeIndex:true});
     if(!scope||client!==drive||!host.isConnected)return;
     let navigation=imageLibraryNavigation.get(client);
     if(!navigation||navigation.rootFolderId!==scope.rootFolderId){
@@ -2180,12 +2180,10 @@ async function assetsView(){
     }
     const currentFolder=navigation.path.at(-1);
     const destination=currentFolder?.id??scope.rootFolderId;
-    const [entries,opened]=await Promise.all([
-      access.listAssets(destination),
-      access.openImageLibrary(scope),
-    ]);
+    await access.verifyImageSetFolder(destination,scope.rootFolderId);
+    const entries=await access.listAssets(destination);
     if(client!==drive||!host.isConnected)return;
-    const index=opened.index;
+    const index=scope.index;
     const assetByFile=new Map((index?.assets??[]).filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
     const rootButton=icon(button('圖片集根目錄',()=>{navigation.path=[];render();}),'home');
     const controls=[rootButton,button('重新整理',render)];
