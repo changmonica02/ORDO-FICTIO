@@ -6,8 +6,9 @@ const root='library-root';
 async function withFiles(files,run){
  const original=globalThis.fetch;
  globalThis.fetch=async input=>{
-  const id=decodeURIComponent(new URL(input).pathname.split('/').pop());
-  const value=files[id];
+  const match=new URL(input).pathname.match(/\/files\/([^/]+)$/);
+  const id=decodeURIComponent(match?.[1]??'');
+  const value=Object.values(files).find(file=>file.id===id);
   return value?new Response(JSON.stringify(value),{status:200,headers:{'Content-Type':'application/json'}}):
     new Response(JSON.stringify({error:{message:'not found'}}),{status:404,headers:{'Content-Type':'application/json'}});
  };
