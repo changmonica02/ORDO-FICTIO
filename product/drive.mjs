@@ -277,19 +277,55 @@ export class Drive {
     const bytes=await this.original(file).then(blob=>blob.arrayBuffer());
     return sha256Hex(bytes);
   }
-  async addImageReference({scope,file}={}){
+  async addImageReferences({scope,files=[]}={}) {
     const opened=await this.openImageLibrary(scope);
-    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
-    if(file?.pickerAuthorized!==true)throw new Error('請先使用 FICTIO 圖片集選擇器授權這張圖片');
-    const verified=await this.verifyImageSetSelection(file,scope.rootFolderId);
-    const current=await this.#readImageIndex(scope);
-    const existing=current.index.assets.find(row=>row.fileId===verified.id&&row.state==='active');
-    if(existing)return existing;
-    const checksum=await this.#imageFingerprint(verified);
-    const asset=createImageAsset({...verified,sha256Checksum:checksum},{scope,ancestorIds:verified.ancestorIds,pickerAuthorized:true});
-    const index={...current.index,assets:[...current.index.assets,asset]};
-    await this.saveImageLibraryIndex({scope,index,expectedRevision:current.index.revision});
-    return asset;
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)
+      throw new Error('目前圖片集根資料夾已變更，請重新載入');
+    if(!Array.isArray(files)||files.some(file=>file?.pickerAuthorized!==true))
+      throw new Error('請先使用 FICTIO 圖片集選擇器授權圖片');
+    const verified=[];
+    for(let offset=0;offset<files.length;offset+=4){
+      verified.push(...await Promise.all(files.slice(offset,offset+4)
+        .map(file=>this.verifyImageSetSelection(file,scope.rootFolderId))));
+    }
+    const current=await this.#readImageIndex(scope),nextAssets=[...current.index.assets];
+    const byFile=new Map(nextAssets.filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
+    const result=[];
+    for(const file of verified){
+      let asset=byFile.get(file.id);
+      if(!asset){
+        const checksum=await this.#imageFingerprint(file);
+        asset=createImageAsset({...file,sha256Checksum:checksum},{scope,
+          ancestorIds:file.ancestorIds,pickerAuthorized:true});
+        nextAssets.push(asset);byFile.set(file.id,asset);
+      }
+      result.push({...file,assetId:asset.assetId});
+    }
+    if(nextAssets.length!==current.index.assets.length){
+      await this.saveImageLibraryIndex({scope,index:{...current.index,assets:nextAssets},
+        expectedRevision:current.index.revision});
+    }
+    return result;
+  }
+  async addImageReference(options={}) {
+    return (await this.addImageReferences({...options,files:[options.file]}))[0]??null;
+  }
+  async pickImageLibraryImages(key,scope) {
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready')return opened;
+    const files=await this.pick(key,{rootFolderId:opened.root.id});
+    return {state:'ready',root:opened.root,files:await this.addImageReferences({
+      scope:{...scope,rootFolderId:opened.root.id},files})};
+  }
+  async uploadImageLibraryImage(file,scope) {
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready')return opened;
+    const uploaded=await this.upload(file,opened.root.id);
+    const selected=await this.verifyImageSetSelection({id:uploaded.id,resourceKey:uploaded.resourceKey,
+      pickerAuthorized:true},opened.root.id);
+    const [image]=await this.addImageReferences({
+      scope:{...scope,rootFolderId:opened.root.id},files:[selected]});
+    return {state:'ready',root:opened.root,file:image};
   }
   async relinkImageReference({scope,file}={}){
     const opened=await this.openImageLibrary(scope);
