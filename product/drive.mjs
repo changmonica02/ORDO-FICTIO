@@ -693,12 +693,32 @@ export class Drive {
   move(file,target,values={}) {
     return this.patch(file,values,{addParents:target,removeParents:file.parents?.join(',') ?? ''});
   }
+  async readImageReference({scope,assetId}={}) {
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)
+      return {state:opened.state==='trashed'?'trashed':'unavailable',asset:opened.index?.assets.find(row=>row.assetId===assetId)??null};
+    const asset=opened.index.assets.find(row=>row.assetId===assetId);
+    if(!asset)return {state:'missing',asset:null};
+    if(asset.state==='missing')return {state:'missing',asset};
+    try{
+      const file=await this.verifyImageSetSelection({id:asset.fileId,pickerAuthorized:true},scope.rootFolderId);
+      return {state:'ready',asset,file:{...file,assetId:asset.assetId}};
+    }catch(error){
+      if(error.code==='image_trashed'){
+        await this.markImageReferenceMissing({scope,assetId});
+        return {state:'missing',asset:{...asset,state:'missing'}};
+      }
+      if(error.status===404||error.status===403)return {state:'unavailable',asset};
+      throw error;
+    }
+  }
   async verifyImageSetSelection(selected,rootFolderId) {
     if(!rootFolderId||!selected?.id)throw new Error('請先開啟已綁定的 FICTIO 圖片集');
     const file=await this.request('files/'+encodeURIComponent(selected.id),{
       params:{fields:'id,name,mimeType,parents,trashed,resourceKey,sha256Checksum,size,webViewLink,thumbnailLink'},
       resource:selected,
     });
+    if(file.trashed)throw Object.assign(new Error('圖片已移至 Google Drive 垃圾桶'),{code:'image_trashed'});
     const ancestorIds=new Set(),visited=new Set();
     let queue=[...(file.parents??[])],inside=false;
     for(let depth=0;depth<32&&queue.length;depth++){
