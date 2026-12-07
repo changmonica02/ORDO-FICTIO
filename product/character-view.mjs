@@ -21,15 +21,38 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={}}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange}={}){
  const article=node("section",null,"character-component");
  if(section.title&&section.type!=="divider")article.append(node("h3",section.title));
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
+ const editCell=(cell,column,id,value)=>{
+  if(!editable||!onFieldChange||!id||column.type==="formula"||column.editable===false)return false;
+  let control;
+  if(column.type==="checkbox"){
+   control=node("input");control.type="checkbox";control.checked=value===true;
+  }else if(column.type==="option"||column.type==="image"){
+   control=node("select");control.append(node("option","未選取",{value:""}));
+   const choices=column.type==="image"?assets.filter(file=>file.mimeType?.startsWith("image/")).map(file=>[file.id,file.name??"圖片"])
+    :(column.choices??[]).map(choice=>[choice,choice]);
+   for(const [key,label] of choices)control.append(node("option",label,{value:key}));
+   control.value=String(value??"");
+  }else{
+   control=node(column.type==="long_text"?"textarea":"input");
+   control.type=column.type==="number"?"number":column.type==="color"?"color":"text";
+   control.value=column.type==="color"&&/^#[0-9a-f]{6}$/i.test(value??"")?value:String(value??"");
+  }
+  control.className="character-inline-cell";
+  control.dataset.fieldId=id;
+  control.setAttribute("aria-label",(column.label||"欄位")+"（表格儲存格）");
+  control.onchange=()=>onFieldChange(id,control.type==="checkbox"?control.checked:control.value);
+  cell.replaceChildren(control);
+  return true;
+ };
  switch(section.type){
   case "heading": break;
   case "divider": article.append(node("hr"));break;
-  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues}));break;
+  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange}));break;
   case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=fieldValue(id,item.value??"");list.append(node("dt",definition?.label??item.key??""),node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value))}article.append(list);break;}
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
   case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文"),value=fieldValue(section.richTextFieldId,section.richText??"");detail.append(summary,richTextContent(value));article.append(detail);break;}
@@ -66,6 +89,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");wrap.append(node("span",definition.left??tendency.left),node("progress"),node("span",definition.right??tendency.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));article.append(wrap)}break}
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
+   if(editable)table.classList.add("character-table-editing");
    if(["list","cards"].includes(section.collectionPresentation)){
     const records=node("ul",null,"character-collection "+section.collectionPresentation);
     for(const row of section.statistics??[]){
@@ -81,6 +105,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
        else cell.textContent="找不到此角色素材";
       }
       if(column.type==="formula")cell.dataset.formulaOutput=id;
+      editCell(cell,column,id,value);
       details.append(node("dt",column.label),cell);
      }
      record.append(details);records.append(record);
@@ -122,6 +147,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       }else cell.textContent=value===""?"":column.type==="number"?String(value)+(column.unit?" "+column.unit:""):value??"";
       styleColumn(cell,column);
       styleColumn(cell,dataRow.cellAppearance?.[column.id]??{});
+      editCell(cell,column,id,value);
       tr.append(cell);
      }table.append(tr);
     }

@@ -949,13 +949,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           if(component.showTitle!==false)target.append(node('h3',component.title));
           target.append(renderGrid(component,true));
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
-          {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues}):node('p','尚未連結資料表格')));
+          {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
+            editable:mode==='use'&&item.kind==='character',
+            onFieldChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value))}):node('p','尚未連結資料表格')));
         if((mode==='use'&&!supportsDashboard)||(mode==='layout'&&!dashboard)){
           const editButton=button('⚙',()=>openComponentForm(component));
           editButton.setAttribute('aria-label','編輯元件 '+component.title);
           target.append(editButton);
         }
-        if(mode==='use'&&supportsDashboard&&!isContainer(component)&&!['heading','divider','formula','image'].includes(component.type)){
+        if(mode==='use'&&supportsDashboard&&!isContainer(component)&&!['heading','divider','formula','image','statistics'].includes(component.type)){
           const edit=button('編輯',()=>openComponentForm(component));
           edit.setAttribute('aria-label','編輯 '+component.title);
           edit.className='character-content-edit';
