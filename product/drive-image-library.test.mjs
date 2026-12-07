@@ -39,6 +39,7 @@ test('uploads are limited to the bound image set and descendant folders',async()
   'subfolder':{id:'subfolder',mimeType:'application/vnd.google-apps.folder',parents:[root],trashed:false},
   foreign:{id:'foreign',mimeType:'application/vnd.google-apps.folder',parents:['other-root'],trashed:false},
   'other-root':{id:'other-root',mimeType:'application/vnd.google-apps.folder',parents:['drive-root'],trashed:false},
+  'drive-root':{id:'drive-root',mimeType:'application/vnd.google-apps.folder',parents:[],trashed:false},
  },async()=>{
   const client=new Drive('token');
   assert.equal((await client.verifyImageSetFolder('subfolder',root)).id,'subfolder');
