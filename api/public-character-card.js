@@ -67,9 +67,10 @@ export function publicSnapshot(card) {
       !card.fields.every(field => typeof field?.label === 'string' && typeof field.value === 'string') ||
       !Array.isArray(card.assets) || card.assets.length > 40 ||
       !card.assets.every(file => typeof file?.id === 'string' && filePattern.test(file.id) &&
+        typeof file.fileId === 'string' && filePattern.test(file.fileId) &&
         (file.resourceKey == null || typeof file.resourceKey === 'string' && filePattern.test(file.resourceKey)))) return null;
 
-  const assets=new Map(card.assets.map(({id,resourceKey})=>[id,{id,resourceKey}]));
+  const assets=new Map(card.assets.map(({id,fileId,resourceKey})=>[id,{id,fileId,resourceKey}]));
   if (!card.character_data) return {
     title:card.title, body:card.body,
     fields:card.fields.map(({label,value})=>({label,value})),
@@ -129,6 +130,22 @@ export function publicSnapshot(card) {
     }
     return typeof value==='string'||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value)?[[id,value]]:[];
   }));
+  if(data.wardrobe&&data.wardrobePage!==false){
+    const outfitOrder=Array.isArray(data.wardrobe.order)?data.wardrobe.order:[];
+    const outfits=(data.wardrobe.outfits??[]).filter(outfit=>outfit&&typeof outfit.id==='string')
+      .map(outfit=>{
+        const assetIds=(outfit.assetIds??[]).filter(id=>assets.has(id));
+        assetIds.forEach(id=>visibleAssets.add(id));
+        const coverAssetId=assetIds.includes(outfit.coverAssetId)?outfit.coverAssetId:null;
+        return {id:outfit.id,name:typeof outfit.name==='string'?outfit.name:'套裝',
+          assetIds,coverAssetId,notes:typeof outfit.notes==='string'?outfit.notes:''};
+      }).sort((a,b)=>{
+        const ai=outfitOrder.indexOf(a.id),bi=outfitOrder.indexOf(b.id);
+        return (ai<0?outfitOrder.length:ai)-(bi<0?outfitOrder.length:bi);
+      });
+    snapshot.wardrobe={outfits,selectedOutfitId:outfits.some(outfit=>outfit.id===data.wardrobe.selectedOutfitId)
+      ?data.wardrobe.selectedOutfitId:outfits[0]?.id??null};
+  }else delete snapshot.wardrobe;
   return {id:card.id,title:card.title,body:'',fields:[],character_data:snapshot,assets:[...visibleAssets].map(id=>assets.get(id))};
 }
 
@@ -165,36 +182,31 @@ async function listedPermissions(drive, file, resourceKey) {
 
 const folderType='application/vnd.google-apps.folder';
 
-function characterDriveScope(drive,slug) {
+function imageSetScope(drive,rootId,ownerId,driveId) {
   const folders=new Map();
-  const key='work-'+slug;
   const folder=async id=>{
     if(!filePattern.test(id??''))throw new ShareError('drive_invalid_folder');
-    if(!folders.has(id))folders.set(id,drive('files/'+id,{file:id,params:{
-      supportsAllDrives:true,fields:'id,mimeType,trashed,parents,appProperties,resourceKey,ownedByMe,capabilities(canShare)',
-    }}));
+    if(!folders.has(id))folders.set(id,drive('files/'+id,{file:id,params:{supportsAllDrives:true,
+      fields:'id,mimeType,trashed,parents,appProperties,resourceKey,ownedByMe,capabilities(canShare)'}}));
     const result=await folders.get(id);
-    if(result.trashed||result.mimeType!==folderType||result.parents?.length!==1)throw new ShareError('drive_invalid_folder');
+    if(result.trashed||result.mimeType!==folderType)throw new ShareError('drive_invalid_folder');
     return result;
   };
   return {
-    async project(id){
-      const project=await folder(id);
-      if(project.ownedByMe!==true||project.appProperties?.fictioFolder!==key)throw new ShareError('drive_invalid_folder');
-      const category=await folder(project.parents[0]);
-      if(!['character-assets','assets'].includes(category.appProperties?.fictioFolder))throw new ShareError('drive_invalid_folder');
-      const root=await folder(category.parents[0]);
-      if(root.ownedByMe!==true||root.appProperties?.fictioFolder!=='root')throw new ShareError('drive_invalid_folder');
-      return {...project,id};
+    async root(){
+      const root=await folder(rootId);
+      const props=root.appProperties??{};
+      if(root.ownedByMe!==true||props.fictioImageLibraryRoot!=='1'||
+        props.fictioOwner!==ownerId||props.fictioDrive!==driveId)throw new ShareError('drive_invalid_folder');
+      return root;
     },
-    async contains(project,parents){
-      if(parents?.length!==1)return false;
+    async contains(parents){
+      if(!Array.isArray(parents)||parents.length!==1)return false;
       let id=parents[0];
-      for(let depth=0;depth<8;depth++){
-        if(id===project.id)return true;
+      for(let depth=0;depth<12;depth++){
+        if(id===rootId)return true;
         const entry=await folder(id);
-        const tag=entry.appProperties?.fictioFolder;
-        if(tag?.startsWith('work-')&&!tag.startsWith(key+':'))return false;
+        if(entry.parents?.length!==1)return false;
         id=entry.parents[0];
       }
       return false;
@@ -202,75 +214,109 @@ function characterDriveScope(drive,slug) {
   };
 }
 
-async function verifyImage(drive,file,contains){
-  const {id,resourceKey}=file;
-  const live=await drive('files/'+id,{file:id,resourceKey,params:{
+async function authorizedImageIndex(drive,ownerId,driveId,rootId,files){
+  const query="appProperties has { key = 'fictioImageIndex' and value = '1' } and appProperties has { key = 'fictioOwner' and value = '"+ownerId+"' } and appProperties has { key = 'fictioDrive' and value = '"+driveId+"' }";
+  const matches=await drive('files',{params:{q:query,spaces:'appDataFolder',pageSize:10,
+    fields:'files(id,appProperties)'}});
+  if(!Array.isArray(matches.files)||matches.files.length!==1)throw new ShareError('drive_index');
+  const index=await drive('files/'+matches.files[0].id,{params:{alt:'media'}});
+  if(index?.schema!==1||index.ownerId!==ownerId||index.driveId!==driveId||
+    index.rootFolderId!==rootId||!Array.isArray(index.assets))throw new ShareError('drive_index');
+  const byAsset=new Map(index.assets.filter(asset=>asset?.state==='active'&&
+    typeof asset.assetId==='string'&&filePattern.test(asset.assetId)&&
+    typeof asset.fileId==='string'&&filePattern.test(asset.fileId)).map(asset=>[asset.assetId,asset]));
+  for(const selected of files){
+    const indexed=byAsset.get(selected.id);
+    if(!indexed||indexed.fileId!==selected.fileId)throw new ShareError('drive_invalid_image');
+  }
+}
+
+async function verifyImage(drive,file,scope){
+  const driveId=file.fileId;
+  const live=await drive('files/'+driveId,{file:driveId,resourceKey:file.resourceKey,params:{
     supportsAllDrives:true,fields:'id,name,mimeType,trashed,parents,resourceKey',
   }});
-  if(live.trashed||!allowedImage.test(live.mimeType)||!await contains(live.parents))throw new ShareError('drive_invalid_image');
-  return {...live,id,resourceKey:live.resourceKey??resourceKey};
+  if(live.trashed||!allowedImage.test(live.mimeType)||!await scope.contains(live.parents))
+    throw new ShareError('drive_invalid_image');
+  return {...live,id:file.id,assetId:file.id,fileId:driveId,
+    sourceResourceKey:live.resourceKey??file.resourceKey};
 }
 
-async function anonymousImage({id,name,mimeType,resourceKey},fetcher){
-  const url=new URL('https://drive.google.com/uc');
-  url.search=new URLSearchParams({id,export:'view',...(resourceKey?{resourcekey:resourceKey}:{})});
-  const response=await fetcher(url,{headers:{Range:'bytes=0-0'},signal:AbortSignal.timeout(5000)});
-  const visible=response.ok&&allowedImage.test(response.headers.get('content-type')?.split(';')[0]);
-  await response.body?.cancel();
-  if(!visible)throw new ShareError('drive_anonymous_read');
-  return {id,name,mimeType,url:url.href};
+async function publicationFolder(drive,{parent,name,properties,allowCreate}){
+  const pairs=Object.entries(properties).map(([key,value])=>"appProperties has { key = '"+key+"' and value = '"+value+"' }").join(' and ');
+  const query="mimeType = '"+folderType+"' and '"+parent+"' in parents and "+pairs;
+  const found=await drive('files',{params:{q:query,pageSize:10,supportsAllDrives:true,
+    fields:'files(id,name,mimeType,parents,appProperties,ownedByMe,trashed)'}});
+  if(!Array.isArray(found.files)||found.files.length>1)throw new ShareError('drive_invalid_folder');
+  if(found.files.length===1){
+    const existing=found.files[0];
+    if(existing.trashed||existing.ownedByMe!==true||existing.parents?.length!==1||existing.parents[0]!==parent||
+      Object.entries(properties).some(([key,value])=>existing.appProperties?.[key]!==value))
+      throw new ShareError('drive_invalid_folder');
+    return existing;
+  }
+  if(!allowCreate)throw new ShareError('drive_publication_folder');
+  const made=await drive('files',{method:'POST',params:{supportsAllDrives:true,fields:'id,name,mimeType,parents,appProperties,ownedByMe'},
+    body:{name,mimeType:folderType,parents:[parent],appProperties:properties}});
+  if(!made?.id||made.mimeType!==folderType||made.parents?.length!==1||made.parents[0]!==parent||
+    Object.entries(properties).some(([key,value])=>made.appProperties?.[key]!==value))
+    throw new ShareError('drive_invalid_folder');
+  return made;
 }
 
-async function shareCharacterFolder(drive,rpc,actor,project,allowCreate){
-  const {id:file,resourceKey}=project;
-  const permissions=await listedPermissions(drive,file,resourceKey);
-  const known=await rpc('permission',{file});
+async function publicationFolders(drive,{ownerId,driveId,slug,allowCreate}){
+  const root=await publicationFolder(drive,{parent:'root',name:'FICTIO公開副本',
+    properties:{fictioPublicationRoot:'1',fictioOwner:ownerId,fictioDrive:driveId},allowCreate});
+  const card=await publicationFolder(drive,{parent:root.id,name:'角色卡-'+slug,
+    properties:{fictioPublicationCard:slug,fictioOwner:ownerId,fictioDrive:driveId},allowCreate});
+  return {root,card};
+}
+
+async function sharePublicationImage(drive,rpc,actor,file,allowCreate){
+  const fileId=file.fileId,resourceKey=file.resourceKey;
+  const permissions=await listedPermissions(drive,fileId,resourceKey);
+  const known=await rpc('permission',{file:fileId});
   if(permissions.some(isPublic)){
     if(!permissions.some(permission=>permission.type==='anyone'&&permission.role==='reader'))
       throw new ShareError('drive_permission');
-    if(!known?.origin&&!await rpc('start_image',{file,driveActor:actor,resourceKey,origin:'external'}))
+    if(!known?.origin&&!await rpc('start_image',{file:fileId,driveActor:actor,resourceKey,origin:'external'}))
       throw new ShareError('drive_permission');
     return;
   }
-  if(known?.origin||!allowCreate||!project.capabilities?.canShare)throw new ShareError('drive_permission');
-  if(!await rpc('start_image',{file,driveActor:actor,resourceKey,origin:'creating'}))throw new ShareError('drive_permission');
-  const grant=await drive('files/'+file+'/permissions',{method:'POST',file,resourceKey,
+  if(known?.origin||!allowCreate||!file.capabilities?.canShare)throw new ShareError('drive_permission');
+  if(!await rpc('start_image',{file:fileId,driveActor:actor,resourceKey,origin:'creating'}))
+    throw new ShareError('drive_permission');
+  const grant=await drive('files/'+fileId+'/permissions',{method:'POST',file:fileId,resourceKey,
     params:{supportsAllDrives:true,fields:'id,type,role,allowFileDiscovery'},
     body:{type:'anyone',role:'reader',allowFileDiscovery:false}});
   if(!grant.id||grant.type!=='anyone'||grant.role!=='reader'||grant.allowFileDiscovery===true)
     throw new ShareError('drive_permission');
-  if(!await rpc('confirm_image',{file,origin:'created',permissionId:grant.id}))throw new ShareError('drive_permission');
+  if(!await rpc('confirm_image',{file:fileId,origin:'created',permissionId:grant.id}))
+    throw new ShareError('drive_permission');
 }
 
-async function folderChildren(drive,parent,deadline){
-  const files=[];
-  let pageToken;
-  do{
-    if(Date.now()>=deadline)throw new ShareError('busy');
-    const result=await drive('files',{params:{
-      q:"trashed = false and '"+parent+"' in parents",pageSize:100,supportsAllDrives:true,
-      fields:'nextPageToken,files(id,name,mimeType,parents,trashed,resourceKey,appProperties)',
-      ...(pageToken?{pageToken}:{}),
-    }});
-    files.push(...(result.files??[]).filter(file=>filePattern.test(file.id??'')&&!file.trashed&&
-      file.parents?.length===1&&file.parents[0]===parent));
-    pageToken=result.nextPageToken;
-  }while(pageToken);
-  return files;
+async function copyPublicationImage(drive,source,folder,{ownerId,driveId,slug}){
+  const copy=await drive('files/'+source.fileId+'/copy',{method:'POST',file:source.fileId,
+    resourceKey:source.sourceResourceKey,params:{supportsAllDrives:true,fields:
+      'id,name,mimeType,parents,resourceKey,appProperties,ownedByMe,capabilities(canShare)'},
+    body:{name:source.name,parents:[folder.id],appProperties:{fictioPublicationCopy:'1',
+      fictioOwner:ownerId,fictioDrive:driveId,fictioCard:slug,fictioAsset:source.id}}});
+  if(!copy?.id||copy.mimeType!==source.mimeType||copy.parents?.length!==1||copy.parents[0]!==folder.id||
+    copy.appProperties?.fictioPublicationCopy!=='1'||copy.appProperties?.fictioOwner!==ownerId||
+    copy.appProperties?.fictioDrive!==driveId||copy.appProperties?.fictioCard!==slug||
+    copy.appProperties?.fictioAsset!==source.id)throw new ShareError('drive_publication_copy');
+  return {...copy,id:source.id,assetId:source.id,fileId:copy.id,sourceFileId:source.fileId};
 }
 
-async function wardrobeContents(drive,project,slug,deadline){
-  const closets=(await folderChildren(drive,project.id,deadline)).filter(folder=>folder.mimeType===folderType&&
-    folder.appProperties?.fictioFolder==='work-'+slug+':wardrobe');
-  if(closets.length>1)throw new ShareError('drive_invalid_folder');
-  if(!closets.length)return [];
-  const outfits=(await folderChildren(drive,closets[0].id,deadline)).filter(file=>file.mimeType===folderType);
-  const result=[];
-  for(const {id,name} of outfits){
-    const files=(await folderChildren(drive,id,deadline)).filter(file=>allowedImage.test(file.mimeType));
-    result.push({id,name,files});
-  }
-  return result;
+async function anonymousImage(file,fetcher){
+  const url=new URL('https://drive.google.com/uc');
+  url.search=new URLSearchParams({id:file.fileId,export:'view',
+    ...(file.resourceKey?{resourcekey:file.resourceKey}:{})});
+  const response=await fetcher(url,{headers:{Range:'bytes=0-0'},signal:AbortSignal.timeout(5000)});
+  const visible=response.ok&&allowedImage.test(response.headers.get('content-type')?.split(';')[0]);
+  await response.body?.cancel();
+  if(!visible)throw new ShareError('drive_anonymous_read');
+  return {id:file.id,fileId:file.fileId,name:file.name,mimeType:file.mimeType,url:url.href};
 }
 
 async function collectBatches(items,action,deadline){
@@ -285,7 +331,7 @@ async function collectBatches(items,action,deadline){
   return collected;
 }
 
-async function cleanupImages(drive,rpc,actor,deadline) {
+async function cleanupImages(drive,rpc,actor,ownerId,deadline) {
   for (const record of await rpc('cleanup',{driveActor:actor})) {
     if (Date.now() >= deadline) return;
     const {file_id:file,resource_key:resourceKey,permission_id:permissionId,origin} = record;
@@ -298,18 +344,49 @@ async function cleanupImages(drive,rpc,actor,deadline) {
         await drive('files/'+file+'/permissions/'+encodeURIComponent(permissionId),{
           method:'DELETE',file,resourceKey,params:{supportsAllDrives:true},
         });
-      } else if (origin !== 'created' && permissions.some(isPublic)) {
-        if (origin === 'creating') await rpc('confirm_image',{file,origin:'uncertain'});
+      }
+      const remaining=await listedPermissions(drive,file,resourceKey);
+      if(remaining.some(isPublic)){
+        if(origin==='creating')await rpc('confirm_image',{file,origin:'uncertain'});
+        continue;
+      }
+      let live;
+      try{
+        live=await drive('files/'+file,{file,resourceKey,params:{supportsAllDrives:true,
+          fields:'id,mimeType,parents,appProperties,ownedByMe,trashed'}});
+      }catch(error){
+        if(error instanceof ShareError&&error.status===404){await rpc('forget_image',{file});continue;}
+        throw error;
+      }
+      const props=live.appProperties??{};
+      if(props.fictioPublicationCopy==='1'&&props.fictioOwner===ownerId&&
+        props.fictioDrive===actor&&live.ownedByMe===true&&live.mimeType!==folderType&&
+        live.parents?.length===1){
+        const parent=await drive('files/'+live.parents[0],{file:live.parents[0],params:{
+          supportsAllDrives:true,fields:'id,mimeType,parents,appProperties,ownedByMe,trashed'}});
+        const parentProps=parent.appProperties??{};
+        if(parent.trashed||parent.mimeType!==folderType||parent.ownedByMe!==true||
+          parentProps.fictioPublicationCard!==props.fictioCard||parentProps.fictioOwner!==ownerId||
+          parentProps.fictioDrive!==actor||parent.parents?.length!==1)continue;
+        const root=await drive('files/'+parent.parents[0],{file:parent.parents[0],params:{
+          supportsAllDrives:true,fields:'id,mimeType,parents,appProperties,ownedByMe,trashed'}});
+        const rootProps=root.appProperties??{};
+        if(root.trashed||root.mimeType!==folderType||root.ownedByMe!==true||
+          rootProps.fictioPublicationRoot!=='1'||rootProps.fictioOwner!==ownerId||
+          rootProps.fictioDrive!==actor)continue;
+        await drive('files/'+file,{method:'DELETE',file,params:{supportsAllDrives:true}});
+      }else if(origin==='creating'){
+        await rpc('confirm_image',{file,origin:'uncertain'});
         continue;
       }
       await rpc('forget_image',{file});
     } catch {
-      // An inaccessible file can still be public. Preserve its record for retry.
+      // Keep inaccessible copies in the registry so permission cleanup can retry safely.
     }
   }
 }
 
-export async function publication({operation,slug,body,rpc,drive,fetcher=fetch}) {
+export async function publication({operation,slug,body,rpc,drive,ownerId,fetcher=fetch}) {
   if (operation === 'status') return rpc('status',{slug});
   const deadline = Date.now() + 35_000;
   if (await rpc('acquire',{}) !== true) throw new ShareError('busy');
@@ -317,11 +394,13 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
   try {
     const state = await rpc('status',{slug});
     const binding = ['bind_drive','verify_drive','unbind_drive'].includes(operation);
-    if (state.ownerConflict || (!binding && operation !== 'cleanup' && state.generation !== body.generation)) throw new ShareError('card_state');
+    if (state.ownerConflict || (!binding && operation !== 'cleanup' && state.generation !== body.generation))
+      throw new ShareError('card_state');
     if (operation === 'update' && !state.published) throw new ShareError('card_state');
     if (operation === 'revoke') {
       retainedImages = await rpc('revoke_notice',{slug});
-      if (await rpc('write',{slug,generation:body.generation,snapshot:null}) !== true) throw new ShareError('card_state');
+      if (await rpc('write',{slug,generation:body.generation,snapshot:null}) !== true)
+        throw new ShareError('card_state');
     }
     if (drive) {
       actor = (await drive('about',{params:{fields:'user(permissionId)'}})).user?.permissionId;
@@ -337,51 +416,59 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
         actor=undefined;
         throw new ShareError('drive_binding');
       }
-      await cleanupImages(drive,rpc,actor,deadline);
+      await cleanupImages(drive,rpc,actor,ownerId,deadline);
     }
     if (binding) throw new ShareError('drive_session',401);
     if (operation === 'publish' || operation === 'update') {
       if (!actor) throw new ShareError('drive_session',401);
+      if(body.ownerId!==ownerId||!filePattern.test(body.imageSetRootFolderId??''))
+        throw new ShareError('drive_invalid_folder');
       const {cardFile,revision} = body;
       const saved = await drive('files/'+cardFile,{params:{alt:'media'}});
-      if (saved?.id !== revision || saved.item?.id !== slug || saved.item.kind !== 'character' || saved.item.deleted) {
+      if (saved?.id !== revision || saved.item?.id !== slug || saved.item.kind !== 'character' || saved.item.deleted)
         throw new ShareError('card_revision');
-      }
       let snapshot;
       try {snapshot=publicSnapshot(saved.item);} catch {throw new ShareError('snapshot',400);}
-      if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > 256_000) throw new ShareError('snapshot',400);
-      const scope=characterDriveScope(drive,slug);
-      const folder=await scope.project(body.projectFolder);
-      const liveImages=await collectBatches(snapshot.assets,file=>verifyImage(drive,file,parents=>scope.contains(folder,parents)),deadline);
-      await shareCharacterFolder(drive,rpc,actor,folder,body.allowCreate===true);
-      const outfits=snapshot.character_data?.wardrobePage===false?[]:await wardrobeContents(drive,folder,slug,deadline);
-      const images=await collectBatches(liveImages,file=>anonymousImage(file,fetcher),deadline);
-      const wardrobeConfig=saved.item.character_data?characterDataForItem(saved.item).wardrobe:null;
-      const order=Array.isArray(wardrobeConfig?.order)?wardrobeConfig.order:[];
-      const rank=id=>order.includes(id)?order.indexOf(id):order.length;
-      const wardrobe=[];
-      for(const outfit of outfits.sort((a,b)=>rank(a.id)-rank(b.id))){
-        const images=await collectBatches(outfit.files,file=>anonymousImage(file,fetcher),deadline);
-        const coverId=wardrobeConfig?.covers?.[outfit.id];
-        wardrobe.push({id:outfit.id,name:outfit.name,images,...(images.some(image=>image.id===coverId)?{coverId}:{})});
+      if (!snapshot || Buffer.byteLength(JSON.stringify(snapshot)) > 256_000)
+        throw new ShareError('snapshot',400);
+      const scope=imageSetScope(drive,body.imageSetRootFolderId,ownerId,actor);
+      await scope.root();
+      await authorizedImageIndex(drive,ownerId,actor,body.imageSetRootFolderId,snapshot.assets);
+      const sourceImages=await collectBatches(snapshot.assets,file=>verifyImage(drive,file,scope),deadline);
+      const {card:publicationCard}=await publicationFolders(drive,{ownerId,driveId:actor,slug,allowCreate:body.allowCreate===true});
+      const copies=[];
+      for(let offset=0;offset<sourceImages.length;offset+=3){
+        if(Date.now()>=deadline)throw new ShareError('busy');
+        const batch=await Promise.all(sourceImages.slice(offset,offset+3).map(async source=>{
+          const copy=await copyPublicationImage(drive,source,publicationCard,{ownerId,driveId:actor,slug});
+          await sharePublicationImage(drive,rpc,actor,copy,body.allowCreate===true);
+          return anonymousImage(copy,fetcher);
+        }));
+        copies.push(...batch);
       }
-      const selectedOutfitId=wardrobeConfig?.selectedOutfitFolderId;
-      const published={...snapshot,assets:images,...(wardrobe.length?{wardrobe,
-        selectedOutfitId:wardrobe.some(outfit=>outfit.id===selectedOutfitId)?selectedOutfitId:wardrobe[0].id}:{})};
+      const wardrobe=snapshot.character_data?.wardrobe;
+      const published={...snapshot,assets:copies};
+      if(wardrobe&&Array.isArray(wardrobe.outfits)){
+        const allowed=new Set(copies.map(image=>image.id));
+        published.character_data={...snapshot.character_data,wardrobe:{
+          ...wardrobe,
+          outfits:wardrobe.outfits.map(outfit=>({...outfit,
+            assetIds:(outfit.assetIds??[]).filter(id=>allowed.has(id)),
+            coverAssetId:allowed.has(outfit.coverAssetId)?outfit.coverAssetId:null,
+          })),
+        }};
+      }
       if(Buffer.byteLength(JSON.stringify(published))>256_000)throw new ShareError('snapshot',400);
-      // The existing permission registry uses Drive file IDs, including folder IDs.
-      // Replacing the old per-image references lets the existing cleanup retire
-      // FICTIO-created legacy grants after the new snapshot is committed.
-      const persisted=await rpc('write',{slug,revision,generation:body.generation,snapshot:published,files:[folder.id]});
+      const persisted=await rpc('write',{slug,revision,generation:body.generation,snapshot:published,
+        files:copies.map(image=>image.fileId)});
       if (persisted !== true) throw new ShareError('card_state');
-      await cleanupImages(drive,rpc,actor,deadline);
+      await cleanupImages(drive,rpc,actor,ownerId,deadline);
     }
     return {...await rpc('status',{slug}),retainedImages};
   } catch (error) {
-    if (actor) await cleanupImages(drive,rpc,actor,deadline).catch(()=>{});
-    if (operation === 'revoke' && error instanceof ShareError && error.message.startsWith('drive_')) {
+    if (actor) await cleanupImages(drive,rpc,actor,ownerId,deadline).catch(()=>{});
+    if (operation === 'revoke' && error instanceof ShareError && error.message.startsWith('drive_'))
       return {...await rpc('status',{slug}),retainedImages};
-    }
     throw error;
   } finally {
     await rpc('release',{}).catch(()=>{});
@@ -418,7 +505,8 @@ export default async function handler(req,res) {
   if (typeof slug !== 'string' || !slugPattern.test(slug) ||
       !['status','publish','update','revoke','cleanup','bind_drive','verify_drive','unbind_drive'].includes(operation) ||
       (!['status','cleanup','bind_drive','verify_drive','unbind_drive'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
-      (['publish','update'].includes(operation) && !(filePattern.test(body.cardFile ?? '') && filePattern.test(body.projectFolder ?? '') && uuidPattern.test(body.revision ?? ''))) ||
+      (['publish','update'].includes(operation) && !(filePattern.test(body.cardFile ?? '') && filePattern.test(body.imageSetRootFolderId ?? '') &&
+        uuidPattern.test(body.ownerId ?? '') && uuidPattern.test(body.revision ?? ''))) ||
       (driveToken !== undefined && (typeof driveToken !== 'string' || !/^[A-Za-z0-9._~-]{1,4096}$/.test(driveToken)))) {
     return res.status(400).json({error:'input'});
   }
@@ -434,7 +522,8 @@ export default async function handler(req,res) {
       if (!response.ok) throw new ShareError('unavailable',503);
       return response.json();
     };
-    const result = await publication({operation,slug,body,rpc,drive:driveToken ? driveClient(driveToken) : null});
+    if(['publish','update'].includes(operation)&&body.ownerId!==owner)return res.status(400).json({error:'input'});
+    const result = await publication({operation,slug,body,rpc,ownerId:owner,drive:driveToken ? driveClient(driveToken) : null});
     return res.status(200).json(result);
   } catch (error) {
     return res.status(error instanceof ShareError ? error.status : 503)
