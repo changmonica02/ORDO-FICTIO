@@ -165,7 +165,13 @@ test('rejects images outside the pinned image-set root and rejects an unmarked r
   assert.deepEqual(wrong.mutations,[]);
 });
 
-test('publications accept authorized images in deeply nested image-set folders',async()=>{\n  const app=fixture({deepImage:true});\n  await app.run('publish');\n  assert.deepEqual(app.snapshot().assets.map(image=>image.id),['avatar-asset','gallery-asset']);\n});\n\ntest('logical wardrobe publishes only outfit references from character data',async()=>{
+test('publications accept authorized images in deeply nested image-set folders',async()=>{
+  const app=fixture({deepImage:true});
+  await app.run('publish');
+  assert.deepEqual(app.snapshot().assets.map(image=>image.id),['avatar-asset','gallery-asset']);
+});
+
+test('logical wardrobe publishes only outfit references from character data',async()=>{
   const app=fixture({wardrobe:true});
   await app.run('publish');
   const saved=app.snapshot();
