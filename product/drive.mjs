@@ -5,6 +5,7 @@ const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
 const scope = ['drive.appdata','drive.file'].map(name => 'https://www.googleapis.com/auth/'+name);
 const folderType = 'application/vnd.google-apps.folder';
+const validDriveId = value => typeof value==='string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,version,sha256Checksum,appProperties,capabilities(canEdit,canDelete)';
 const quote = value => "'" + String(value).replaceAll('\\','\\\\').replaceAll("'","\\'") + "'";
 
