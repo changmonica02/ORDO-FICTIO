@@ -717,341 +717,134 @@ function readWorld(item){
   return host;
 }
 
-const wardrobeCache=new WeakMap();
-const wardrobeFolderType='application/vnd.google-apps.folder';
-async function openSharedImageLibrary(access=dataAccess){
-  if(!user||!profile?.permissionId)throw new Error('請先登入 ORDO 並確認已綁定 Google Drive');
-  const binding={ownerId:user.id,driveId:profile.permissionId};
-  let opened=await access.openImageLibrary(binding);
-  if(opened.state==='missing'){
-    if(!confirm('找不到原本綁定的 FICTIO 圖片集。確認原資料夾已遺失後，是否建立新的圖片集？既有圖片引用會保留為空值。'))return null;
-    opened=await access.openImageLibrary({...binding,confirmRecreate:true});
-  }
-  if(opened.state==='trashed')throw new Error('FICTIO 圖片集目前在 Google Drive 垃圾桶；請先在 Drive 還原資料夾後重試');
-  if(opened.state!=='ready'||!opened.root?.id)throw new Error('無法確認 FICTIO 圖片集狀態，請稍後重試');
-  return {...binding,rootFolderId:opened.root.id};
-}
 async function openCharacterWardrobe(item,host,editorMode,onSave){
   const view=el('div',null,{className:'character-wardrobe'});
   host.replaceChildren(view);
-  const client=drive;
-  const access=dataAccess;
-  const workspace=folders;
-  const editable=editorMode!=='read';
+  const client=drive,access=dataAccess,editable=editorMode!=='read';
   const visible=()=>view.isConnected&&client===drive&&client&&!client.expired;
-  if(!client||client.expired){
-    view.append(wardrobeLayout(el('div',null,{className:'wardrobe-outfits'}),
-      el('p','請更新 Drive 授權以載入衣櫃。'),[connectionButton()]));
-    return;
-  }
-  if(!wardrobeCache.has(client))wardrobeCache.set(client,new Map());
-  const cache=wardrobeCache.get(client);
-  if(!cache.has(item.id))cache.set(item.id,{files:new Map(),thumbnails:new Map(),outfits:[],queue:[],active:0});
-  const state=cache.get(item.id);
-  const drain=()=>{
-    while(state.active<4){
-      const index=state.queue.findIndex(entry=>entry.priority||state.active<2);
-      if(index<0)return;
-      state.queue.splice(index,1)[0].start();
+  const load=async()=>{
+    if(!client||client.expired){
+      view.replaceChildren(wardrobeLayout(el('div',null,{className:'wardrobe-outfits'}),
+        el('p','請更新 Drive 授權以載入衣櫃。'),[connectionButton()]));
+      return;
     }
-  };
-  const limit=(task,priority=false)=>{
-    const entry={priority,start:undefined};
-    const request=new Promise((resolve,reject)=>{
-      entry.start=()=>{
-        state.active++;
-        Promise.resolve().then(task).then(resolve,reject).finally(()=>{state.active--;drain();});
+    try{
+      const rows=await loadRevisionDetails(current(item.id)),row=rows[0];
+      if(!row||row.item.deleted)throw new Error('找不到目前角色卡版本');
+      const character=characterDataForItem(row.item),wardrobe=character.wardrobe??{};
+      const outfits=(wardrobe.outfits??[]).map(outfit=>({...outfit,assetIds:Array.isArray(outfit.assetIds)?outfit.assetIds:[]}));
+      let selectedId=wardrobe.selectedOutfitId;
+      if(!outfits.some(outfit=>outfit.id===selectedId))selectedId=outfits[0]?.id??null;
+      const assets=new Map((row.item.assets??[]).map(file=>[file.id,file]));
+      const save=async(nextOutfits=outfits,nextSelected=selectedId,added=[])=>{
+        if(!editable)throw new Error('目前為檢視模式');
+        if(draft&&draft.item.id!==item.id)await flush();
+        const fresh=await loadRevisionDetails(current(item.id));
+        if(!visible()||fresh.length!==1||fresh[0].item.deleted)throw new Error('請先確認角色卡版本');
+        const source=fresh[0].item,data=characterDataForItem(source);
+        const nextAssets=[...new Map([...(source.assets??[]),...added].map(file=>[file.id,file])).values()];
+        const nextData={...data,wardrobe:{...data.wardrobe,outfits:nextOutfits,selectedOutfitId:nextSelected}};
+        edit(withCharacterData({...source,assets:nextAssets},nextData),[fresh[0].id],onSave);
+        await flush();
+        await load();
       };
-    });
-    state.queue.push(entry);
-    drain();
-    request.prioritize=()=>{entry.priority=true;drain();};
-    return request;
-  };
-  const imagesFor=(id,refresh=false,priority=false)=>{
-    const existing=state.files.get(id);
-    if(existing?.request){
-      if(priority)existing.queue?.prioritize();
-      return existing.request;
-    }
-    if(existing?.images&&!refresh)return Promise.resolve(existing.images);
-    const entry={images:existing?.images};
-    entry.queue=limit(async()=>{
-      if(client!==drive||client.expired||!state.outfits.some(outfit=>outfit.id===id))
-        throw new Error('套裝資料夾已變更');
-      const images=(await access.listWardrobeImages(id)).filter(file=>file.mimeType?.startsWith('image/'));
-      if(state.files.get(id)===entry)entry.images=images;
-      return images;
-    },priority);
-    const request=entry.queue.finally(()=>{entry.request=entry.queue=undefined;});
-    entry.request=request;
-    state.files.set(id,entry);
-    return request;
-  };
-  const thumb=(image,file)=>{
-    if(!file.thumbnailLink)return;
-    const key=file.id+':'+(file.version??file.thumbnailLink);
-    if(!state.thumbnails.has(key)){
-      if(state.thumbnails.size>=100)state.thumbnails.delete(state.thumbnails.keys().next().value);
-      state.thumbnails.set(key,limit(()=>visible()?access.readThumbnail(file):null).catch(()=>null)
-        .then(blob=>{if(!blob)state.thumbnails.delete(key);return blob;}));
-    }
-    void state.thumbnails.get(key).then(blob=>{
-      if(!blob||!image.isConnected||!visible())return;
-      const url=URL.createObjectURL(blob);
-      const clear=()=>URL.revokeObjectURL(url);
-      image.onload=image.onerror=clear;
-      image.src=url;
-    });
-  };
-  const discover=()=>state.discovering??= (async()=>{
-    const {root,wardrobe}=await access.openWardrobeFolder(item,workspace,{create:editable});
-    if(!wardrobe)throw new Error('找不到衣櫃資料夾');
-    const outfits=(await access.listAssets(wardrobe.id)).filter(file=>file.mimeType===wardrobeFolderType);
-    if(client!==drive||client.expired)return;
-    if(state.wardrobe&&state.wardrobe.id!==wardrobe.id)state.files.clear();
-    state.root=root;
-    state.wardrobe=wardrobe;
-    state.outfits=outfits;
-    const ids=new Set(outfits.map(outfit=>outfit.id));
-    for(const id of state.files.keys())if(!ids.has(id))state.files.delete(id);
-  })().finally(()=>{state.discovering=undefined;});
-  const validateDestination=async outfit=>{
-    await discover();
-    if(!visible()||!state.wardrobe||state.wardrobe.id!==wardrobe?.id||
-      (outfit&&!state.outfits.some(value=>value.id===outfit.id)))
-      throw new Error('衣櫃或套裝已移動，請重新整理');
-  };
-  let wardrobe=state.wardrobe;
-  let outfits=[...state.outfits];
-  let setupMessage=wardrobe?'':'正在讀取套裝…';
-  let coversObserver;
-  try{
-    let profile=characterDataForItem(current(item.id)[0]?.item??item);
-    const sortOutfits=()=>{
-      const order=profile.wardrobe?.order??[];
-      const rank=id=>order.includes(id)?order.indexOf(id):order.length;
-      outfits.sort((a,b)=>rank(a.id)-rank(b.id)||a.name.localeCompare(b.name,'zh-TW'));
-    };
-    sortOutfits();
-    let selectedId=profile.wardrobe?.selectedOutfitFolderId;
-    if(!outfits.some(folder=>folder.id===selectedId))selectedId=outfits[0]?.id??null;
-    let keepMaterialsOpen=true;
-    let request=0;
-    const saveWardrobe=async changes=>{
-      if(draft&&draft.item.id!==item.id)await flush();
-      if(!visible())return;
-      const rows=await loadRevisionDetails(current(item.id));
-      if(!visible()||rows.length!==1||rows[0].item.deleted)throw new Error('請先確認角色卡版本');
-      const existing=draft?.item.id===item.id?draft:null;
-      const source=existing?.item??rows[0].item;
-      const data=characterDataForItem(source);
-      profile={...data,wardrobe:{...data.wardrobe,...changes}};
-      edit(withCharacterData(source,profile),existing?.parents??[rows[0].id],onSave);
-      await flush();
-    };
-    const saveSelection=async id=>{
-      selectedId=id;
-      show();
-      if(editable)await saveWardrobe({selectedOutfitFolderId:id});
-    };
-    const show=()=>{
-      if(!visible())return;
-      const generation=++request;
-      const outfit=outfits.find(folder=>folder.id===selectedId);
-      const files=state.files.get(outfit?.id)?.images??[];
-      coversObserver?.disconnect();
-      const list=el('div',null,{className:'wardrobe-outfits',ariaLabel:'套裝'});
-      coversObserver=new IntersectionObserver(entries=>{
-        for(const entry of entries){
-          if(!entry.isIntersecting)continue;
-          const image=entry.target;
-          coversObserver.unobserve(image);
-          if(!visible()||generation!==request||!image.isConnected)continue;
-          const id=image.dataset.outfit;
-          const load=imagesFor(id);
-          void load.then(images=>{
-            if(!visible()||generation!==request||!image.isConnected)return;
-            const cover=images.find(file=>file.id===profile.wardrobe?.covers?.[id])??images[0];
-            if(cover)thumb(image,cover);
+      const outfitList=el('div',null,{className:'wardrobe-outfits',ariaLabel:'套裝'});
+      const gallery=el('div',null,{className:'wardrobe-gallery'});
+      const selected=outfits.find(outfit=>outfit.id===selectedId);
+      for(const [index,outfit] of outfits.entries()){
+        const card=el('div',null,{className:'wardrobe-outfit'});
+        const choose=button(outfit.name||'未命名套裝',()=>save(outfits,outfit.id));
+        const cover=assets.get(outfit.coverAssetId)||assets.get(outfit.assetIds[0]);
+        if(cover?.thumbnailLink){
+          const image=el('img',null,{alt:'',loading:'lazy'});choose.prepend(image);
+          void access.readThumbnail(cover).then(blob=>{
+            if(blob&&image.isConnected){const url=URL.createObjectURL(blob);image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;}
           }).catch(()=>{});
         }
-      },{root:list});
-      for(const [index,folder] of outfits.entries()){
-        const card=el('div',null,{className:'wardrobe-outfit'});
-        const choose=button(folder.name,()=>saveSelection(folder.id));
-        const thumbnail=el('img',null,{alt:'',loading:'lazy'});
-        thumbnail.dataset.outfit=folder.id;
-        choose.prepend(thumbnail);
-        coversObserver.observe(thumbnail);
-        choose.setAttribute('aria-pressed',String(folder.id===selectedId));
-        card.append(choose);
-        if(editable&&wardrobe){
+        choose.setAttribute('aria-pressed',String(outfit.id===selectedId));card.append(choose);
+        if(editable){
           const menu=el('details',null,{className:'work-actions wardrobe-outfit-actions'});
           const actions=el('div',null,{className:'work-actions-menu'});
-          menu.append(el('summary','⋯',{ariaLabel:folder.name+'的更多操作'}),actions);
-          actions.append(button('重新命名套裝',async()=>{
-            const name=prompt('重新命名套裝',folder.name)?.trim();
-            if(!name||name===folder.name)return;
-            if(outfits.some(value=>value.id!==folder.id&&value.name.toLocaleLowerCase('zh-TW')===name.toLocaleLowerCase('zh-TW')))
+          menu.append(el('summary','⋯',{ariaLabel:(outfit.name||'套裝')+'的更多操作'}),actions);
+          actions.append(button('重新命名',async()=>{
+            const name=prompt('套裝名稱',outfit.name)?.trim();if(!name||name===outfit.name)return;
+            if(outfits.some(value=>value.id!==outfit.id&&value.name?.toLocaleLowerCase('zh-TW')===name.toLocaleLowerCase('zh-TW')))
               throw new Error('此套裝名稱已存在');
-            await validateDestination(folder);
-            const updated=await access.renameFolder(folder,name,wardrobe.id);
-            outfits=state.outfits=outfits.map(value=>value.id===folder.id?updated:value);
-            sortOutfits();show();
+            await save(outfits.map(value=>value.id===outfit.id?{...value,name}:value));
           }));
-          for(const [delta,label] of [[-1,'套裝前移'],[1,'套裝後移']]){
-            if(!outfits[index+delta])continue;
-            actions.append(button(label,async()=>{
-              const order=outfits.map(value=>value.id);
-              [order[index],order[index+delta]]=[order[index+delta],order[index]];
-              await saveWardrobe({order});sortOutfits();show();
-            }));
-          }
-          actions.append(button('移至素材垃圾桶',async()=>{
-            if(!confirm('將套裝連同圖片移至 FICTIO 素材垃圾桶？'))return;
-            const referenced=new Set((current(item.id)[0]?.item.assets??[]).map(file=>file.id));
-            const check=async parent=>{
-              for(const child of await access.listAssets(parent)){
-                if(referenced.has(child.id))throw new Error('此套裝含有角色卡正在使用的素材，請先移除圖片引用');
-                if(child.mimeType===wardrobeFolderType)await check(child.id);
-              }
-            };
-            await validateDestination(folder);
-            await check(folder.id);
-            if(!visible())return;
-            const live=state.outfits.find(value=>value.id===folder.id);
-            if(!live?.appProperties?.fictioFolder)throw new Error('此套裝由 Google Drive 管理，請在原資料夾移動。');
-            await access.moveAsset({...live,appProperties:{...live.appProperties,fictioAsset:'1'}},workspace.trashAssets?.id??workspace.trash.id,
-              {appProperties:{originalParent:wardrobe.id,fictioOutfit:'1',fictioAsset:'1',fictioWork:item.id}});
-            state.files.delete(folder.id);
-            outfits=state.outfits=outfits.filter(value=>value.id!==folder.id);
-            if(selectedId===folder.id)await saveSelection(outfits[Math.min(index,outfits.length-1)]?.id??null);
-            else show();
+          if(index>0)actions.append(button('上移',async()=>{
+            const next=[...outfits];[next[index-1],next[index]]=[next[index],next[index-1]];await save(next);
+          }));
+          if(index<outfits.length-1)actions.append(button('下移',async()=>{
+            const next=[...outfits];[next[index],next[index+1]]=[next[index+1],next[index]];await save(next);
+          }));
+          actions.append(button('移除套裝',async()=>{
+            if(!confirm('移除此角色卡中的套裝及其圖片引用？Google Drive 原圖會保留。'))return;
+            const next=outfits.filter(value=>value.id!==outfit.id);
+            await save(next,selectedId===outfit.id?next[0]?.id??null:selectedId);
           }));
           card.append(menu);
         }
-        list.append(card);
+        outfitList.append(card);
       }
-      const gallery=el('div',null,{className:'wardrobe-gallery'});
-      for(const file of files){
-        const card=el('div',null,{className:'wardrobe-image'});
-        const image=el('img',null,{alt:file.name,loading:'lazy'});
-        image.onerror=()=>{image.alt=file.name+'（無法預覽）';};
-        const open=button('檢視原圖',()=>preview(file,item));
-        card.append(image,el('p',file.name),open);gallery.append(card);
-        thumb(image,file);
-        if(editable)card.append(button('設為套裝封面',async()=>{
-          await saveWardrobe({covers:{...profile.wardrobe?.covers,[outfit.id]:file.id}});await show();
-        }));
+      if(!outfits.length)outfitList.append(el('p','尚未建立套裝'));
+      const images=(selected?.assetIds??[]).map(id=>assets.get(id)).filter(Boolean);
+      for(const file of images){
+        const card=el('div',null,{className:'wardrobe-image'}),image=el('img',null,{alt:file.name,loading:'lazy'});
+        if(file.thumbnailLink)void access.readThumbnail(file).then(blob=>{
+          if(blob&&image.isConnected){const url=URL.createObjectURL(blob);image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;}
+        }).catch(()=>{});
+        card.append(image,el('p',file.name),button('檢視原圖',()=>preview(file,item)));
+        if(editable)card.append(button('設為封面',()=>save(outfits.map(value=>value.id===selected.id?{...value,coverAssetId:file.id}:value))),
+          button('移除這套裝的引用',()=>save(outfits.map(value=>value.id===selected.id?
+            {...value,assetIds:value.assetIds.filter(id=>id!==file.id)}:value))));
+        gallery.append(card);
+      }
+      if(selected&&!images.length)gallery.append(el('p','此套裝尚無圖片'));
+      if(selected){
+        const label=el('label','套裝備註'),notes=el('textarea');notes.value=selected.notes??'';
+        notes.onchange=()=>void save(outfits.map(value=>value.id===selected.id?{...value,notes:notes.value}:value));
+        label.append(notes);gallery.prepend(label);
       }
       const controls=[];
-      if(editable&&wardrobe){
-        list.append(button(outfits.length?'新增套裝':'建立第一套服裝',async()=>{
-          const name=prompt('輸入套裝名稱','新套裝')?.trim();
-          if(!name)return;
-          if(outfits.some(folder=>folder.name.toLocaleLowerCase('zh-TW')===name.toLocaleLowerCase('zh-TW')))
+      if(editable){
+        controls.push(button(outfits.length?'新增套裝':'建立第一套套裝',async()=>{
+          const name=prompt('輸入套裝名稱','新套裝')?.trim();if(!name)return;
+          if(outfits.some(value=>value.name?.toLocaleLowerCase('zh-TW')===name.toLocaleLowerCase('zh-TW')))
             throw new Error('此套裝名稱已存在');
-          await validateDestination();
-          const created=await access.createFolder(name,wardrobe.id);
-          outfits=state.outfits=[...outfits,created];sortOutfits();
-          await saveSelection(created.id);
+          const created={id:crypto.randomUUID(),name,assetIds:[],coverAssetId:null,notes:''};
+          await save([...outfits,created],created.id);
         },true));
-        if(outfit)controls.push(button('新增套裝圖片',async()=>{
-          const picked=await dataAccess.selectExternalImages(config.pickerKey);
-          if(!picked.length||client!==drive||!view.isConnected)return;
-          const published=user?await shareStatus(item.id):null;
-          if(published?.published&&!confirm('這張角色卡目前已公開。要將選取的圖片匯入公開的角色素材資料夾嗎？'))return;
-          if(!visible())return;
-          await validateDestination(outfit);
-          const imported=[];
-          for(const file of picked)imported.push(await access.importProjectImage(file,outfit));
-          await flush();
-          const [row]=await loadRevisionDetails(current(item.id));
-          if(!row||!visible())return;
-          const assets=row.item.assets??[];
-          edit({...row.item,assets:[...new Map([...assets,...imported].map(file=>[file.id,file])).values()]},[row.id],onSave);
-          await flush();await reloadImages(outfit.id);
-        }));
+        if(selected){
+          controls.push(button('從 FICTIO 圖片集選取',async()=>{
+            const scope=await openSharedImageLibrary(access);if(!scope)return;
+            const result=await access.pickImageLibraryImages(config.pickerKey,scope);
+            if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+            const added=result.files.map(file=>({...file,libraryAssetId:file.assetId}));
+            const ids=[...new Set([...selected.assetIds,...added.map(file=>file.id)])];
+            await save(outfits.map(value=>value.id===selected.id?{...value,assetIds:ids}:value),selected.id,added);
+          }));
+          const upload=el('input',null,{type:'file',accept:'image/*',multiple:true});
+          const uploadLabel=el('label','從裝置上傳圖片');uploadLabel.append(upload);controls.push(uploadLabel);
+          upload.onchange=()=>void (async()=>{
+            try{
+              const scope=await openSharedImageLibrary(access);if(!scope)return;
+              const result=await access.uploadImageLibraryImages([...upload.files],scope);
+              if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+              const added=result.files.map(file=>({...file,libraryAssetId:file.assetId}));
+              const ids=[...new Set([...selected.assetIds,...added.map(file=>file.id)])];
+              await save(outfits.map(value=>value.id===selected.id?{...value,assetIds:ids}:value),selected.id,added);
+            }catch(error){say(error.message);}finally{upload.value='';}
+          })();
+        }
       }
-      if(setupMessage)list.append(el('p',setupMessage,{role:'status'}));
-      if(!outfit)gallery.append(el('p','尚未選取套裝'));
-      else if(!state.files.get(outfit.id)?.images)gallery.append(el('p','正在讀取選取的套裝…',{role:'status'}));
-      else if(!files.length)gallery.append(el('p','此套裝尚無圖片'));
-      const materialTools=[];
-      if(editable&&outfit){
-        const upload=el('input',null,{type:'file',accept:'image/*',multiple:true});
-        const uploadLabel=el('label','上傳套裝圖片');uploadLabel.append(upload);
-        upload.onchange=()=>void (async()=>{
-          try{
-            const published=user?await shareStatus(item.id):null;
-            if(published?.published&&!confirm('這張角色卡目前已公開。要將選取的圖片上傳至公開的角色素材資料夾嗎？'))return;
-            await validateDestination(outfit);
-            for(const file of Array.from(upload.files??[])){
-              if(!visible())return;
-              await access.uploadAsset(file,outfit.id);
-            }
-            await saveWardrobe({});await reloadImages(outfit.id);
-          }catch(error){say(error.message);}
-          finally{upload.value='';}
-        })();
-        materialTools.push(uploadLabel);
-      }
-      controls.push(button('重新整理衣櫃',()=>loadWardrobe(true)));
-      const oldMaterials=view.querySelector('.wardrobe-materials');
-      if(oldMaterials)keepMaterialsOpen=oldMaterials.open;
-      const layout=wardrobeLayout(list,gallery,[...controls,...materialTools]);
-      layout.querySelector('.wardrobe-materials').open=keepMaterialsOpen;
-      const scroll=view.querySelector('.wardrobe-outfits')?.scrollTop??0;
-      view.replaceChildren(layout);
-      list.scrollTop=scroll;
-      if(outfit&&!state.files.get(outfit.id)?.images){
-        void imagesFor(outfit.id,false,true).then(()=>{
-          if(visible()&&generation===request)show();
-        }).catch(error=>{
-          if(visible()&&generation===request)gallery.replaceChildren(el('p',error.message,{role:'alert'}),
-            button('重試載入圖片',()=>reloadImages(outfit.id)));
-        });
-      }
-    };
-    async function reloadImages(id){
-      await imagesFor(id,true,true);
-      if(visible()&&selectedId===id)show();
+      view.replaceChildren(wardrobeLayout(outfitList,gallery,controls));
+    }catch(error){
+      view.replaceChildren(wardrobeLayout(el('div',null,{className:'wardrobe-outfits'}),
+        el('p',error.message,{role:'alert'}),[button('重試載入衣櫃',load)]));
     }
-    async function loadWardrobe(manual=false){
-      try{
-        await discover();
-        if(!visible())return;
-        wardrobe=state.wardrobe;
-        outfits=[...state.outfits];
-        sortOutfits();
-        if(!outfits.some(folder=>folder.id===selectedId))selectedId=outfits[0]?.id??null;
-        setupMessage='';
-        const hasImages=Boolean(state.files.get(selectedId)?.images);
-        show();
-        if(selectedId&&(hasImages||manual))await reloadImages(selectedId);
-      }catch(error){
-        if(!visible())return;
-        outfits=[];
-        wardrobe=undefined;
-        state.files.clear();
-        state.thumbnails.clear();
-        state.outfits=[];
-        state.wardrobe=undefined;
-        setupMessage=error.message;
-        show();
-      }
-    }
-    const controller=new AbortController();
-    window.addEventListener('focus',()=>{
-      if(visible())void loadWardrobe();else controller.abort();
-    },{signal:controller.signal});
-    show();
-    await loadWardrobe();
-  }catch(error){
-    if(visible())view.replaceChildren(wardrobeLayout(el('div',null,{className:'wardrobe-outfits'}),
-      el('p',error.message,{role:'alert'}),[button('重試載入衣櫃',()=>openCharacterWardrobe(item,host,editorMode,onSave))]));
-  }
+  };
+  await load();
 }
 function novelReader(item,settings){
   const article=el('article',null,{className:'novel-reading'});
