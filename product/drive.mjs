@@ -1,6 +1,6 @@
 import { validRevision, revision, workCoverId } from './model.mjs';
 import {wordCount} from './novel-editor.mjs';
-import {createImageIndex,createImageAsset,validateImageIndex,findExactRelink,relinkImageAsset,markImageMissing,isAuthorizedLibraryImage,sha256Hex} from './image-library.mjs';
+import {createImageIndex,createImageAsset,validateImageIndex,findExactRelink,relinkImageAsset,markImageMissing,updateImageFingerprint,isAuthorizedLibraryImage,sha256Hex} from './image-library.mjs';
 
 const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
@@ -554,7 +554,18 @@ export class Drive {
     if(asset.state==='missing')return {state:'missing',asset};
     try{
       const file=await this.verifyImageSetSelection({id:asset.fileId,pickerAuthorized:true},scope.rootFolderId);
-      return {state:'ready',asset,file:{...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId}};
+      const changedVersion=typeof file.version==='string'&&file.version!==asset.driveVersion;
+      const changedHash=typeof file.sha256Checksum==='string'&&file.sha256Checksum.toLowerCase()!==asset.sha256;
+      let currentAsset=asset;
+      if(changedVersion||changedHash){
+        const checksum=await this.#imageFingerprint(file);
+        const current=await this.#readImageIndex(scope);
+        const next=updateImageFingerprint(current.index,{scope,assetId,sha256:checksum,driveVersion:file.version,
+          expectedRevision:current.index.revision});
+        if(next!==current.index)await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
+        currentAsset=next.assets.find(row=>row.assetId===assetId)??asset;
+      }
+      return {state:'ready',asset:currentAsset,file:{...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId}};
     }catch(error){
       if(error.code==='image_trashed'){
         await this.markImageReferenceMissing({scope,assetId});
@@ -567,7 +578,7 @@ export class Drive {
   async verifyImageSetSelection(selected,rootFolderId) {
     if(!rootFolderId||!selected?.id)throw new Error('請先開啟已綁定的 FICTIO 圖片集');
     const file=await this.request('files/'+encodeURIComponent(selected.id),{
-      params:{fields:'id,name,mimeType,parents,trashed,resourceKey,sha256Checksum,size,webViewLink,thumbnailLink'},
+      params:{fields:'id,name,mimeType,parents,trashed,resourceKey,sha256Checksum,size,version,webViewLink,thumbnailLink'},
       resource:selected,
     });
     if(file.trashed)throw Object.assign(new Error('圖片已移至 Google Drive 垃圾桶'),{code:'image_trashed'});

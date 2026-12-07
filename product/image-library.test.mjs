@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {createImageAsset,createImageIndex,findExactRelink,isAuthorizedLibraryImage,markImageMissing,relinkImageAsset,validateImageIndex,sha256Hex} from './image-library.mjs';
+import {createImageAsset,createImageIndex,findExactRelink,isAuthorizedLibraryImage,markImageMissing,relinkImageAsset,updateImageFingerprint,validateImageIndex,sha256Hex} from './image-library.mjs';
 const scope={ownerId:'ordo-a',driveId:'drive-a',rootFolderId:'root-a'};
 const sha='a'.repeat(64),file={id:'file-a',name:'portrait.png',mimeType:'image/png',parents:['folder-a'],sha256Checksum:sha};
 const index=createImageIndex(scope,{revision:1,assets:[{assetId:'asset-a',fileId:'old-file',name:'portrait.png',mimeType:'image/png',sha256:sha,state:'missing'}]});
@@ -48,4 +48,14 @@ test('manual relink can select the intended missing asset when hashes are duplic
  const next=relinkImageAsset(duplicate,{scope,assetId:'asset-b',fileId:'new-file',sha256:sha,authorized:true,expectedRevision:2});
  assert.equal(next.assets.find(asset=>asset.assetId==='asset-b').fileId,'new-file');
  assert.equal(next.assets.find(asset=>asset.assetId==='asset-a').state,'missing');
+});
+
+test('Drive content changes refresh SHA-256 and version without changing the stable Asset ID',()=>{
+ const active=createImageIndex(scope,{revision:4,assets:[{assetId:'stable-asset',fileId:'file-a',name:'portrait.png',mimeType:'image/png',sha256:sha,driveVersion:'7',state:'active'}]});
+ const updated=updateImageFingerprint(active,{scope,assetId:'stable-asset',sha256:'b'.repeat(64),driveVersion:'8',expectedRevision:4});
+ assert.equal(updated.revision,5);
+ assert.equal(updated.assets[0].assetId,'stable-asset');
+ assert.equal(updated.assets[0].sha256,'b'.repeat(64));
+ assert.equal(updated.assets[0].driveVersion,'8');
+ assert.throws(()=>updateImageFingerprint(active,{scope,assetId:'stable-asset',sha256:'b'.repeat(64),expectedRevision:3}),{code:'revision_conflict'});
 });
