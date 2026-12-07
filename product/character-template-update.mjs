@@ -25,7 +25,7 @@ function index(data) {
       const {contents, sections, ...value} = entry;
       entries.set(entry.id, {parent, value});
       if (childKey === 'sections') add(sections ?? [], entry.id, 'contents');
-      if (childKey === 'contents') add(contents ?? [], entry.id);
+      if (childKey === 'contents'||Array.isArray(contents)) add(contents ?? [], entry.id, 'contents');
     }
   }
   add(data.tabs ?? [], 'tabs', 'sections');
@@ -72,7 +72,7 @@ export function updateBoundCharacter(character, resourceId, release) {
   const nextIndex = index(incoming);
   const kept = new Map();
   const finalEntries = new Map();
-  const isLeaf = entry => entry.value.type && entry.value.type !== 'group';
+  const isLeaf = entry => entry.value.type && !['group','columns'].includes(entry.value.type);
 
   for (const [id, entry] of nextIndex.entries) {
     const previous = previousIndex.entries.get(id);
@@ -120,10 +120,10 @@ export function updateBoundCharacter(character, resourceId, release) {
     const preferred = customizedOrder ? [...local,...remote] : [...remote,...local];
     return [...new Set([...preferred,...finalEntries.keys()].filter(valid))];
   }
-  const makeBlocks = parent => ordered(parent).map(id=>({
-    ...finalEntries.get(id).value,
-    contents: ordered(id).map(component=>finalEntries.get(component).value),
-  }));
+  const makeBlocks = parent => ordered(parent).map(id=>{
+    const value=finalEntries.get(id).value;
+    return ['group','columns'].includes(value.type)?{...value,contents:makeBlocks(id)}:value;
+  });
   const sections = makeBlocks('base');
   const tabs = ordered('tabs').map(id=>({...finalEntries.get(id).value,sections:makeBlocks(id)}));
   const retainedFields = new Set([...kept.values()].flatMap(component=>[...fieldsOf(component)]));

@@ -175,3 +175,30 @@ test('作品副本中的頭像、相冊及套裝引用重對至副本素材',asy
  assert.equal(copy.character_data.wardrobe.selectedOutfitFolderId,'new-outfit');
  assert.equal(item.character_data.basic.avatarAssetId,'old-image');
 });
+
+test('模板只保留明確勾選的內容，並重新連結巢狀元件與集合公式',async()=>{
+ const {stabilizeCharacterFields,evaluateCharacterFormulas,duplicateCharacterComponent}=await import('./character-blocks.mjs');
+ const source=stabilizeCharacterFields({blocks_version:3,basic:{name:'私人姓名'},sections:[
+  {id:'block',type:'group',contents:[{id:'container',type:'columns',title:'技能',contents:[
+   {id:'table',type:'statistics',tableId:'skills',tableColumns:[{id:'score',label:'技能值',type:'number'}],
+    statistics:[{id:'skill-row',score:80}]},
+   {id:'sum',type:'formula',formula:'SUM(${skills|score})'},
+   {id:'private-image',type:'image',galleryAssetIds:['private-file']},
+  ]}]},
+ ]});
+ const container=source.sections[0].contents[0];
+ const cell=container.contents[0].statistics[0].cells.score;
+ const snapshot=snapshotCharacterTemplate(source,{defaultFields:[cell]});
+ const card=instantiateCharacterTemplate(snapshot,'another');
+ const [table,formula,image]=card.sections[0].contents[0].contents;
+ assert.notEqual(table.tableId,'skills');
+ assert.equal(card.fieldValues[table.statistics[0].cells[table.tableColumns[0].id]],80);
+ assert.equal(evaluateCharacterFormulas(card).get(formula.id).value,80);
+ assert.deepEqual(image.galleryAssetIds,[]);
+ assert.equal(card.basic.name,'');
+ assert.deepEqual(Object.values(instantiateCharacterTemplate(snapshotCharacterTemplate(source),"blank").fieldValues),[""]);
+ const {duplicate,data}=duplicateCharacterComponent(source,container);
+ assert.notEqual(duplicate.contents[0].tableId,'skills');
+ data.sections[0].contents.push(duplicate);
+ assert.equal(evaluateCharacterFormulas(data).get(duplicate.contents[1].id).value,80);
+});

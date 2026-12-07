@@ -44,6 +44,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
   if(section.size)next.size=structuredClone(section.size);
+  if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);
   if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;
   if(section.appearance)next.appearance=structuredClone(section.appearance);
   if(section.tableId)next.tableId=section.tableId;
@@ -63,7 +64,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.palette)next.palette=section.palette.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.tendency)next.tendency=section.tendency.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column}));
-  if(section.statistics)next.statistics=section.statistics.map(item=>({id:item.id,cells:{...(item.cells??{})}}));
+  if(section.statistics)next.statistics=section.statistics.map(item=>structuredClone(item));
   if(section.gallery)next.gallery=section.gallery.map(item=>({...item}));
   if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
   if(section.galleryAssetIds)next.galleryAssetIds=[];
@@ -93,7 +94,10 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
   for(const key of ["gallery","externalLinks","music"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.labelFieldId?{labelFieldId:newId(entry.labelFieldId)}:{}),...(entry.urlFieldId?{urlFieldId:newId(entry.urlFieldId)}:{})}));
   if(section.richTextFieldId)next.richTextFieldId=newId(section.richTextFieldId);
   if(section.relations)next.relations=section.relations.map(entry=>({...entry,id:newId(entry.id),targetNameFieldId:newId(entry.targetNameFieldId),relationTypeFieldId:newId(entry.relationTypeFieldId),descriptionFieldId:newId(entry.descriptionFieldId)}));
-  if(section.statistics)next.statistics=section.statistics.map(row=>({id:newId(row.id),cells:Object.fromEntries(Object.entries(row.cells??{}).map(([columnId,fieldId])=>[newId(columnId),newId(fieldId)]))}));
+  if(section.statistics)next.statistics=section.statistics.map(row=>({...row,id:newId(row.id),
+   cells:Object.fromEntries(Object.entries(row.cells??{}).map(([columnId,fieldId])=>[newId(columnId),newId(fieldId)])),
+   ...(row.cellAppearance?{cellAppearance:Object.fromEntries(Object.entries(row.cellAppearance)
+    .map(([column,appearance])=>[newId(column),appearance]))}:{})}));
   if(section.contents)next.contents=section.contents.map(instantiate);
   return next;
  };
@@ -105,10 +109,11 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
   for(const column of section.tableColumns??[])if(typeof column.formula==="string")column.formula=remapFormula(column.formula);
   for(const child of section.contents??[])remap(child);
  };
- for(const block of sections)for(const child of block.contents??[])remap(child);
- for(const tab of tabs)for(const block of tab.sections)for(const child of block.contents??[])remap(child);
- const tableCollections=Object.fromEntries(Object.entries(clean.tableCollections).map(([tableId,collection])=>{
-  const target=instantiate({...collection,id:tableId,tableId});
+ const collections=Object.entries(clean.tableCollections).map(([tableId,collection])=>
+  instantiate({...collection,id:tableId,tableId}));
+ for(const block of sections)remap(block);
+ for(const tab of tabs)for(const block of tab.sections)remap(block);
+ const tableCollections=Object.fromEntries(collections.map(target=>{
   remap(target);
   return [target.tableId,{title:target.title,tableColumns:target.tableColumns,statistics:target.statistics}];
  }));

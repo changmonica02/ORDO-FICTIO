@@ -1,4 +1,5 @@
 import { validRevision, revision } from './model.mjs';
+import {wordCount} from './novel-editor.mjs';
 
 const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
@@ -41,8 +42,9 @@ function summarizeRevision({schema,id,parents,savedAt,item}) {
   const assets=file?[Object.fromEntries(['id','name','mimeType','resourceKey']
     .filter(key=>Object.hasOwn(file,key)).map(key=>[key,file[key]]))]:[];
   const details=Object.fromEntries(['id','kind','parent','title','deleted','purged','purgePending',
-    'templateCategory','templateSourceId','templateSourceVersionId','migrationSourceId'].filter(key=>Object.hasOwn(item,key))
+    'templateCategory','templateSourceId','templateSourceVersionId','migrationSourceId','sort_order'].filter(key=>Object.hasOwn(item,key))
     .map(key=>[key,item[key]]));
+  if(item.kind==='chapter')details.words=wordCount(item.body);
   return {schema,id,parents,savedAt,item:{...details,body:'',assets,fields:[],links:item.links},
     ...(file?{coverId:file.id}:{}),...(item.project?{hasProject:true}:{})};
 }
@@ -264,7 +266,10 @@ export class Drive {
   async openCharacterMediaFolder(item,workspace,category) {
     const label={illustrations:'插圖',misc:'雜圖'}[category];
     if(item.kind!=='character'||!label)throw new Error('找不到角色素材分類');
-    const root=await this.activeProjectFolder(item,workspace,{create:true});
+    const project=await this.projectMaterialFolder(item,workspace);
+    const root=project??await this.projectMaterialFolder(item,workspace,{create:true});
+    if(!root?.parents?.some(id=>[workspace.characterAssets.id,workspace.legacyAssets?.id].includes(id)))
+      throw new Error('找不到使用中的角色素材資料夾');
     return this.folder(label,root.id,'work-'+item.id+':'+category);
   }
   async openWardrobeFolder(item,workspace,{create=false}={}) {
@@ -353,6 +358,13 @@ export class Drive {
           for(const file of (await this.children(outfit.id)).filter(file=>file.mimeType?.startsWith('image/')))
             await copyImage(await this.verifyProjectImage(file,sourceFolder),copyOutfit);
         }
+      }
+      for(const [category,label] of [['illustrations','插圖'],['misc','雜圖']]){
+        const ids=new Set(source.character_data?.media?.[category]??[]);
+        if(!ids.size)continue;
+        const destination=await this.findFolder(label,target.id,'work-'+item.id+':'+category);
+        if(!destination)throw new Error('找不到副本的'+label+'資料夾');
+        for(const file of referenced.filter(file=>ids.has(file.id)))await copyImage(file,destination);
       }
     }
     for(const file of referenced)await copyImage(file,target);

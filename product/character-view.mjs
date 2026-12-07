@@ -1,6 +1,26 @@
 import {evaluateCharacterFormulas, stabilizeCharacterFields} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
+function richTextContent(value){
+ const content=node("div",null,"preview");
+ let list;
+ for(const line of String(value??"").split("\n")){
+  const heading=line.match(/^(#{1,2})\s+(.+)$/);
+  const item=line.match(/^[-*]\s+(.+)$/);
+  if(item&&!list){list=node("ul");content.append(list);}
+  if(!item)list=null;
+  const text=heading?.[2]??item?.[1]??line;
+  const row=node(heading?(heading[1].length===1?"h4":"h5"):item?"li":"div");
+  for(const token of text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)){
+   if(token.startsWith("**")&&token.endsWith("**")&&token.length>4)row.append(node("strong",token.slice(2,-2)));
+   else if(token.startsWith("*")&&token.endsWith("*")&&token.length>2)row.append(node("em",token.slice(1,-1)));
+   else row.append(document.createTextNode(token));
+  }
+  if(!text)row.append(node("br"));
+  (list??content).append(row);
+ }
+ return content;
+}
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={}}={}){
  const article=node("section",null,"character-component");
  if(section.title&&section.type!=="divider")article.append(node("h3",section.title));
@@ -9,16 +29,16 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  switch(section.type){
   case "heading": break;
   case "divider": article.append(node("hr"));break;
-  case "group": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues}));break;
+  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues}));break;
   case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=fieldValue(id,item.value??"");list.append(node("dt",definition?.label??item.key??""),node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value))}article.append(list);break;}
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
-  case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文"),value=fieldValue(section.richTextFieldId,section.richText??"");detail.append(summary,node("p",value,"preview"));article.append(detail);break;}
+  case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文"),value=fieldValue(section.richTextFieldId,section.richText??"");detail.append(summary,richTextContent(value));article.append(detail);break;}
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[]){const id=tag.fieldId??tag.id;list.append(node("span",fieldValue(id,typeof tag==="string"?tag:""),"tag"));}article.append(list);if(section.richTextFieldId)article.append(node("p",fieldValue(section.richTextFieldId,""),"preview"));break}
-  case "stats": {const list=node("ul");for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");row.append(node("span",label+": "+val+" / "+max));if(section.numericPresentation==="ring"){
+  case "stats": {const list=node("ul",null,section.numericPresentation==="compound"?"character-compound-values":undefined);for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");row.append(node("span",label+(section.numericPresentation==="compound"?"　":": ")+val+(definition.unit?" "+definition.unit:"")+" / "+max));if(section.numericPresentation==="ring"){
     const ring=node("span",null,"character-stat-ring");
     ring.style.setProperty("--stat-fraction",String(Math.max(0,Math.min(1,val/max))));
     ring.setAttribute("aria-hidden","true");row.append(ring);
-   }else if(!["number","counter","uses"].includes(section.numericPresentation)){
+   }else if(!["number","counter","uses","compound"].includes(section.numericPresentation)){
     const meter=node("progress");meter.max=max;meter.value=Math.max(0,Math.min(max,val));row.append(meter);
    }
    list.append(row)}article.append(list);break}
@@ -69,15 +89,24 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     break;
    }
    if(columns.length){
+    const appearance=section.tableAppearance??{};
+    const color=(element,value)=>{if(/^#[0-9a-f]{6}$/i.test(value??""))element.style.backgroundColor=value;};
+    if(appearance.border===false)table.classList.add("table-no-border");
     const head=node("tr");
     const styleColumn=(cell,column)=>{
      if(["left","center","right"].includes(column.align))cell.style.textAlign=column.align;
+     if(column.bold)cell.style.fontWeight="bold";
+     color(cell,column.background);
      if(Number.isFinite(column.width))cell.style.minWidth=Math.min(480,Math.max(64,column.width))+"px";
     };
-    for(const column of columns){const title=node("th",column.label||"欄位");styleColumn(title,column);head.append(title);}table.append(head);
+    for(const column of columns){const title=node("th",column.label||"欄位");styleColumn(title,column);color(title,appearance.headerBackground);head.append(title);}table.append(head);
     const totals=new Map(columns.filter(column=>column.type==="number").map(column=>[column.id,0]));
-    for(const dataRow of section.statistics??[]){
-     const tr=node("tr");for(const column of columns){const id=dataRow.cells?.[column.id],raw=id?fieldValue(id,""): "",value=column.type==="number"?(raw===""?"":Number(raw)):raw;
+    for(const [index,dataRow] of (section.statistics??[]).entries()){
+     const tr=node("tr");
+     if(index%2===1)color(tr,appearance.stripeBackground);
+     color(tr,dataRow.appearance?.background);
+     if(dataRow.appearance?.bold)tr.style.fontWeight="bold";
+     if(Number.isFinite(dataRow.appearance?.height))tr.style.height=Math.min(240,Math.max(24,dataRow.appearance.height))+"px";for(const column of columns){const id=dataRow.cells?.[column.id],raw=id?fieldValue(id,""): "",value=column.type==="number"?(raw===""?"":Number(raw)):raw;
       if(column.type==="number"&&value!=="")totals.set(column.id,totals.get(column.id)+value);
       const cell=node("td");
       if(column.type==="image"){
@@ -91,7 +120,9 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       else if(column.type==="color"&&/^#[0-9a-f]{6}$/i.test(value)){
        const swatch=node("span",value,"swatch");swatch.style.setProperty("--swatch",value);cell.append(swatch);
       }else cell.textContent=value===""?"":column.type==="number"?String(value)+(column.unit?" "+column.unit:""):value??"";
-      styleColumn(cell,column);tr.append(cell);
+      styleColumn(cell,column);
+      styleColumn(cell,dataRow.cellAppearance?.[column.id]??{});
+      tr.append(cell);
      }table.append(tr);
     }
     const totalRow=node("tr");for(let index=0;index<columns.length;index++){const column=columns[index];totalRow.append(node(index===0?"th":"td",column.type==="number"?String(totals.get(column.id))+(column.unit?" "+column.unit:""):index===0?"合計":""));}table.append(totalRow);

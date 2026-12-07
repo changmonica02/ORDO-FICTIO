@@ -1,5 +1,8 @@
 import config from './config.mjs';
-import {createElement} from 'react';
+import {createElement,createRef} from 'react';
+import {flushSync} from 'react-dom';
+import {createRoot} from 'react-dom/client';
+import ModalDialog from '../src/components/ModalDialog.tsx';
 import {renderToStaticMarkup} from 'react-dom/server.browser';
 import FeatureIcon from '../src/components/FeatureIcon.tsx';
 import {authorize,Drive,DriveConnectionError} from './drive.mjs';
@@ -213,14 +216,17 @@ async function loadRevisionDetails(rows){
   });
   return details;
 }
-function selectedWorkRows(id){
+function selectedWorkRows(id,activeId=id){
   const item=current(id)[0]?.item;
   if(!item)return [];
   const root=['chapter','map'].includes(item.kind)?item.parent:item.id;
-  const kind=current(root)[0]?.item.kind;
-  const children=kind==='novel'?'chapter':kind==='world'?'map':null;
-  return [...new Set([root,id,...(children?items(children).filter(entry=>entry.parent===root&&!entry.deleted).map(entry=>entry.id):[])])]
-    .flatMap(current);
+  const chapters=current(root)[0]?.item.kind==='novel'
+    ?items('chapter').filter(entry=>entry.parent===root&&entry.indexOnly&&entry.words===undefined).map(entry=>entry.id)
+    :[];
+  return [...new Set([root,activeId,...chapters])].flatMap(current);
+}
+function chapterWordCount(chapter){
+  return chapter.indexOnly&&Number.isInteger(chapter.words)?chapter.words:wordCount(chapter.body);
 }
 async function completeBackup(){
   const access=dataAccess;
@@ -347,6 +353,7 @@ async function changeAccount(next) {
   const generation=++accountGeneration;
   try{sessionStorage.removeItem(workIndexKey());}catch{}
   browserStates.clear();
+  assetParents.clear();
   workspaceLoading=false;
   cachedWorks=undefined;
   lastWorkspace=undefined;
@@ -715,30 +722,42 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
   const cache=wardrobeCache.get(client);
   if(!cache.has(item.id))cache.set(item.id,{files:new Map(),thumbnails:new Map(),outfits:[],queue:[],active:0});
   const state=cache.get(item.id);
-  const limit=(task,priority=false)=>new Promise((resolve,reject)=>{
-    const start=()=>{
-      state.active++;
-      Promise.resolve().then(task).then(resolve,reject).finally(()=>{
-        state.active--;
-        state.queue.shift()?.();
-      });
-    };
-    if(state.active<4)start();
-    else if(priority)state.queue.unshift(start);
-    else state.queue.push(start);
-  });
+  const drain=()=>{
+    while(state.active<4){
+      const index=state.queue.findIndex(entry=>entry.priority||state.active<2);
+      if(index<0)return;
+      state.queue.splice(index,1)[0].start();
+    }
+  };
+  const limit=(task,priority=false)=>{
+    const entry={priority,start:undefined};
+    const request=new Promise((resolve,reject)=>{
+      entry.start=()=>{
+        state.active++;
+        Promise.resolve().then(task).then(resolve,reject).finally(()=>{state.active--;drain();});
+      };
+    });
+    state.queue.push(entry);
+    drain();
+    request.prioritize=()=>{entry.priority=true;drain();};
+    return request;
+  };
   const imagesFor=(id,refresh=false,priority=false)=>{
     const existing=state.files.get(id);
-    if(existing?.request)return existing.request;
+    if(existing?.request){
+      if(priority)existing.queue?.prioritize();
+      return existing.request;
+    }
     if(existing?.images&&!refresh)return Promise.resolve(existing.images);
     const entry={images:existing?.images};
-    const request=limit(async()=>{
+    entry.queue=limit(async()=>{
       if(client!==drive||client.expired||!state.outfits.some(outfit=>outfit.id===id))
         throw new Error('套裝資料夾已變更');
       const images=(await access.listWardrobeImages(id)).filter(file=>file.mimeType?.startsWith('image/'));
       if(state.files.get(id)===entry)entry.images=images;
       return images;
-    },priority).finally(()=>{entry.request=undefined;});
+    },priority);
+    const request=entry.queue.finally(()=>{entry.request=entry.queue=undefined;});
     entry.request=request;
     state.files.set(id,entry);
     return request;
@@ -1481,7 +1500,7 @@ function editor(k) {
     :selectedItem?.kind==='map'?current(selectedItem.parent)[0]?.item:null;
   const worldMaps=world&&!world.deleted?items('map').filter(item=>item.parent===world.id&&!item.deleted):[];
   const active=k==='world'&&world&&!world.deleted
-    ?worldMaps.find(map=>map.id===selected)??(world.project?world:worldMaps.find(map=>map.project)??worldMaps[0]??world)
+    ?worldMaps.find(map=>map.id===selected)??(world.project?world:worldMaps.find(map=>map.project||current(map.id)[0]?.hasProject)??worldMaps[0]??world)
     :selectedItem;
   const search = input('搜尋'+(k==='template'?'私人模板':kinds[k]),query,value => {
     browse.query=query=value;
@@ -1657,7 +1676,7 @@ function editor(k) {
     app.append(workspace);
     return;
   }
-  const needed=selectedWorkRows(selected).filter(row=>row.indexOnly);
+  const needed=selectedWorkRows(selected,active.id).filter(row=>row.indexOnly);
   if(needed.length){
     const message=el('p','正在讀取作品…',{role:'status'});
     const read=async()=>{
@@ -1774,7 +1793,7 @@ function editor(k) {
   }
   const isCharacterEditor=active.kind==='character'||active.kind==='template';
   if(isCharacterEditor){
-    const modes=active.kind==='character'?[['edit','編輯模式'],['read','檢視模式']]:[['edit','編輯模式'],['read','檢視模式'],['layout','版面設計']];
+    const modes=active.templateCategory==='world'?[['edit','編輯模式'],['read','檢視模式'],['layout','版面設計']]:[['edit','編輯模式'],['read','檢視模式']];
     const modeButtons=modes.map(([value,label])=>{
       const control=button(label,async()=>{await flush();mode=value;render();});
       control.setAttribute('aria-pressed',String((mode==='edit'?'edit':mode)===value));
@@ -1836,7 +1855,7 @@ function editor(k) {
     const structuredData=characterDataForItem(active);
     right.append(renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
-      toolbar:active.kind==='character'?editorTools:undefined,
+      toolbar:active.templateCategory==='world'?undefined:editorTools,
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active),
       onAddImages:active.kind==='character'?(uploads,options)=>pickImages(undefined,{uploads,...options}):undefined,
       onWardrobe:active.kind==='character'?()=>privateWardrobe(active,'edit',acceptSave):undefined,
@@ -2022,7 +2041,7 @@ function editor(k) {
       if(mode==='read'){
         right.append(panel(el('h3','作品概述'),el('p',settings.synopsis||'尚未填寫概述',{className:'preview'})));
         if(settings.chaptersEnabled){
-          right.append(el('p',chapters.length+' 章'+(settings.showWordCount?'，共 '+chapters.reduce((sum,item)=>sum+wordCount(item.body),0)+' 字':'')));
+          right.append(el('p',chapters.length+' 章'+(settings.showWordCount?'，共 '+chapters.reduce((sum,item)=>sum+chapterWordCount(item),0)+' 字':'')));
           const toc=el('details',null,{className:'novel-toc'});
           toc.open=settings.tocExpanded;
           toc.append(el('summary','章節目錄'));
@@ -2030,7 +2049,7 @@ function editor(k) {
             for(const chapter of chapters)container.append(group(button(chapter.title,async()=>{
               await openChapter(chapter);
               if(container.tagName==='DIALOG')container.close();
-            }),...(settings.showWordCount?[el('span',wordCount(chapter.body)+' 字')]:[])));
+            }),...(settings.showWordCount?[el('span',chapterWordCount(chapter)+' 字')]:[])));
           };
           chapterList(toc);
           toc.ontoggle=()=>{
@@ -2077,13 +2096,16 @@ function editor(k) {
         const coverUpload=el('label','上傳封面（PNG／JPEG／WebP，最多 3 MB）',{className:'novel-cover-control'});coverUpload.append(coverFile);
         right.append(coverLabel,coverUpload);
         if(settings.chaptersEnabled){
-          right.append(el('p',chapters.length+' 章'+(settings.showWordCount?' · '+chapters.reduce((sum,item)=>sum+wordCount(item.body),0)+' 字':'')));
+          right.append(el('p',chapters.length+' 章'+(settings.showWordCount?' · '+chapters.reduce((sum,item)=>sum+chapterWordCount(item),0)+' 字':'')));
           for(let index=0;index<chapters.length;index++){
             const chapter=chapters[index];
             const controls=[button(chapter.title,()=>openChapter(chapter))];
             if(index>0)controls.push(button('上移',async()=>{const ids=chapters.map(item=>item.id);[ids[index-1],ids[index]]=[ids[index],ids[index-1]];await persistSettings({chapterOrder:ids});}));
             if(index<chapters.length-1)controls.push(button('下移',async()=>{const ids=chapters.map(item=>item.id);[ids[index+1],ids[index]]=[ids[index],ids[index+1]];await persistSettings({chapterOrder:ids});}));
-            controls.push(button('重新命名',async()=>{const title=prompt('章節名稱',chapter.title)?.trim();if(!title)return;await flush();edit({...current(chapter.id)[0].item,title},current(chapter.id).map(row=>row.id));await flush();render();}));
+            controls.push(button('重新命名',async()=>{const title=prompt('章節名稱',chapter.title)?.trim();if(!title)return;await flush();
+              const rows=await loadRevisionDetails(current(chapter.id));
+              if(!right.isConnected||rows.length!==1||rows[0].item.deleted)throw new Error('請先確認章節版本');
+              edit({...rows[0].item,title},[rows[0].id]);await flush();render();}));
             controls.push(button('移至垃圾桶',()=>moveWorkToTrash(chapter.id)));
             right.append(group(...controls));
           }
@@ -2207,11 +2229,15 @@ function editor(k) {
   app.append(workspace);
 }
 function dialog(title) {
-  const modal=el('dialog',null);
-  modal.append(el('h2',title),button('關閉',()=>modal.close()));
-  modal.addEventListener('close',()=>modal.remove(),{once:true});
-  document.body.append(modal);
-  modal.showModal();
+  const host=el('div');
+  const ref=createRef();
+  document.body.append(host);
+  const root=createRoot(host);
+  const dismiss=()=>ref.current?.close();
+  flushSync(()=>root.render(createElement(ModalDialog,{dialogRef:ref,onDismiss:dismiss,'aria-label':title})));
+  const modal=ref.current;
+  modal.append(el('h2',title),button('關閉',dismiss));
+  modal.addEventListener('close',()=>{root.unmount();host.remove();},{once:true});
   return modal;
 }
 function showHistory(id) {
@@ -2242,6 +2268,7 @@ async function preview(file,item) {
   modal.append(image,group(el('a','下載原始圖片',{href:url,download:file.name})));
 }
 let assetView='grid';
+const assetParents=new Map();
 async function assetsView() {
   const host=panel(el('p','正在讀取 Google Drive 素材…'));
   app.append(host);
@@ -2271,7 +2298,13 @@ async function assetsView() {
     host.replaceChildren(el('p','此處管理 Google Drive 可見的原始圖片。角色卡、小說與世界觀的資料由 FICTIO 自動儲存。'));
     const atRoot=!inTrash && destination===folders.assets.id;
     const toolbar=group(button('重新整理',render));
-    if (!inTrash) toolbar.prepend(button('素材根目錄',()=>{folder=folders.assets.id;render();}));
+    if (!inTrash) {
+      toolbar.prepend(icon(button('素材根目錄',()=>{folder=folders.assets.id;render();}),'home'));
+      if(!atRoot)toolbar.prepend(icon(button('上一層資料夾',()=>{
+        folder=assetParents.get(destination)??folders.assets.id;
+        render();
+      }),'closeSidebar'));
+    }
     host.append(toolbar);
     if (atRoot) host.append(el('p','角色素材與世界觀素材分開管理。開啟分類後可建立子資料夾或上傳圖片。'));
 
@@ -2350,7 +2383,7 @@ async function assetsView() {
             await dataAccess.moveAsset(file,original,{appProperties:{originalParent:null}});
             render();
           }))));
-          if(!inTrash && !(atRoot && file.id===folders.trash.id)) list.append(button('資料夾　'+file.name,()=>{folder=file.id;render();}));
+          if(!inTrash && !(atRoot && file.id===folders.trash.id)) list.append(icon(button(file.name,()=>{assetParents.set(file.id,destination);folder=file.id;render();}),'folder'));
           continue;
         }
         if (!file.mimeType?.startsWith('image/')) continue;

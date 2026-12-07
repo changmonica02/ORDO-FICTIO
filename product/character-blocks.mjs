@@ -1,4 +1,4 @@
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 export function normalizeCharacterBlocks(source,documentId){
  const data=structuredClone(source);if(data.blocks_version>=2)return stabilizeCharacterFields(data);const seen=new Set();
@@ -15,8 +15,22 @@ export function characterBlocks(data,tabId="base"){return tabId==="base"?data.se
 export function replaceCharacterBlocks(data,blocks,tabId="base"){return tabId==="base"?{...data,sections:blocks}:{...data,tabs:data.tabs?.map(t=>t.id===tabId?{...t,sections:blocks}:t)}}
 export function moveCharacterComponent(data,id,targetBlock,beforeId,tabId="base"){if(id===beforeId)return data;const blocks=characterBlocks(data,tabId),component=blocks.flatMap(b=>b.contents??[]).find(c=>c.id===id);if(!component||!blocks.some(b=>b.id===targetBlock))throw Error("找不到組件或目標區塊；原資料已保留。");const next=blocks.map(b=>({...b,contents:(b.contents??[]).filter(c=>c.id!==id)})),target=next.find(b=>b.id===targetBlock),index=beforeId?target.contents.findIndex(c=>c.id===beforeId):-1;target.contents.splice(index<0?target.contents.length:index,0,component);return replaceCharacterBlocks(data,next,tabId)}
 export function reorderCharacterBlock(data,id,beforeId,tabId="base"){if(id===beforeId)return data;const blocks=characterBlocks(data,tabId),block=blocks.find(b=>b.id===id);if(!block)throw Error("找不到區塊");const rest=blocks.filter(b=>b.id!==id),index=beforeId?rest.findIndex(b=>b.id===beforeId):-1;rest.splice(index<0?rest.length:index,0,block);return replaceCharacterBlocks(data,rest,tabId)}
-export function updateCharacterComponent(data,id,value,tabId="base"){if(id!==value.id)throw Error("組件 ID 不可改變");return replaceCharacterBlocks(data,characterBlocks(data,tabId).map(b=>({...b,contents:b.contents?.map(c=>c.id===id?value:c)})),tabId)}
+export function characterHierarchy(blocks){
+ return (blocks??[]).flatMap(component=>[component,...characterHierarchy(component.contents)]);
+}
+export function updateCharacterNode(data,id,transform,tabId="base"){
+ const update=nodes=>nodes.flatMap(node=>{
+  if(node.id===id){const next=transform(node);return Array.isArray(next)?next:next?[next]:[];}
+  return [node.contents?{...node,contents:update(node.contents)}:node];
+ });
+ return replaceCharacterBlocks(data,update(characterBlocks(data,tabId)),tabId);
+}
+export function updateCharacterComponent(data,id,value,tabId="base"){
+ if(id!==value.id)throw Error("組件 ID 不可改變");
+ return updateCharacterNode(data,id,()=>value,tabId);
+}
 export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:CHARACTER_COMPONENT_TYPES.find(x=>x.type===type)?.label??"組件",size:{span:4}};
+ if(type==="group"||type==="columns"){value.contents=[];value.size={span:12};}
  if(type==="key_value")value.keyValues=[{id:crypto.randomUUID(),key:"欄位",value:""}];if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
  if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
@@ -125,7 +139,9 @@ export function stabilizeCharacterFields(data){
       const fieldId=define(existing||component.id+":"+id+":"+column.id,column.label,column.type,existing?undefined:(row[column.id]??""),{tableId:next.tableId,rowId:id,columnId:column.id,...(column.type==="number"?{unit:column.unit??fieldDefinitions[existing]?.unit??""}:{})});
       cells[column.id]=fieldId;
      }
-     return {id,cells};
+     return {id,cells,...(row.appearance?{appearance:row.appearance}:{}),
+      ...(row.cellAppearance?{cellAppearance:Object.fromEntries(Object.entries(row.cellAppearance)
+       .filter(([columnId])=>Object.hasOwn(cells,columnId)))}:{})};
     });
    }
    delete next.statisticHeaders;
@@ -164,7 +180,7 @@ export function validateCharacterBlocks(data){
  for(const tab of data.tabs??[])check(tab.id,"分頁");
  for(const groupList of [data.sections,...(data.tabs??[]).map(tab=>tab.sections)]){
   for(const block of groupList??[]){check(block.id,"區塊");if(block.type!=="group")throw Error("無效區塊");
-   for(const component of block.contents??[]){check(component.id,"元件");
+   for(const component of characterHierarchy(block.contents)){check(component.id,"元件");
     if(component.size){const {span,height}=component.size;if(!Number.isInteger(span)||span<4||span>12||(height!==undefined&&(!Number.isFinite(height)||height<120||height>1600)))throw Error("組件尺寸不合法");}
    }
   }
@@ -237,16 +253,14 @@ export function updateCharacterFieldDefinition(data,id,patch){
  return {...data,fieldDefinitions:{...(data.fieldDefinitions??{}),[id]:next}};
 }
 export function duplicateCharacterComponent(data, component, {shareValues=false}={}){
- const duplicate=structuredClone(component);
  const id=()=>crypto.randomUUID();
  const ids=new Map(), definitions={}, values={};
  const copyId=key=>{
   if(!ids.has(key))ids.set(key,id());
   return ids.get(key);
  };
- duplicate.id=copyId(component.id);
  const fieldId=source=>{
-  if(shareValues||!data.fieldDefinitions?.[source])return source;
+  if((shareValues&&!data.fieldDefinitions?.[source]?.tableId)||!data.fieldDefinitions?.[source])return source;
   const next=copyId(source);
   const definition=data.fieldDefinitions[source];
   definitions[next]={...definition,id:next,...Object.fromEntries(
@@ -254,20 +268,29 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
   if(Object.hasOwn(data.fieldValues??{},source))values[next]=structuredClone(data.fieldValues[source]);
   return next;
  };
- for(const key of ["keyValues","stats","tags","ratings","tendency","palette","relations","gallery","externalLinks","music"]){
-  if(!duplicate[key])continue;
-  duplicate[key]=duplicate[key].map(entry=>({...entry,id:copyId(entry.id),...Object.fromEntries(
-   Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,value])=>[name,fieldId(value)]))}));
- }
- if(duplicate.richTextFieldId)duplicate.richTextFieldId=fieldId(duplicate.richTextFieldId);
- if(duplicate.type==="statistics"){
-  duplicate.tableId=copyId(component.tableId);
-  duplicate.tableColumns=duplicate.tableColumns.map(column=>({...column,id:copyId(column.id)}));
-  duplicate.statistics=duplicate.statistics.map(row=>({id:copyId(row.id),cells:Object.fromEntries(
-   Object.entries(row.cells??{}).map(([column,field])=>[copyId(column),fieldId(field)]))}));
-  for(const column of duplicate.tableColumns){
-   if(column.formula)column.formula=remapCharacterFormula(column.formula,ids);
+ const duplicate=copyNode(structuredClone(component));
+ function copyNode(source){
+  const node={...source,id:copyId(source.id)};
+  for(const [key,value] of Object.entries(node)){
+   if(key==="contents")node.contents=source.contents.map(copyNode);
+   else if(key==="richTextFieldId")node[key]=fieldId(value);
+   else if(key==="tableId"&&source.type==="statistics")node.tableId=copyId(value);
+   else if(key==="tableColumns")node[key]=value.map(column=>({...column,id:copyId(column.id)}));
+   else if(key==="statistics")node[key]=value.map(row=>({...row,id:copyId(row.id),
+    cells:Object.fromEntries(Object.entries(row.cells).map(([column,id])=>[copyId(column),fieldId(id)])),
+    ...(row.cellAppearance?{cellAppearance:Object.fromEntries(Object.entries(row.cellAppearance)
+     .map(([column,appearance])=>[copyId(column),appearance]))}:{})}));
+   else if(["keyValues","stats","tags","ratings","tendency","palette","relations","gallery","externalLinks","music"].includes(key)){
+    node[key]=value.map(entry=>({...entry,id:copyId(entry.id),...Object.fromEntries(
+     Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,id])=>[name,fieldId(id)]))}));
+   }
   }
+  return node;
+ }
+ for(const node of characterHierarchy([duplicate])){
+  if(node.formula)node.formula=remapCharacterFormula(node.formula,ids);
+  if(node.type==="table_view"&&ids.has(node.tableId))node.tableId=ids.get(node.tableId);
+  for(const column of node.tableColumns??[])if(column.formula)column.formula=remapCharacterFormula(column.formula,ids);
  }
  return {duplicate,data:{...data,fieldDefinitions:{...data.fieldDefinitions,...definitions},fieldValues:{...data.fieldValues,...values}}};
 }
