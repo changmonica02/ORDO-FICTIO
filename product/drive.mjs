@@ -317,15 +317,27 @@ export class Drive {
     return {state:'ready',root:opened.root,files:await this.addImageReferences({
       scope:{...scope,rootFolderId:opened.root.id},files})};
   }
-  async uploadImageLibraryImage(file,scope) {
+  async uploadImageLibraryImages(files,scope) {
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready')return opened;
-    const uploaded=await this.upload(file,opened.root.id);
-    const selected=await this.verifyImageSetSelection({id:uploaded.id,resourceKey:uploaded.resourceKey,
-      pickerAuthorized:true},opened.root.id);
-    const [image]=await this.addImageReferences({
-      scope:{...scope,rootFolderId:opened.root.id},files:[selected]});
-    return {state:'ready',root:opened.root,file:image};
+    if(!Array.isArray(files))throw new TypeError('上傳圖片清單無效');
+    const uploaded=[];
+    for(let offset=0;offset<files.length;offset+=4){
+      uploaded.push(...await Promise.all(files.slice(offset,offset+4)
+        .map(file=>this.upload(file,opened.root.id))));
+    }
+    const selected=[];
+    for(let offset=0;offset<uploaded.length;offset+=4){
+      selected.push(...await Promise.all(uploaded.slice(offset,offset+4).map(file=>
+        this.verifyImageSetSelection({id:file.id,resourceKey:file.resourceKey,pickerAuthorized:true},opened.root.id))));
+    }
+    const referenced=await this.addImageReferences({
+      scope:{...scope,rootFolderId:opened.root.id},files:selected});
+    return {state:'ready',root:opened.root,files:referenced};
+  }
+  async uploadImageLibraryImage(file,scope) {
+    const result=await this.uploadImageLibraryImages([file],scope);
+    return result.state==='ready'?{...result,file:result.files[0]}:result;
   }
   async relinkImageReference({scope,file}={}){
     const opened=await this.openImageLibrary(scope);
