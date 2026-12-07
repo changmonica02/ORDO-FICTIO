@@ -272,28 +272,37 @@ export class Drive {
     const file=await this.#writeImageIndex(binding,next,{file:current.file,etag:current.etag});
     return {index:next,fileId:file.id,version:file.version};
   }
-  async addImageReference({scope,file,ancestorIds,pickerAuthorized}={}){
+  async #imageFingerprint(file){
+    if(/^[a-f0-9]{64}$/i.test(file?.sha256Checksum??''))return file.sha256Checksum.toLowerCase();
+    const bytes=await this.original(file).then(blob=>blob.arrayBuffer());
+    return sha256Hex(bytes);
+  }
+  async addImageReference({scope,file}={}){
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
+    if(file?.pickerAuthorized!==true)throw new Error('請先使用 FICTIO 圖片集選擇器授權這張圖片');
+    const verified=await this.verifyImageSetSelection(file,scope.rootFolderId);
     const current=await this.#readImageIndex(scope);
-    const asset=createImageAsset(file,{scope,ancestorIds,pickerAuthorized});
-    const existing=current.index.assets.find(row=>row.fileId===asset.fileId&&row.state==='active');
+    const existing=current.index.assets.find(row=>row.fileId===verified.id&&row.state==='active');
     if(existing)return existing;
+    const checksum=await this.#imageFingerprint(verified);
+    const asset=createImageAsset({...verified,sha256Checksum:checksum},{scope,ancestorIds:verified.ancestorIds,pickerAuthorized:true});
     const index={...current.index,assets:[...current.index.assets,asset]};
     await this.saveImageLibraryIndex({scope,index,expectedRevision:current.index.revision});
     return asset;
   }
-  async relinkImageReference({scope,file,ancestorIds,pickerAuthorized}={}){
+  async relinkImageReference({scope,file}={}){
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
-    if(!isAuthorizedLibraryImage(file,{rootFolderId:scope.rootFolderId,ancestorIds,pickerAuthorized}))throw new Error('只能重新連結圖片集內已授權的圖片');
-    const sha=file.sha256Checksum?.toLowerCase()??null;
+    if(file?.pickerAuthorized!==true)throw new Error('請先使用 FICTIO 圖片集選擇器授權這張圖片');
+    const verified=await this.verifyImageSetSelection(file,scope.rootFolderId);
+    const sha=await this.#imageFingerprint(verified);
     const current=await this.#readImageIndex(scope);
-    const match=findExactRelink(current.index,{scope,sha256:sha,fileId:file.id,authorized:pickerAuthorized});
+    const match=findExactRelink(current.index,{scope,sha256:sha,fileId:verified.id,authorized:true});
     if(match.kind!=='relink')return match;
-    const next=relinkImageAsset(current.index,{scope,assetId:match.assetId,fileId:file.id,sha256:sha,authorized:true,expectedRevision:current.index.revision});
+    const next=relinkImageAsset(current.index,{scope,assetId:match.assetId,fileId:verified.id,sha256:sha,authorized:true,expectedRevision:current.index.revision});
     await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
-    return {kind:'relink',assetId:match.assetId,fileId:file.id};
+    return {kind:'relink',assetId:match.assetId,fileId:verified.id};
   }
   async markImageReferenceMissing({scope,assetId}={}){
     const current=await this.#readImageIndex(scope);
