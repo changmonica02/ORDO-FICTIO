@@ -23,11 +23,11 @@ test('index cannot cross ORDO, Drive or image-set bindings',()=>{
  assert.equal(validateImageIndex(index,{...scope,rootFolderId:'root-b'}),null);
 });
 test('only a unique exact SHA-256 match relinks a missing asset',()=>{
- assert.deepEqual(findExactRelink(index,{scope,sha256:sha,fileId:'new-file'}),{kind:'relink',assetId:'asset-a',fileId:'new-file'});
+ assert.deepEqual(findExactRelink(index,{scope,sha256:sha,fileId:'new-file',authorized:true}),{kind:'relink',assetId:'asset-a',fileId:'new-file'});
  assert.deepEqual(findExactRelink(index,{scope,sha256:'b'.repeat(64),fileId:'new-file'}),{kind:'none'});
  assert.deepEqual(findExactRelink(index,{scope,sha256:sha,fileId:'new-file',authorized:false}),{kind:'none'});
  const ambiguous=createImageIndex(scope,{revision:2,assets:[...index.assets,{...index.assets[0],assetId:'asset-b'}]});
- assert.equal(findExactRelink(ambiguous,{scope,sha256:sha,fileId:'new-file'}).kind,'ambiguous');
+ assert.equal(findExactRelink(ambiguous,{scope,sha256:sha,fileId:'new-file',authorized:true}).kind,'ambiguous');
 });
 test('relink keeps Asset ID, requires current version and advances revision',()=>{
  const next=relinkImageAsset(index,{scope,assetId:'asset-a',fileId:'new-file',sha256:sha,authorized:true,expectedRevision:1});
