@@ -302,3 +302,13 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 .character-editor .character-component{border-top:0;padding-top:.15rem}
 .character-editor .character-editor-block-title h3:empty,
 .character-editor .character-editor-component h3:empty{display:none}
+
+@media(min-width:860px) and (max-width:1099px){
+ .character-workbench[data-left="true"][data-right="true"]{grid-template-columns:minmax(8rem,10rem) minmax(0,1fr) minmax(8rem,10rem)}
+ .character-workbench[data-left="true"][data-right="false"]{grid-template-columns:minmax(8rem,10rem) minmax(0,1fr)}
+ .character-workbench[data-left="false"][data-right="true"]{grid-template-columns:minmax(0,1fr) minmax(8rem,10rem)}
+ .character-workbench-panel{max-height:72dvh}
+}
+.character-editor-component[data-drop-position="before"],.character-editor-block[data-drop-position="before"]{box-shadow:inset 0 3px 0 var(--accent)}
+.character-editor-component[data-drop-position="after"],.character-editor-block[data-drop-position="after"]{box-shadow:inset 0 -3px 0 var(--accent)}
+.character-placement-grid[data-drop-target="true"],.character-editor-grid[data-drop-target="true"]{outline:2px dashed var(--accent);outline-offset:2px}

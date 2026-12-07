@@ -61,6 +61,11 @@ function touchReorder(handle,move,setDragging=()=>{}){
   handle.onpointercancel=cancel;
   handle.onlostpointercapture=cancel;
 }
+function markDropTarget(target,event){
+  const rect=target.getBoundingClientRect();
+  target.dataset.dropPosition=event.clientY>rect.top+rect.height/2?'after':'before';
+}
+function clearDropTarget(target){delete target.dataset.dropPosition;}
 function updateAt(data,tab,componentId,change){
   const component=childrenFor(data,tab).find(value=>value.id===componentId);
   if(!component)return data;
@@ -1073,8 +1078,20 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           card.append(resizeHandle);
           card.draggable=true;
           card.ondragstart=event=>event.dataTransfer?.setData('application/x-fictio-component',component.id);
-          card.ondragover=event=>event.preventDefault();
-          card.ondrop=event=>{event.preventDefault();event.stopPropagation();const source=event.dataTransfer?.getData('application/x-fictio-component');if(source&&source!==component.id){const next=moveCharacterComponent(data,source,block.id,component.id,activeTab);commit(next);render();}};
+          card.ondragenter=event=>{event.preventDefault();markDropTarget(card,event);};
+          card.ondragover=event=>{event.preventDefault();markDropTarget(card,event);};
+          card.ondragleave=event=>{if(!card.contains(event.relatedTarget))clearDropTarget(card);};
+          card.ondrop=event=>{
+            event.preventDefault();event.stopPropagation();
+            const after=card.dataset.dropPosition==='after';clearDropTarget(card);
+            const source=event.dataTransfer?.getData('application/x-fictio-component');
+            if(source&&source!==component.id){
+              const siblings=block.contents??[],index=siblings.findIndex(value=>value.id===component.id);
+              const beforeId=after?siblings[index+1]?.id:component.id;
+              const next=moveCharacterComponent(data,source,block.id,beforeId,activeTab);
+              commit(next);render();
+            }
+          };
         }
         grid.append(card);
       }
@@ -1105,8 +1122,18 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           blockDrag(true);
         };
         title.ondragend=()=>blockDrag(false);
-        section.ondragover=event=>event.preventDefault();
-        section.ondrop=event=>{event.preventDefault();blockDrag(false);const source=event.dataTransfer?.getData('application/x-fictio-block');if(source&&source!==block.id){commit(reorderCharacterBlock(data,source,block.id,activeTab));render();}};
+        section.ondragenter=event=>{event.preventDefault();markDropTarget(section,event);};
+        section.ondragover=event=>{event.preventDefault();markDropTarget(section,event);};
+        section.ondragleave=event=>{if(!section.contains(event.relatedTarget))clearDropTarget(section);};
+        section.ondrop=event=>{
+          event.preventDefault();blockDrag(false);
+          const after=section.dataset.dropPosition==='after';clearDropTarget(section);
+          const source=event.dataTransfer?.getData('application/x-fictio-block');
+          if(source&&source!==block.id){
+            const index=blocks.findIndex(value=>value.id===block.id),beforeId=after?blocks[index+1]?.id:block.id;
+            commit(reorderCharacterBlock(data,source,beforeId,activeTab));render();
+          }
+        };
       }
       section.append(title);
       const grid=renderGrid(block);
@@ -1115,8 +1142,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>isWorld||type.type!=='map'))add.append(node('option',type.label,{value:type.type}));
         section.append(group(add,button('新增元件',()=>{if(!add.value)return;const component=newCharacterComponent(add.value);const target=blocks.find(value=>value.id===block.id);const next=withBlocks(data,blocks.map(value=>value.id===block.id?{...value,contents:[...(value.contents??[]),component]}:value),activeTab);commit(next);render();})));
       }
-      grid.ondragover=event=>event.preventDefault();
-      grid.ondrop=event=>{event.preventDefault();const source=event.dataTransfer?.getData('application/x-fictio-component');if(source){const next=moveCharacterComponent(data,source,block.id,undefined,activeTab);commit(next);render();}};
+      grid.ondragenter=event=>{event.preventDefault();grid.dataset.dropTarget='true';};
+      grid.ondragover=event=>{event.preventDefault();grid.dataset.dropTarget='true';};
+      grid.ondragleave=event=>{if(!grid.contains(event.relatedTarget))delete grid.dataset.dropTarget;};
+      grid.ondrop=event=>{event.preventDefault();delete grid.dataset.dropTarget;const source=event.dataTransfer?.getData('application/x-fictio-component');if(source){const next=moveCharacterComponent(data,source,block.id,undefined,activeTab);commit(next);render();}};
       section.append(grid);
       content.append(section);
     }
