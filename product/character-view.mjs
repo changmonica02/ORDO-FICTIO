@@ -32,10 +32,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   if(column.type==="checkbox"){
    control=node("input");control.type="checkbox";control.checked=value===true;
   }else if(column.type==="option"||column.type==="image"){
-   control=node("select");control.append(node("option","未選取",{value:""}));
+   control=node("select");const empty=node("option","未選取");empty.value="";control.append(empty);
    const choices=column.type==="image"?assets.filter(file=>file.mimeType?.startsWith("image/")).map(file=>[file.id,file.name??"圖片"])
     :(column.choices??[]).map(choice=>[choice,choice]);
-   for(const [key,label] of choices)control.append(node("option",label,{value:key}));
+   for(const [key,label] of choices){const option=node("option",label);option.value=key;control.append(option);}
    control.value=String(value??"");
   }else{
    control=node(column.type==="long_text"?"textarea":"input");
