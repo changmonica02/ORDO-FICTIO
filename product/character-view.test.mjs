@@ -16,19 +16,24 @@ test('角色卡表格在日常編輯模式直接修改儲存格，公式欄維�
   const component=renderCharacterComponent({type:'statistics',tableColumns:[
    {id:'name',label:'名稱',type:'text'},
    {id:'count',label:'數量',type:'number'},
+   {id:'image',label:'圖片',type:'image'},
    {id:'formula',label:'結果',type:'formula'},
-  ],statistics:[{id:'row',cells:{name:'name-value',count:'count-value',formula:'formula-value'}}]},
+  ],statistics:[{id:'row',cells:{name:'name-value',count:'count-value',image:'image-value',formula:'formula-value'}}]},
    new Map([['formula-value',{value:6}]]),{
-    fieldDefinitions:{},fieldValues:{'name-value':'舊名','count-value':3},
+    fieldDefinitions:{},fieldValues:{'name-value':'舊名','count-value':3,'image-value':'image-1'},
+    assets:[{id:'image-1',name:'測試圖',mimeType:'image/png'}],
     editable:true,onFieldChange:(id,value)=>changes.push([id,value]),
    });
   const table=component.children[0],row=table.children[1];
-  const name=row.children[0].children[0],count=row.children[1].children[0],formula=row.children[2].children[0];
+  const name=row.children[0].children[0],count=row.children[1].children[0],imageSelect=row.children[2].children[1],formula=row.children[3].children[0];
   assert.equal(name.tagName,'INPUT');
   assert.equal(name.value,'舊名');
   name.value='新名';name.onchange();
   assert.equal(count.type,'number');
   count.value='4';count.onchange();
+  assert.equal(imageSelect.tagName,'SELECT');
+  assert.equal(imageSelect.value,'image-1');
+  assert.equal(imageSelect.children[1].value,'image-1');
   assert.equal(formula.tagName,'OUTPUT');
   assert.deepEqual(changes,[['name-value','新名'],['count-value','4']]);
  }finally{globalThis.document=previous;}

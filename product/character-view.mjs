@@ -46,7 +46,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   control.dataset.fieldId=id;
   control.setAttribute("aria-label",(column.label||"欄位")+"（表格儲存格）");
   control.onchange=()=>onFieldChange(id,control.type==="checkbox"?control.checked:control.value);
-  cell.replaceChildren(control);
+  if(column.type==='image')cell.append(control);else cell.replaceChildren(control);
   return true;
  };
  switch(section.type){
