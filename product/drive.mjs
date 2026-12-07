@@ -319,7 +319,7 @@ export class Drive {
   }
   async verifyImageSetFolder(folderId,rootFolderId) {
     if(!validDriveId(folderId)||!validDriveId(rootFolderId))throw new Error('FICTIO 圖片集資料夾識別無效');
-    const queue=[folderId],visited=new Set();
+    const queue=[folderId],visited=new Set();let target;
     for(let depth=0;depth<32&&queue.length;depth++){
       const current=queue.shift();
       if(visited.has(current))continue;
@@ -328,7 +328,8 @@ export class Drive {
       const folder=await this.request('files/'+encodeURIComponent(current),{
         params:{fields:'id,mimeType,parents,trashed'}});
       if(folder.trashed||folder.mimeType!==folderType)throw new Error('只能在 FICTIO 圖片集內的資料夾上傳');
-      if(folder.id===rootFolderId)return folder;
+      if(current===folderId)target=folder;
+      if(folder.id===rootFolderId)return target;
       queue.push(...(folder.parents??[]));
     }
     throw new Error('只能在 FICTIO 圖片集及其下層資料夾上傳');
