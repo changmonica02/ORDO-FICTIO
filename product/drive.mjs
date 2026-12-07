@@ -366,13 +366,8 @@ export class Drive {
     if(next!==current.index)await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
     return next;
   }
-  async folder(name,parent,key) {
-    if (key) {
-      const matches = await this.list('mimeType = '+quote(folderType)+' and '+quote(parent)+' in parents and appProperties has { key = \'fictioFolder\' and value = '+quote(key)+' }');
-      if (matches.length > 1) throw new Error('發現重複的 FICTIO 資料夾，請先確認資料夾位置');
-      if (matches.length) return matches[0];
-    }
-    return this.create({name,mimeType:folderType,parents:[parent],appProperties:{fictioFolder:key ?? 'user',...(!key?{fictioAsset:'1'}:{})}});
+  async folder(name,parent) {
+    return this.create({name,mimeType:folderType,parents:[parent]});
   }
   async readImageAsset(file){
     if(!file?.libraryAssetId||!file.libraryScope)throw new Error('圖片缺少 FICTIO 圖片集引用');

@@ -86,3 +86,10 @@ test('concurrent reads of the same Asset ID share one Drive verification request
   assert.deepEqual(results.map(result=>result.state),['unavailable','unavailable']);
  }finally{globalThis.fetch=original;}
 });
+
+test('image-set subfolders are ordinary user folders without legacy asset ownership tags',async()=>{
+ const client=new Drive('token');let created;
+ client.create=async(meta)=>{created=meta;return {id:'subfolder'};};
+ await client.folder('人物','library-root');
+ assert.deepEqual(created,{name:'人物',mimeType:'application/vnd.google-apps.folder',parents:['library-root']});
+});
