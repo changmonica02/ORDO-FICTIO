@@ -109,13 +109,9 @@ export function publicSnapshot(card) {
     }
     block.contents?.forEach((child,index)=>redact(child,original.contents[index]));
   }
-  snapshot.media=Object.fromEntries(['illustrations','misc'].map(category=>{
-    const ids=(Array.isArray(data.media?.[category])?data.media[category]:[]).filter(id=>assets.has(id));
-    for(const id of ids)visibleAssets.add(id);
-    return [category,ids];
-  }));
   snapshot.sections.forEach((section,index)=>redact(section,data.sections[index]));
-  snapshot.tabs.forEach((tab,index)=>tab.sections.forEach((section,sectionIndex)=>redact(section,data.tabs[index].sections[sectionIndex])));
+  const sourceTabs=new Map(data.tabs.map(tab=>[tab.id,tab]));
+  snapshot.tabs.forEach(tab=>tab.sections.forEach((section,index)=>redact(section,sourceTabs.get(tab.id).sections[index])));
   snapshot.tableCollections=Object.fromEntries(Object.entries(snapshot.tableCollections??{}).filter(([id])=>visibleTables.has(id)));
   for(const collection of Object.values(snapshot.tableCollections)){
     for(const row of collection.statistics??[])for(const id of Object.values(row.cells??{}))visibleFields.add(id);
@@ -358,7 +354,7 @@ export async function publication({operation,slug,body,rpc,drive,fetcher=fetch})
       const folder=await scope.project(body.projectFolder);
       const liveImages=await collectBatches(snapshot.assets,file=>verifyImage(drive,file,parents=>scope.contains(folder,parents)),deadline);
       await shareCharacterFolder(drive,rpc,actor,folder,body.allowCreate===true);
-      const outfits=await wardrobeContents(drive,folder,slug,deadline);
+      const outfits=snapshot.character_data?.wardrobePage===false?[]:await wardrobeContents(drive,folder,slug,deadline);
       const images=await collectBatches(liveImages,file=>anonymousImage(file,fetcher),deadline);
       const wardrobeConfig=saved.item.character_data?characterDataForItem(saved.item).wardrobe:null;
       const order=Array.isArray(wardrobeConfig?.order)?wardrobeConfig.order:[];

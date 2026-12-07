@@ -73,8 +73,13 @@ export function updateBoundCharacter(character, resourceId, release) {
   const kept = new Map();
   const finalEntries = new Map();
   const isLeaf = entry => entry.value.type && !['group','columns'].includes(entry.value.type);
+  const archived = new Set(current.hiddenPageIds??[]);
+  if(current.basePageHidden)for(const id of currentIndex.children.get('base')??[])archived.add(id);
+  for(const id of archived)for(const child of currentIndex.children.get(id)??[])archived.add(child);
+  for(const id of archived)if(currentIndex.entries.has(id))finalEntries.set(id,currentIndex.entries.get(id));
 
   for (const [id, entry] of nextIndex.entries) {
+    if(archived.has(id)||archived.has(entry.parent)||(current.basePageHidden&&entry.parent==='base'))continue;
     const previous = previousIndex.entries.get(id);
     const local = currentIndex.entries.get(id);
     if (previous && !local) continue; // Respect a component explicitly removed from this copy.

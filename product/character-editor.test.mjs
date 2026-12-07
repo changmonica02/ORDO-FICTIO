@@ -19,6 +19,6 @@ test('private and public read routes can render an existing component with proje
   const calls=[];
   const view=renderCharacterEditor(item,profile,{mode:'read',onAssetPreview:(image,file)=>calls.push(file.id)});
   assert.deepEqual(calls,['image-1']);
-  assert.equal(view.children.at(-1).className,'character-tabbar');
+  assert.equal(view.children.at(-1).children[0].className,'character-tabbar');
  }finally{globalThis.document=previous;}
 });

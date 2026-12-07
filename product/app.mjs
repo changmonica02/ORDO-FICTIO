@@ -10,13 +10,15 @@ import {account} from './account.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,remapWorkAssets} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
+import {characterPages} from './character-pages.mjs';
+import {characterHierarchy} from './character-blocks.mjs';
 import {builtInCharacterData,characterTemplateOptions} from './character-templates.mjs';
 import {instantiateBoundCharacter,updateBoundCharacter,summarizeCharacterTemplateUpdate} from './character-template-update.mjs';
 import {createResourceDraftAutosave} from './resource-draft.mjs';
 import {reserveResourceDownload} from './resource-download.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
 import {requestMap,drawMap,normalizeMapView} from './map.mjs';
-import {kinds,createItem,revision,heads,validRevision,cloneSubtree,remapWorldMapBlocks} from './model.mjs';
+import {kinds,createItem,revision,heads,validRevision,cloneSubtree,remapWorldMapBlocks,workCoverId} from './model.mjs';
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
@@ -107,6 +109,13 @@ function preserveDraft() {
   catch {if(draft) say('此瀏覽器無法暫存草稿，請在關閉前儲存');}
 }
 const say = message => { status.textContent = message; };
+function showSaveState(id, message, {announce = false} = {}){
+  const local=app.querySelector('[data-work-sync]');
+  if(local?.dataset.workSync===id){
+    if(local.textContent!==message)local.textContent=message;
+    if(announce)say('');
+  }else if(announce)say(message);
+}
 function el(tag, text, props = {}) {
   const node = document.createElement(tag);
   if (text !== null) node.textContent = text;
@@ -269,13 +278,18 @@ function connectDrive(restore){
   const task=(async()=>{
     try{
       const next=await candidate;
-      const identity=await next.identity();
+      const identityTask=next.identity();
+      const bindingTask=owner&&restore
+        ? next.share(account.share,'verify_drive',owner,{expectedOwner:owner}).then(()=>null,error=>error)
+        : null;
+      const identity=await identityTask;
       if(generation!==accountGeneration)return;
       if(existing?.permissionId&&existing.permissionId!==identity.permissionId)
         throw new DriveConnectionError('mismatch','請選回原本的 Drive 帳號。切換帳號前請先儲存並中斷連結。');
       while(saving)await saving.catch(()=>{});
       if(generation!==accountGeneration)return;
-      if(owner)await next.share(account.share,restore?'verify_drive':'bind_drive',owner,{expectedOwner:owner});
+      if(bindingTask){const error=await bindingTask;if(error)throw error;}
+      else if(owner)await next.share(account.share,'bind_drive',owner,{expectedOwner:owner});
       if(generation!==accountGeneration)return;
       if(owner)rememberDriveConnection(owner,{profile:identity,session:next.session});
       const access=createCreativeDataAccess(next);
@@ -412,7 +426,7 @@ function edit(item,parents=current(item.id).map(row => row.id),onSave) {
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
   draft = {item:structuredClone(item),parents,onSave};
   selected = item.id;
-  say('有尚未儲存的變更');
+  showSaveState(item.id,'待同步',{announce:true});
   preserveDraft();
   clearTimeout(timer);
   timer = setTimeout(() => flush().catch(error => say(error.message)),850);
@@ -427,7 +441,7 @@ async function flush() {
   if (!pending) pending = {snapshot:draft,row:revision(draft.item,draft.parents)};
   const attempt=pending;
   const snapshot=attempt.snapshot;
-  say('正在儲存…');
+  showSaveState(snapshot.item.id,'同步中',{announce:true});
   saving = (async () => {
     assertWorkWritable(snapshot.item);
     attempt.file ??= await dataAccess.reserveRevision();
@@ -445,7 +459,7 @@ async function flush() {
     else if (draft?.item.id === row.item.id) draft.parents = [row.id];
     pending = null;
     preserveDraft();
-    say('已儲存至 Google Drive');
+    showSaveState(row.item.id,draft?.item.id===row.item.id?'待同步':'已儲存',{announce:true});
     if (user && row.item.kind==='character' && !row.item.deleted) {
       try {
         const state=await shareStatus(row.item.id);
@@ -456,7 +470,7 @@ async function flush() {
       }
     }
   })();
-  try { await saving; } catch(error){handleDriveError(error);throw error;} finally { saving = null; }
+  try { await saving; } catch(error){showSaveState(snapshot.item.id,'同步失敗');handleDriveError(error);throw error;} finally { saving = null; }
   if (draft) await flush();
 }
 function leaveWorld() {
@@ -646,7 +660,7 @@ function readCharacter(card,publicReader=false,toolbar) {
   const item={...card,kind:card.kind??'character'};
   const profile=characterDataForItem(item);
   const view=renderCharacterEditor(item,profile,{mode:'read',toolbar,
-    onWardrobe:publicReader?()=>publicWardrobe(card):()=>privateWardrobe(item,'read'),
+    onWardrobe:item.kind==='character'?(publicReader?()=>publicWardrobe(card):()=>privateWardrobe(item,'read')):undefined,
     onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader)});
   return toolbar?view:panel(view);
 }
@@ -1477,7 +1491,7 @@ function workCover(item){
   const cover=el('span',null,{className:'work-cover'});
   const indexedCover=current(item.id)[0]?.coverId;
   const file=indexedCover?item.assets.find(asset=>asset.id===indexedCover):item.kind==='novel'?novelCoverAsset(item):
-    item.assets.find(asset=>asset.id===(item.character_data??item.world_data)?.basic?.avatarAssetId);
+    item.assets.find(asset=>asset.id===workCoverId(item));
   if(file){
     const image=el('img',null,{alt:'',loading:'lazy'});
     const observer=new IntersectionObserver(entries=>{
@@ -1603,13 +1617,50 @@ function editor(k) {
   } else {
     const create=()=>{
       if(k!=='character')return newEntry(k);
-      const modal=dialog('選擇角色卡模板');
-      const options=el('select',null,{ariaLabel:'角色卡模板'});
-      for(const [id,label] of characterTemplateOptions)options.append(el('option',label,{value:id}));
-      modal.append(options,button('建立角色卡',async()=>{
-        await newEntry('character',null,options.value);
-        if(modal.open)modal.close();
-      },true));
+      const modal=dialog('建立角色卡');
+      const description=el('p','從單一空白頁開始，自行加入所需內容。');
+      const blank=button('建立空白角色卡',async()=>{
+        await newEntry('character',null,'blank');
+        modal.close();
+      },true);
+      const system=el('div',null,{className:'character-template-choices'});
+      const privateList=el('div',null,{className:'character-template-choices'});
+      const preview = el('div',null,{className:'character-template-preview','aria-live':'polite'});
+      const choose=(title,read,create)=>button(title,async()=>{
+        const data=await read();
+        if(!modal.open)return;
+        const pages=characterPages(data);
+        const list=el('ul');
+        for(const page of pages){
+          const labels=characterHierarchy(page.id==='base'?data.sections:page.sections)
+            .map(section=>section.title).filter(Boolean).slice(0,4);
+          list.append(el('li',page.title+(labels.length?' · '+labels.join('、'):'')));
+        }
+        preview.replaceChildren(el('h3',title),list,button('使用此模板建立',async()=>{
+          await create();modal.close();
+        },true));
+      });
+      for(const [id,title] of characterTemplateOptions.filter(([id])=>id!=='blank')){
+        system.append(choose(title,()=>builtInCharacterData(id,'preview',''),()=>newEntry('character',null,id)));
+      }
+      for(const template of items('template').filter(item=>!item.deleted&&item.templateCategory!=='world')){
+        const read=async()=>{
+          const [row]=await loadRevisionDetails(current(template.id));
+          if(!row||row.item.deleted)throw new Error('找不到私人模板');
+          return row.item;
+        };
+        privateList.append(choose(template.title,async()=>characterDataForItem(await read()),async()=>{
+          await flush();
+          const source=await read();
+          if(!modal.open)return;
+          const character=createItem('character');
+          character.title='未命名角色卡';
+          edit(instantiateBoundCharacter(character,source),[]);
+          mode='edit';render();
+        }));
+      }
+      modal.append(description,blank,el('h3','系統模板'),system,
+        el('h3','私人模板'),privateList.children.length?privateList:el('p','目前沒有私人角色卡模板。'),preview);
     };
     left.firstElementChild.append(button('新增'+kinds[k],create,true));
     if(quickCreate===k){
@@ -1655,7 +1706,15 @@ function editor(k) {
   const editorTools=el('div',null,{className:'work-editor-tools'});
   const heading=el('h1',active?.title??'');
   if(editing&&k!=='world'){
-    editorBar.append(button('返回作品清單',leave),sidebarButton,heading,editorTools);
+    const back=button('返回作品清單',leave);
+    if(active.kind==='character'||active.kind==='template'){
+      back.textContent='';
+      back.setAttribute('aria-label','返回作品清單');
+      back.title='返回作品清單';
+      icon(back,'closeSidebar');
+      back.classList.add('work-back-icon');
+    }
+    editorBar.append(back,heading,sidebarButton,editorTools);
     right.prepend(editorBar);
     const size=new ResizeObserver(()=>{
       if(!editorBar.isConnected){size.disconnect();return;}
@@ -1799,12 +1858,22 @@ function editor(k) {
       control.setAttribute('aria-pressed',String((mode==='edit'?'edit':mode)===value));
       return control;
     });
-    editorTools.append(...modeButtons);
+    const segmented=el('div',null,{className:'character-mode-control',role:'group',ariaLabel:'角色卡模式'});
+    segmented.append(...modeButtons);
+    editorTools.append(segmented);
   }
   const {menu:moreActions,actions:manage}=workActions(active);
   editorTools.append(...(isCharacterEditor?[]:[button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();})]),
-    ...(mode!=='read'?[button('立即儲存',async()=>{await flush();await refresh();render();})]:[]),
+    ...(!isCharacterEditor&&mode!=='read'?[button('立即儲存',async()=>{await flush();await refresh();render();})]:[]),
     moreActions);
+  if(isCharacterEditor&&mode!=='read'){
+    const state=el('span',draft?.item.id===active.id?(saving?'同步中':'待同步'):'已儲存',{
+      className:'work-sync-label',role:'status',
+    });
+    state.dataset.workSync=active.id;
+    editorTools.prepend(state);
+    manage.prepend(button('立即儲存',async()=>{await flush();await refresh();render();}));
+  }
   function workActions(active){
     const more=el('details',null,{className:'work-actions'});
     const actions=el('div',null,{className:'work-actions-menu'});
@@ -1820,7 +1889,7 @@ function editor(k) {
     return {menu:more,actions};
   }
   if (active.kind==='character' && user && mode!=='read') {
-    editorTools.prepend(button('分享',()=>{
+    manage.prepend(button('分享',()=>{
       const sharing=dialog('角色卡分享');
       void publicationPanel(sharing,active.id);
     }));
@@ -1879,6 +1948,25 @@ function editor(k) {
       if(!target.parents?.some(parent=>[folders.characterAssets.id,folders.worldAssets.id,folders.legacyAssets?.id].filter(Boolean).includes(parent)))throw new Error('素材資料夾目前位於垃圾桶');
       folder=target.id;location.hash='assets';
     }),button('從 Drive 選取參考圖片',async()=>{if(await pickImages())render();})));
+    if(active.kind==='character')manage.append(button('設定角色卡封面',()=>{
+      const item=latest();
+      const modal=dialog('設定角色卡封面');
+      const select=el('select',null,{ariaLabel:'角色卡封面'});
+      select.append(el('option','未設定封面',{value:''}));
+      for(const file of item.assets.filter(file=>file.mimeType?.startsWith('image/'))){
+        select.append(el('option',file.name,{value:file.id}));
+      }
+      select.value=workCoverId(item)??'';
+      modal.append(select,button('儲存封面',async()=>{
+        if(!right.isConnected||selected!==item.id)throw new Error('請重新開啟角色卡');
+        const next=select.value||null;
+        if(next&&!latest().assets.some(file=>file.id===next))throw new Error('這張圖片已移出作品素材');
+        update({coverAssetId:next});
+        await flush();
+        modal.close();
+        render();
+      },true));
+    }));
     if(active.kind==='character'&&active.templateBinding&&user){
       manage.append(button('檢查原模板更新',async()=>{
        await flush();
@@ -2557,7 +2645,7 @@ function render() {
     history.replaceState(null,'','#world');
   }
   const page=route();
-  document.querySelector('#ordo-indicator').textContent=user?'ORDO 已登入':'ORDO 未登入';
+  document.querySelector('#ordo-indicator').textContent=user?'ORDO 已登入':driveState==='initializing'?'正在確認 ORDO 帳號':'ORDO 未登入';
   setDriveState(driveState);
   document.body.classList.toggle('public-reader',page==='share');
   if(page==='novel'){

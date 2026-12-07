@@ -1,7 +1,13 @@
 export const kinds = {character:'角色卡', novel:'小說', chapter:'章節', world:'世界觀', entry:'條目', map:'世界地圖', template:'模板'};
 export function createItem(kind, parent = null) {
   if (!Object.hasOwn(kinds, kind)) throw new Error('未知的創作類型');
-  return {id:crypto.randomUUID(), kind, parent, title:'', body:'', fields:[], assets:[], links:[], deleted:false};
+  return {id:crypto.randomUUID(), kind, parent, title:'', body:'', fields:[], assets:[], links:[], deleted:false,
+    ...(kind==='character'?{coverAssetId:null}:{})};
+}
+export function workCoverId(item) {
+  if(item.kind==='novel')return item.novel_settings?.coverAssetId;
+  if(item.kind==='character'&&Object.hasOwn(item,'coverAssetId'))return item.coverAssetId;
+  return (item.character_data??item.world_data)?.basic?.avatarAssetId;
 }
 export function remapWorldMapBlocks(profile,ids) {
   if(!profile)return profile;

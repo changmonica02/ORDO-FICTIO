@@ -1,5 +1,7 @@
 import {normalizeCharacterBlocks,validateCharacterBlocks,remapCharacterFormula} from "./character-blocks.mjs";
 
+import {normalizeCharacterPages} from "./character-pages.mjs";
+
 export function createBlankCharacterData(item){
  const id=item?.id??crypto.randomUUID();
  return {blocks_version:3,layout:"single",basic:{name:String(item?.title??""),customFields:[]},
@@ -18,7 +20,8 @@ function profilePayload(item, key) {
 export function characterDataForItem(item){
  if(!item||item.kind!=="character"&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
  if(item.character_data){
-  const data=normalizeCharacterBlocks(profilePayload(item,"character_data"),item.id);
+  const blocks=normalizeCharacterBlocks(profilePayload(item,"character_data"),item.id);
+  const data=item.templateCategory==="world"?blocks:normalizeCharacterPages(blocks,item.id);
   validateCharacterBlocks(data);
   return data;
  }
@@ -31,7 +34,7 @@ export function characterDataForItem(item){
  const data=normalizeCharacterBlocks({basic:{name:String(item.title??""),customFields:[]},
   sections,tabs:[],legacyCharacterSnapshot:legacy},item.id);
  validateCharacterBlocks(data);
- return data;
+ return normalizeCharacterPages(data,item.id);
 }
 export function withCharacterData(item,data){
  if(item?.kind!=="character"&&item?.kind!=="template")throw new TypeError("此作品不能儲存角色卡資料");
@@ -77,9 +80,11 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   id,selected.has(id)&&!definition.orphaned&&definition.type!=="image"&&definition.type!=="formula"
    ? (normalized.fieldValues?.[id]??"") : "",
  ]));
- return {isTemplate:true,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock}:undefined,
+ const pages=Object.fromEntries(["pagesVersion","basePageTitle","basePageHidden","wardrobePage","pageOrder"]
+  .filter(key=>Object.hasOwn(normalized,key)).map(key=>[key,structuredClone(normalized[key])]));
+ return {...pages,isTemplate:true,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock,...(normalized.basePageHidden?{enabled:false}:{})}:undefined,
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
-  sections:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.map(tab=>({id:tab.id,title:tab.title,sections:(tab.sections??[]).map(structure)}))??[]};
+  sections:normalized.basePageHidden?[]:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.filter(tab=>!normalized.hiddenPageIds?.includes(tab.id)).map(tab=>({id:tab.id,title:tab.title,...(tab.mediaCategory?{mediaCategory:tab.mediaCategory}:{}),sections:(tab.sections??[]).map(structure)}))??[]};
 }
 export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  const clean=snapshotCharacterTemplate(source);
@@ -119,7 +124,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  }));
  const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
  const fieldValues=Object.fromEntries(Object.entries(clean.fieldValues).map(([id,value])=>[newId(id),value]));
- return {...clean,tableCollections,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
+ return {...clean,...(clean.pageOrder?{pageOrder:clean.pageOrder.flatMap(id=>id==="base"||id==="wardrobe"?[id]:idMap.has(id)?[idMap.get(id)]:[])}:{}),tableCollections,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
   basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
 }
@@ -150,6 +155,7 @@ export function withWorldData(item,data){
 /** Rewrite only the structured Drive references when creating an independent work. */
 export function remapWorkAssets(item,{files,outfits}){
  const copy={...item,assets:item.assets.flatMap(file=>files.has(file.id)?[files.get(file.id)]:[])};
+ if(item.kind==='character'&&Object.hasOwn(item,'coverAssetId'))copy.coverAssetId=files.get(item.coverAssetId)?.id??null;
  if(item.kind==='novel'&&item.novel_settings?.coverAssetId)
   copy.novel_settings={...item.novel_settings,coverAssetId:files.get(item.novel_settings.coverAssetId)?.id??null};
  const key=item.kind==='world'?'world_data':item.kind==='character'?'character_data':null;

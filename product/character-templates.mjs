@@ -256,7 +256,9 @@ export function builtInCharacterData(templateId,itemId,name) {
   const original=definition[2]();
   original.basic.name=name;
   const {legacyCharacterSnapshot,...data}=normalizeCharacterBlocks({
-    ...original,
+    ...original,pagesVersion:1,
+    basePageTitle:templateId==='blank'?'未命名頁面':'基本資料',
+    wardrobePage:false,
     basicBlock:{id:'basic:'+itemId,enabled:false},
     sections:[
       ...(templateId==='blank'?[]:[group('基本頁',[

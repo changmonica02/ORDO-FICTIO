@@ -1,4 +1,4 @@
-import { validRevision, revision } from './model.mjs';
+import { validRevision, revision, workCoverId } from './model.mjs';
 import {wordCount} from './novel-editor.mjs';
 
 const drive = 'https://www.googleapis.com/drive/v3/';
@@ -37,7 +37,7 @@ const indexQuery="appProperties has { key = 'fictioRecordIndex' and value = '1' 
 const indexLimit=800_000;
 
 function summarizeRevision({schema,id,parents,savedAt,item}) {
-  const coverId=(item.character_data??item.world_data)?.basic?.avatarAssetId??item.novel_settings?.coverAssetId;
+  const coverId=workCoverId(item);
   const file=item.assets.find(asset=>asset.id===coverId);
   const assets=file?[Object.fromEntries(['id','name','mimeType','resourceKey']
     .filter(key=>Object.hasOwn(file,key)).map(key=>[key,file[key]]))]:[];
