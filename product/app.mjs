@@ -920,14 +920,16 @@ async function shareStatus(id) {
 
 async function writeShare(operation,row,state,{allowCreate=false}={}) {
   const id=row.item.id,owner=user?.id,client=drive,access=dataAccess;
-  let projectFolder;
+  let imageSetRootFolderId;
   if(operation==='publish'||operation==='update'){
     if(!access)throw new Error('請先連結 Google Drive');
-    const folder=await access.activeProjectFolder(row.item,folders,{create:allowCreate});
+    const scope=await openSharedImageLibrary(access);
+    if(!scope)return;
     if(owner!==user?.id||client!==drive||access!==dataAccess)throw new Error('帳號已切換，請重新操作');
-    projectFolder=folder.id;
+    imageSetRootFolderId=scope.rootFolderId;
   }
-  const details={expectedOwner:owner,generation:state.generation,cardFile:row.storageFileId,revision:row.id,allowCreate,projectFolder};
+  const details={expectedOwner:owner,generation:state.generation,cardFile:row.storageFileId,
+    revision:row.id,allowCreate,imageSetRootFolderId,ownerId:owner};
   return client?access.sharePublication(account.share,operation,id,details):account.share(operation,id,details);
 }
 
@@ -944,7 +946,7 @@ async function publicationPanel(host,id) {
       await refresh();
       if (current(id).length!==1) throw new Error('請先處理角色卡版本衝突');
       await loadRevisionDetails(current(id));
-      if (!confirm('公開整張角色卡？這張角色卡的 Drive 素材資料夾與其內容（包含未放在卡面上的檔案）會設為知道連結者可查看。')) return;
+      if (!confirm('公開整張角色卡？角色卡內容與卡面引用圖片會公開；FICTIO 會建立獨立發布副本，不會公開圖片集或原始圖片。')) return;
       await writeShare(state.published?'update':'publish',row(),await shareStatus(id),{allowCreate:true});
       render();
     },true));
@@ -2228,7 +2230,7 @@ async function assetsView(){
           continue;
         }
         const asset=assetByFile.get(entry.id);
-        const file={...entry,libraryAssetId:asset.assetId,libraryScope:scope};
+        const file={...entry,id:asset.assetId,fileId:entry.id,libraryAssetId:asset.assetId,libraryScope:scope};
         const previewButton=button(file.name,()=>preview(file));
         previewButton.classList.add('asset-thumbnail');
         const image=el('img',null,{alt:'',loading:'lazy'});
