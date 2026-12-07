@@ -84,10 +84,22 @@ export function characterGridDrag(handle, grid, componentId, kind, update) {
     move(...delta);
   };
   let start;
+  const card=handle.closest('.character-grid-cell');
   handle.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0) return;
     handle.setPointerCapture(event.pointerId);
     start = {x:event.clientX,y:event.clientY};
+  };
+  handle.onpointermove = event => {
+    if(!start||!card)return;
+    const dx=event.clientX-start.x,dy=event.clientY-start.y;
+    card.style.zIndex='2';
+    if(kind==='resize')card.firstElementChild.style.outlineOffset=Math.max(0,Math.min(18,Math.max(dx,dy)))+'px';
+    else card.style.transform='translate('+dx+'px,'+dy+'px)';
+  };
+  const clear=()=>{
+    start=undefined;
+    if(card){card.style.transform='';card.style.zIndex='';card.firstElementChild.style.outlineOffset='';}
   };
   handle.onpointerup = event => {
     if (!start) return;
@@ -97,7 +109,8 @@ export function characterGridDrag(handle, grid, componentId, kind, update) {
       const dy = Math.round((event.clientY - start.y) / rowHeight);
       if (dx || dy) move(dx,dy);
     }
-    start = undefined;
+    clear();
   };
-  handle.onpointercancel = () => {start = undefined;};
+  handle.onpointercancel = clear;
+  handle.onlostpointercapture = clear;
 }

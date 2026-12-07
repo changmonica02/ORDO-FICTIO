@@ -406,7 +406,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let activeTab=(previousTab==='wardrobe'&&onWardrobe)||data.tabs?.some(tab=>tab.id===previousTab)?previousTab:'base';
   const supportsDashboard=item.kind==='character'||(item.kind==='template'&&item.templateCategory!=='world');
   const editable=mode!=='read';
-  let selectedComponent, panelTab='components', leftOpen=true, rightOpen=true, observers=[];
+  const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 1099px)').matches;
+  let selectedComponent, panelTab='components', leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
+  const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   const undo=[],redo=[];
   const changeHistory=(from,to)=>{
     if(!from.length)return;
@@ -561,8 +563,19 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(dashboard){
       const undoButton=button('復原',()=>changeHistory(undo,redo));undoButton.disabled=!undo.length;
       const redoButton=button('重做',()=>changeHistory(redo,undo));redoButton.disabled=!redo.length;
-      header.append(button(leftOpen?'收合左側工具':'展開左側工具',()=>{leftOpen=!leftOpen;render();}),
-        button(rightOpen?'收合元件屬性':'展開元件屬性',()=>{rightOpen=!rightOpen;render();}),undoButton,redoButton);
+      const toggleLeft=button(leftOpen?'收合左側工具':'展開左側工具',()=>{
+        leftOpen=!leftOpen;if(leftOpen&&narrowTools())rightOpen=false;render();
+      });
+      const toggleRight=button(rightOpen?'收合元件屬性':'展開元件屬性',()=>{
+        if(rightOpen)rightOpen=false;else showProperties();render();
+      });
+      toggleLeft.setAttribute('aria-expanded',String(leftOpen));
+      toggleRight.setAttribute('aria-expanded',String(rightOpen));
+      header.append(toggleLeft,toggleRight,undoButton,redoButton);
+      const closeLeft=button('收合工具面板',()=>{leftOpen=false;render();});
+      const closeRight=button('收合屬性面板',()=>{rightOpen=false;render();});
+      closeLeft.className=closeRight.className='character-panel-close';
+      left.append(closeLeft);right.append(closeRight);
       const tools=node('div',null,{className:'character-tool-tabs'});
       for(const [key,label] of [['components','元件'],['data','資料'],['layers','圖層'],['pages','分頁']]){
         const tab=button(label,()=>{panelTab=key;render();});tab.setAttribute('aria-pressed',String(panelTab===key));tools.append(tab);
@@ -576,7 +589,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           }));
         for(const block of blocks){
           const layer=node('details');layer.open=true;layer.append(node('summary',block.title));
-          for(const component of block.contents)layer.append(button(component.title,()=>{selectedComponent=component.id;rightOpen=true;render();}));
+          for(const component of block.contents)layer.append(button(component.title,()=>{selectedComponent=component.id;showProperties();render();}));
           left.append(layer);
         }
       }
@@ -596,7 +609,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           for(const entry of CHARACTER_COMPONENT_TYPES.filter(entry=>entry.type!=='map'))type.append(node('option',entry.label,{value:entry.type}));
           left.append(target,type,button('新增元件',()=>{
             const component=newCharacterComponent(type.value);
-            selectedComponent=component.id;rightOpen=true;
+            selectedComponent=component.id;showProperties();
             commit(withBlocks(data,blocks.map(block=>block.id===target.value?{...block,contents:[...block.contents,component]}:block),activeTab));render();
           }));
         }
@@ -677,7 +690,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           }));
         }
         if(dashboard){
-          const select=button('選取 '+component.title,()=>{selectedComponent=component.id;rightOpen=true;render();});
+          const select=button('選取 '+component.title,()=>{selectedComponent=component.id;showProperties();render();});
           select.setAttribute('aria-pressed',String(selectedComponent===component.id));
           target.prepend(select);
           if(selectedComponent===component.id){
@@ -685,11 +698,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const updatePosition=(device,patch)=>{
               const layout=data.componentLayouts??{}, prior=layout[component.id]??{};
               const position={...prior[device],...patch};
+              const focused=document.activeElement?.dataset.gridHandle;
               commit({...data,componentLayouts:{...layout,[component.id]:{...prior,[device]:position}}});
               render();
+              if(focused)root.querySelector('[data-grid-handle="'+focused+'"]')?.focus();
             };
             const move=button('移動元件',()=>{}), resize=button('縮放元件',()=>{});
             move.className=resize.className='character-grid-handle';
+            move.dataset.gridHandle='move';resize.dataset.gridHandle='resize';
             characterGridDrag(move,grid,component.id,'move',updatePosition);
             characterGridDrag(resize,grid,component.id,'resize',updatePosition);
             target.append(group(move,resize));
