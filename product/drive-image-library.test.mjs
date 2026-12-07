@@ -35,6 +35,7 @@ test('Picker selection under the image-set root is accepted',async()=>{
 });
 test('uploads are limited to the bound image set and descendant folders',async()=>{
  await withFiles({
+  [root]:{id:root,mimeType:'application/vnd.google-apps.folder',parents:['drive-root'],trashed:false},
   'subfolder':{id:'subfolder',mimeType:'application/vnd.google-apps.folder',parents:[root],trashed:false},
   foreign:{id:'foreign',mimeType:'application/vnd.google-apps.folder',parents:['other-root'],trashed:false},
   'other-root':{id:'other-root',mimeType:'application/vnd.google-apps.folder',parents:['drive-root'],trashed:false},
