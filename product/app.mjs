@@ -506,25 +506,17 @@ async function moveWorkToTrash(id) {
   edit({...item,deleted:true},[row.id]);
   await flush();
   assertSession();
-  let warning;
-  try{
-    await access.moveProjectMaterialFolder(item,workspace,true);
-  }catch(error){
-    warning='作品已移至垃圾桶，請在垃圾桶重試移動素材。'+error.message;
-  }
   assertSession();
   selected=undefined;
   if(item.kind==='novel')showNovelRoute(null,{replace:true});
   else if(item.kind==='chapter')showNovelRoute(current(item.parent)[0]?.item,{replace:true});
   else render();
-  if(warning)say(warning);
 }
 
 async function permanentlyDeleteWork(id){
   if(route()!=='trash')return;
-  if(!confirm('永久刪除此項目、其子項目及所有歷史版本？專屬素材將移至 Google Drive 原生垃圾桶。'))return;
+  if(!confirm('永久刪除此項目、其子項目及所有歷史版本？FICTIO 圖片集內的原圖會保留。'))return;
   const access=dataAccess;
-  const workspace=folders;
   const verify=()=>{
     if(access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
   };
@@ -544,14 +536,10 @@ async function permanentlyDeleteWork(id){
         :state.cleanupPending?await writeShare('cleanup',row,state):null;
       if(result?.cleanupPending)throw new Error('請先完成圖片撤權');
     }
-    await access.purgeProjectFolder(row.item,workspace,{checkOnly:true});
-    verify();
     edit({...createItem(row.item.kind,row.item.parent),id,title:row.item.title,deleted:true,purged:true,purgePending:true},[row.id]);
     await flush();
     row=current(id)[0];
   }
-  await access.purgeProjectFolder(row.item,workspace);
-  verify();
   const included=new Set([id]);
   const children=new Map();
   for(const record of records){
@@ -1759,14 +1747,13 @@ function editor(k) {
         await flush();
       },
     }));
-    if(active.kind==='character')manage.append(group(button('開啟作品素材資料夾',async()=>{
+    if(active.kind==='character')manage.append(group(button('開啟 FICTIO 圖片集',async()=>{
       await flush();
       const item=current(active.id)[0]?.item;
       if(!item||item.deleted)throw new Error('請先儲存作品');
-      const client=drive,target=await dataAccess.projectMaterialFolder(item,folders,{create:true});
+      const client=drive;
       if(client!==drive||!right.isConnected)return;
-      if(!target.parents?.some(parent=>[folders.characterAssets.id,folders.worldAssets.id,folders.legacyAssets?.id].filter(Boolean).includes(parent)))throw new Error('素材資料夾目前位於垃圾桶');
-      folder=target.id;location.hash='assets';
+      location.hash='assets';
     }),button('從 Drive 選取參考圖片',async()=>{if(await pickImages())render();})));
     if(active.kind==='character')manage.append(button('設定角色卡封面',()=>{
       const item=latest();
@@ -2515,17 +2502,8 @@ function render() {
       if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
       if(latest[0].item.purged)throw new Error('此項目已開始永久刪除');
       assertWorkWritable(latest[0].item);
-      await dataAccess.moveProjectMaterialFolder(latest[0].item,folders,false);
       edit({...latest[0].item,deleted:false},[latest[0].id]);
       await flush();
-      render();
-    }),button('重試移動作品素材',async()=>{
-      await flush();
-      await refresh();
-      const latest=await loadRevisionDetails(current(item.id));
-      if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
-      await dataAccess.moveProjectMaterialFolder(latest[0].item,folders,true);
-      say('作品素材位置已確認');
       render();
     })]),button(item.purgePending?'繼續永久刪除':'永久刪除',()=>permanentlyDeleteWork(item.id))));
 
