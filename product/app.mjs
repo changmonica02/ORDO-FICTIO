@@ -5,7 +5,7 @@ import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData,remapWorkAssets} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
 import {builtInCharacterData,characterTemplateOptions} from './character-templates.mjs';
-import {instantiateBoundCharacter,updateBoundCharacter} from './character-template-update.mjs';
+import {instantiateBoundCharacter,updateBoundCharacter,summarizeCharacterTemplateUpdate} from './character-template-update.mjs';
 import {createResourceDraftAutosave} from './resource-draft.mjs';
 import {reserveResourceDownload} from './resource-download.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
@@ -15,6 +15,8 @@ import {patchSessionRiver,deleteSessionRiver,addSessionRiver} from '../src/featu
 import {changeHumanGeography,emptyHuman,humanLayerLabels} from './map-human.mjs';
 import {requestMap,drawMap,normalizeMapView,panMapView,zoomMapView,centerMapView,mapLegendItems,availableMapModes} from './map.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree,remapWorldMapBlocks} from './model.mjs';
+
+const mapOverlays=[['borders','國界'],['names','地名'],['geology','地質疊圖']];
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
@@ -313,10 +315,21 @@ function readWorld(item){
       if(!map?.project){host.append(el('p','世界地圖尚未建立或目前沒有可閱讀的地圖。'));return host;}
       const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
       const status=el('p','正在讀取世界地圖…');
-      host.append(canvas,status,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title)));
-      void requestMap('load',map.project).then(result=>{if(canvas.isConnected)drawMap(canvas,result.drawing,{human:map.project.humanGeography,
-          humanLayer:component.mapView?.humanLayer??map.mapDisplay?.humanLayer});})
-        .catch(error=>{if(status.isConnected)status.textContent=error.message;});
+      const display={...map.mapDisplay,...component.mapView};
+      const options={...display,human:map.project.humanGeography,view:normalizeMapView(display.view)};
+      let drawing;
+      const redraw=()=>{if(drawing)drawMap(canvas,drawing,options);};
+      const controls=group();
+      for(const [key,label] of mapOverlays){
+        const toggle=el('input',null,{type:'checkbox',checked:Boolean(options[key])});
+        const field=el('label',label);field.append(toggle);controls.append(field);
+        toggle.onchange=()=>{options[key]=toggle.checked;redraw();};
+      }
+      host.append(controls,canvas,status,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title,
+        ()=>options.view,view=>{options.view=view;redraw();})));
+      void requestMap('load',map.project).then(result=>{
+        if(canvas.isConnected){drawing=result.drawing;status.textContent='';redraw();}
+      }).catch(error=>{if(status.isConnected)status.textContent=error.message;});
       return host;
     },
   }));
@@ -1094,16 +1107,20 @@ function editor(k) {
         const canvas=el('canvas',null,{width:960,height:480,ariaLabel:'世界地圖預覽'});
         const mapStatus=el('p',map.project?'正在讀取世界地圖…':'尚未生成地圖');
         const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
-        host.append(canvas,mapStatus,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title)));
-        const display=component.mapView??{};
+        const display={...map.mapDisplay,...component.mapView};
+        host.append(canvas,mapStatus,button('全螢幕檢視地圖',()=>openFullMap(canvas,map.title,()=>view,next=>{view=next;redraw();})));
         let view=normalizeMapView(display.view);
         let currentDrawing,layer;
         const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view,
           relief:display.relief!==false,rivers:display.rivers!==false,lakes:display.lakes!==false,
           contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents),humanLayer:display.humanLayer??map.mapDisplay?.humanLayer,
-          human:map.project?.humanGeography};
+          human:map.project?.humanGeography,borders:Boolean(display.borders),names:Boolean(display.names),geology:Boolean(display.geology)};
         const redraw=()=>{if(currentDrawing){drawOptions.view=view;drawMap(canvas,currentDrawing,drawOptions);updateMapLegend(legend,drawOptions.mode,currentDrawing);}};
-        const saveView=()=>{if(mapMode!=='read')onChange({...component,mapView:{...(component.mapView??{}),view}});};
+        const changeMapView=changes=>{
+          Object.assign(display,changes);Object.assign(drawOptions,changes);redraw();
+          if(mapMode!=='read')onChange({...component,mapView:{...display}});
+        };
+        const saveView=()=>changeMapView({view});
         const localPoint=event=>{const rect=canvas.getBoundingClientRect();return[(event.clientX-rect.left)*canvas.width/rect.width,(event.clientY-rect.top)*canvas.height/rect.height];};
         canvas.style.touchAction='pan-y';canvas.style.cursor='grab';
         canvas.addEventListener('wheel',event=>{
@@ -1142,22 +1159,21 @@ function editor(k) {
           const controls=el('div',null,{className:'row'});
           layer=el('select',null,{ariaLabel:'顯示方式'});
           layer.onchange=()=>{
-            drawOptions.mode=layer.value;drawOptions.humanLayer=null;redraw();
-            onChange({...component,mapView:{...display,view,mode:layer.value,humanLayer:null}});
+            changeMapView({view,mode:layer.value,humanLayer:null});
           };
           controls.append(layer);
           {
             const month=el('input',null,{type:'number',min:1,max:12,value:(display.month??0)+1,ariaLabel:'氣候月份'});
-            month.onchange=()=>{if(month.checkValidity()&&month.value)onChange({...component,mapView:{...display,month:month.valueAsNumber-1}});};controls.append(month);
+            month.onchange=()=>{if(month.checkValidity()&&month.value)changeMapView({month:month.valueAsNumber-1});};controls.append(month);
           }
           const style=el('select',null,{ariaLabel:'地圖風格'});
           for(const [value,label] of [['terrain','自然地形'],['antique','古典'],['modern','現代'],['nautical','航海'],['blueprint','藍圖'],['night','夜間']])style.append(el('option',label,{value,selected:(display.style??'terrain')===value}));
-          style.onchange=()=>onChange({...component,mapView:{...display,style:style.value}});
+          style.onchange=()=>changeMapView({style:style.value});
           controls.append(style);
-          for(const [key,label] of [['relief','地形色帶'],['rivers','河流'],['lakes','湖泊'],['contours','等高線'],['plates','板塊'],['boundaries','板塊邊界'],['currents','洋流']]){
+          for(const [key,label] of [['relief','地形色帶'],['rivers','河流'],['lakes','湖泊'],['contours','等高線'],['plates','板塊'],['boundaries','板塊邊界'],['currents','洋流'],...mapOverlays]){
             const control=el('input',null,{type:'checkbox',checked:drawOptions[key],ariaLabel:label});
             const wrap=el('label',label);wrap.append(control);controls.append(wrap);
-            control.onchange=()=>onChange({...component,mapView:{...display,[key]:control.checked}});
+            control.onchange=()=>changeMapView({[key]:control.checked});
           }
           host.append(controls);
         }
@@ -1168,7 +1184,7 @@ function editor(k) {
         details.ontoggle=()=>{
           if(mapMode==='read')return;
           if(Boolean(component.mapView?.detailsExpanded)!==details.open)
-            onChange({...component,mapView:{...(component.mapView??{}),detailsExpanded:details.open}});
+            changeMapView({detailsExpanded:details.open});
         };
         host.append(details,legend);
         if(mapMode!=='read')host.append(button('開啟世界地圖工作區',()=>switchItem(map.id)));
@@ -1197,15 +1213,40 @@ function editor(k) {
        const binding=saved.item.templateBinding;
        const [entry]=await account.resourceList({id:binding.resourceId});
        if(!entry||entry.version_number<=binding.versionNumber){say('目前沒有可套用的新版');return;}
-       if(!confirm('套用模板 v'+entry.version_number+'？角色資料會保留，目前版本可於版本紀錄還原。'))return;
        const release=await account.resource('download',{resource_id:binding.resourceId,request_id:crypto.randomUUID()},{expectedOwner:owner});
        if(!right.isConnected||drive!==client||dataAccess!==access||user?.id!==owner)return;
        if(draft||current(active.id).length!==1||current(active.id)[0]?.id!==saved.id)
         throw new Error('角色卡在下載期間已修改，請重新檢查更新');
        if(release.version_id!==entry.latest_version_id)throw new Error('模板版本已變更，請重新確認');
-       edit(updateBoundCharacter(saved.item,binding.resourceId,release),[saved.id]);
-       await flush();
-       say('模板已更新，可從版本紀錄還原');render();
+       const prepared=updateBoundCharacter(saved.item,binding.resourceId,release);
+       const changes=summarizeCharacterTemplateUpdate(saved.item,prepared);
+       const modal=dialog('模板新版差異預覽');
+       const message=el('p','',{role:'status'});
+       const summary=el('dl',null);
+       for(const [key,label] of [['added','新增空白結構'],['retained','移入保留內容'],['renamed','重新命名'],['moved','位置或順序變更'],['changed','欄位或樣式變更'],['removed','移除空結構']]){
+         const names=changes[key];
+         summary.append(el('dt',label+'（'+names.length+'）'),el('dd',names.length?names.join('、'):'無'));
+       }
+       let queued=false;
+       modal.append(el('p',entry.title+'　v'+binding.versionNumber+' → v'+release.version_number),summary,
+         el('p','角色內容與個人修改會保留，可從版本紀錄還原。'),message,
+         button('確認套用新版',async()=>{
+           try{
+             const sameEditor=()=>modal.open&&right.isConnected&&selected===saved.item.id&&drive===client&&dataAccess===access&&user?.id===owner;
+             if(!sameEditor())throw new Error('帳號或編輯中的角色卡已切換');
+             if(!queued){
+               const [latestEntry]=await account.resourceList({id:binding.resourceId});
+               await refresh();
+               if(!sameEditor()||draft||current(active.id).length!==1||current(active.id)[0]?.id!==saved.id)
+                 throw new Error('角色卡已修改，請關閉並重新檢查更新');
+               if(latestEntry?.latest_version_id!==release.version_id)throw new Error('模板版本已變更，請關閉並重新預覽');
+               edit(prepared,[saved.id]);queued=true;
+             }
+             await flush();
+             if(!sameEditor())return;
+             modal.close();say('模板已更新，可從版本紀錄還原');render();
+           }catch(error){message.textContent=error.message;}
+         },true));
       }));
     }
     if(active.kind==='character') right.append(button('儲存為私人模板',async()=>{
@@ -1510,7 +1551,8 @@ function editor(k) {
     const legend=el('section',null,{className:'map-legend',ariaLabel:'地圖圖例',hidden:true});
     const display=active.mapDisplay??{};
     const drawOptions={style:display.style??'terrain',mode:display.mode??'terrain',month:display.month??0,view:normalizeMapView(display.view),relief:display.relief!==false,
-      rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents),humanLayer:display.humanLayer};
+      rivers:display.rivers!==false,lakes:display.lakes!==false,contours:Boolean(display.contours),plates:Boolean(display.plates),boundaries:Boolean(display.boundaries),currents:Boolean(display.currents),humanLayer:display.humanLayer,
+      borders:Boolean(display.borders),names:Boolean(display.names),geology:Boolean(display.geology)};
     let currentDrawing,layer,restoreMapHeight,staleHeight=false,recalculating=false,editingHeight=false;
     const heightCheckpoint=mapCheckpoint('height',active.id);
     const heightSession=()=>heightSessions.get(active.id);
@@ -1585,7 +1627,7 @@ function editor(k) {
       for(const [value,label] of [['terrain','自然地形'],['antique','古典'],['modern','現代'],['nautical','航海'],['blueprint','藍圖'],['night','夜間']])style.append(el('option',label,{value,selected:drawOptions.style===value}));
       style.onchange=()=>setMapDisplay({style:style.value});
       controls.append(style);
-      for(const [key,label] of [['relief','地形色帶'],['rivers','河流'],['lakes','湖泊'],['contours','等高線'],['plates','板塊'],['boundaries','板塊邊界'],['currents','洋流']]){
+      for(const [key,label] of [['relief','地形色帶'],['rivers','河流'],['lakes','湖泊'],['contours','等高線'],['plates','板塊'],['boundaries','板塊邊界'],['currents','洋流'],...mapOverlays]){
         const control=el('input',null,{type:'checkbox',checked:drawOptions[key]});
         const wrap=el('label',label);wrap.append(control);controls.append(wrap);
         control.onchange=()=>setMapDisplay({[key]:control.checked});
@@ -2190,7 +2232,7 @@ function editor(k) {
       right.append(group(importFile,importButton));
     }
       right.append(mapStatus,canvas,legend);
-    if(mode==='read')right.append(button('全螢幕檢視地圖',()=>openFullMap(canvas,active.title)));
+    if(mode==='read')right.append(button('全螢幕檢視地圖',()=>openFullMap(canvas,active.title,()=>drawOptions.view,view=>{drawOptions.view=view;redraw();})));
     if(active.project) void requestMap('load',active.project).then(result=>{
       if(right.isConnected&&!candidate){displayDrawing(result.drawing);restoreMapHeight?.(result.drawing);redraw();}
     }).catch(error=>{mapStatus.textContent=error.message;});
@@ -2206,13 +2248,43 @@ function dialog(title) {
   modal.showModal();
   return modal;
 }
-function openFullMap(canvas,title){
+function openFullMap(canvas,title,getView,changeView){
   const placeholder=document.createComment('world map');
   canvas.replaceWith(placeholder);
   const modal=dialog(title);
   modal.classList.add('map-fullscreen');
   modal.append(canvas);
+  const touchAction=canvas.style.touchAction;
+  canvas.style.touchAction='none';
+  let gesture;
+  const touchFrame=event=>{
+    const rect=canvas.getBoundingClientRect();
+    const points=Array.from(event.touches).slice(0,2).map(touch=>[
+      (touch.clientX-rect.left)*canvas.width/rect.width,(touch.clientY-rect.top)*canvas.height/rect.height,
+    ]);
+    const [first,second]=points;
+    return second?{count:2,center:[(first[0]+second[0])/2,(first[1]+second[1])/2],
+      distance:Math.max(1,Math.hypot(first[0]-second[0],first[1]-second[1]))}
+      :{count:points.length,center:first,distance:1};
+  };
+  const track=event=>{
+    if(event.target!==canvas)return;
+    event.preventDefault();event.stopPropagation();
+    const frame=touchFrame(event);
+    if(!frame.count){gesture=undefined;return;}
+    if(!gesture||gesture.count!==frame.count||event.type!=='touchmove'){
+      gesture={...frame,view:getView()};return;
+    }
+    const {width,height}=canvas;
+    const anchored=zoomMapView(gesture.view,gesture.view.zoom*frame.distance/gesture.distance,...gesture.center,width,height);
+    changeView(panMapView(anchored,frame.center[0]-gesture.center[0],frame.center[1]-gesture.center[1],width,height));
+  };
+  for(const type of ['touchstart','touchmove','touchend','touchcancel'])
+    modal.addEventListener(type,track,{passive:false,capture:true});
+  canvas.before(button('放大',()=>changeView(zoomMapView(getView(),getView().zoom*1.4,canvas.width/2,canvas.height/2,canvas.width,canvas.height))),
+    button('縮小',()=>changeView(zoomMapView(getView(),getView().zoom/1.4,canvas.width/2,canvas.height/2,canvas.width,canvas.height))));
   modal.addEventListener('close',()=>{
+    canvas.style.touchAction=touchAction;
     if(placeholder.isConnected)placeholder.replaceWith(canvas);
   },{once:true});
 }

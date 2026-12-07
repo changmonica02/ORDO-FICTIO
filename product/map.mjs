@@ -93,7 +93,7 @@ export function requestMap(action,value,onProgress=()=>{},options={}) {
   });
 }
 
-export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,currents=false,view,heightDraft,riverDraft,human,humanLayer}={}) {
+export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,relief=true,rivers=true,lakes=true,contours=false,plates=false,boundaries=false,currents=false,view,heightDraft,riverDraft,human,humanLayer,borders=false,names=false,geology=false}={}) {
   const context=canvas.getContext('2d');
   const width=canvas.width,height=canvas.height;
   const viewport=normalizeMapView(view,width,height);
@@ -252,15 +252,44 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
     context.lineWidth=.8;
     context.stroke();
   }
+  if(geology&&drawing.geology){
+    for(const segment of drawing.geology.segments){
+      context.beginPath();
+      for(const line of segment.lines)trace(line);
+      context.strokeStyle=segment.mode==='subduction'?'#172b57':'#16b7c8';
+      context.lineWidth=1.5+segment.activity;
+      context.stroke();
+    }
+    context.beginPath();
+    for(const line of drawing.geology.islandChains)trace(line);
+    context.strokeStyle='#a746bc';context.lineWidth=2;context.setLineDash([4,3]);
+    context.stroke();context.setLineDash([]);
+    context.fillStyle='#ed7c2b';
+    for(const position of drawing.geology.volcanoes){
+      context.beginPath();context.arc(...point(position),2.5,0,Math.PI*2);context.fill();
+    }
+  }
+  const coordinates=([x,y,z])=>[Math.atan2(y,x)*180/Math.PI,Math.atan2(z,Math.hypot(x,y))*180/Math.PI];
+  if(borders&&human?.state.length&&drawing.scalarMesh?.cellRings){
+    const {cellRings,neighbors}=drawing.scalarMesh;
+    context.beginPath();
+    neighbors?.forEach((adjacent,i)=>{
+      for(const j of adjacent){
+        if(j<=i||human.state[i]===human.state[j]||!(human.state[i]||human.state[j]))continue;
+        const edge=cellRings[i]?.filter(([x,y])=>cellRings[j]?.some(([u,v])=>
+          Math.abs(y-v)<1e-6&&Math.abs(((x-u+540)%360)-180)<1e-6));
+        if(edge?.length===2)trace(edge);
+      }
+    });
+    context.strokeStyle='#25354b';context.lineWidth=1;context.stroke();
+  }
   const visibleHumanLayer=humanLayer??(mode==='political'?'states':mode==='culture'?'cultures':undefined);
   if(human&&visibleHumanLayer&&drawing.scalarMesh){
     const {points,cellRings}=drawing.scalarMesh;
     if(visibleHumanLayer==='roads'){
       context.beginPath();
       for(const road of human.roads){
-        const positions=road.cells.map(id=>points[id]).filter(Boolean).map(([x,y,z])=>[
-          Math.atan2(y,x)*180/Math.PI,Math.atan2(z,Math.hypot(x,y))*180/Math.PI,
-        ]);
+        const positions=road.cells.map(id=>points[id]).filter(Boolean).map(coordinates);
         trace(unwrapRing(positions));
       }
       context.strokeStyle='#a5572b';context.lineWidth=1.8;context.stroke();
@@ -272,6 +301,32 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
       });
       for(const territory of territories.values())regions(territory.rings,territory.color+'88');
     }
+  }
+  if(names){
+    const labels=[];
+    const points=drawing.scalarMesh?.points;
+    for(const entity of human?.[visibleHumanLayer==='cultures'||visibleHumanLayer==='provinces'?visibleHumanLayer:'states']??[]){
+      if(points?.[entity.center])labels.push([entity.name,coordinates(points[entity.center])]);
+    }
+    for(const river of rivers?drawing.natural?.rivers??[]:[]){
+      const line=river.lines?.[Math.floor(river.lines.length/2)];
+      if(line?.length)labels.push([river.name,line[Math.floor(line.length/2)]]);
+    }
+    for(const lake of lakes?drawing.natural?.lakes??[]:[]){
+      if(lake.rings?.[0]?.length)labels.push([lake.name,lake.rings[0][0]]);
+    }
+    context.save();
+    context.font='12px sans-serif';context.textAlign='center';
+    context.lineWidth=3;context.strokeStyle='#fff';context.fillStyle='#172734';
+    const occupied=[];
+    for(const [name,position] of labels){
+      if(!name)continue;
+      const [x,y]=point(position),half=context.measureText(name).width/2;
+      if(x-half<0||x+half>width||y<12||y>height||
+        occupied.some(other=>Math.abs(x-other.x)<half+other.half+4&&Math.abs(y-other.y)<13))continue;
+      occupied.push({x,y,half});context.strokeText(name,x,y);context.fillText(name,x,y);
+    }
+    context.restore();
   }
   if(heightDraft&&drawing.scalarMesh?.cellRings){
     const raised=[],lowered=[];

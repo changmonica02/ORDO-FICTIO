@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createItem} from './model.mjs';
 import {normalizeCharacterBlocks} from './character-blocks.mjs';
-import {instantiateBoundCharacter,updateBoundCharacter} from './character-template-update.mjs';
+import {instantiateBoundCharacter,updateBoundCharacter,summarizeCharacterTemplateUpdate} from './character-template-update.mjs';
 
 const component=(id,title)=>({id,type:'key_value',title,keyValues:[{id:id+'-entry',key:title,value:''}]});
 const group=(id,contents)=>({id,type:'group',title:id,contents});
@@ -23,6 +23,11 @@ test('manual update keeps character values, local component placement and remove
  const release={resource_id:'resource',version_id:'v2',version_number:2,payload:{character_data:
   createSource([group('first',[component('a','作者新名稱'),component('d','新欄位')]),group('second',[component('c','C')])])}};
  const updated=updateBoundCharacter(character,'resource',release);
+ const summary=summarizeCharacterTemplateUpdate(character,updated);
+ assert.deepEqual(summary.added,['新欄位']);
+ assert.deepEqual(summary.retained,['B']);
+ assert.deepEqual(summary.renamed,[]);
+ assert.equal(character.templateBinding.versionId,'v1');
  const [nextFirst,nextSecond,retained]=updated.character_data.sections;
  assert.equal(nextFirst.contents[0].title,'新欄位');
  assert.equal(updated.character_data.fieldValues[nextFirst.contents[0].keyValues[0].fieldId],'');

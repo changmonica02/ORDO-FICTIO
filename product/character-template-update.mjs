@@ -152,3 +152,32 @@ export function updateBoundCharacter(character, resourceId, release) {
     baseline:incoming,ids:[...ids],...(retained.length?{retainedBlockId:sections.find(block=>block.id===binding.retainedBlockId)?.id??sections.at(-1).id}:{})};
   return {...withCharacterData(character,{...current,sections,tabs,fieldDefinitions:definitions,fieldValues:values}),templateBinding:nextBinding};
 }
+
+export function summarizeCharacterTemplateUpdate(before,after){
+  const previous=characterDataForItem(before),next=characterDataForItem(after);
+  const a=index(previous),b=index(next);
+  const retainedId=after.templateBinding?.retainedBlockId;
+  const inRetained=retainedId?b.children.get(retainedId)??[]:[];
+  const summary={added:[],retained:[],renamed:[],moved:[],changed:[],removed:[]};
+  const title=entry=>entry.value.title||entry.value.name||entry.value.type||'未命名';
+  for(const [id,entry] of b.entries){
+    if(id===retainedId)continue;
+    const old=a.entries.get(id);
+    if(inRetained.includes(id)){if(old?.parent!==retainedId)summary.retained.push(title(entry));continue;}
+    if(!old){summary.added.push(title(entry));continue;}
+    if(title(old)!==title(entry))summary.renamed.push(title(old)+' → '+title(entry));
+    const shared=(collection,other,parent)=>(collection.children.get(parent)??[])
+      .filter(key=>other.entries.get(key)?.parent===parent);
+    if(old.parent!==entry.parent||shared(a,b,old.parent).indexOf(id)!==shared(b,a,entry.parent).indexOf(id))
+      summary.moved.push(title(entry));
+    const {title:oldTitle,...oldDetails}=old.value;
+    const {title:newTitle,...newDetails}=entry.value;
+    if(!equal(oldDetails,newDetails))summary.changed.push(title(entry));
+  }
+  for(const [id,entry] of a.entries)if(!b.entries.has(id))summary.removed.push(title(entry));
+  for(const [id,definition] of Object.entries(next.fieldDefinitions??{})){
+    const old=previous.fieldDefinitions?.[id];
+    if(old&&!equal(old,definition))summary.changed.push(definition.label||old.label||'欄位');
+  }
+  return summary;
+}

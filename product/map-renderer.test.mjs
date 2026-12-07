@@ -136,3 +136,23 @@ test('uses the NEXUS elevation palette and exposes occupied political and cultur
   drawMap(canvas,drawing,{mode:'political',human:drawing.human});
   assert.equal(fills.at(-1),'#45789088');
 });
+
+test('國界、地名和地質可彼此獨立顯示',()=>{
+ const strokes=[],labels=[];
+ const ctx={fillRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},
+   stroke(){strokes.push(this.strokeStyle);},save(){},restore(){},setLineDash(){},arc(){},
+   strokeText(){},measureText(){return {width:12};},fillText(name){labels.push(name);}};
+ const canvas={width:360,height:180,getContext:()=>ctx};
+ const sharedA=[0,0],sharedB=[1,0];
+ const drawing={land:[],scalarMesh:{points:[[1,0,0],[0,1,0]],neighbors:[[1],[0]],
+   cellRings:[[sharedA,sharedB,[1,1]],[sharedA,sharedB,[1,-1]]]},
+   geology:{segments:[{mode:'subduction',activity:0,lines:[[sharedA,sharedB]]}],volcanoes:[],islandChains:[]}};
+ const human={states:[{id:1,name:'國名',center:0}],state:[0,1]};
+ drawMap(canvas,drawing,{human,borders:true});
+ assert.deepEqual(strokes,['#25354b']);assert.deepEqual(labels,[]);
+ strokes.length=0;
+ drawMap(canvas,drawing,{human,names:true});
+ assert.deepEqual(strokes,[]);assert.deepEqual(labels,['國名']);
+ drawMap(canvas,drawing,{geology:true});
+ assert.deepEqual(strokes,['#172b57','#a746bc']);
+});
