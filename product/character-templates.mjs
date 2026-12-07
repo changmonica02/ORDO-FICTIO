@@ -165,22 +165,59 @@ const skillTable=labels=>{
 // Field references: official D&D 5e character sheet and Chaosium's 7e sheets.
 // All calculations use the shared table and formula editor.
 export function createDnd5eTemplate() {
+  const abilities = [
+    ["力量","STR"],["敏捷","DEX"],["體質","CON"],["智力","INT"],["感知","WIS"],["魅力","CHA"],
+  ].map(([name,abbr])=>({name,abbr,id:crypto.randomUUID(),modifier:crypto.randomUUID()}));
+  const score=section("stats","六項能力",{numericPresentation:"compound",
+    stats:abilities.map(({name,abbr,id})=>({id,label:name+" "+abbr,value:10,max:30}))});
+  const modifiers=abilities.map(({name,id,modifier})=>({
+    id:modifier,type:"formula",title:name+"調整值",formula:"FLOOR((@{"+id+"} - 10) / 2)",
+  }));
+  const proficiency=crypto.randomUUID();
+  const training=section("stats","熟練加值",{numericPresentation:"number",
+    stats:[{id:proficiency,label:"熟練加值",value:2,max:12}]});
+  const skills=[
+    ["特技","DEX"],["馴養動物","WIS"],["奧秘","INT"],["運動","STR"],["欺瞞","CHA"],["歷史","INT"],
+    ["洞悉","WIS"],["威嚇","CHA"],["調查","INT"],["醫藥","WIS"],["自然","INT"],["察覺","WIS"],
+    ["表演","CHA"],["說服","CHA"],["宗教","INT"],["巧手","DEX"],["隱匿","DEX"],["求生","WIS"],
+  ];
+  const buildSkills=(title,rows)=>{
+    const columns=columnsFor([["項目","text"],["能力","option"],["熟練","checkbox"],["加值","formula"]]);
+    const [name,ability,trained,bonus]=columns;
+    ability.choices=abilities.map(entry=>entry.abbr);
+    trained.defaultValue=false;
+    const modifier=abilities.reduceRight((fallback,entry)=>
+      'IF(@{'+ability.id+'} = "'+entry.abbr+'", @{'+entry.modifier+'}, '+fallback+')','0');
+    bonus.formula=modifier+' + IF(@{'+trained.id+'}, @{'+proficiency+'}, 0)';
+    return table(title,columns,rows.map(([label,abbr])=>({
+      id:crypto.randomUUID(),[name.id]:label,[ability.id]:abbr,[trained.id]:false,
+    })));
+  };
+  const spells=table("法術表",columnsFor([
+    ["法術","text"],["環級","number"],["已準備","checkbox"],["施法時間","text"],["射程","text"],["備註","long_text"],
+  ]));
   return {
     templateId: "dnd5e", basic: { name: "", role: "例如：戰士", affiliation: "例如：冒險小隊" },
     sections: [
       group("角色資料", [fields("冒險者", ["職業與等級", "種族", "背景", "陣營", "經驗值", "玩家姓名"])]),
       group("能力與戰鬥", [
-        section("stats", "六項能力", { stats: ["力量 STR", "敏捷 DEX", "體質 CON", "智力 INT", "感知 WIS", "魅力 CHA"].map((label) => ({ label, value: 10, max: 30 })) }),
-        fields("戰鬥狀態", ["熟練加值", "護甲等級 AC", "先攻", "速度", "生命值上限", "目前生命值", "暫時生命值", "生命骰", "死亡豁免成功", "死亡豁免失敗"]),
-        fields("豁免", ["力量豁免", "敏捷豁免", "體質豁免", "智力豁免", "感知豁免", "魅力豁免"]),
-        fields("技能", ["特技", "馴養動物", "奧秘", "運動", "欺瞞", "歷史", "洞悉", "威嚇", "調查", "醫藥", "自然", "察覺", "表演", "說服", "宗教", "巧手", "隱匿", "求生"]),
+        score,training,...modifiers,
+        section("stats","生命值",{numericPresentation:"compound",stats:[
+          {label:"生命值上限",value:0,max:999},{label:"目前生命值",value:0,max:999},{label:"暫時生命值",value:0,max:999},
+        ]}),
+        fields("戰鬥狀態", ["護甲等級 AC", "先攻", "速度", "生命骰", "死亡豁免成功", "死亡豁免失敗"]),
+        buildSkills("豁免",abilities.map(({name,abbr})=>[name,abbr])),
+        buildSkills("技能與熟練",skills),
         weaponTable(), prose("攻擊與武器"), prose("特性與專長"),
       ]),
     ],
     tabs: [
       { id: `tab_${crypto.randomUUID()}`, title: "人物背景", sections: [group("人物背景", [prose("個性特質"), prose("理念"), prose("牽絆"), prose("缺點"), prose("角色經歷")])] },
-      { id: `tab_${crypto.randomUUID()}`, title: "法術", sections: [group("施法", [fields("施法資料", ["施法職業", "施法能力", "法術豁免 DC", "法術攻擊加值"]), fields("法術位（總數／已用）", ["1環", "2環", "3環", "4環", "5環", "6環", "7環", "8環", "9環"]), prose("戲法"), prose("已知與準備法術")])] },
+      { id: `tab_${crypto.randomUUID()}`, title: "法術", sections: [group("施法", [fields("施法資料", ["施法職業", "施法能力", "法術豁免 DC", "法術攻擊加值"]), fields("法術位（總數／已用）", ["1環", "2環", "3環", "4環", "5環", "6環", "7環", "8環", "9環"]), prose("戲法"), spells])] },
       { id: `tab_${crypto.randomUUID()}`, title: "裝備", sections: [group("物資", [inventory(), fields("貨幣", ["銅幣", "銀幣", "琥珀金幣", "金幣", "白金幣"]), prose("語言與工具熟練")])] },
+      { id: `tab_${crypto.randomUUID()}`, title: "團務", sections: [group("團務", [
+        fields("冒險小隊",["隊名","成員","主持人"]),prose("任務與行程"),prose("會議與冒險紀錄"),
+      ])] },
     ],
   };
 }
