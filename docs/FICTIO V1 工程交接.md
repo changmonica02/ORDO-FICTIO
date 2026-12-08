@@ -15,14 +15,14 @@
 
 Node.js 24。依序執行 `npm ci`、`npm run build`、`npm test`。建置輸出為 `dist/`。使用靜態 HTTP 伺服器預覽。
 
-- `FICTIO_DRIVE_PREVIEW=1` 僅供受控的 Preview 使用。Google GIS 短期 access token 置於記憶體，重新授權須由使用者操作。正式 Drive 綁定與長期授權生命週期待定。
+- `FICTIO_DRIVE_PREVIEW=1` 僅供受控的 Preview 使用。早期 Google GIS 記憶體短期 access token 與手動重新授權僅為歷史驗證方案，不能作為現行產品完成條件。持久綁定及長期授權生命週期依 [正式 Drive 規格](https://github.com/changmonica02/ORDO-DOCS/blob/main/FICTIO/規格/Google%20Drive.md)；使用者回報固定 Preview 反覆連線失敗，真實根因及修正尚待確認。
 - `FICTIO_PICKER_KEY` 為限定來源及 API 的瀏覽器 Key。`FICTIO_SUPABASE_PUBLISHABLE_KEY` 為瀏覽器可用公開金鑰。這兩項會編入瀏覽器 JavaScript。設定應使用 Preview 的現有服務設定；勿提供管理金鑰、refresh token 或 client secret。
 - 僅透過原 Vercel 專案建立 Preview，維持既有 POC production alias。新增 Google OAuth 的 Preview origin 與 API Key referrer 必須使用該部署的實際來源。
-- 正式模式的 Drive 創作待中央帳號綁定後啟用。Preview 的 Drive 存取測試只使用測試帳號與虛擬素材。
+- Preview 須使用隔離測試帳號與測試素材驗證正式持久綁定行為；短期授權模式不得視為正式方案或真實驗收通過。
 
 ## 剩餘真實驗收
 
-1. 新 Preview 的 Google OAuth 授權、短期憑證到期、重新授權、初始化競態與不同帳號隔離。
+1. 新 Preview 的真實持久綁定、跨裝置與重新登入恢復、自動更新、原帳號重新授權、手動換綁成功／取消／失敗、初始化競態、不同帳號隔離及公開服務錯誤隔離。
 2. 本機上傳、批次部分失敗、原始圖片、外部新增後查詢與 Picker 逐檔授權、改名移動、垃圾桶及還原。
 3. 兩裝置同改同一項目、網路斷線、容量不足、恢復後衝突可見、備份完整與中斷還原。
 4. 完整角色卡公用渲染、匿名原圖、Resource Key、CORS、快取失效、只撤銷 FICTIO 建立的 Drive 權限。
