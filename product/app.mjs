@@ -26,10 +26,15 @@ const status = document.querySelector('#status');
 const navToggle=document.querySelector('#navigation-toggle');
 const shell=document.querySelector('.shell');
 const narrowNav=matchMedia('(max-width: 850px)');
+const iconTemplates=new Map();
 function icon(node,feature){
-  const template=document.createElement('template');
-  template.innerHTML=renderToStaticMarkup(createElement(FeatureIcon,{feature,size:17}));
-  node.prepend(template.content);
+  let template=iconTemplates.get(feature);
+  if(!template){
+    template=document.createElement('template');
+    template.innerHTML=renderToStaticMarkup(createElement(FeatureIcon,{feature,size:17}));
+    iconTemplates.set(feature,template);
+  }
+  node.prepend(template.content.cloneNode(true));
   return node;
 }
 icon(navToggle,'menu');
@@ -1527,13 +1532,8 @@ function workCover(item){
     : asset;
   if(file){
     const image=el('img',null,{alt:'',loading:'lazy'});
-    const observer=new IntersectionObserver(entries=>{
-      if(!entries.some(entry=>entry.isIntersecting))return;
-      observer.disconnect();
-      if(image.isConnected)characterPhotoPreview(image,file,item);
-    },{rootMargin:'100px'});
     cover.append(image);
-    observer.observe(image);
+    characterPhotoPreview(image,file,item);
   }else cover.append(el('span',kinds[item.kind],{className:'work-cover-kind'}));
   return cover;
 }
@@ -1636,14 +1636,15 @@ function editor(k) {
   sort.append(el('option','最近更新',{value:'updated'}),el('option','名稱',{value:'title'}));
   sort.value = sortOrder;
   sort.onchange = () => { sortOrder=sort.value; showItems(); };
+  let listRendered=false;
   function showItems() {
+    listRendered=true;
     const matches=items(k).filter(item=>!item.deleted &&
       (k!=='template'||!browse.category||(item.templateCategory??'character')===browse.category) && item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
     matches.sort((a,b)=>sortOrder==='title' ? a.title.localeCompare(b.title,'zh-TW') :
       current(b.id)[0].savedAt.localeCompare(current(a.id)[0].savedAt));
     list.replaceChildren(...(matches.length ? rows(matches) : [el('p',query?'沒有符合的項目':'尚無'+kinds[k])]));
   }
-  showItems();
   const left=panel(group(search,sort,viewToggle,...(k==='template'?[category]:[])),list);
   if (k==='template') {
     left.setAttribute('aria-label','私人模板清單');
@@ -1716,18 +1717,31 @@ function editor(k) {
     if(editing)workspace.classList.add('novel-workspace-open');
   }
   workspace.dataset.editing=String(editing);
-  const sidebarButton=button('切換作品',()=>{
-    workListOpen=left.hidden;
-    left.hidden=!workListOpen;
-    workspace.dataset.listOpen=String(workListOpen);
-    sidebarButton.setAttribute('aria-expanded',String(workListOpen));
-  });
+  const toggleWorkList=open=>{
+    workListOpen=open;
+    if(open&&!listRendered)showItems();
+    left.hidden=!open;
+    workspace.dataset.listOpen=String(open);
+    sidebarButton.setAttribute('aria-expanded',String(open));
+    if(open)closeWorkList.focus({preventScroll:true});
+    else sidebarButton.focus({preventScroll:true});
+  };
+  const sidebarButton=button('切換作品',()=>toggleWorkList(left.hidden));
+  const closeWorkList=button('收合作品清單',()=>toggleWorkList(false));
+  if(editing&&k!=='world'){
+    closeWorkList.className='work-list-close';
+    left.prepend(closeWorkList);
+    left.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&workListOpen){event.preventDefault();toggleWorkList(false);}
+    });
+  }
   sidebarButton.className='work-list-toggle';
   left.id='work-list';
   left.classList.add('work-list');
   right.classList.add('work-main');
   sidebarButton.setAttribute('aria-controls',left.id);
   const listOpen=!editing||workListOpen===true;
+  if(listOpen)showItems();
   const leave=async()=>{
     await mapWorkspace?.flush();
     await flush();

@@ -276,6 +276,12 @@ try{
     await field.fill('未儲存別名');
     await field.press('Escape');
     assert.equal(await alias.textContent(),'旅人');
+    const sidebar=page.getByRole('button',{name:'切換作品',exact:true});
+    assert.equal(await work(page,'角色副卡 1').count(),0);
+    await sidebar.click();
+    await work(page,'角色副卡 1').waitFor();
+    await page.getByRole('button',{name:'收合作品清單',exact:true}).click();
+    await work(page,'角色副卡 1').waitFor({state:'hidden'});
     await checkMenu(page,page.getByRole('button',{name:'測試角色的更多操作'}));
     await page.getByRole('button',{name:'版面工具',exact:true}).click();
     await checkTabs(page);
