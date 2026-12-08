@@ -1,5 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import config from './config.mjs';
+import {DriveConnectionError} from './drive.mjs';
 
 const centralAuthOrigin = 'https://ekwljqtenrmrijlmscnv.supabase.co';
 const fictioDataOrigin = 'https://nfhhrrszncltxiuwyxty.supabase.co';
@@ -39,6 +40,41 @@ export const account = {
     const {error} = await client.auth.signOut({scope:'local'});
     if (error) throw error;
   },
+  async drive(operation,expectedOwner,details={}) {
+    const {data,error}=await client.auth.getSession();
+    if(error || !data.session || data.session.user.id!==expectedOwner)
+      throw new DriveConnectionError('session','請重新登入 ORDO');
+    let response;
+    try {
+      response=await fetch('/api/drive-connection',{
+        method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',
+          Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({operation,...details}),
+      });
+    } catch { throw new DriveConnectionError('network','目前無法連到 Drive 服務，已保留原有設定'); }
+    const result=await response.json().catch(()=>null);
+    if(response.ok && result)return result;
+    const messages={
+      session:'請重新登入 ORDO',
+      configuration:'此部署的 Google Drive OAuth 或憑證儲存尚未正確設定',
+      network:'Google Drive 暫時無法連線，已保留原有設定',
+      waiting:'正在其他裝置更新 Google Drive 授權',
+      permission:'Google Drive 權限不足，請確認 Google 帳號或管理員的授權設定',
+      reauthorize:'原 Google Drive 的授權已失效，請使用原帳號重新授權',
+      binding_changed:'Google Drive 綁定已在其他裝置更新',
+      interrupted:'Google 授權流程已中斷，已保留原有設定',
+      cancelled:'已取消 Google 授權，已保留原有設定',
+      account_mismatch:'請用原本綁定的 Google 帳號重新授權',
+      same_account:'選取的是目前的 Google 帳號，已保留原有綁定',
+      offline_grant:'Google 未提供長期授權，已保留原有設定',
+      publication_busy:'正在更新公開角色卡，稍後可再次變更綁定',
+      publication_pending:'請先關閉原 Drive 的公開角色卡並完成圖片撤權，再更換或解除綁定',
+      account_in_use:'這個 Google Drive 已綁定另一個 ORDO 帳號',
+      setup_busy:'正在其他裝置初始化這個 Google Drive',
+      image_library:'新帳號的圖片集無法完成初始化，請確認圖片集的資料夾及權限',
+    };
+    const code=Object.hasOwn(messages,result?.error)?result.error:'network';
+    throw Object.assign(new DriveConnectionError(code,messages[code]),result&&Object.hasOwn(result,'binding')?{binding:result.binding}:{});
+  },
   async share(operation,slug,{expectedOwner,...details}={}) {
     if (!client) throw new Error('請先登入 ORDO');
     const {data,error} = await client.auth.getSession();
@@ -50,7 +86,7 @@ export const account = {
       body:JSON.stringify({operation,slug,...details}),
     });
     const result = await response.json().catch(()=>null);
-    if (response.ok && result) return result;
+    if (response.ok && result && !result.unconfigured) return result;
     const messages = {
       session:'請重新登入 ORDO',
       drive_session:'請重新授權 Google Drive 後重試',
@@ -98,7 +134,8 @@ export const account = {
     throw new Error(messages[result?.error]??'創作資源庫操作失敗，請檢查內容後重試');
   },
   async publicCard(slug) {
-    if (!config.authKey || !/^[a-z0-9-]{12,80}$/.test(slug)) return null;
+    if (!/^[a-z0-9-]{12,80}$/.test(slug)) return null;
+    if(!config.authKey)throw new Error('此部署尚未設定公開角色卡讀取服務');
     const url=new URL('/rest/v1/rpc/read_public_character_card',fictioDataOrigin);
     const response=await fetch(url,{method:'POST',headers:{apikey:config.authKey,'Content-Type':'application/json'},
       body:JSON.stringify({card_slug:slug}),cache:'no-store'});

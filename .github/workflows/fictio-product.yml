@@ -1,7 +1,7 @@
 name: FICTIO Product
 on:
   pull_request:
-    paths: ['api/**','supabase/**','product/**','src/**','experiments/**','vendor/**','scripts/**','build.mjs','package*.json','.github/workflows/fictio-product.yml']
+    paths: ['api/**','server/**','supabase/**','product/**','src/**','experiments/**','vendor/**','scripts/**','build.mjs','package*.json','.github/workflows/fictio-product.yml']
   push:
     branches: ['feature/fictio-v1-product']
 permissions:

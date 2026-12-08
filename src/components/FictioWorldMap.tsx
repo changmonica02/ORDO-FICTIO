@@ -80,7 +80,8 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
   },[]);
   if(state==='connected')return null;
   if(state==='syncing'||state==='restoring')return <span role="status">正在恢復 Drive 連線…</span>;
-  return <button type="button" onClick={onReconnect}>{state==='network'?'重試 Drive 連線':'更新 Drive 授權'}</button>;
+  if(state==='configuration')return <span role="status">Google Drive 部署設定不完整</span>;
+  return <button type="button" onClick={onReconnect}>{state==='reauthorize'?'重新授權 Drive':'檢查 Drive 連線'}</button>;
  }
  const commit=async(project:GlobalMapProject,title:string,base=currentRevision)=>{
   if(!mounted)throw new Error('地圖工作區已關閉');

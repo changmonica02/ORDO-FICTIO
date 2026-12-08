@@ -1,31 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {authorize,Drive} from './drive.mjs';
+import {Drive} from './drive.mjs';
 import {publication} from '../api/public-character-card.js';
 
-test('短期 Drive 工作階段恢復後保留原本到期時間，失效後停止使用',async t=>{
-  const client=new Drive('fixture',90);
-  const restored=Drive.restore(client.session);
-  assert.deepEqual(restored.session,client.session);
-  assert.equal(Drive.restore({token:'fixture',expiresAt:Date.now()-1}),null);
-  assert.equal(Drive.restore({token:'fixture',expiresAt:Date.now()+86_400_000}),null);
-  t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:401}));
-  await assert.rejects(restored.identity(),{code:'revoked'});
-  await assert.rejects(restored.identity(),{code:'expired'});
-  assert.equal(fetch.mock.calls.length,1);
+test('Drive API 拒絕短期權杖後只更新一次，使用新權杖繼續原請求',async t=>{
+  const requested=[];
+  const client=new Drive('old',3600,async rejected=>{
+    requested.push(rejected);
+    return {token:'new',expiresAt:Date.now()+3600_000};
+  });
+  t.mock.method(globalThis,'fetch',async (_url,options)=>options.headers.Authorization==='Bearer old'
+    ? new Response(null,{status:401}) : Response.json({user:{permissionId:'actor'}}));
+  assert.deepEqual(await client.identity(),{permissionId:'actor'});
+  assert.deepEqual(requested,['old']);
+  assert.equal(fetch.mock.calls.length,2);
 });
 
-test('GIS 更新只提示既有帳號，第一次連結才強制選擇帳號',async()=>{
-  const requests=[];
-  const previous=globalThis.google;
-  globalThis.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({
-    requestAccessToken(options){requests.push(options);callback({access_token:'fixture',expires_in:90});},
-  })}}};
-  try{
-    await authorize();
-    await authorize({hint:'drive@example.test'});
-    assert.deepEqual(requests,[{prompt:'select_account'},{prompt:'',login_hint:'drive@example.test'}]);
-  }finally{globalThis.google=previous;}
+test('到期後合併同時的 Drive 請求，解除綁定後停止使用既有權杖',async t=>{
+  let updates=0;
+  const client=new Drive('old',-1,async ()=>{
+    updates++;
+    return {token:'new',expiresAt:Date.now()+3600_000};
+  });
+  t.mock.method(globalThis,'fetch',async()=>Response.json({user:{permissionId:'actor'}}));
+  await Promise.all([client.identity(),client.identity()]);
+  assert.equal(updates,1);
+  client.invalidate();
+  await assert.rejects(client.identity(),{code:'binding_changed'});
 });
 
 test('恢復只驗證既有 Drive 綁定，解除後的舊權杖不會重新綁定',async()=>{

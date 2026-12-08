@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import ModalDialog from '../src/components/ModalDialog.tsx';
 import {renderToStaticMarkup} from 'react-dom/server.browser';
 import FeatureIcon from '../src/components/FeatureIcon.tsx';
-import {authorize,Drive,DriveConnectionError} from './drive.mjs';
+import {Drive,DriveConnectionError} from './drive.mjs';
 import {account} from './account.mjs';
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
 import {dialogHeader,searchField,segmentedControl,choiceContent} from './interface.mjs';
@@ -68,45 +68,30 @@ siteNavigation.addEventListener('keydown',event=>{
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
 let drive, dataAccess, profile, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let user, workspaceLoading, cachedWorks, refreshInFlight;
-const driveConnectionKey=owner=>'fictio-drive:'+owner;
-let driveState=account.enabled?'initializing':'disconnected',driveAttempt,driveExpiry;
+let driveBinding, driveState=account.enabled?'initializing':'disconnected', driveAttempt;
 const driveMessages={
-  initializing:'正在確認帳號', restoring:'正在恢復 Drive 連線…', syncing:'正在與 Drive 同步…',
-  connected:'Drive 已連結', disconnected:'Drive 未連結', expired:'Drive 授權已到期',
-  revoked:'Drive 授權已失效或連結已中斷', network:'Drive 連線失敗，請重試',
-  authorization:'Drive 需要授權', mismatch:'請選回原本的 Drive 帳號',
+  initializing:'正在確認 ORDO 帳號', restoring:'正在恢復 Google Drive 連線…', syncing:'正在讀取 Drive 作品索引…',
+  connected:'Google Drive 連線正常', disconnected:'Google Drive 尚未綁定',
+  reauthorize:'原 Google Drive 的授權已失效', network:'Google Drive 暫時無法連線，已保留原有設定',
+  permission:'Google Drive 權限不足', configuration:'Google Drive 部署設定不完整',
+  session:'請登入 ORDO 以讀取 Drive 綁定',
 };
-function readDriveConnection(owner){
-  try{return JSON.parse(localStorage.getItem(driveConnectionKey(owner))??'null');}catch{return null;}
-}
-function rememberDriveConnection(owner,connection){
-  try{
-    const key=driveConnectionKey(owner);
-    if(connection) localStorage.setItem(key,JSON.stringify(connection));
-    else localStorage.removeItem(key);
-  }catch{}
-}
 function setDriveState(value){
   driveState=value;
   const indicator=document.querySelector('#drive-indicator');
   indicator.textContent=driveMessages[value];
-  indicator.hidden=!['expired','revoked','network','authorization','mismatch'].includes(value);
+  indicator.hidden=!['reauthorize','network','permission','configuration','session'].includes(value);
   window.dispatchEvent(new CustomEvent('fictio-drive-state',{detail:value}));
 }
 function driveFailure(error){
-  if(error.code==='session'){
-    setDriveState('disconnected');
-    preserveDraft();
-    say(error.message);
-    return;
-  }
-  if(error.code==='drive_session'||error.code==='drive_binding')setDriveState('revoked');
-  else setDriveState(Object.hasOwn(driveMessages,error.code)?error.code:'network');
-  if(user&&['revoked','expired'].includes(driveState)){
-    const remembered=readDriveConnection(user.id);
-    try{sessionStorage.removeItem(workIndexKey());}catch{}
-    cachedWorks=undefined;
-    if(remembered?.session)rememberDriveConnection(user.id,{profile:remembered.profile});
+  if(error.code==='binding_changed'){
+    clearDriveWorkspace();
+    driveBinding=undefined;
+    driveAttempt=undefined;
+    void connectDrive();
+  }else if(Object.hasOwn(driveMessages,error.code)){
+    if(error.code==='reauthorize'&&drive)clearDriveWorkspace();
+    setDriveState(error.code);
   }
   preserveDraft();
   say(error.message);
@@ -299,100 +284,133 @@ function download(name, object) {
   el('a',null,{href:url,download:name}).click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
-function connect(){return connectDrive(false);}
-function reconnect(){
-  if(driveState==='network'&&drive&&!drive.expired)return refresh().then(flush).then(()=>setDriveState('connected'));
-  const cache=user&&readDriveConnection(user.id);
-  return connectDrive(driveState==='network'&&!drive&&Boolean(Drive.restore(cache?.session)));
+function clearDriveWorkspace(){
+  preserveDraft();
+  clearTimeout(timer);
+  try{sessionStorage.removeItem(workIndexKey());}catch{}
+  accountGeneration++;
+  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  drive?.invalidate();
+  drive=dataAccess=profile=selected=draft=pending=undefined;
+  workspaceLoading=false;
+  cachedWorks=undefined;
+  records=[];
+  query='';
+  lastWorkspace=mapSetup=quickCreate=characterSaveFailure=undefined;
+  browserStates.clear();
+  characterRecents.clear();
 }
-function connectDrive(restore){
-  if(account.enabled&&!user)return Promise.reject(new Error('請先登入 ORDO 帳號'));
-  if(!config.drivePreview)return Promise.reject(new Error('中央帳號尚未啟用，請使用有授權的開發預覽'));
-  if(driveAttempt)return driveAttempt;
+function applyBinding(next){
+  if(driveBinding?.id!==next?.id && (drive || profile))clearDriveWorkspace();
+  driveBinding=next;
+  if(!drive)profile=next?.profile;
+}
+async function beginDriveAuthorization(intent){
+  if(!user)throw new DriveConnectionError('session',driveMessages.session);
+  if(intent==='switch'&&!confirm('確定更換 Google Drive 帳號？更換後會開啟新帳號中的作品和圖片集。原帳號的雲端檔案會保留。'))return;
+  await mapWorkspace?.flush();
+  await flush();
+  const {url}=await account.drive('begin',user.id,{intent});
+  location.assign(url);
+}
+async function removeDriveBinding(){
+  if(!confirm('確定解除 Google Drive 綁定？所有裝置都會中斷 Drive 連線。雲端檔案會保留。'))return;
+  await mapWorkspace?.flush();
+  await flush();
   const owner=user?.id;
-  const generation=accountGeneration;
-  const remembered=owner&&readDriveConnection(owner);
-  const existing=profile??remembered?.profile;
-  const cached=restore&&Drive.restore(remembered?.session);
-  if(restore&&!cached){
-    if(remembered?.session)rememberDriveConnection(owner,{profile:existing});
-    setDriveState(existing?'expired':'disconnected');
-    return Promise.resolve();
+  await account.drive('remove',owner,{bindingId:driveBinding?.id});
+  if(user?.id!==owner)return;
+  applyBinding(null);
+  setDriveState('disconnected');
+  render();
+  say('已解除 Google Drive 綁定');
+}
+function reconnect(){
+  if(!user){if(route()!=='settings')location.hash='settings';return;}
+  if(driveState==='reauthorize')return beginDriveAuthorization('reauthorize');
+  if(driveState==='disconnected'&&driveBinding===null)return beginDriveAuthorization('bind');
+  return connectDrive();
+}
+async function renewDriveAccess(client,owner,binding,rejectedToken){
+  for(let attempt=0;;attempt++){
+    try {
+      return (await account.drive('token',owner,{bindingId:binding,rejectedToken})).access;
+    } catch(error) {
+      if(error.code!=='waiting'||attempt>=6)throw error;
+      await client.waitBeforeRetry(Math.min(attempt,2));
+    }
   }
-  const hadWorkspace=Boolean(drive);
-  setDriveState('restoring');
-  const candidate=cached?Promise.resolve(cached):authorize({hint:existing?.emailAddress});
+}
+function connectDrive(){
+  if(!user)return Promise.resolve();
+  if(driveAttempt)return driveAttempt;
+  const owner=user.id;
+  const changedAccount=()=>user?.id!==owner || driveAttempt!==task;
+  if(!drive)setDriveState('restoring');
   const task=(async()=>{
     try{
-      const next=await candidate;
-      let identity;
-      if(owner&&restore){
-        for(let attempt=0;;attempt++){
-          try{
-            ({profile:identity}=await next.share(account.share,'verify_drive',owner,{expectedOwner:owner}));
-            break;
-          }catch(error){
-            if(error.code!=='busy'||attempt>=2||generation!==accountGeneration)throw error;
-            await next.waitBeforeRetry(attempt);
-          }
+      let session;
+      for(let attempt=0;;attempt++){
+        try{session=await account.drive('session',owner);break;}
+        catch(error){
+          if(error.code!=='waiting'||attempt>=6||changedAccount())throw error;
+          await new Promise(resolve=>setTimeout(resolve,400+200*attempt));
         }
-        if(!identity?.permissionId)throw new Error('無法確認目前的 Drive 帳號，請重試連線。');
-      }else identity=await next.identity();
-      if(generation!==accountGeneration)return;
-      if(existing?.permissionId&&existing.permissionId!==identity.permissionId)
-        throw new DriveConnectionError('mismatch','請選回原本的 Drive 帳號。切換帳號前請先儲存並中斷連結。');
-      while(saving)await saving.catch(()=>{});
-      if(generation!==accountGeneration)return;
-      if(owner&&!restore)await next.share(account.share,'bind_drive',owner,{expectedOwner:owner});
-      if(generation!==accountGeneration)return;
-      if(owner)rememberDriveConnection(owner,{profile:identity,session:next.session});
+      }
+      if(changedAccount())return;
+      const {binding,access:credentials}=session;
+      applyBinding(binding);
+      if(!binding){setDriveState('disconnected');render();return;}
+      if(drive){
+        await refresh();
+        if(changedAccount())return;
+        setDriveState('connected');
+        await flush();
+        if(route()==='settings')render();
+        return;
+      }
+      const next=new Drive(credentials.token,(credentials.expiresAt-Date.now())/1000,
+        rejectedToken=>renewDriveAccess(next,owner,binding.id,rejectedToken),async()=>{
+          const {binding:active}=await account.drive('status',owner);
+          if(active?.id!==binding.id)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+        });
       const access=createCreativeDataAccess(next);
-      profile=identity;
       workspaceLoading=true;
       cachedWorks=readWorkIndex();
       setDriveState('syncing');
-      if(!hadWorkspace)render();
+      render();
       const latest=await access.listRevisionIndex();
-      if(generation!==accountGeneration)return;
-      drive?.invalidate();
+      if(changedAccount()){next.invalidate();return;}
       drive=next;
       dataAccess=access;
-      profile=identity;
       records=latest;
       workspaceLoading=false;
       cachedWorks=undefined;
       saveWorkIndex();
       recoverDraft();
-      if(owner){
-        clearTimeout(driveExpiry);
-        driveExpiry=setTimeout(()=>{
-          const value=readDriveConnection(owner);
-          if(value?.session?.expiresAt<=Date.now())rememberDriveConnection(owner,{profile:value.profile});
-          if(generation===accountGeneration&&drive===next)setDriveState('expired');
-        },Math.max(0,next.session.expiresAt-Date.now()+20));
-      }
       setDriveState('connected');
       say(draft?'已找回尚未儲存的草稿':'');
-      if(!hadWorkspace||route()==='settings')render();
+      render();
       if(draft)await flush();
     }catch(error){
-      if(generation!==accountGeneration)return;
+      if(changedAccount())return;
       workspaceLoading=false;
       cachedWorks=undefined;
-      driveFailure(error);
-      if(!hadWorkspace)render();
+      if(Object.hasOwn(error,'binding'))applyBinding(error.binding);
+      if(error.code==='waiting'){setDriveState('network');say(error.message);}
+      else driveFailure(error);
+      if(!drive||route()==='settings')render();
     }
   })();
   driveAttempt=task;
-  void task.then(()=>{if(driveAttempt===task)driveAttempt=undefined;});
+  void task.finally(()=>{if(driveAttempt===task)driveAttempt=undefined;});
   return task;
 }
 function connectionButton(){
   const message=driveMessages[driveState];
-  if(['initializing','restoring','syncing'].includes(driveState))return el('p',message,{role:'status'});
-  const label={network:'重試 Drive 連線',expired:'更新 Drive 授權',revoked:'重新授權 Drive',
-    mismatch:'改用原 Drive 帳號',authorization:'重新授權 Drive'};
-  return button(label[driveState]??'連結 Google Drive',reconnect,true);
+  if(['initializing','restoring','syncing','configuration'].includes(driveState))return el('p',message,{role:'status'});
+  const label={network:'檢查 Drive 連線',reauthorize:'重新授權 Drive',permission:'檢查 Drive 權限'};
+  return button(user?(label[driveState]??'綁定 Google Drive'):'登入 ORDO',reconnect,true);
 }
 function recoverDraft() {
   if (profile && !draft) {
@@ -413,31 +431,31 @@ function recoverDraft() {
 }
 async function changeAccount(next) {
   if ((user?.id ?? null) === (next?.id ?? null)) return;
-  preserveDraft();
-  clearTimeout(timer);
   const previousOwner=user?.id;
-  const generation=++accountGeneration;
-  try{sessionStorage.removeItem(workIndexKey());}catch{}
-  browserStates.clear();
-  workspaceLoading=false;
-  cachedWorks=undefined;
-  lastWorkspace=undefined;
-  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  drive?.invalidate();
-  drive=dataAccess=profile=selected=draft=pending=undefined;
-  records=[];query='';
-  user=next;
-  say('');
+  clearDriveWorkspace();
   driveAttempt=undefined;
-  if(!next&&previousOwner){
-    const remembered=readDriveConnection(previousOwner);
-    if(remembered?.session)rememberDriveConnection(previousOwner,{profile:remembered.profile});
+  driveBinding=undefined;
+  user=next;
+  for(const owner of [previousOwner,next?.id])if(owner){
+    try{localStorage.removeItem('fictio-drive:'+owner);}catch{}
   }
+  say('');
   setDriveState(next?'initializing':'disconnected');
   render();
-  if(next)await connectDrive(true);
-  if(generation===accountGeneration&&!drive)render();
+  if(!next)return;
+  let message;
+  if(location.hash==='#settings/drive-return'){
+    history.replaceState(null,'','#settings');
+    try{
+      await account.drive('finish',next.id);
+      message='Google Drive 綁定已確認';
+    }catch(error){message=error.message;}
+  }
+  if(user?.id!==next.id)return;
+  await connectDrive();
+  if(message&&user?.id===next.id)say(message);
 }
+
 function refresh() {
   if(!drive)return Promise.resolve();
   if(refreshInFlight?.client===drive)return refreshInFlight.task;
@@ -670,11 +688,11 @@ let activeThumbnails=0;
 function startThumbnails(){
   while(activeThumbnails<4&&visibleThumbnails.length){
     const request=visibleThumbnails.shift();
-    if(!request.image.isConnected||request.client!==drive||request.client.expired)continue;
+    if(!request.image.isConnected||request.client!==drive||request.client.inactive)continue;
     activeThumbnails++;
     void request.read().then(({state,blob})=>{
       const {image,client,file}=request;
-      if(client!==drive||client.expired||!image.isConnected||image.dataset.assetId!==file.id)return;
+      if(client!==drive||client.inactive||!image.isConnected||image.dataset.assetId!==file.id)return;
       if(!blob){
         const placeholder=el('span',state==='ready'?'暫無縮圖':'',{className:'asset-empty-thumbnail'});
         image.replaceWith(placeholder);
@@ -945,11 +963,11 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
   const view=el('div',null,{className:'character-wardrobe'});
   host.replaceChildren(view);
   const client=drive,access=dataAccess,editable=editorMode!=='read';
-  const visible=()=>view.isConnected&&client===drive&&client&&!client.expired;
+  const visible=()=>view.isConnected&&client===drive&&client&&!client.inactive;
   const load=async()=>{
-    if(!client||client.expired){
+    if(!client||client.inactive){
       view.replaceChildren(wardrobeLayout(el('div',null,{className:'wardrobe-outfits'}),
-        el('p','請更新 Drive 授權以載入衣櫃。'),[connectionButton()]));
+        el('p','請確認 Google Drive 連線以載入衣櫃。'),[connectionButton()]));
       return;
     }
     try{
@@ -1439,7 +1457,7 @@ function resourceLibrary(){
     }else if(!matches.length){
      card.append(button(drive?'下載為私人模板':'連結 Drive 後下載',async()=>{
       if(!user)throw new Error('請先登入 ORDO 帳號');
-      if(!drive){await connect();return;}
+      if(!drive){await reconnect();return;}
       await flush();
       const client=drive,owner=user?.id;
       await refresh();
@@ -1985,7 +2003,13 @@ function editor(k) {
     }else images=await selectLibraryImages(access,{single:Boolean(replaced||single)});
     if(!images.length||client!==drive||!right.isConnected)return;
     if((replaced||single)&&images.length!==1)throw new Error('替換圖片時請選取一張圖片');
-    const state=k==='character' && user ? await shareStatus(active.id) : null;
+    let state;
+    if(k==='character'&&user){
+      try{state=await shareStatus(active.id);}
+      catch{
+        if(!confirm('目前無法確認角色卡的分享狀態。若角色卡已公開，日後同步時也會公開選取的圖片。要繼續嗎？'))return;
+      }
+    }
     if (client!==drive || !right.isConnected) return;
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
     const before=latest().assets;
@@ -2845,7 +2869,9 @@ function render() {
       for (const file of card.character_data ? [] : card.assets ?? []) {
         app.append(panel(el('img',null,{src:file.url,alt:file.name,loading:'lazy',referrerPolicy:'no-referrer'})));
       }
-    }).catch(error=>say(error.message));
+    }).catch(error=>{
+      if(location.hash==='#share/'+slug)app.replaceChildren(el('h1','公開角色卡'),el('p',error.message,{role:'status'}));
+    });
     return;
   }
   document.querySelectorAll('header a, nav a').forEach(link=>{
@@ -2918,26 +2944,22 @@ function render() {
   if(!(page==='character'&&drive)&&(!selected||!['character','world','novel','templates'].includes(page)))
     app.append(el('h1',page==='settings'?'帳號與設定':labels[page]??'創作工作區'));
   if (page==='settings') {
-    const settings=panel(el('h2','Google Drive'),el('p',drive&&profile?'已連結 '+(profile.displayName??'Google Drive'):'尚未連結'));
+    const settings=panel(el('h2','Google Drive'));
     const identity=panel(el('h2','ORDO 帳號'));
-    settings.append(group(drive&&driveState==='connected'?button('重新授權',connect):connectionButton()));
-    if(drive) {
-      settings.append(group(button('中斷此瀏覽器的 Drive 連結',async()=>{
-        await flush();
-        if (user) {
-          await dataAccess.sharePublication(account.share,'unbind_drive',user.id,{expectedOwner:user.id});
-          rememberDriveConnection(user.id,null);
-        }
-        accountGeneration++;
-        driveAttempt=undefined;
-        try{sessionStorage.removeItem(workIndexKey());}catch{}
-        drive.invalidate();
-        drive=dataAccess=profile=selected=undefined;
-        records=[];
-        setDriveState('disconnected');
-        say('已中斷 Drive 連結');
-        render();
-      })));
+    const google=driveBinding?.profile;
+    settings.append(el('p',google
+      ? '已綁定｜'+(google.emailAddress??google.displayName??'原 Google Drive 帳號')
+      : driveBinding===null?'尚未綁定':'尚未取得綁定狀態'),
+      el('p',user?driveMessages[driveState]:'登入 ORDO 後可管理 Drive 綁定',{role:'status'}));
+    if(user && !['initializing','restoring','syncing'].includes(driveState)){
+      const actions=group();
+      if(driveBinding){
+        if(driveState==='reauthorize')actions.append(button('重新授權 Drive',()=>beginDriveAuthorization('reauthorize'),true));
+        else if(['network','permission'].includes(driveState))actions.append(button('檢查 Drive 連線',reconnect));
+        if(driveState!=='configuration')actions.append(button('更換綁定帳號',()=>beginDriveAuthorization('switch')));
+        actions.append(button('解除綁定',removeDriveBinding));
+      }else if(driveState!=='configuration')actions.append(connectionButton());
+      if(actions.childElementCount)settings.append(actions);
     }
     if(account.enabled) identity.append(user ? group(el('span',user.email??'已登入'),
       button('登出 ORDO',async()=>{await flush();
@@ -3059,33 +3081,35 @@ window.addEventListener('hashchange',async event=>{
   render();
 });
 function handleDriveError(error){
-  if(error instanceof DriveConnectionError)driveFailure(error);
+  if(error instanceof DriveConnectionError){
+    driveFailure(error);
+    if((!drive||route()==='settings') && !['binding_changed','interrupted','cancelled'].includes(error.code))render();
+  }
   else say(error.message);
 }
 let returnedAt=-Infinity;
 function refreshOnReturn(){
   if(document.visibilityState!=='visible'||performance.now()-returnedAt<250)return;
   returnedAt=performance.now();
-  if(drive&&!drive.expired)void refresh().then(()=>{
+  if(!user||route()==='share'||driveAttempt)return;
+  const owner=user.id;
+  void account.drive('status',owner).then(({binding})=>{
+    if(user?.id!==owner)return;
+    if(!drive || binding?.id!==driveBinding?.id || driveState!=='connected')return connectDrive();
+    return refresh();
+  }).then(()=>{
     if(!selected&&!draft&&!document.querySelector('dialog[open]')&&!app.contains(document.activeElement)
       &&['home','character','world','novel','templates','trash'].includes(route()))render();
   }).catch(handleDriveError);
 }
 window.addEventListener('focus',refreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') refreshOnReturn();});
-window.addEventListener('storage',event=>{
-  if(!user||event.key!==driveConnectionKey(user.id)||event.newValue!==null)return;
-  drive?.invalidate();
-  setDriveState('revoked');
-  preserveDraft();
-  say('Drive 連結已在另一個分頁中斷。尚未儲存的草稿已保留。');
-});
 window.addEventListener('offline',()=>{
   preserveDraft();
   if(drive)setDriveState('network');
   if (draft) say('網路已中斷，未儲存的修改已保留');
 });
-window.addEventListener('online',()=>{void (drive ? refresh().then(()=>setDriveState('connected')).then(flush) : connectDrive(true)).catch(handleDriveError);void activeResourceDraft?.flush().catch(error=>say(error.message));});
+window.addEventListener('online',()=>{void connectDrive();void activeResourceDraft?.flush().catch(error=>say(error.message));});
 window.addEventListener('beforeunload',event=>{if(draft||activeResourceDraft?.hasChanges()){event.preventDefault();event.returnValue='';}});
 render();
 if (account.enabled) {

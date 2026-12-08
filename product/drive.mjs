@@ -4,7 +4,6 @@ import {createImageIndex,createImageAsset,validateImageIndex,findExactRelink,rel
 
 const drive = 'https://www.googleapis.com/drive/v3/';
 const upload = 'https://www.googleapis.com/upload/drive/v3/';
-const scope = ['drive.appdata','drive.file'].map(name => 'https://www.googleapis.com/auth/'+name);
 const folderType = 'application/vnd.google-apps.folder';
 const validDriveId = value => typeof value==='string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 const metadata = 'id,name,mimeType,parents,resourceKey,webViewLink,version,sha256Checksum,appProperties,capabilities(canEdit,canDelete)';
@@ -15,23 +14,6 @@ export class DriveConnectionError extends Error {
     super(message);
     this.code=code;
   }
-}
-
-export function authorize({hint}={}) {
-  return new Promise((resolve,reject) => {
-    const oauth = globalThis.google?.accounts?.oauth2;
-    if (!oauth) return reject(new DriveConnectionError('unavailable','Google 授權服務尚未就緒，請稍候重試'));
-    oauth.initTokenClient({
-      client_id:'160395590924-t1jgbslvon8mcqh6d1obbrhvu6f7ublv.apps.googleusercontent.com',
-      scope:scope.join(' '),
-      callback(result) {
-        if (result.error || !oauth.hasGrantedAllScopes(result,...scope)) {
-          reject(new DriveConnectionError('authorization','請授予 FICTIO 檔案與應用程式資料權限'));
-        } else resolve(new Drive(result.access_token,Number(result.expires_in)));
-      },
-      error_callback:() => reject(new DriveConnectionError('authorization','Google 授權視窗已關閉或無法開啟')),
-    }).requestAccessToken(hint ? {prompt:'',login_hint:hint} : {prompt:'select_account'});
-  });
 }
 
 const recordQuery="appProperties has { key = 'fictioRecord' and value = '1' }";
@@ -75,27 +57,48 @@ export class Drive {
   #imageReferenceRequests=new Map();
   #token;
   #expires;
-  constructor(token,seconds=3600) {
-    this.#token = token;
-    this.#expires = Date.now() + seconds*1000;
+  #loadAccess;
+  #accessRequest;
+  #active=true;
+  #validateBinding;
+  constructor(token,seconds=3600,loadAccess,validateBinding) {
+    this.#token=token;
+    this.#expires=Date.now()+seconds*1000;
+    this.#loadAccess=loadAccess;
+    this.#validateBinding=validateBinding;
   }
-  static restore(session) {
-    if (typeof session?.token!=='string' || !session.token || !Number.isFinite(session.expiresAt) ||
-        session.expiresAt<=Date.now() || session.expiresAt>Date.now()+3600_000) return null;
-    const client=new Drive(session.token);
-    client.#expires=session.expiresAt;
-    return client;
+  get inactive(){return !this.#active;}
+  invalidate() {
+    this.#active=false;this.#token='';this.#expires=0;
+    this.#recordCache.clear();this.#legacyIndex=undefined;this.#thumbnailCache.clear();this.#imageIndexCache.clear();
   }
-  get expired() { return Date.now()>=this.#expires; }
-  get session() { return {token:this.#token,expiresAt:this.#expires}; }
-  invalidate() { this.#expires=0; this.#token=''; this.#recordCache.clear(); this.#legacyIndex=undefined; this.#thumbnailCache.clear(); this.#imageIndexCache.clear(); }
+  async #access(rejectedToken) {
+    if(!this.#active)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+    if(this.#token && Date.now()+30_000<this.#expires &&
+      (rejectedToken===undefined || this.#token!==rejectedToken))return this.#token;
+    if(!this.#loadAccess){
+      if(this.#token&&Date.now()<this.#expires&&rejectedToken===undefined)return this.#token;
+      throw new DriveConnectionError('reauthorize','Google Drive 授權已失效');
+    }
+    this.#accessRequest ??= this.#loadAccess(rejectedToken).then(({token,expiresAt})=>{
+      if(!this.#active)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+      this.#token=token;
+      this.#expires=expiresAt;
+      return token;
+    }).finally(()=>{this.#accessRequest=undefined;});
+    return this.#accessRequest;
+  }
   async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={}}={}) {
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
-    const headers = {Authorization:'Bearer '+this.#token,...extraHeaders};
+    const headers = {...extraHeaders};
     if (resource?.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = resource.id+'/'+resource.resourceKey;
+    if(method!=='GET')await this.#validateBinding?.();
+    let token=await this.#access();
+    let refreshed=false;
     for (let attempt = 0; ; attempt += 1) {
-      if (Date.now() >= this.#expires) throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+      if(!this.#active)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+      headers.Authorization='Bearer '+token;
       let response;
       try {
         response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.timeout(30_000)});
@@ -108,8 +111,10 @@ export class Drive {
       }
       if (response.ok) return response.status === 204 ? undefined : format==='response' ? response : response[format]();
       if (response.status === 401) {
-        this.invalidate();
-        throw new DriveConnectionError('revoked','Drive 授權已失效，請重新授權');
+        if(refreshed)throw new DriveConnectionError('permission','Google Drive 拒絕新權杖，請確認服務與授權範圍');
+        token=await this.#access(token);
+        refreshed=true;
+        continue;
       }
       if (response.status === 409) throw Object.assign(new Error('Drive 檔案識別碼已存在'),{status:409});
       if (response.status === 412) throw Object.assign(new Error('雲端圖片索引已在其他裝置變更，請重新載入'),{status:412,code:'revision_conflict'});
@@ -128,8 +133,8 @@ export class Drive {
           continue;
         }
       }
-      if (limited) throw new Error('Google Drive 目前限制操作頻率，請稍後重試');
-      if (response.status === 403) throw new Error('Google Drive 拒絕此操作，請確認檔案權限或重新授權');
+      if (limited || response.status>=500) throw new DriveConnectionError('network','Google Drive 暫時無法回應，已保留綁定');
+      if (response.status === 403) throw new DriveConnectionError('permission','Google Drive 拒絕此操作，請確認檔案權限');
       throw new Error('Google Drive 操作失敗（'+response.status+'）');
     }
   }
@@ -139,11 +144,13 @@ export class Drive {
 
   }
   async share(publication,operation,slug,details) {
-    if (Date.now() >= this.#expires) {
-      if (operation === 'revoke') return publication(operation,slug,details);
-      throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+    let token;
+    try { token=await this.#access(); }
+    catch(error){
+      if(operation!=='revoke' || error.code==='binding_changed')throw error;
+      return publication(operation,slug,details);
     }
-    return publication(operation,slug,{...details,driveToken:this.#token});
+    return publication(operation,slug,{...details,driveToken:token});
   }
   async list(q,space='drive',fields=metadata,pageSize=100) {
     let pageToken;
@@ -189,7 +196,7 @@ export class Drive {
     const index=validateImageIndex(parsed,binding);
     if(!index)throw new Error('圖片索引格式或帳號綁定不符，已停止讀取以保護素材引用');
     const value={index,file,etag:response.headers.get('ETag')};
-    if(file.version&&!this.expired){
+    if(file.version&&!this.inactive){
       if(this.#imageIndexCache.size>=8)this.#imageIndexCache.delete(this.#imageIndexCache.keys().next().value);
       this.#imageIndexCache.set(key,structuredClone(value));
     }
@@ -408,7 +415,7 @@ export class Drive {
           const cacheKey=image.version&&JSON.stringify([key,image.fileId,image.version]);
           let blob=cacheKey&&this.#thumbnailCache.get(cacheKey);
           if(!blob)blob=await this.thumbnail(image).catch(()=>null);
-          if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+          if(this.inactive)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
           if(cacheKey&&blob&&blob.size<=512_000){
             if(this.#thumbnailCache.size>=24)this.#thumbnailCache.delete(this.#thumbnailCache.keys().next().value);
             this.#thumbnailCache.set(cacheKey,blob);
@@ -441,7 +448,7 @@ export class Drive {
     for(let index=0;index<rows.length;index+=8){
       result.push(...await Promise.all(rows.slice(index,index+8).map(action)));
     }
-    if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+    if(this.inactive)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
     return result;
   }
   loadRevision(fileId,version) {
@@ -452,7 +459,7 @@ export class Drive {
     const task=(async()=>{
       const value=await this.request('files/'+encodeURIComponent(fileId),{params:{alt:'media'}});
       if(!validRevision(value))throw new Error('雲端有無法辨識的創作資料，請先匯出備份');
-      if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+      if(this.inactive)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
       const row={...value,storageFileId:fileId,storageVersion:version};
       if(version)this.#recordCache.set(fileId,{version,row});
       return row;
@@ -489,7 +496,7 @@ export class Drive {
           .filter(entry=>typeof entry?.id==='string'&&typeof entry.version==='string'&&parseIndexSummary(entry.summary))
           .map(entry=>[entry.id,entry]))};
       }catch(error){
-        if(this.expired)throw error;
+        if(error instanceof DriveConnectionError && error.code!=='network')throw error;
         this.#legacyIndex=undefined;
       }
     }
@@ -522,7 +529,7 @@ export class Drive {
             ? await this.request('files/'+encodeURIComponent(indexFile.id),{base:upload,method:'PATCH',params:{uploadType:'media',fields:'id,version'},body:content})
             : await this.create({name:'FICTIO 作品索引.json',parents:['appDataFolder'],appProperties:{fictioRecordIndex:'1'}},content);
           if(file?.id)this.#legacyIndex={id:file.id,version:file.version,entries};
-        }catch(error){if(this.expired)throw error;}
+        }catch(error){if(error instanceof DriveConnectionError && error.code!=='network')throw error;}
       }
     }
     return rows;
@@ -565,11 +572,11 @@ export class Drive {
     return this.create({name:file.name,parents:[parent],appProperties:{}},file);
   }
   async thumbnail(file) {
-    if(!file.thumbnailLink||this.expired)return null;
+    if(!file.thumbnailLink)return null;
     const url=new URL(file.thumbnailLink);
     if(url.protocol!=='https:'||url.username||url.password||url.port||
       url.hostname!=='lh3.googleusercontent.com')return null;
-    const response=await fetch(url,{headers:{Authorization:'Bearer '+this.#token},
+    const response=await fetch(url,{headers:{Authorization:'Bearer '+await this.#access()},
       redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)});
     if(!response.ok||!response.headers.get('Content-Type')?.startsWith('image/'))return null;
     return response.blob();
@@ -660,16 +667,17 @@ export class Drive {
       throw Object.assign(new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片'),{code:'image_scope'});
     return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};
   }
-  pick(key,{rootFolderId}={}) {
+  async pick(key,{rootFolderId}={}) {
+    await this.#validateBinding?.();
+    const token=await this.#access();
     return new Promise((resolve,reject) => {
       if (!key || !globalThis.gapi) return reject(new Error('Google Picker 尚未設定完成'));
-      if (Date.now() >= this.#expires) return reject(new Error('請重新連結 Google Drive'));
       if(rootFolderId&&!validDriveId(rootFolderId))return reject(new Error('圖片集尚未完成綁定'));
       gapi.load('picker',{callback:() => {
         const p = google.picker;
         const view=new p.DocsView(p.ViewId.DOCS_IMAGES).setIncludeFolders(true).setSelectFolderEnabled(false);
         if(rootFolderId)view.setParent(rootFolderId);
-        new p.PickerBuilder().setAppId('160395590924').setDeveloperKey(key).setOAuthToken(this.#token)
+        new p.PickerBuilder().setAppId('160395590924').setDeveloperKey(key).setOAuthToken(token)
           .addView(view).enableFeature(p.Feature.MULTISELECT_ENABLED)
           .setCallback(async result => {
             if (result.action === p.Action.PICKED) {

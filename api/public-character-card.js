@@ -1,56 +1,11 @@
-import {createPublicKey, randomUUID, verify} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {characterDataForItem,snapshotCharacterTemplate} from '../product/character-data.mjs';
 
-const issuer = 'https://ekwljqtenrmrijlmscnv.supabase.co/auth/v1';
+import {verifiedOwner,uuidPattern} from '../server/ordo-account.mjs';
+export {verifiedOwner} from '../server/ordo-account.mjs';
+
 const writer = 'https://nfhhrrszncltxiuwyxty.supabase.co/rest/v1/rpc/manage_public_character_card';
 const slugPattern = /^[a-z0-9-]{12,80}$/;
-const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-let cachedKeys;
-
-function decode(segment) {
-  return JSON.parse(Buffer.from(segment, 'base64url').toString('utf8'));
-}
-
-async function signingKey(kid) {
-  const now = Date.now();
-  if (!cachedKeys || cachedKeys.expires < now) {
-    const response = await fetch(issuer + '/.well-known/jwks.json', {signal: AbortSignal.timeout(5000)});
-    if (!response.ok) throw new Error('Central signing keys unavailable');
-    const {keys} = await response.json();
-    cachedKeys = {keys, expires: now + 60_000};
-  }
-  const jwk = cachedKeys.keys.find(key => key.kid === kid &&
-    key.kty === 'EC' && key.crv === 'P-256' && key.alg === 'ES256');
-  return jwk ? createPublicKey({key: jwk, format: 'jwk'}) : null;
-}
-
-export async function verifiedOwner(token, publicKey) {
-  const parts = token.split('.');
-  if (token.length > 8192 || parts.length !== 3 || parts.some(part => !/^[\w-]+$/.test(part))) return null;
-  let header, claims;
-  try {
-    header = decode(parts[0]);
-    claims = decode(parts[1]);
-  } catch {
-    return null;
-  }
-  const now = Math.floor(Date.now() / 1000);
-  if (header?.alg !== 'ES256' || typeof header.kid !== 'string' ||
-      claims?.iss !== issuer || claims.aud !== 'authenticated' ||
-      claims.role !== 'authenticated' || !Number.isInteger(claims.exp) ||
-      claims.exp <= now || (claims.nbf !== undefined && (!Number.isInteger(claims.nbf) || claims.nbf > now)) ||
-      typeof claims.sub !== 'string' || !uuidPattern.test(claims.sub)) return null;
-  const key = await signingKey(header.kid);
-  if (!key || !verify('sha256', Buffer.from(parts.slice(0, 2).join('.')),
-    {key, dsaEncoding: 'ieee-p1363'}, Buffer.from(parts[2], 'base64url'))) return null;
-  const response = await fetch(issuer + '/user', {
-    headers: {apikey: publicKey, Authorization: 'Bearer ' + token},
-    signal: AbortSignal.timeout(5000),
-  });
-  if (response.status === 401 || response.status === 403) return null;
-  if (!response.ok) throw new Error('Central Auth unavailable');
-  return (await response.json()).id === claims.sub ? claims.sub : null;
-}
 
 const filePattern = /^[A-Za-z0-9_-]{1,256}$/;
 const allowedImage = /^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/;
@@ -516,8 +471,8 @@ export default async function handler(req,res) {
   const body = req.body ?? {};
   const {slug,operation,driveToken} = body;
   if (typeof slug !== 'string' || !slugPattern.test(slug) ||
-      !['status','publish','update','revoke','cleanup','bind_drive','verify_drive','unbind_drive'].includes(operation) ||
-      (!['status','cleanup','bind_drive','verify_drive','unbind_drive'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
+      !['status','publish','update','revoke','cleanup'].includes(operation) ||
+      (!['status','cleanup'].includes(operation) && (!Number.isSafeInteger(body.generation) || body.generation < 0)) ||
       (['publish','update'].includes(operation) && !(filePattern.test(body.cardFile ?? '') && filePattern.test(body.imageSetRootFolderId ?? '') &&
         uuidPattern.test(body.ownerId ?? '') && uuidPattern.test(body.revision ?? ''))) ||
       (driveToken !== undefined && (typeof driveToken !== 'string' || !/^[A-Za-z0-9._~-]{1,4096}$/.test(driveToken)))) {

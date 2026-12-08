@@ -32,39 +32,40 @@ const widths=[[1366,850],[1180,820],[820,1180],[390,844]];
 
 async function fixture(context,dir,latency=0){
   const requests=[];
-  const state={revoked:false,busy:0,external:false,bindingMismatch:false,files:new Map(rows)};
+  const state={revoked:false,temporary:false,publicationOutage:false,external:false,files:new Map(rows)};
   const {publication}=await import(pathToFileURL(join(dir,'..','api/public-character-card.js')).href);
-  await context.addInitScript(({owner,profile})=>{
+  await context.addInitScript(owner=>{
     const encode=value=>btoa(JSON.stringify(value)).replace(/=+$/,'');
     const exp=Math.floor(Date.now()/1000)+3600;
     const user={id:owner,email:'ordo@example.test'};
     const token=encode({alg:'HS256',typ:'JWT'})+'.'+encode({sub:owner,exp,iat:exp-3600})+'.abcd';
     const accountKey='ordo-fictio-account';
-    const driveKey='fictio-drive:'+owner;
     if(!localStorage.getItem(accountKey))
       localStorage.setItem(accountKey,JSON.stringify({access_token:token,refresh_token:'fixture',expires_at:exp,user}));
-    if(!localStorage.getItem(driveKey))
-      localStorage.setItem(driveKey,JSON.stringify({profile,session:{token:'fixture',expiresAt:Date.now()+90_000}}));
-  },{owner,profile});
+  },owner);
   await context.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     const json=(body,status=200)=>route.fulfill({status,json:body,headers:{
       'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-allow-methods':'GET,POST'}});
     if(req.method()==='OPTIONS')return json({});
     if(url.host==='fictio.test'){
-      if(url.pathname==='/api/public-character-card'){
-        requests.push('binding');
+      if(url.pathname==='/api/drive-connection'){
+        const {operation}=req.postDataJSON();
+        requests.push(operation==='status'?'binding-status':'binding');
         if(latency)await delay(latency);
-        if(state.revoked)return json({error:'drive_session'},401);
+        const binding={id:'fixture-binding',profile};
+        if(state.temporary&&operation!=='status')return json({error:'network',binding},503);
+        if(state.revoked&&operation!=='status')return json({error:'reauthorize',binding},409);
+        return json({binding,access:{token:'fixture',expiresAt:Date.now()+3600_000}});
+      }
+      if(url.pathname==='/api/public-character-card'){
+        requests.push('publication');
+        if(state.publicationOutage)return json({error:'unavailable'},503);
+        if(latency)await delay(latency);
         const body=req.postDataJSON();
         try{
           const result=await publication({operation:body.operation,slug:body.slug,body,ownerId:owner,
-            rpc:async action=>{
-              if(latency)await delay(latency);
-              if(action==='acquire'&&state.busy>0){state.busy--;return false;}
-              if(action==='verify_drive')return !state.bindingMismatch;
-              return action==='status'?{}:true;
-            },
+            rpc:async action=>action==='status'?{}:true,
             drive:async()=>{if(latency)await delay(latency);return {user:profile};}});
           return json(result);
         }catch(error){return json({error:error.message},error.status??500);}
@@ -397,25 +398,26 @@ try{
     await page.goto(origin+'/?workspace#character');
     await settled(page);
     state.external=true;
-    state.busy=width===1366?1:0;
+    state.publicationOutage=true;
     await page.reload();
     await settled(page);
     assert.equal(await work(page,'角色副卡 0').count(),0);
-    assert.equal(await page.getByRole('button',{name:'更新 Drive 授權',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'重新授權 Drive',exact:true}).count(),0);
     if(width===1366){
-      await page.evaluate(owner=>{
-        const key='fictio-drive:'+owner;
-        const cached=JSON.parse(localStorage.getItem(key));
-        sessionStorage.setItem('fixture-drive-state',JSON.stringify(cached));
-        cached.session.expiresAt=Date.now()-1;
-        localStorage.setItem(key,JSON.stringify(cached));
-      },owner);
+      assert.equal(await page.evaluate(owner=>localStorage.getItem('fictio-drive:'+owner),owner),null);
+      state.temporary=true;
+      await page.goto(origin+'/#settings');
       await page.reload();
-      await page.getByRole('button',{name:'更新 Drive 授權',exact:true}).waitFor();
-      assert.equal(await work(page,'測試角色').count(),0);
-      await page.evaluate(owner=>localStorage.setItem('fictio-drive:'+owner,sessionStorage.getItem('fixture-drive-state')),owner);
-      state.bindingMismatch=true;
-    }else state.revoked=true;
+      await page.getByText('已綁定｜測試 Drive',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'檢查 Drive 連線',exact:true}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'重新授權 Drive',exact:true}).count(),0);
+      state.temporary=false;
+      await page.getByRole('button',{name:'檢查 Drive 連線',exact:true}).click();
+      await page.getByText('Google Drive 連線正常',{exact:true}).waitFor();
+      await page.goto(origin+'/#character');
+      await settled(page);
+    }
+    state.revoked=true;
     await page.reload();
     await page.getByRole('button',{name:'重新授權 Drive',exact:true}).waitFor();
     assert.equal(await work(page,'測試角色').count(),0);
