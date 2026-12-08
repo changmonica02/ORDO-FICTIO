@@ -65,6 +65,7 @@ siteNavigation.addEventListener('keydown',event=>{
   if(!trigger)return;
   event.preventDefault();setNavigation(false);trigger.focus();
 });
+const publicInfoLinks=[['/about/','產品介紹'],['/privacy/','隱私權政策'],['/terms/','服務條款'],['/help/','使用說明與常見問題'],['/data-deletion/','帳號與資料刪除說明'],['/licenses/','第三方授權聲明']];
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
 let drive, dataAccess, profile, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let user, workspaceLoading, cachedWorks, refreshInFlight;
@@ -1168,7 +1169,11 @@ function accountLogin() {
       submit.disabled=false;
     }
   };
-  return group(button('使用 Google 登入',()=>account.signIn(),true),form);
+  const login=group(button('使用 Google 登入',()=>account.signIn(),true),form);
+  const legal=el('nav',null,{className:'account-info-links','aria-label':'登入相關資訊'});
+  for(const [href,label] of publicInfoLinks.slice(1,3))legal.append(el('a',label,{href}));
+  login.append(legal);
+  return login;
 }
 
 async function shareStatus(id) {
@@ -2968,6 +2973,9 @@ function render() {
       }else if(driveState!=='configuration')actions.append(connectionButton());
       if(actions.childElementCount)settings.append(actions);
     }
+    const identityLinks=el('nav',null,{className:'account-info-links','aria-label':'公開資訊'});
+    for(const [href,label] of publicInfoLinks)identityLinks.append(el('a',label,{href}));
+    identity.append(el('div',null,{className:'account-info-footer'},identityLinks));
     if(account.enabled) identity.append(user ? group(el('span',user.email??'已登入'),
       button('登出 ORDO',async()=>{await flush();
         await account.signOut();
@@ -2979,7 +2987,11 @@ function render() {
     }),button('從備份還原',()=>restoreDialog())));
 
     const overview=el('div',null,{className:'settings-grid'});
-    overview.append(identity,settings);
+    const about=panel(el('h2','關於 FICTIO'));
+    const aboutLinks=el('nav',null,{className:'account-info-links','aria-label':'FICTIO 公開資訊'});
+    for(const [href,label] of publicInfoLinks)aboutLinks.append(el('a',label,{href}));
+    about.append(aboutLinks);
+    overview.append(identity,settings,about);
     app.append(overview);
     return;
   }

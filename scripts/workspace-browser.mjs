@@ -231,6 +231,32 @@ async function checkMenu(page,trigger,touch=false){
   await popup.waitFor({state:'hidden'});
 }
 
+async function checkPublicInfo(dir){
+  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
+  const requests=[],errors=[];
+  await context.route('**/*',async route=>{
+    const url=new URL(route.request().url());requests.push(url.href);
+    if(url.hostname!=='fictio.test')return route.abort();
+    let path=url.pathname.replace(/^\/+/, '');
+    if(!path)path='index.html';else if(!path.includes('.'))path=path.replace(/\/$/,'')+'/index.html';
+    try{return route.fulfill({path:join(dir,path),body:await readFile(join(dir,path))});}catch{return route.fulfill({status:404});}
+  });
+  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+  const slugs=['about','privacy','terms','help','data-deletion','licenses'];
+  const titles=['產品介紹','隱私權政策','服務條款','使用說明與常見問題','帳號與資料刪除說明','第三方授權聲明'];
+  for(let i=0;i<slugs.length;i++){
+    await page.goto(origin+'/'+slugs[i]+'/');
+    await page.getByRole('heading',{level:1,name:titles[i],exact:true}).waitFor();
+    assert.equal(await page.title(),titles[i]+'｜FICTIO');
+    assert.equal(await page.getByRole('navigation',{name:'公開資訊導覽'}).getByRole('link').count(),6);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert.equal(await page.locator('script[src*="app.mjs"]').count(),0);
+    await page.reload();await page.getByRole('heading',{level:1,name:titles[i],exact:true}).waitFor();
+  }
+  assert.deepEqual(errors,[]);
+  assert.equal(requests.some(url=>new URL(url).pathname.startsWith('/api/')),false);
+  await context.close();console.log('六個公開資訊頁面：直接進入、重新整理、匿名與行動版檢查通過');
+}
 async function checkWorld(dir){
   const context=await browser.newContext({viewport:{width:1366,height:850}});
   const {state}=await fixture(context,dir);
@@ -283,6 +309,7 @@ try{
   if(process.env.FICTIO_BENCH_BASELINE){
     console.log(JSON.stringify({baseline:await benchmark(process.env.FICTIO_BENCH_BASELINE),updated:await benchmark(dir)},null,2));
   }
+  await checkPublicInfo(dir);
   await checkPersistentDrive(dir);
   for(const [width,height] of widths){
     const context=await browser.newContext({viewport:{width,height},hasTouch:width<1200});
@@ -363,7 +390,7 @@ try{
       const inserted=order.findIndex(id=>!previous.includes(id));
       assert.equal(inserted,order.indexOf('alias')-1);
       assert.deepEqual(order.filter(id=>previous.includes(id)),previous);
-      await page.getByRole('button',{name:'＋ 新增元件',exact:true}).last().click();
+      await page.locator('.character-inline-add:not(.character-page-add)').last().click();
       await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
       const imageSource=page.getByRole('dialog',{name:'加入圖片',exact:true});
       await imageSource.getByRole('button',{name:/^上傳圖片/}).waitFor();

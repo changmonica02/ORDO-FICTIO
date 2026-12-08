@@ -845,3 +845,7 @@ button[data-danger]{color:var(--danger)}
 .character-workspace-shell .work-navigation-toggle{padding:0;color:var(--muted)}
 .character-workspace-shell .work-navigation-toggle[aria-expanded="true"]{background:var(--accent-soft);color:var(--accent)}
 .character-switcher .character-picker-close{width:44px;padding:0;justify-content:center}
+
+.account-info-footer{margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--line)}
+.account-info-links{display:flex;flex-wrap:wrap;gap:.65rem 1rem;font-size:.9rem}
+.account-info-links a{color:var(--accent);text-underline-offset:.18em}
