@@ -612,7 +612,7 @@ body:has(.character-workspace-shell) #site-navigation{
  .character-workspace .character-workspace-rail{inset:.55rem auto auto .55rem}
 }
 .character-workspace .character-content-scroll{overflow-anchor:none}
-.public-reader #site-navigation{display:none}
+.public-reader .shell #site-navigation{display:none}
 @media(max-width:1239px){
  .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:minmax(0,1fr)}
 }
