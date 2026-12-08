@@ -207,7 +207,7 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 .workspace:has(.character-editor) .work-main{display:flex;flex-direction:column;overflow:hidden}
 .work-main>.character-editor{flex:1;min-height:0}
 .character-editor:has(>.character-page-bar){
- display:flex;flex-direction:column;gap:0;min-height:calc(100dvh - 5rem)
+ display:flex;flex-direction:column;gap:0
 }
 .character-editor:has(>.character-page-bar)>:is(.character-editor-content,.character-workbench,.wardrobe-workspace){
  min-height:0;flex:1;overflow:auto
@@ -612,7 +612,7 @@ body:has(.character-workspace-shell) #site-navigation{
  .character-workspace .character-workspace-rail{inset:.55rem auto auto .55rem}
 }
 .character-workspace .character-content-scroll{overflow-anchor:none}
-.public-reader .public-character-panel>.character-editor:has(>.character-page-bar){min-height:70dvh}
+.public-reader #app{margin:0}
 @media(max-width:1239px){
  .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:minmax(0,1fr)}
 }
