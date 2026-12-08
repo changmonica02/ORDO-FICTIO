@@ -438,7 +438,7 @@ try{
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
     await page.waitForFunction(before=>{
       const node=document.querySelector('.character-workbench .character-content-scroll');
-      return node&&node.scrollTop===Math.min(before,node.scrollHeight-node.clientHeight);
+      return node&&node.scrollTop===before&&node.scrollHeight-node.clientHeight>=before;
     },beforeModeScroll);
     const afterModeScroll=await content.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight}));
     assert.equal(afterModeScroll.top,Math.min(beforeModeScroll,afterModeScroll.max));
