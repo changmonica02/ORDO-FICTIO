@@ -71,6 +71,7 @@ export class Drive {
   #thumbnailRequests=new Map();
   #thumbnailCache=new Map();
   #imageLibraryRequests=new Map();
+  #imageIndexCache=new Map();
   #imageReferenceRequests=new Map();
   #token;
   #expires;
@@ -87,7 +88,7 @@ export class Drive {
   }
   get expired() { return Date.now()>=this.#expires; }
   get session() { return {token:this.#token,expiresAt:this.#expires}; }
-  invalidate() { this.#expires=0; this.#token=''; this.#recordCache.clear(); this.#legacyIndex=undefined; this.#thumbnailCache.clear(); }
+  invalidate() { this.#expires=0; this.#token=''; this.#recordCache.clear(); this.#legacyIndex=undefined; this.#thumbnailCache.clear(); this.#imageIndexCache.clear(); }
   async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={}}={}) {
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
@@ -144,12 +145,12 @@ export class Drive {
     }
     return publication(operation,slug,{...details,driveToken:this.#token});
   }
-  async list(q,space='drive',fields=metadata) {
+  async list(q,space='drive',fields=metadata,pageSize=100) {
     let pageToken;
     const result = [];
     do {
       const response = await this.request('files',{params:{
-        q:q+(space==='drive'?' and trashed = false':''), spaces:space, pageSize:100,
+        q:q+(space==='drive'?' and trashed = false':''), spaces:space, pageSize,
         fields:'nextPageToken,files('+fields+')', ...(pageToken ? {pageToken} : {}),
       }});
       result.push(...(response.files ?? []));
@@ -178,12 +179,21 @@ export class Drive {
   async #readImageIndex(scope){
     const file=await this.#imageIndexFile(scope);
     if(!file)return {index:null,file:null,etag:null};
+    const key=JSON.stringify([scope.ownerId,scope.driveId,scope.rootFolderId??null]);
+    const cached=this.#imageIndexCache.get(key);
+    if(file.version&&cached?.file.id===file.id&&cached.file.version===file.version)
+      return structuredClone(cached);
     const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response'});
     const parsed=await response.json().catch(()=>null);
     const binding={ownerId:scope.ownerId,driveId:scope.driveId,rootFolderId:scope.rootFolderId??parsed?.rootFolderId};
     const index=validateImageIndex(parsed,binding);
     if(!index)throw new Error('圖片索引格式或帳號綁定不符，已停止讀取以保護素材引用');
-    return {index,file,etag:response.headers.get('ETag')};
+    const value={index,file,etag:response.headers.get('ETag')};
+    if(file.version&&!this.expired){
+      if(this.#imageIndexCache.size>=8)this.#imageIndexCache.delete(this.#imageIndexCache.keys().next().value);
+      this.#imageIndexCache.set(key,structuredClone(value));
+    }
+    return value;
   }
   async #writeImageIndex(scope,index,{file,etag}={}){
     const content=new Blob([JSON.stringify(index)],{type:'application/json'});
@@ -392,7 +402,19 @@ export class Drive {
     let task=this.#thumbnailRequests.get(key);
     if(!task){
       task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
-        .then(async result=>({state:result.state,blob:result.state==='ready'?await this.thumbnail(result.file).catch(()=>null):null}))
+        .then(async result=>{
+          if(result.state!=='ready')return {state:result.state,blob:null};
+          const image=result.file;
+          const cacheKey=image.version&&JSON.stringify([key,image.fileId,image.version]);
+          let blob=cacheKey&&this.#thumbnailCache.get(cacheKey);
+          if(!blob)blob=await this.thumbnail(image).catch(()=>null);
+          if(this.expired)throw new DriveConnectionError('expired','Drive 授權已到期，請更新授權');
+          if(cacheKey&&blob&&blob.size<=512_000){
+            if(this.#thumbnailCache.size>=24)this.#thumbnailCache.delete(this.#thumbnailCache.keys().next().value);
+            this.#thumbnailCache.set(cacheKey,blob);
+          }
+          return {state:result.state,blob};
+        })
         .finally(()=>this.#thumbnailRequests.delete(key));
       this.#thumbnailRequests.set(key,task);
     }
@@ -445,10 +467,21 @@ export class Drive {
     return task;
   }
   async readRecordIndex(){
-    const files=await this.list('('+recordQuery+' or '+indexQuery+')','appDataFolder','id,version,description,appProperties');
+    const files=await this.list('('+recordQuery+' or '+indexQuery+')','appDataFolder','id,version,description,appProperties',1000);
     const revisions=files.filter(file=>file.appProperties?.fictioRecord==='1');
     const indexFile=files.filter(file=>file.appProperties?.fictioRecordIndex==='1').sort((a,b)=>a.id.localeCompare(b.id))[0];
-    if(indexFile&&(this.#legacyIndex?.id!==indexFile.id||this.#legacyIndex?.version!==indexFile.version)){
+    const summaries=new Map(revisions.map(file=>{
+      let summary;
+      if(file.description?.length<=16_384){
+        try{summary=parseIndexSummary(JSON.parse(file.description));}catch{}
+      }
+      if(summary?.id!==file.appProperties?.fictioRevision||summary?.item.id!==file.appProperties?.fictioItem)summary=null;
+      return [file.id,summary];
+    }));
+    const needsLegacy=revisions.some(file=>!summaries.get(file.id)&&
+      !(file.version&&this.#recordCache.get(file.id)?.version===file.version));
+    if(!indexFile)this.#legacyIndex=undefined;
+    if(needsLegacy&&indexFile&&(this.#legacyIndex?.id!==indexFile.id||this.#legacyIndex?.version!==indexFile.version)){
       try{
         const stored=await this.request('files/'+encodeURIComponent(indexFile.id),{params:{alt:'media'}});
         const entries=stored?.schema===1&&Array.isArray(stored.entries)?stored.entries:[];
@@ -464,11 +497,7 @@ export class Drive {
     const rows=await this.readRevisionBatch(revisions,async file=>{
       const cached=this.#recordCache.get(file.id);
       if(file.version&&cached?.version===file.version)return cached.row;
-      let summary;
-      if(file.description?.length<=16_384){
-        try{summary=parseIndexSummary(JSON.parse(file.description));}catch{}
-        if(summary?.id!==file.appProperties?.fictioRevision||summary?.item.id!==file.appProperties?.fictioItem)summary=null;
-      }
+      let summary=summaries.get(file.id);
       if(!summary){
         const prior=legacy.get(file.id);
         if(prior&&prior.version===file.version){summary=prior.summary;rebuild.set(file.id,prior);}
@@ -484,7 +513,8 @@ export class Drive {
     for(const id of this.#recordCache.keys())if(!live.has(id))this.#recordCache.delete(id);
     const entries=new Map([...legacy].filter(([id,entry])=>live.get(id)===entry.version));
     for(const [id,entry] of rebuild)entries.set(id,entry);
-    if([...entries].some(([id,entry])=>legacy.get(id)!==entry)||entries.size!==legacy.size){
+    const indexIsCurrent=!indexFile||(this.#legacyIndex?.id===indexFile.id&&this.#legacyIndex?.version===indexFile.version);
+    if(needsLegacy&&indexIsCurrent&&([...entries].some(([id,entry])=>legacy.get(id)!==entry)||entries.size!==legacy.size)){
       const content=new Blob([JSON.stringify({schema:1,entries:[...entries.values()]})],{type:'application/json'});
       if(content.size<=indexLimit){
         try{
@@ -626,7 +656,6 @@ export class Drive {
       if(inside)break;
       queue=next;
     }
-    const {isAuthorizedLibraryImage}=await import('./image-library.mjs');
     if(!inside||!isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true}))
       throw Object.assign(new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片'),{code:'image_scope'});
     return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};

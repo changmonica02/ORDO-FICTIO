@@ -23,7 +23,7 @@ function richTextContent(value){
 }
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage}={}){
  const article=node("section",null,"character-component");
- if(section.title&&section.type!=="divider")article.append(node("h3",section.title));
+ if(section.title&&section.showTitle!==false&&section.type!=="divider")article.append(node("h3",section.title));
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
  const editCell=(cell,column,id,value)=>{

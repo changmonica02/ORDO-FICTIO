@@ -230,3 +230,21 @@ test('角色卡頁面可隱藏，重新顯示時保留素材引用及套裝',asy
  assert.deepEqual(characterPages(visible).map(page=>page.id),['base',illustration.id,'wardrobe']);
  assert.deepEqual(publicSnapshot(withCharacterData(saved,visible)).assets.map(file=>file.id),['illustration-file']);
 });
+
+test('私人模板與公開快照保留容器排列、固定畫面位置及單圖顯示設定',()=>{
+ const picture={id:'picture',type:'image',title:'頭像',imageFit:'cover',imageAspectRatio:'4 / 5',galleryAssetIds:['private-image']};
+ const container={id:'container',type:'columns',title:'人物資料',layoutMode:'grid',columnCount:3,gap:8,showTitle:false,contents:[picture]};
+ const source={blocks_version:3,sections:[{id:'block',type:'group',title:'資料',contents:[container]}],
+  componentLayouts:{container:{desktop:{x:2,y:4,w:8,fixed:true,height:240}}}};
+ const snapshot=snapshotCharacterTemplate(source);
+ const saved=snapshot.sections[0].contents[0];
+ assert.equal(saved.columnCount,3);
+ assert.equal(saved.showTitle,false);
+ assert.equal(saved.contents[0].imageAspectRatio,'4 / 5');
+ assert.deepEqual(saved.contents[0].galleryAssetIds,[]);
+ const copy=instantiateCharacterTemplate(snapshot,'target');
+ const located=copy.sections[0].contents[0];
+ assert.equal(located.gap,8);
+ assert.equal(located.contents[0].imageFit,'cover');
+ assert.deepEqual(copy.componentLayouts[located.id].desktop,source.componentLayouts.container.desktop);
+});

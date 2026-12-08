@@ -31,9 +31,19 @@ test('GIS 更新只提示既有帳號，第一次連結才強制選擇帳號',as
 test('恢復只驗證既有 Drive 綁定，解除後的舊權杖不會重新綁定',async()=>{
   const actions=[];
   const rpc=async action=>{actions.push(action);return action==='status'?{}:action!=='verify_drive';};
-  await assert.rejects(publication({operation:'verify_drive',slug:'owner',body:{},rpc,
+  await assert.rejects(publication({operation:'verify_drive',slug:'owner',ownerId:'owner',body:{},rpc,
     drive:async()=>({user:{permissionId:'actor'}})}),/drive_binding/);
-  assert.deepEqual(actions,['acquire','status','verify_drive','release']);
+  assert.deepEqual(actions,['acquire','verify_drive','release']);
+});
+
+test('恢復時只讀取一次 Google 身分，綁定確認後才回傳身分',async()=>{
+  const calls=[];
+  const profile={permissionId:'actor',displayName:'測試者',emailAddress:'drive@example.test'};
+  const result=await publication({operation:'verify_drive',slug:'owner',ownerId:'owner',body:{},
+    rpc:async(action,args)=>{calls.push(action);if(action==='verify_drive')assert.equal(args.driveActor,'actor');return true;},
+    drive:async path=>{calls.push(path);return {user:profile};}});
+  assert.deepEqual(calls,['about','acquire','verify_drive','release']);
+  assert.deepEqual(result,{ok:true,profile});
 });
 
 test('warm revision scans reuse unchanged content and coalesce simultaneous reads',async()=>{

@@ -918,7 +918,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const grid=node('div',null,{className:supportsDashboard?'character-placement-grid':'character-editor-grid'});
       if(nested){
         grid.dataset.containerLayout=layoutMode;
-        grid.style.setProperty?.('--character-columns',String(columnCount));
+        grid.style.setProperty?.('--container-columns',String(columnCount));
         grid.style.gap=Math.max(4,Math.min(32,Number(block.gap??12)))+'px';
         if(!supportsDashboard)grid.style.gridTemplateColumns=layoutMode==='grid'?`repeat(${columnCount},minmax(0,1fr))`:'minmax(0,1fr)';
         if(layoutMode==='grid')grid.classList?.add('character-multi-column','character-container-grid');
@@ -1049,13 +1049,19 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const layout=node('select',null,{ariaLabel:'容器排列方式'});
               for(const [value,label] of [['stack','垂直排列'],['grid','多欄網格']])layout.append(node('option',label,{value}));
               layout.value=component.layoutMode??(component.type==='columns'?'grid':'stack');
-              layout.onchange=()=>commit(updateAt(data,activeTab,component.id,current=>({...current,layoutMode:layout.value})));
+              layout.onchange=()=>{
+                commit(updateAt(data,activeTab,component.id,current=>({...current,layoutMode:layout.value})));
+                render();
+              };
               const layoutLabel=node('label','排列方式');layoutLabel.append(layout);settings.append(layoutLabel);
               if(layout.value==='grid'){
                 const count=node('select',null,{ariaLabel:'容器欄數'});
                 for(const value of [1,2,3,4])count.append(node('option',String(value)+' 欄',{value:String(value)}));
                 count.value=String(component.columnCount??(component.type==='columns'?4:2));
-                count.onchange=()=>commit(updateAt(data,activeTab,component.id,current=>({...current,columnCount:Number(count.value)})));
+                count.onchange=()=>{
+                  commit(updateAt(data,activeTab,component.id,current=>({...current,columnCount:Number(count.value)})));
+                  render();
+                };
                 settings.append(count);
               }
               const gap=node('select',null,{ariaLabel:'容器間距'});
@@ -1190,7 +1196,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         title.append(blockHandle,button('↑',()=>{const next=clone(blocks);if(index>0)[next[index-1],next[index]]=[next[index],next[index-1]];commit(withBlocks(data,next,activeTab));render();}),
           button('↓',()=>{const next=clone(blocks);if(index<next.length-1)[next[index+1],next[index]]=[next[index],next[index+1]];commit(withBlocks(data,next,activeTab));render();}),
           button('刪除區塊',()=>{if(block.contents?.length&&!confirm('刪除區塊及其中的元件？'))return;commit(withBlocks(data,blocks.filter(x=>x.id!==block.id),activeTab));render();}));
-      }else title.append(node('h3',block.title));
+      }else if(block.showTitle!==false)title.append(node('h3',block.title));
+      if(block.appearance?.border===false)section.classList.add('character-open-section');
       if(mode==='layout'){
         title.draggable=true;
         title.ondragstart=event=>{
@@ -1211,7 +1218,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           }
         };
       }
-      section.append(title);
+      if(mode==='layout'||block.showTitle!==false)section.append(title);
       const grid=renderGrid(block);
       if(mode==='layout'&&!dashboard){
         const add=node('select',null,{ariaLabel:'元件類型'});add.append(node('option','選擇元件類型',{value:''}));

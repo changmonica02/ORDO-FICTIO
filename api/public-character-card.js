@@ -387,12 +387,26 @@ async function cleanupImages(drive,rpc,actor,ownerId,deadline) {
 
 export async function publication({operation,slug,body,rpc,drive,ownerId,fetcher=fetch}) {
   if (operation === 'status') return rpc('status',{slug});
+  if (operation === 'verify_drive') {
+    if (!drive) throw new ShareError('drive_session',401);
+    if (slug !== ownerId) throw new ShareError('input',400);
+    const profile=(await drive('about',{params:{fields:'user(permissionId,displayName,emailAddress)'}})).user;
+    if (!profile?.permissionId) throw new ShareError('drive_session',401);
+    // The current database contract requires a lease even for a binding read.
+    if (await rpc('acquire',{}) !== true) throw new ShareError('busy');
+    try {
+      if (await rpc('verify_drive',{driveActor:profile.permissionId}) !== true) throw new ShareError('drive_binding');
+      return {ok:true,profile};
+    } finally {
+      await rpc('release',{}).catch(()=>{});
+    }
+  }
   const deadline = Date.now() + 35_000;
   if (await rpc('acquire',{}) !== true) throw new ShareError('busy');
   let actor, retainedImages;
   try {
     const state = await rpc('status',{slug});
-    const binding = ['bind_drive','verify_drive','unbind_drive'].includes(operation);
+    const binding = ['bind_drive','unbind_drive'].includes(operation);
     if (state.ownerConflict || (!binding && operation !== 'cleanup' && state.generation !== body.generation))
       throw new ShareError('card_state');
     if (operation === 'update' && !state.published) throw new ShareError('card_state');

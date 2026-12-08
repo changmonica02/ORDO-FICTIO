@@ -33,7 +33,10 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
  stylesheet.rel='stylesheet';
  stylesheet.href='/world-map.css';
  const container=document.createElement('div');
- shadow.append(stylesheet,container);
+ const menuStyle=document.createElement('link');
+ menuStyle.rel='stylesheet';
+ menuStyle.href='/action-menu.css';
+ shadow.append(stylesheet,menuStyle,container);
  const root=createRoot(container);
  let registerSave:(()=>Promise<void>)|undefined;
  let mounted=true;

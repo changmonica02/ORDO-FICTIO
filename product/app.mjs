@@ -7,6 +7,7 @@ import {renderToStaticMarkup} from 'react-dom/server.browser';
 import FeatureIcon from '../src/components/FeatureIcon.tsx';
 import {authorize,Drive,DriveConnectionError} from './drive.mjs';
 import {account} from './account.mjs';
+import {bindActionMenu,closeActionMenu} from './action-menu.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,remapWorkAssets} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
@@ -72,9 +73,15 @@ function setDriveState(value){
   window.dispatchEvent(new CustomEvent('fictio-drive-state',{detail:value}));
 }
 function driveFailure(error){
+  if(error.code==='session'){
+    setDriveState('disconnected');
+    preserveDraft();
+    say(error.message);
+    return;
+  }
   if(error.code==='drive_session'||error.code==='drive_binding')setDriveState('revoked');
   else setDriveState(Object.hasOwn(driveMessages,error.code)?error.code:'network');
-  if(user&&driveState==='revoked'){
+  if(user&&['revoked','expired'].includes(driveState)){
     const remembered=readDriveConnection(user.id);
     try{sessionStorage.removeItem(workIndexKey());}catch{}
     cachedWorks=undefined;
@@ -126,10 +133,34 @@ function button(text, action, primary=false) {
   const node = el('button',text,{type:'button',className:primary?'primary':''});
   node.onclick = async () => {
     node.disabled = true;
-    try { await action(); } catch(error) { handleDriveError(error); }
+    const menu=node.closest('.work-actions-menu');
+    try {
+      await action();
+      closeActionMenu(menu);
+    } catch(error) { handleDriveError(error); }
     finally { node.disabled = false; }
   };
   return node;
+}
+let nextActionMenuId=0;
+function actionMenu(label,{compact=false,className=''}={}){
+  const menu=el('div',null,{className:'work-actions '+className});
+  const preview=el('button',compact?'⋯':'更多操作',{type:'button',className:'work-actions-trigger',ariaLabel:label});
+  const actions=el('div',null,{className:'work-actions-menu',id:'work-actions-'+(++nextActionMenuId)});
+  actions.setAttribute('popover','auto');
+  actions.setAttribute('role','group');
+  actions.setAttribute('aria-label',label);
+  preview.setAttribute('popovertarget',actions.id);
+  preview.setAttribute('aria-controls',actions.id);
+  preview.setAttribute('aria-expanded','false');
+  bindActionMenu(preview,actions);
+  menu.append(preview,actions);
+  return {menu,actions};
+}
+function actionItem(label,feature,action,{danger=false}={}){
+  const control=icon(button(label,action),feature);
+  if(danger)control.dataset.danger='true';
+  return control;
 }
 function group(...nodes) {
   const node = el('div',null,{className:'row'});
@@ -278,18 +309,25 @@ function connectDrive(restore){
   const task=(async()=>{
     try{
       const next=await candidate;
-      const identityTask=next.identity();
-      const bindingTask=owner&&restore
-        ? next.share(account.share,'verify_drive',owner,{expectedOwner:owner}).then(()=>null,error=>error)
-        : null;
-      const identity=await identityTask;
+      let identity;
+      if(owner&&restore){
+        for(let attempt=0;;attempt++){
+          try{
+            ({profile:identity}=await next.share(account.share,'verify_drive',owner,{expectedOwner:owner}));
+            break;
+          }catch(error){
+            if(error.code!=='busy'||attempt>=2||generation!==accountGeneration)throw error;
+            await next.waitBeforeRetry(attempt);
+          }
+        }
+        if(!identity?.permissionId)throw new Error('無法確認目前的 Drive 帳號，請重試連線。');
+      }else identity=await next.identity();
       if(generation!==accountGeneration)return;
       if(existing?.permissionId&&existing.permissionId!==identity.permissionId)
         throw new DriveConnectionError('mismatch','請選回原本的 Drive 帳號。切換帳號前請先儲存並中斷連結。');
       while(saving)await saving.catch(()=>{});
       if(generation!==accountGeneration)return;
-      if(bindingTask){const error=await bindingTask;if(error)throw error;}
-      else if(owner)await next.share(account.share,'bind_drive',owner,{expectedOwner:owner});
+      if(owner&&!restore)await next.share(account.share,'bind_drive',owner,{expectedOwner:owner});
       if(generation!==accountGeneration)return;
       if(owner)rememberDriveConnection(owner,{profile:identity,session:next.session});
       const access=createCreativeDataAccess(next);
@@ -502,16 +540,15 @@ async function moveWorkToTrash(id) {
   edit({...item,deleted:true},[row.id]);
   await flush();
   assertSession();
-  assertSession();
   selected=undefined;
   if(item.kind==='novel')showNovelRoute(null,{replace:true});
   else if(item.kind==='chapter')showNovelRoute(current(item.parent)[0]?.item,{replace:true});
   else render();
 }
 
-async function permanentlyDeleteWork(id){
-  if(route()!=='trash')return;
-  if(!confirm('永久刪除此項目、其子項目及所有歷史版本？FICTIO 圖片集內的原圖會保留。'))return;
+async function permanentlyDeleteWork(id,{confirmed=false,renderAfter=true}={}){
+  if(route()!=='trash')throw new Error('請在垃圾桶內操作');
+  if(!confirmed&&!confirm('永久刪除此項目、其子項目及所有歷史版本？FICTIO 圖片集內的原圖會保留。'))return;
   const access=dataAccess;
   const verify=()=>{
     if(access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
@@ -565,7 +602,7 @@ async function permanentlyDeleteWork(id){
   verify();
   records=records.filter(record=>record.id!==row.id);
   selected=undefined;
-  render();
+  if(renderAfter)render();
 }
 async function switchItem(id,{skipMapFlush=false}={}) {
   if(!skipMapFlush)await mapWorkspace?.flush();
@@ -668,7 +705,10 @@ function readCharacter(card,publicReader=false,toolbar) {
   const view=renderCharacterEditor(item,profile,{mode:'read',toolbar,
     onWardrobe:item.kind==='character'?(publicReader?()=>publicWardrobe(card):()=>privateWardrobe(item,'read')):undefined,
     onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader,!publicReader&&mode!=='read')});
-  return toolbar?view:panel(view);
+  if(toolbar)return view;
+  const wrapper=panel(view);
+  if(publicReader)wrapper.classList.add('public-character-panel');
+  return wrapper;
 }
 function wardrobeLayout(outfits, gallery, controls=[]) {
   const stage=el('div',null,{className:'wardrobe-stage',ariaLabel:'立繪預留區'});
@@ -704,7 +744,11 @@ function publicWardrobe(card) {
   };
   if(!all.length)outfits.append(el('p','尚未建立套裝'));
   else show(all.find(outfit=>outfit.id===card.selectedOutfitId)??all[0]);
-  return wardrobeLayout(outfits,gallery);
+  const content=el('div',null,{className:'wardrobe-workspace'});
+  const view=el('div',null,{className:'character-wardrobe'});
+  view.append(wardrobeLayout(outfits,gallery));
+  content.append(view);
+  return content;
 }
 function privateWardrobe(item,mode,onSave){
   const host=el('div',null,{className:'wardrobe-workspace'});
@@ -866,17 +910,20 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
     try{
       const rows=await loadRevisionDetails(current(item.id)),row=rows[0];
       if(!row||row.item.deleted)throw new Error('找不到目前角色卡版本');
-      const character=characterDataForItem(row.item),wardrobe=character.wardrobe??{};
+      const displayedItem=draft?.item.id===item.id?draft.item:row.item;
+      const character=characterDataForItem(displayedItem),wardrobe=character.wardrobe??{};
       const outfits=(wardrobe.outfits??[]).map(outfit=>({...outfit,assetIds:Array.isArray(outfit.assetIds)?outfit.assetIds:[]}));
       let selectedId=editable?wardrobe.selectedOutfitId:host.dataset.selectedOutfit??wardrobe.selectedOutfitId;
       if(!outfits.some(outfit=>outfit.id===selectedId))selectedId=outfits[0]?.id??null;
-      const assets=new Map((row.item.assets??[]).map(file=>[file.id,file]));
+      const assets=new Map((displayedItem.assets??[]).map(file=>[file.id,file]));
       const save=async(nextOutfits=outfits,nextSelected=selectedId,added=[])=>{
         if(!editable)throw new Error('目前為檢視模式');
-        if(draft&&draft.item.id!==item.id)await flush();
+        await flush();
         const fresh=await loadRevisionDetails(current(item.id));
         if(!visible()||fresh.length!==1||fresh[0].item.deleted)throw new Error('請先確認角色卡版本');
         const source=fresh[0].item,data=characterDataForItem(source);
+        if(JSON.stringify(data.wardrobe?.outfits??[])!==JSON.stringify(wardrobe.outfits??[]))
+          throw new Error('套裝內容已變更，請重新開啟衣櫃');
         const nextAssets=[...new Map([...(source.assets??[]),...added].map(file=>[file.id,file])).values()];
         const nextData={...data,wardrobe:{...data.wardrobe,outfits:nextOutfits,selectedOutfitId:nextSelected}};
         edit(withCharacterData({...source,assets:nextAssets},nextData),[fresh[0].id],onSave);
@@ -890,8 +937,16 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
         const card=el('div',null,{className:'wardrobe-outfit'});
         const choose=button(outfit.name||'未命名套裝',()=>{
           if(outfit.id===selectedId)return;
-          if(editable)return save(outfits,outfit.id);
-          host.dataset.selectedOutfit=outfit.id;
+          if(editable){
+            const rows=current(item.id);
+            if(rows.length!==1||rows[0].id!==row.id||draft&&draft.item.id!==item.id)
+              throw new Error('角色卡已更新，請重新開啟衣櫃');
+            const source=draft?.item??displayedItem;
+            const data=characterDataForItem(source);
+            if(!data.wardrobe?.outfits?.some(entry=>entry.id===outfit.id))return;
+            edit(withCharacterData(source,{...data,wardrobe:{...data.wardrobe,selectedOutfitId:outfit.id}}),
+              draft?.parents??[row.id],onSave);
+          }else host.dataset.selectedOutfit=outfit.id;
           return load();
         });
         const cover=assets.get(outfit.coverAssetId)||assets.get(outfit.assetIds[0]);
@@ -902,26 +957,25 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
         }
         choose.setAttribute('aria-pressed',String(outfit.id===selectedId));card.append(choose);
         if(editable){
-          const menu=el('details',null,{className:'work-actions wardrobe-outfit-actions'});
-          const actions=el('div',null,{className:'work-actions-menu'});
-          menu.append(el('summary','⋯',{ariaLabel:(outfit.name||'套裝')+'的更多操作'}),actions);
-          actions.append(button('重新命名',async()=>{
+          const {menu,actions}=actionMenu((outfit.name||'套裝')+'的更多操作',
+            {compact:true,className:'wardrobe-outfit-actions'});
+          actions.append(actionItem('重新命名','rename',async()=>{
             const name=prompt('套裝名稱',outfit.name)?.trim();if(!name||name===outfit.name)return;
             if(outfits.some(value=>value.id!==outfit.id&&value.name?.toLocaleLowerCase('zh-TW')===name.toLocaleLowerCase('zh-TW')))
               throw new Error('此套裝名稱已存在');
             await save(outfits.map(value=>value.id===outfit.id?{...value,name}:value));
           }));
-          if(index>0)actions.append(button('上移',async()=>{
+          if(index>0)actions.append(actionItem('上移','up',async()=>{
             const next=[...outfits];[next[index-1],next[index]]=[next[index],next[index-1]];await save(next);
           }));
-          if(index<outfits.length-1)actions.append(button('下移',async()=>{
+          if(index<outfits.length-1)actions.append(actionItem('下移','down',async()=>{
             const next=[...outfits];[next[index],next[index+1]]=[next[index+1],next[index]];await save(next);
           }));
-          actions.append(button('移除套裝',async()=>{
+          actions.append(actionItem('移除套裝','delete',async()=>{
             if(!confirm('移除此角色卡中的套裝及其圖片引用？Google Drive 原圖會保留。'))return;
             const next=outfits.filter(value=>value.id!==outfit.id);
             await save(next,selectedId===outfit.id?next[0]?.id??null:selectedId);
-          }));
+          },{danger:true}));
           card.append(menu);
         }
         outfitList.append(card);
@@ -1434,8 +1488,11 @@ function resourceLibrary(){
 function workCover(item){
   const cover=el('span',null,{className:'work-cover'});
   const indexedCover=current(item.id)[0]?.coverId;
-  const file=indexedCover?item.assets.find(asset=>asset.id===indexedCover):item.kind==='novel'?novelCoverAsset(item):
-    item.assets.find(asset=>asset.id===workCoverId(item));
+  const asset=indexedCover?item.assets.find(file=>file.id===indexedCover):item.kind==='novel'?novelCoverAsset(item):
+    item.assets.find(file=>file.id===workCoverId(item));
+  const file=asset&&item.indexOnly&&user&&profile?.permissionId
+    ? {...asset,libraryAssetId:asset.id,libraryScope:{ownerId:user.id,driveId:profile.permissionId}}
+    : asset;
   if(file){
     const image=el('img',null,{alt:'',loading:'lazy'});
     const observer=new IntersectionObserver(entries=>{
@@ -1512,10 +1569,9 @@ function editor(k) {
     open.classList.add('work-list-link');
     if(browse.lastId===item.id)open.dataset.lastOpened='true';
     if(item.id===active?.id)open.setAttribute('aria-current','true');
-    const more=el('details',null,{className:'work-list-more'});
-    more.append(el('summary','更多',{ariaLabel:item.title+'的管理操作'}),
-      button('複製',()=>duplicateItem(item)),
-      button('重新命名',async()=>{
+    const {menu:more,actions}=actionMenu(item.title+'的更多操作',{compact:true,className:'work-list-more'});
+    actions.append(actionItem('複製','copy',()=>duplicateItem(item)),
+      actionItem('重新命名','rename',async()=>{
         const title=prompt('作品名稱',item.title)?.trim();
         if(!title||title===item.title)return;
         await flush();
@@ -1528,7 +1584,8 @@ function editor(k) {
         const previous=selected;
         edit(renamed,[heads[0].id]);await flush();
         selected=previous;render();
-      }),button('移至垃圾桶',()=>moveWorkToTrash(item.id)));
+      }),...(item.kind==='character'?[actionItem('設定角色卡封面','image',()=>editCharacterCover(item.id))]:[]),
+      actionItem('移至垃圾桶','delete',()=>moveWorkToTrash(item.id),{danger:true}));
     const row=el('div',null,{className:'work-list-row'});
     row.append(open,more);return row;
   });
@@ -1882,24 +1939,23 @@ function editor(k) {
     });
     state.dataset.workSync=active.id;
     editorTools.prepend(state);
-    manage.prepend(button('立即儲存',async()=>{await flush();await refresh();render();}));
+    manage.prepend(actionItem('立即儲存','save',async()=>{await flush();await refresh();render();}));
   }
   function workActions(active){
-    const more=el('details',null,{className:'work-actions'});
-    const actions=el('div',null,{className:'work-actions-menu'});
-    more.append(el('summary','更多操作'),actions);
-    actions.append(button('重新命名',async()=>{
+    const {menu,actions}=actionMenu(active.title+'的更多操作');
+    actions.append(actionItem('重新命名','rename',async()=>{
       const title=prompt('作品名稱',latest().title)?.trim();
       if(!title||title===latest().title)return;
       if(active.kind==='character'){const data=characterDataForItem(latest());changeCharacter({...data,basic:{...data.basic,name:title}},true);}
       else update({title});
       await flush();render();
-    }),button('版本紀錄',()=>showHistory(active.id)),
-      button('複製完整作品',()=>duplicateItem(active)),button('移至垃圾桶',()=>moveWorkToTrash(active.id)));
-    return {menu:more,actions};
+    }),actionItem('版本紀錄','history',()=>showHistory(active.id)),
+      actionItem('複製完整作品','copy',()=>duplicateItem(active)),
+      actionItem('移至垃圾桶','delete',()=>moveWorkToTrash(active.id),{danger:true}));
+    return {menu,actions};
   }
   if (active.kind==='character' && user && mode!=='read') {
-    manage.prepend(button('分享',()=>{
+    manage.prepend(actionItem('分享','share',()=>{
       const sharing=dialog('角色卡分享');
       void publicationPanel(sharing,active.id);
     }));
@@ -1913,7 +1969,7 @@ function editor(k) {
       toolbar:active.templateCategory==='world'?undefined:editorTools,
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active,false,mode!=='read'),
       onAddImages:active.kind==='character'?(uploads,options)=>pickImages(undefined,{uploads,...options}):undefined,
-      onWardrobe:active.kind==='character'?()=>privateWardrobe(active,'edit',acceptSave):undefined,
+      onWardrobe:active.kind==='character'?()=>privateWardrobe(active,mode==='read'?'read':'edit',acceptSave):undefined,
       onChange:changeCharacter,
       onSave:async(data, rename)=>{
         if(!right.isConnected)throw new Error('此編輯畫面已更新，請重新開啟。');
@@ -1925,45 +1981,17 @@ function editor(k) {
         await flush();
       },
     }));
-    if(active.kind==='character')manage.append(group(button('開啟 FICTIO 圖片集',async()=>{
+    if(active.kind==='character')manage.append(actionItem('開啟 FICTIO 圖片集','folder',async()=>{
       await flush();
       const item=current(active.id)[0]?.item;
       if(!item||item.deleted)throw new Error('請先儲存作品');
       const client=drive;
       if(client!==drive||!right.isConnected)return;
       location.hash='assets';
-    }),button('從 FICTIO 圖片集選取參考圖片',async()=>{if(await pickImages())render();})));
-    if(active.kind==='character')manage.append(button('設定角色卡封面',()=>{
-      const item=latest();
-      const modal=dialog('設定角色卡封面');
-      const select=el('select',null,{ariaLabel:'角色卡封面'});
-      select.append(el('option','未設定封面',{value:''}));
-      for(const file of item.assets.filter(file=>file.mimeType?.startsWith('image/'))){
-        select.append(el('option',file.name,{value:file.id}));
-      }
-      select.value=workCoverId(item)??'';
-      modal.append(select,button('從 FICTIO 圖片集選取',async()=>{
-        // Close this dialog so Google Picker can receive focus if authorization is needed.
-        modal.close();
-        const client=drive;
-        const [file]=await selectLibraryImages(dataAccess,{single:true});
-        if(!file||client!==drive||!right.isConnected)return;
-        const assets=[...new Map([...latest().assets,file].map(asset=>[asset.id,asset])).values()];
-        update({assets,coverAssetId:file.id});
-        await flush();
-        render();
-      }),button('儲存封面',async()=>{
-        if(!right.isConnected||selected!==item.id)throw new Error('請重新開啟角色卡');
-        const next=select.value||null;
-        if(next&&!latest().assets.some(file=>file.id===next))throw new Error('這張圖片已移出作品素材');
-        update({coverAssetId:next});
-        await flush();
-        modal.close();
-        render();
-      },true));
-    }));
+    }),actionItem('從 FICTIO 圖片集選取參考圖片','image',async()=>{if(await pickImages())render();}));
+    if(active.kind==='character')manage.append(actionItem('設定角色卡封面','image',()=>editCharacterCover(active.id)));
     if(active.kind==='character'&&active.templateBinding&&user){
-      manage.append(button('檢查原模板更新',async()=>{
+      manage.append(actionItem('檢查原模板更新','sync',async()=>{
        await flush();
        const owner=user?.id,client=drive,access=dataAccess;
        const [saved]=current(active.id);
@@ -2007,7 +2035,7 @@ function editor(k) {
          },true));
       }));
     }
-    if(active.kind==='character') manage.append(button('儲存為私人模板',async()=>{
+    if(active.kind==='character') manage.append(actionItem('儲存為私人模板','save',async()=>{
       await flush();
       const source=current(active.id)[0].item;
       const template=createItem('template');
@@ -2506,6 +2534,41 @@ function restoreDialog() {
     view.close();say('備份已還原為獨立副本');render();
   },true));
 }
+async function editCharacterCover(id){
+  const client=drive;
+  const access=dataAccess;
+  await flush();
+  const [row,...conflicts]=await loadRevisionDetails(current(id));
+  if(!row||conflicts.length||row.item.deleted||client!==drive)throw new Error('請先確認角色卡版本');
+  const item=row.item;
+  const modal=dialog('設定角色卡封面');
+  const select=el('select',null,{ariaLabel:'角色卡封面'});
+  select.append(el('option','未設定封面',{value:''}));
+  for(const file of item.assets.filter(file=>file.mimeType?.startsWith('image/')))
+    select.append(el('option',file.name,{value:file.id}));
+  select.value=workCoverId(item)??'';
+  const save=async (coverAssetId,file)=>{
+    await flush();
+    if(client!==drive||access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
+    const versions=current(id);
+    if(versions.length!==1||versions[0].id!==row.id||versions[0].item.deleted)
+      throw new Error('角色卡版本已變更，請重新開啟封面設定');
+    const assets=file?[...new Map([...item.assets,file].map(asset=>[asset.id,asset])).values()]:item.assets;
+    if(coverAssetId&&!assets.some(asset=>asset.id===coverAssetId))throw new Error('找不到此圖片引用');
+    const previous=selected;
+    edit({...item,assets,coverAssetId},[row.id]);
+    await flush();
+    if(client!==drive)return;
+    selected=previous;
+    if(modal.open)modal.close();
+    render();
+  };
+  modal.append(select,button('從 FICTIO 圖片集選取',async()=>{
+    modal.close();
+    const [file]=await selectLibraryImages(access,{single:true});
+    if(file)await save(file.id,file);
+  }),button('儲存封面',()=>save(select.value||null),true));
+}
 function showCachedWorks(kind){
   const matches=(cachedWorks??[]).filter(work=>kind==='home'?work.kind!=='template':work.kind===kind)
     .sort((left,right)=>right.savedAt.localeCompare(left.savedAt));
@@ -2658,7 +2721,9 @@ function render() {
     filter.append(el('option','所有創作項目',{value:''}));
     for(const kind of [...new Set(deleted.map(item=>item.kind))])filter.append(el('option',kinds[kind],{value:kind}));
     const results=el('div',null,{className:'trash-results'});
-    const show=()=>results.replaceChildren(...(deleted.length?deleted.filter(item=>!filter.value||item.kind===filter.value).map(item=>{
+    const show=()=>{
+      const matches=deleted.filter(item=>!filter.value||item.kind===filter.value);
+      results.replaceChildren(...(matches.length?matches.map(item=>{
       const revision=current(item.id)[0];
       const parent=item.parent?current(item.parent)[0]?.item:null;
       return panel(el('h3',item.title),el('p',[kinds[item.kind],parent?.title??'創作清單',
@@ -2686,9 +2751,33 @@ function render() {
       render();
     })]),button(item.purgePending?'繼續永久刪除':'永久刪除',()=>permanentlyDeleteWork(item.id))));
 
-    }):[el('p','垃圾桶沒有創作項目')]));
+      }):[el('p',deleted.length?'這個分類沒有創作項目':'垃圾桶沒有創作項目')]));
+    };
     filter.onchange=show;
-    works.append(group(el('h2','創作項目'),filter),results);
+    const controls=group(el('h2','創作項目'),filter);
+    if(deleted.length)controls.append(button('清空垃圾桶',async()=>{
+      if(!confirm('永久刪除垃圾桶內所有創作項目、子項目與歷史版本？Google Drive 原圖會保留。'))return;
+      const client=drive;
+      const ids=new Set(deleted.map(item=>item.id));
+      const roots=deleted.filter(item=>{
+        const seen=new Set([item.id]);
+        for(let parent=item.parent;parent&&!seen.has(parent);parent=current(parent)[0]?.item.parent){
+          if(ids.has(parent))return false;
+          seen.add(parent);
+        }
+        return true;
+      });
+      try{
+        for(const {id} of roots){
+          if(client!==drive)throw new Error('Drive 連線已變更，垃圾桶操作已停止');
+          await permanentlyDeleteWork(id,{confirmed:true,renderAfter:false});
+        }
+        say('已清空此次確認的垃圾桶項目');
+      }finally{
+        if(client===drive&&route()==='trash')render();
+      }
+    }));
+    works.append(controls,results);
     show();
     app.append(works);
   } else if (page==='assets') void assetsView();
@@ -2712,7 +2801,10 @@ function handleDriveError(error){
   if(error instanceof DriveConnectionError)driveFailure(error);
   else say(error.message);
 }
+let returnedAt=-Infinity;
 function refreshOnReturn(){
+  if(document.visibilityState!=='visible'||performance.now()-returnedAt<250)return;
+  returnedAt=performance.now();
   if(drive&&!drive.expired)void refresh().then(()=>{
     if(!selected&&!draft&&!document.querySelector('dialog[open]')&&!app.contains(document.activeElement)
       &&['home','character','world','novel','templates','trash'].includes(route()))render();
@@ -2736,20 +2828,29 @@ window.addEventListener('online',()=>{void (drive ? refresh().then(()=>setDriveS
 window.addEventListener('beforeunload',event=>{if(draft||activeResourceDraft?.hasChanges()){event.preventDefault();event.returnValue='';}});
 render();
 if (account.enabled) {
+  let accountCheck, observedId, authEpoch=0;
   const syncAccount = () => {
-    const generation=accountGeneration;
-    return account.user().then(value=>{
-      if(generation!==accountGeneration)return;
+    const epoch=authEpoch;
+    if(accountCheck?.epoch===epoch)return accountCheck.task;
+    const task=account.user().then(value=>{
+      if(epoch!==authEpoch)return;
       if(!value&&!user){setDriveState('disconnected');render();return;}
       return changeAccount(value);
-    }).catch(error=>say(error.message));
+    }).catch(error=>{if(epoch===authEpoch)say(error.message);})
+      .finally(()=>{if(accountCheck?.task===task)accountCheck=undefined;});
+    accountCheck={epoch,task};
+    return task;
   };
   account.watch(id=>{
-    if (id === (user?.id ?? null)) return;
-    if (id===null) void changeAccount(null);
-    else void changeAccount(null).then(syncAccount).catch(error=>say(error.message));
+    const previous=observedId;
+    observedId=id;
+    if(id===null||previous!==undefined&&id!==previous)authEpoch++;
+    if(id===null){
+      if(user)void changeAccount(null);
+      else if(driveState==='initializing'){setDriveState('disconnected');render();}
+    }else if(user&&id!==user.id){
+      void changeAccount(null).then(syncAccount).catch(error=>say(error.message));
+    }else if(!user)void syncAccount();
   });
   void syncAccount();
 }
-
-

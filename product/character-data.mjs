@@ -50,6 +50,8 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);
   if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;
   if(section.appearance)next.appearance=structuredClone(section.appearance);
+  for(const key of ['layoutMode','columnCount','gap','showTitle','imageFit','imageAspectRatio'])
+   if(Object.hasOwn(section,key))next[key]=section[key];
   if(section.tableId)next.tableId=section.tableId;
   if(section.type==="table_view"){
    next.collectionPresentation=section.collectionPresentation;

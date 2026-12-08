@@ -39,7 +39,10 @@ export function mountCharacterGrid(grid, entries, layouts) {
     if (!grid.isConnected) {observer.disconnect();return;}
     const width = grid.clientWidth;
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
-    const columns = device === 'desktop' ? 12 : device === 'tablet' ? 6 : 4;
+    const nested=grid.dataset.containerLayout;
+    const columns=nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
+      ? Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2)
+      : device==='desktop'?12:device==='tablet'?6:4;
     const entriesWithSizes = entries.map(({component, body}) => {
       const position = layouts?.[component.id]?.[device];
       const legacySpan = component.size?.span ?? 4;

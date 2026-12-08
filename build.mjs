@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 await rm('dist',{recursive:true,force:true});
 await mkdir('dist');
 execFileSync(process.execPath,['node_modules/@tailwindcss/cli/dist/index.mjs','-i','src/components/world-map.css','-o','dist/world-map.css','--minify'],{stdio:'inherit'});
-for (const name of ['index.html','style.css']) await cp('product/'+name,'dist/'+name);
+for (const name of ['index.html','style.css','action-menu.css']) await cp('product/'+name,'dist/'+name);
 await writeFile('product/config.mjs','export default '+JSON.stringify({
   pickerKey:process.env.FICTIO_PICKER_KEY??'',
   centralAuthKey:process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY??'',

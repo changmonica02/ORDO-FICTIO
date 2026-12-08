@@ -261,13 +261,11 @@ export function builtInCharacterData(templateId,itemId,name) {
     wardrobePage:false,
     basicBlock:{id:'basic:'+itemId,enabled:false},
     sections:[
-      ...(templateId==='blank'?[]:[group('基本頁',[
-        {...section('gallery','人物圖片',{gallery:[],galleryAssetIds:[]}),size:{span:4}},
-        {...section('key_value','基本資料',{keyValues:[
-          {key:'年齡',value:original.basic.age??''},
-          {key:'性別',value:original.basic.gender??''},
-        ]}),size:{span:8}},
-      ])]),
+      ...(templateId==='blank'?[]:[{...group('基本資料',[
+        {...section('image','人物圖片',{gallery:[],galleryAssetIds:[]}),size:{span:4}},
+        ...[['年齡',original.basic.age],['性別',original.basic.gender]]
+          .map(([title,value])=>({...section('key_value',title,{keyValues:[{key:title,value:value??''}]}),size:{span:4},showTitle:false})),
+      ]),showTitle:false,appearance:{border:false}}]),
       ...original.sections,
     ],
   },itemId);

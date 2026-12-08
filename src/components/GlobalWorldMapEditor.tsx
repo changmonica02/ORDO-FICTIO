@@ -1,3 +1,4 @@
+import ActionMenu from './ActionMenu';
 "use client";
 import { OutlinedField } from "./OutlinedField";
 import {applyHeightSession,heightSessionDrawing} from '../features/worldMap/heightSession';
@@ -68,8 +69,6 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
  const [loadAttempt,setLoadAttempt]=useState(0);
  const [progress,setProgress]=useState<GenerationProgress>();
  const [discardPrompt,setDiscardPrompt]=useState(false),[infoOpen,setInfoOpen]=useState(false),[naturalError,setNaturalError]=useState('');
- const moreMenu=useRef<HTMLDetailsElement>(null);
- useEffect(()=>{const dismiss=(e:PointerEvent)=>{if(moreMenu.current&&!e.composedPath().includes(moreMenu.current))moreMenu.current?.removeAttribute('open');};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);},[]);
  const client=useRef<GlobalMapClient|null>(null),alive=useRef(true),current=useRef<GlobalMapResult|undefined>(undefined);
  const revision=useRef(map.revision),token=useRef(draftToken),unsaved=useRef(Boolean(draftToken)),active=useRef<Promise<void>|null>(null),generating=useRef(false);
  const latest=useRef({beforeSave,onSaved,editing,conflict,replacing});useLayoutEffect(()=>{latest.current={beforeSave,onSaved,editing,conflict,replacing};});
@@ -222,13 +221,13 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
    {mapSelector&&<fieldset disabled={busy||!!conflict||replacing}>{typeof mapSelector==='function'?mapSelector(checkpointForSwitch):mapSelector}</fieldset>}
    {(editing||fullView)&&model&&<details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-lg border px-3">{language==='zh-TW'?'時間':'Time'} · {display.month+1}{language==='zh-TW'?' 月':''}</summary><div className="absolute right-0 top-full z-40 w-48 rounded-lg border bg-[var(--color-bg)] p-3 shadow-lg"><OutlinedField label={language==='zh-TW'?'月份':'Month'}><select aria-label={language==='zh-TW'?'月份':'Month'} className="min-h-11 w-full bg-transparent" value={display.month} onChange={e=>changeDisplay({...display,month:Number(e.target.value)})}>{Array.from({length:12},(_,i)=><option key={i} value={i}>{i+1}{language==='zh-TW'?' 月':''}</option>)}</select></OutlinedField><p className="text-xs opacity-70">{language==='zh-TW'?'切換月均氣候與河流流量；不推進歷史。':'Monthly climate and discharge; no historical simulation.'}</p></div></details>}
    {model&&<button aria-label={language==='zh-TW'?'詳細資訊':'Map information'} onClick={()=>setInfoOpen(true)}><CircleAlert aria-hidden="true" size={20}/></button>}
-   {model&&<details ref={moreMenu} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();moreMenu.current?.removeAttribute('open');}}} onClick={e=>{if((e.target as Element).closest('button'))moreMenu.current?.removeAttribute('open');}} className="relative"><summary aria-label={language==='zh-TW'?'更多操作':'More actions'} className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border">⋯</summary><div className="absolute right-0 top-full z-40 grid w-56 gap-2 rounded-xl border bg-[var(--color-bg)] p-2 shadow-lg">
+   {model&&<ActionMenu label={language==='zh-TW'?'更多操作':'More actions'}>
     {editing&&<><button disabled={busy||!!conflict||replacing||dirty} onClick={()=>{setPainting(false);setPanel(null);setSettings(current.current!.project.settings);setReplacing(true);setCandidate(undefined);}}>{text('replace')}</button><button disabled={busy||!!conflict||replacing||!dirty} onClick={()=>void saveRef.current().catch(()=>{})}>{text('save')}</button><button disabled={busy||painting||riverDirty||!!conflict||replacing||!model.project.environmentTerrain} onClick={()=>void naturalAction('recalculateNature').catch(()=>{})}>{language==='zh-TW'?'重新計算自然環境':'Recalculate natural environment'}</button></>}
     {workActions&&<fieldset className="grid gap-2" disabled={busy||!!conflict||replacing}>{workActions}</fieldset>}
     {onHistory&&<button disabled={busy||dirty||!!conflict} onClick={onHistory}>版本紀錄</button>}
     {editing&&onImport&&<button disabled={busy||dirty||!!conflict||replacing} onClick={onImport}>匯入地圖備份</button>}
     <button disabled={busy} onClick={()=>downloadMapBlob(globalMapBlob(current.current!.project),map.title,'nexus-map.json')}>{text('export')}</button>
-   </div></details>}
+   </ActionMenu>}
    {!editing&&!fullView&&<button onClick={()=>setFullView(true)}>{text('readonly')}</button>}
   </header>
   {error&&<p role="alert" className="shrink-0 break-words p-3 text-red-600">{naturalError||text(model?'failed':'loadFailed')}</p>}
