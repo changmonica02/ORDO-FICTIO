@@ -276,6 +276,12 @@ try{
     await page.keyboard.press('Escape');
     await openWork(page);
     await readyCard(page);
+    const navigation=page.getByRole('button',{name:'全站導覽',exact:true});
+    await navigation.click();
+    assert.equal(await navigation.getAttribute('aria-expanded'),'true');
+    await page.locator('#site-navigation').getByRole('link',{name:'首頁',exact:true}).waitFor();
+    await navigation.click();
+    assert.equal(await navigation.getAttribute('aria-expanded'),'false');
     await checkTabs(page,{scrollBody:true});
     const alias=page.getByRole('button',{name:'編輯欄位 別名',exact:true});
     if(width<1200)await alias.tap();else await alias.click();

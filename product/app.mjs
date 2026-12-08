@@ -50,10 +50,18 @@ const browserStates=new Map();
 function setNavigation(open){
   shell.dataset.navOpen=String(open);
   navToggle.setAttribute('aria-expanded',String(open));
+  app.querySelector('.work-navigation-toggle')?.setAttribute('aria-expanded',String(open));
 }
 setNavigation(!narrowNav.matches);
 navToggle.addEventListener('click',()=>setNavigation(shell.dataset.navOpen!=='true'));
-narrowNav.addEventListener('change',event=>setNavigation(!event.matches));
+narrowNav.addEventListener('change',event=>setNavigation(!event.matches&&!app.querySelector('.character-workspace-shell')));
+const siteNavigation=document.querySelector('#site-navigation');
+siteNavigation.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  const trigger=app.querySelector('.work-navigation-toggle');
+  if(!trigger)return;
+  event.preventDefault();setNavigation(false);trigger.focus();
+});
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
 let drive, dataAccess, profile, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let user, workspaceLoading, cachedWorks, refreshInFlight;
@@ -1830,7 +1838,14 @@ function editor(k) {
     }
     editorBar.append(back,heading);
     if(k==='character'){
-      const close=button('關閉',()=>closeActionMenu(popup));
+      const navigation=icon(button(null,()=>setNavigation(shell.dataset.navOpen!=='true')),'menu');
+      navigation.className='work-navigation-toggle interface-icon-button';
+      navigation.setAttribute('aria-label','全站導覽');
+      navigation.setAttribute('aria-controls','site-navigation');
+      navigation.setAttribute('aria-expanded',shell.dataset.navOpen);
+      navigation.title='全站導覽';
+      editorBar.prepend(navigation);
+      const close=icon(button(null,()=>closeActionMenu(popup)),'close');
       close.className='character-picker-close';
       close.setAttribute('aria-label','收合作品清單');
       const pickerSearch=el('input',null,{type:'search',placeholder:'搜尋角色卡',ariaLabel:'搜尋角色卡'});
@@ -1864,12 +1879,13 @@ function editor(k) {
         if(!all.length)pickerList.append(el('p','找不到符合搜尋的角色卡'));
       };
       pickerSearch.oninput=draw;
-      popup.append(pickerHeading,pickerSearch,pickerList,footer);
+      popup.append(pickerHeading,searchField(pickerSearch,{icon}),pickerList,footer);
       popup.addEventListener('beforetoggle',event=>{
         if(event.newState==='open'){pickerSearch.value='';draw();}
       });
       popup.addEventListener('toggle',event=>{
-        if(event.newState==='open'&&popup.matches(':popover-open'))pickerSearch.focus({preventScroll:true});
+        if(event.newState==='open'&&popup.matches(':popover-open')&&matchMedia('(pointer:fine) and (hover:hover)').matches)
+          pickerSearch.focus({preventScroll:true});
       });
       editorBar.append(menu);
     }else editorBar.append(sidebarButton);

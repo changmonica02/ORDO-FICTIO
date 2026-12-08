@@ -347,7 +347,6 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 }
 
 /* Character workspaces share canvas geometry in reading and editing. */
-body:has(.character-workspace-shell) > .site-header{display:flex;flex:0 0 auto}
 body:has(.character-workspace-shell) .shell{min-height:0}
 body:has(.character-workspace-shell) #site-navigation{
  position:fixed;inset:3.7rem auto 0 0;z-index:9;width:min(19rem,88vw);
@@ -615,7 +614,7 @@ button[data-danger]{color:var(--danger)}
 .character-overview .work-card-caption strong,.character-overview .work-card-caption small{padding:0}
 .character-overview .work-card-caption strong{font-size:.95rem;font-weight:650}
 .character-overview .work-card-caption small{font-size:.77rem}
-.character-overview .work-list-more{inset:auto var(--space-1) var(--space-1) auto}
+ .character-overview .work-list-more{inset:auto var(--space-1) var(--space-4) auto}
 .character-overview .work-list-more .work-actions-trigger{border-color:transparent;background:transparent;box-shadow:none}
 .character-overview .work-list-more .work-actions-trigger:hover{background:var(--surface-muted)}
 .character-overview [data-view="list"] .work-list-link{grid-template-columns:3rem minmax(0,1fr);padding:0}
@@ -740,3 +739,7 @@ button[data-danger]{color:var(--danger)}
 .image-library-status{font-size:.85rem;margin:.2rem 0}
 .image-library-status:empty{display:none}
 .interface-dialog-footer{justify-content:end;border-top:1px solid var(--line);padding-top:var(--space-2);margin-bottom:0}
+
+.character-workspace-shell .work-navigation-toggle{padding:0;color:var(--muted)}
+.character-workspace-shell .work-navigation-toggle[aria-expanded="true"]{background:var(--accent-soft);color:var(--accent)}
+.character-switcher .character-picker-close{width:44px;padding:0;justify-content:center}
