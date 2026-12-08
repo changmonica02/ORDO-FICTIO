@@ -391,7 +391,10 @@ try{
       assert.equal(inserted,order.indexOf('alias')-1);
       assert.deepEqual(order.filter(id=>previous.includes(id)),previous);
       await componentPicker.waitFor({state:'hidden'});
-      await page.locator('.character-inline-add:not(.character-page-add):visible').first().click();
+      const addButtons=page.locator('.character-inline-add:not(.character-page-add):visible');
+      console.log('新增元件入口',JSON.stringify(await addButtons.evaluateAll(nodes=>nodes.map(node=>({html:node.outerHTML,parent:node.parentElement?.className,grandparent:node.parentElement?.parentElement?.className})))));
+      await addButtons.first().click();
+      console.log('開啟後對話框',JSON.stringify(await page.locator('dialog').evaluateAll(nodes=>nodes.map(node=>({label:node.getAttribute('aria-label'),open:node.open,className:node.className})))));
       await componentPicker.waitFor({state:'visible'});
       await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
       const imageSource=page.getByRole('dialog',{name:'加入圖片',exact:true});
