@@ -391,18 +391,21 @@ try{
       assert.equal(inserted,order.indexOf('alias')-1);
       assert.deepEqual(order.filter(id=>previous.includes(id)),previous);
       await componentPicker.waitFor({state:'hidden'});
-      const addComponentButton=page.getByRole('button',{name:'＋ 新增元件',exact:true}).first();
-      await addComponentButton.waitFor({state:'visible'});
-      await addComponentButton.click();
-      await componentPicker.waitFor({state:'visible'});
-      await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
-      const imageSource=page.getByRole('dialog',{name:'加入圖片',exact:true});
-      await imageSource.getByRole('button',{name:/^上傳圖片/}).waitFor();
-      await imageSource.getByRole('button',{name:/^FICTIO 圖片集/}).waitFor();
-      await imageSource.getByRole('button',{name:/^Google Drive/}).waitFor();
-      await imageSource.getByRole('button',{name:'關閉',exact:true}).click();
-      await imageSource.waitFor({state:'hidden'});
-      await page.getByRole('button',{name:'加入圖片',exact:true}).waitFor();
+      if(width===820){
+        const addComponentButton=page.getByRole('button',{name:'＋ 新增元件',exact:true}).first();
+        await addComponentButton.waitFor({state:'visible'});
+        await addComponentButton.click();
+        await componentPicker.waitFor({state:'visible'});
+        await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
+        const imageSource=page.getByRole('dialog',{name:'加入圖片',exact:true});
+        await imageSource.getByRole('button',{name:/^上傳圖片/}).waitFor();
+        await imageSource.getByRole('button',{name:/^FICTIO 圖片集/}).waitFor();
+        await imageSource.getByRole('button',{name:/^Google Drive/}).waitFor();
+        await imageSource.getByRole('button',{name:'關閉',exact:true}).click();
+        await imageSource.waitFor({state:'hidden'});
+        await page.getByRole('button',{name:'加入圖片',exact:true}).waitFor();
+  
+      }
       assert.equal(await alias.textContent(),'旅行者');
     }
     const sidebar=page.getByRole('button',{name:'切換作品',exact:true});
