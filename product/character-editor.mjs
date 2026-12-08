@@ -1536,19 +1536,22 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         props.setAttribute('aria-expanded',String(!right.hidden));
         rail.append(tools,...(selectedComponent&&right.hidden?[props]:[]));
       }
-      const dismiss=workspaceButton('關閉工具面板','',()=>{
-        const openLeft=!left.hidden;
-        leftOpen=false;rightOpen=false;render();
-        root.querySelector(openLeft?'[data-workspace-tools]':'[data-workspace-properties]')?.focus();
-      });
-      dismiss.className='character-panel-backdrop';
-      dismiss.tabIndex=-1;
-      dismiss.hidden=left.hidden&&right.hidden;
-      workbench.append(left,contentScroll,right,rail,dismiss);
-      workbench.addEventListener('keydown',event=>{
-        if(event.key!=='Escape'||dismiss.hidden||!narrowTools())return;
-        event.preventDefault();dismiss.click();
-      });
+      workbench.append(left,contentScroll,right,rail);
+      if(editable){
+        const dismiss=workspaceButton('關閉工具面板','',()=>{
+          const openLeft=!left.hidden;
+          leftOpen=false;rightOpen=false;render();
+          root.querySelector(openLeft?'[data-workspace-tools]':'[data-workspace-properties]')?.focus();
+        });
+        dismiss.className='character-panel-backdrop';
+        dismiss.tabIndex=-1;
+        dismiss.hidden=left.hidden&&right.hidden;
+        workbench.append(dismiss);
+        workbench.addEventListener('keydown',event=>{
+          if(event.key!=='Escape'||dismiss.hidden||!narrowTools())return;
+          event.preventDefault();dismiss.click();
+        });
+      }
       root.append(workbench,pageBar);
       contentScroll.scrollTop=scrollTop;
       const restore=()=>{
