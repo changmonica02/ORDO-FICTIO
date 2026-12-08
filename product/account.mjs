@@ -55,7 +55,10 @@ export const account = {
     if(response.ok && result)return result;
     const messages={
       session:'請重新登入 ORDO',
-      configuration:'此部署的 Google Drive OAuth 或憑證儲存尚未正確設定',
+      configuration:'此部署的 Google Drive 設定有誤，已保留原有綁定',
+      oauth_client:'Google 拒絕 FICTIO 的 OAuth 用戶端憑證，已保留原有綁定',
+      database:'Drive 綁定服務暫時無法使用，請稍後重試',
+      oauth_authorization:'Google 無法完成這次授權，已保留原有綁定',
       network:'Google Drive 暫時無法連線，已保留原有設定',
       waiting:'正在其他裝置更新 Google Drive 授權',
       permission:'Google Drive 權限不足，請確認 Google 帳號或管理員的授權設定',

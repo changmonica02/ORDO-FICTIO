@@ -1,6 +1,6 @@
 import {createHash, randomBytes} from 'node:crypto';
 import {verifiedOwner} from '../server/ordo-account.mjs';
-import {ConnectionError, callbackPath, configuration, finishBinding, getAccess, open, profileFor,
+import {ConnectionError, callbackPath, configuration, finishBinding, getAccess, googleError, open, profileFor,
   scopes, seal, settingsReturn} from '../server/drive-connection.mjs';
 import {Drive} from '../product/drive.mjs';
 
@@ -9,16 +9,24 @@ const flowCookie='__Secure-fictio-drive-flow';
 const returnCookie='__Secure-fictio-drive-return';
 const flowContext='fictio-drive-oauth';
 const returnContext='fictio-drive-callback';
+const operations=['status','session','token','begin','finish','remove'];
+const storeOutcomes=['binding_changed','publication_busy','publication_pending','account_in_use','setup_busy','waiting','reauthorize'];
+const databaseCodes=['42501','23505','23514','22P02','42P01','42883','PGRST202','PGRST203','PGRST301','PGRST302'];
 const cookie=(name,value,maxAge=600)=>name+'='+value+'; Max-Age='+maxAge+
   '; Path='+callbackPath+'; Secure; HttpOnly; SameSite=Lax';
+
+function logFailure(operation,error){
+  const diagnostic=error instanceof ConnectionError?error.diagnostic:{stage:'handler',reason:'unexpected_failure'};
+  if(diagnostic)console.warn('fictio_drive_oauth',JSON.stringify({operation,...diagnostic}));
+}
 
 function cookieValue(req,name){
   return (req.headers.cookie??'').split(/;\s*/).find(value=>value.startsWith(name+'='))?.slice(name.length+1);
 }
 
-function readCookie(req,cfg,name,context) {
+function readCookie(req,cfg,name,context,stage) {
   try { return JSON.parse(open(cfg.key,cookieValue(req,name),context)); }
-  catch { throw new ConnectionError('interrupted'); }
+  catch { throw new ConnectionError('interrupted',409,{stage,reason:name===flowCookie?'invalid_flow_cookie':'invalid_return_cookie'}); }
 }
 
 function recordReturn(req,res){
@@ -26,16 +34,20 @@ function recordReturn(req,res){
     const cfg=configuration(process.env);
     const url=new URL(req.url,cfg.redirectUri);
     const state=cookieValue(req,flowCookie);
-    const flow=readCookie(req,cfg,flowCookie,flowContext);
+    const flow=readCookie(req,cfg,flowCookie,flowContext,'callback');
     const code=url.searchParams.get('code');
     if(!state || url.searchParams.get('state')!==state || flow.expires<Date.now())
-      throw new ConnectionError('interrupted');
+      throw new ConnectionError('interrupted',409,{stage:'callback',reason:'invalid_state'});
     const denied=url.searchParams.get('error');
+    const failure=denied?googleError('google_callback',denied):null;
+    if(failure)logFailure('callback',failure);
     const result=denied
-      ? {error:denied==='access_denied'?'cancelled':denied==='admin_policy_enforced'?'permission':'configuration'}
+      ? {error:failure.message}
       : code && code.length<=2048?{code}:{error:'interrupted'};
+    if(!denied && !result.code)logFailure('callback',new ConnectionError('interrupted',409,{stage:'callback',reason:'missing_or_invalid_code'}));
     res.setHeader('Set-Cookie',cookie(returnCookie,seal(cfg.key,JSON.stringify({stateId:flow.verifier,...result}),returnContext)));
-  }catch{
+  }catch(error){
+    if(cookieValue(req,flowCookie))logFailure('callback',error);
     res.setHeader('Set-Cookie',cookie(returnCookie,'',0));
   }
   res.setHeader('Location',settingsReturn);
@@ -44,16 +56,28 @@ function recordReturn(req,res){
 
 function createStore(owner,env){
   const secret=env.FICTIO_SUPABASE_SECRET_KEY;
-  if(env.VERCEL_ENV!=='preview' || !secret?.startsWith('sb_secret_'))
-    throw new ConnectionError('configuration',503);
+  if(env.VERCEL_ENV!=='preview')
+    throw new ConnectionError('configuration',503,{stage:'configuration',reason:env.VERCEL_ENV?'unexpected_vercel_env':'missing_vercel_env'});
+  if(!secret?.startsWith('sb_secret_'))
+    throw new ConnectionError('configuration',503,{stage:'configuration',reason:secret?'invalid_supabase_key_format':'missing_supabase_key'});
   return async (action,args={})=>{
+    const failure=(reason,details={})=>new ConnectionError('database',503,{stage:'supabase_rpc',action,reason,...details});
     let result;
     try {
       result=await fetch(writer,{method:'POST',headers:{apikey:secret,'Content-Type':'application/json'},
         body:JSON.stringify({action,central_owner:owner,args}),signal:AbortSignal.timeout(5000)});
-    } catch { throw new ConnectionError('network',503); }
-    if(!result.ok)throw new ConnectionError(result.status>=500||result.status===429?'network':'configuration',503);
-    return result.json();
+    } catch { throw failure('request_failed'); }
+    const value=await result.json().catch(()=>undefined);
+    if(!result.ok){
+      const databaseCode=databaseCodes.includes(value?.code)?value.code:undefined;
+      throw failure(result.status===401||result.status===403?'access_rejected':'rpc_failed',{
+        status:result.status,...(databaseCode?{databaseCode}:{}),
+      });
+    }
+    const isRow=value!==null && typeof value==='object' && !Array.isArray(value);
+    if(action==='read' ? value===null||isRow
+      : storeOutcomes.includes(value)||(action==='claim'?isRow:typeof value==='boolean'))return value;
+    throw failure('invalid_response',{status:result.status});
   };
 }
 
@@ -62,7 +86,8 @@ function begin(req,res,cfg,owner,row,intent){
     throw new ConnectionError('binding_changed');
   if(intent==='reauthorize' && row.refresh_cipher && !row.needs_authorization)
     throw new ConnectionError('binding_changed');
-  if(req.headers.origin!==new URL(cfg.redirectUri).origin)throw new ConnectionError('configuration',503);
+  if(req.headers.origin!==new URL(cfg.redirectUri).origin)
+    throw new ConnectionError('configuration',503,{stage:'configuration',reason:'origin_mismatch'});
   const verifier=randomBytes(32).toString('base64url');
   const state=seal(cfg.key,JSON.stringify({owner,binding:row?.binding_id??null,intent,
     verifier,expires:Date.now()+600_000}),flowContext);
@@ -85,17 +110,21 @@ export default async function handler(req,res){
     res.setHeader('Allow','GET, POST');
     return res.status(405).json({error:'method'});
   }
-  let binding;
+  let binding, operation;
   try{
     const token=/^Bearer ([^\s]+)$/.exec(req.headers.authorization??'')?.[1];
     if(!token)throw new ConnectionError('session',401);
-    if(!process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY)throw new ConnectionError('configuration',503);
-    const owner=await verifiedOwner(token,process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY);
+    if(!process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY)
+      throw new ConnectionError('configuration',503,{stage:'configuration',reason:'missing_ordo_key'});
+    const owner=await verifiedOwner(token,process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY).catch(()=>{
+      throw new ConnectionError('network',503,{stage:'ordo_auth',reason:'verification_unavailable'});
+    });
     if(!owner)throw new ConnectionError('session',401);
-    const {operation,intent,bindingId,rejectedToken}=req.body??{};
-    if(!['status','session','token','begin','finish','remove'].includes(operation)
+    const {operation:requestedOperation,intent,bindingId,rejectedToken}=req.body??{};
+    if(!operations.includes(requestedOperation)
        || (rejectedToken!==undefined && !/^[A-Za-z0-9._~-]{1,4096}$/.test(rejectedToken)))
       throw new ConnectionError('input',400);
+    operation=requestedOperation;
     const rpc=createStore(owner,process.env);
     const row=await rpc('read');
     binding=row?.drive_actor?{id:row.binding_id,profile:profileFor(row)}:null;
@@ -116,17 +145,19 @@ export default async function handler(req,res){
     if(operation==='begin')return res.status(200).json(begin(req,res,cfg,owner,row,intent));
     if(operation==='finish'){
       res.setHeader('Set-Cookie',[cookie(flowCookie,'',0),cookie(returnCookie,'',0)]);
-      const flow=readCookie(req,cfg,flowCookie,flowContext);
-      const result=readCookie(req,cfg,returnCookie,returnContext);
+      const flow=readCookie(req,cfg,flowCookie,flowContext,'finish');
+      const result=readCookie(req,cfg,returnCookie,returnContext,'finish');
       if(flow.owner!==owner || result.stateId!==flow.verifier || flow.expires<Date.now())
-        throw new ConnectionError('interrupted');
+        throw new ConnectionError('interrupted',409,{stage:'finish',reason:'invalid_state'});
       if(result.error)throw new ConnectionError(result.error);
       await finishBinding({owner,row,cfg,rpc,flow,code:result.code,createDrive:(token,seconds)=>new Drive(token,seconds)});
+      console.info('fictio_drive_oauth',JSON.stringify({operation,stage:'supabase_rpc',action:'replace',reason:'binding_saved'}));
       return res.status(200).json({ok:true});
     }
     const access=await getAccess({owner,row,cfg,rpc,rejectedToken});
     return res.status(200).json({binding,access});
   }catch(error){
+    logFailure(operation??'request',error);
     return res.status(error instanceof ConnectionError?error.status:503).json({
       error:error instanceof ConnectionError?error.message:'network',
       ...(binding===undefined?{}:{binding}),

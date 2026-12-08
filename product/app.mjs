@@ -75,13 +75,15 @@ const driveMessages={
   connected:'Google Drive 連線正常', disconnected:'Google Drive 尚未綁定',
   reauthorize:'原 Google Drive 的授權已失效', network:'Google Drive 暫時無法連線，已保留原有設定',
   permission:'Google Drive 權限不足', configuration:'Google Drive 部署設定不完整',
+  oauth_client:'Google 拒絕 FICTIO 的 OAuth 用戶端憑證', database:'Drive 綁定服務暫時無法使用',
+  oauth_authorization:'Google 無法完成這次授權',
   session:'請登入 ORDO 以讀取 Drive 綁定',
 };
 function setDriveState(value){
   driveState=value;
   const indicator=document.querySelector('#drive-indicator');
   indicator.textContent=driveMessages[value];
-  indicator.hidden=!['reauthorize','network','permission','configuration','session'].includes(value);
+  indicator.hidden=!['reauthorize','network','permission','configuration','oauth_client','database','oauth_authorization','session'].includes(value);
   window.dispatchEvent(new CustomEvent('fictio-drive-state',{detail:value}));
 }
 function driveFailure(error){
@@ -409,8 +411,9 @@ function connectDrive(){
 }
 function connectionButton(){
   const message=driveMessages[driveState];
-  if(['initializing','restoring','syncing','configuration'].includes(driveState))return el('p',message,{role:'status'});
-  const label={network:'檢查 Drive 連線',reauthorize:'重新授權 Drive',permission:'檢查 Drive 權限'};
+  if(['initializing','restoring','syncing','configuration','oauth_client'].includes(driveState))return el('p',message,{role:'status'});
+  const label={network:'檢查 Drive 連線',database:'檢查 Drive 連線',oauth_authorization:'檢查 Drive 連線',
+    reauthorize:'重新授權 Drive',permission:'檢查 Drive 權限'};
   return button(user?(label[driveState]??'綁定 Google Drive'):'登入 ORDO',reconnect,true);
 }
 function recoverDraft() {
@@ -2967,8 +2970,8 @@ function render() {
       const actions=group();
       if(driveBinding){
         if(driveState==='reauthorize')actions.append(button('重新授權 Drive',()=>beginDriveAuthorization('reauthorize'),true));
-        else if(['network','permission'].includes(driveState))actions.append(button('檢查 Drive 連線',reconnect));
-        if(driveState!=='configuration')actions.append(button('更換綁定帳號',()=>beginDriveAuthorization('switch')));
+        else if(['network','permission','database','oauth_authorization'].includes(driveState))actions.append(button('檢查 Drive 連線',reconnect));
+        if(!['configuration','oauth_client','database'].includes(driveState))actions.append(button('更換綁定帳號',()=>beginDriveAuthorization('switch')));
         actions.append(button('解除綁定',removeDriveBinding));
       }else if(driveState!=='configuration')actions.append(connectionButton());
       if(actions.childElementCount)settings.append(actions);

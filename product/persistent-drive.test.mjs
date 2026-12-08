@@ -1,9 +1,10 @@
 import {PGlite} from '@electric-sql/pglite';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {encryptToken,finishBinding,getAccess} from '../server/drive-connection.mjs';
+import handler from '../api/drive-connection.js';
+import {encryptToken,existingClient,finishBinding,getAccess,open} from '../server/drive-connection.mjs';
 
 const cfg={key:randomBytes(32),redirectUri:'https://fictio.example/api/drive-connection'};
 const owner=randomUUID();
@@ -59,6 +60,122 @@ test('重新授權拒絕不同 Google 帳號，換綁初始化失敗時維持目
   assert.deepEqual(calls,[]);
   await assert.rejects(finishBinding({...context,flow:{binding,intent:'switch'}}),/image_library/);
   assert.deepEqual(calls,['prepare','release_setup']);
+});
+
+test('OAuth API 區分設定、Google 與 RPC 錯誤，原帳號重新授權只在成功時保存憑證',async t=>{
+  const origin='https://fictio.example';
+  const issuer='https://ekwljqtenrmrijlmscnv.supabase.co/auth/v1';
+  const clientSecret='fixture-client-secret';
+  const storeSecret='sb_secret_fixture';
+  const googleCode='fixture-google-code';
+  const accessToken='fixture-drive-access';
+  const refreshToken='fixture-drive-refresh';
+  const runtime={
+    VERCEL_ENV:'preview',FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY:'fixture-ordo-key',
+    FICTIO_SUPABASE_SECRET_KEY:storeSecret,FICTIO_DRIVE_CLIENT_ID:existingClient,
+    FICTIO_DRIVE_CLIENT_SECRET:clientSecret,FICTIO_DRIVE_TOKEN_KEY:cfg.key.toString('base64url'),
+    FICTIO_DRIVE_REDIRECT_URI:cfg.redirectUri,
+  };
+  const before=Object.fromEntries(Object.keys(runtime).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,runtime);
+  t.after(()=>{for(const [key,value] of Object.entries(before)){
+    if(value===undefined)delete process.env[key];
+    else process.env[key]=value;
+  }});
+
+  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'P-256'});
+  const jwk={...publicKey.export({format:'jwk'}),alg:'ES256',kid:'fixture'};
+  const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+  const signed=encode({alg:jwk.alg,kid:jwk.kid})+'.'+encode({
+    iss:issuer,aud:'authenticated',role:'authenticated',exp:Math.floor(Date.now()/1000)+60,sub:owner,
+  });
+  const jwt=signed+'.'+sign('sha256',Buffer.from(signed),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+  const warnings=t.mock.method(console,'warn',()=>{});
+  const info=t.mock.method(console,'info',()=>{});
+  let oauthError='invalid_client', databaseError=false, stored;
+  t.mock.method(globalThis,'fetch',async(input,{body}={})=>{
+    const url=String(input);
+    if(url===issuer+'/.well-known/jwks.json')return Response.json({keys:[jwk]});
+    if(url===issuer+'/user')return Response.json({id:owner});
+    if(url.endsWith('/rpc/manage_fictio_drive')){
+      const {action,args}=JSON.parse(body);
+      if(databaseError)return Response.json({code:'PGRST202',message:storeSecret},{status:404});
+      if(action==='read')return Response.json({...row,refresh_cipher:null});
+      assert.equal(action,'replace');
+      stored=args;
+      return Response.json(true);
+    }
+    if(url==='https://oauth2.googleapis.com/token'){
+      assert.equal(body.get('client_secret'),clientSecret);
+      assert.equal(body.get('code'),googleCode);
+      assert.equal(body.get('redirect_uri'),cfg.redirectUri);
+      assert.ok(body.get('code_verifier'));
+      if(oauthError)return Response.json({error:oauthError,error_description:clientSecret},{status:oauthError==='invalid_client'?401:400});
+      return Response.json({access_token:accessToken,refresh_token:refreshToken,expires_in:3600});
+    }
+    assert.equal(new URL(url).pathname,'/drive/v3/about');
+    return Response.json({user:{permissionId:actor}});
+  });
+
+  async function request(operation,{cookies='',callback}={}){
+    const headers={};
+    const reply={headers,setHeader:(name,value)=>{headers[name]=value;},
+      status(code){ this.code=code; return this; },json(body){ this.body=body; },end(){}};
+    await handler({
+      method:callback?'GET':'POST',url:callback,body:{operation,intent:'reauthorize'},
+      headers:{authorization:'Bearer '+jwt,origin,cookie:cookies},
+    },reply);
+    return reply;
+  }
+  async function authorize({denied}={}){
+    const start=await request('begin');
+    assert.equal(start.code,200);
+    const state=new URL(start.body.url).searchParams.get('state');
+    const flow=start.headers['Set-Cookie'][0].split(';')[0];
+    const params=new URLSearchParams({state,...(denied?{error:denied}:{code:googleCode})});
+    const returned=await request(undefined,{cookies:flow,callback:'/api/drive-connection?'+params});
+    assert.equal(returned.code,303);
+    assert.equal(returned.headers.Location,'/#settings/drive-return');
+    return request('finish',{cookies:flow+'; '+returned.headers['Set-Cookie'].split(';')[0]});
+  }
+
+  const rejected=await authorize();
+  assert.equal(rejected.body.error,'oauth_client');
+  assert.equal(rejected.body.binding.id,binding);
+  assert.equal(stored,undefined);
+  oauthError='invalid_grant';
+  assert.equal((await authorize()).body.error,'interrupted');
+  assert.equal((await authorize({denied:googleCode})).body.error,'oauth_authorization');
+  assert.equal(stored,undefined);
+  databaseError=true;
+  assert.equal((await request('session')).body.error,'database');
+  databaseError=false;
+  delete process.env.FICTIO_DRIVE_CLIENT_SECRET;
+  const missing=await request('begin');
+  assert.equal(missing.body.error,'configuration');
+  assert.equal(missing.body.binding.id,binding);
+  process.env.FICTIO_DRIVE_CLIENT_SECRET=clientSecret;
+  process.env.VERCEL_ENV='production';
+  assert.equal((await request('status')).body.error,'configuration');
+  process.env.VERCEL_ENV='preview';
+
+  oauthError=null;
+  assert.deepEqual((await authorize()).body,{ok:true});
+  assert.equal(stored.binding,binding);
+  assert.equal(stored.actor,actor);
+  assert.equal(open(cfg.key,stored.refresh,['fictio-drive',owner,actor,'refresh'].join(':')),refreshToken);
+  const diagnostics=[...warnings.mock.calls,...info.mock.calls].map(({arguments:[label,event]})=>{
+    assert.equal(label,'fictio_drive_oauth');
+    return JSON.parse(event);
+  });
+  assert.deepEqual(diagnostics.map(({stage,reason})=>[stage,reason]),[
+    ['google_exchange','invalid_client'],['google_exchange','invalid_grant'],['google_callback','unrecognized_error'],
+    ['supabase_rpc','rpc_failed'],['configuration','missing_client_secret'],['configuration','unexpected_vercel_env'],
+    ['supabase_rpc','binding_saved'],
+  ]);
+  const logs=JSON.stringify(diagnostics);
+  for(const value of [owner,actor,binding,jwt,clientSecret,storeSecret,googleCode,accessToken,refreshToken,runtime.FICTIO_DRIVE_TOKEN_KEY])
+    assert.ok(!logs.includes(value));
 });
 
 test('持久綁定 RPC 隔離憑證，保護既有公開卡並拒絕過期的換綁與刷新',async()=>{

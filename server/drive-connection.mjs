@@ -6,7 +6,28 @@ export const callbackPath = '/api/drive-connection';
 export const settingsReturn = '/#settings/drive-return';
 
 export class ConnectionError extends Error {
-  constructor(code,status=409) { super(code); this.status=status; }
+  constructor(code,status=409,diagnostic) { super(code); this.status=status; this.diagnostic=diagnostic; }
+}
+
+const settingError=(reason)=>new ConnectionError('configuration',503,{stage:'configuration',reason});
+
+const googleErrors={
+  invalid_client:['oauth_client',503],
+  unauthorized_client:['oauth_client',503],
+  deleted_client:['oauth_client',503],
+  redirect_uri_mismatch:['configuration',503],
+  invalid_scope:['permission',403],
+  admin_policy_enforced:['permission',403],
+  org_internal:['permission',403],
+  access_denied:['cancelled',409],
+  temporarily_unavailable:['network',503],
+  server_error:['network',503],
+};
+
+export function googleError(stage,value,status){
+  const reason=typeof value==='string' && (Object.hasOwn(googleErrors,value) || value==='invalid_grant') ? value : 'unrecognized_error';
+  const [code,httpStatus]=googleErrors[reason]??['oauth_authorization',409];
+  return new ConnectionError(code,httpStatus,{stage,reason,...(status===undefined?{}:{status})});
 }
 
 export function seal(key, value, context) {
@@ -29,12 +50,17 @@ export function configuration(env) {
   const {FICTIO_DRIVE_CLIENT_ID:clientId,FICTIO_DRIVE_CLIENT_SECRET:clientSecret,
     FICTIO_DRIVE_REDIRECT_URI:redirectUri,FICTIO_DRIVE_TOKEN_KEY:encodedKey}=env;
   const key=Buffer.from(encodedKey??'','base64url');
-  if(clientId!==existingClient || !clientSecret || key.length!==32 || !redirectUri)
-    throw new ConnectionError('configuration',503);
+  if(!clientId)throw settingError('missing_client_id');
+  if(clientId!==existingClient)throw settingError('unexpected_client_id');
+  if(!clientSecret?.trim())throw settingError('missing_client_secret');
+  if(clientSecret!==clientSecret.trim())throw settingError('invalid_client_secret_whitespace');
+  if(!encodedKey)throw settingError('missing_token_key');
+  if(key.length!==32)throw settingError('invalid_token_key');
+  if(!redirectUri)throw settingError('missing_redirect_uri');
   let url;
-  try { url=new URL(redirectUri); } catch { throw new ConnectionError('configuration',503); }
-  if(url.protocol!=='https:' || url.username || url.password || url.pathname!==callbackPath || url.search || url.hash)
-    throw new ConnectionError('configuration',503);
+  try { url=new URL(redirectUri); } catch { throw settingError('invalid_redirect_uri'); }
+  if(url.protocol!=='https:' || url.username || url.password || url.pathname!==callbackPath || url.href!==redirectUri || url.search || url.hash)
+    throw settingError('invalid_redirect_uri');
   return {clientId,clientSecret,redirectUri,key};
 }
 
@@ -42,30 +68,33 @@ const tokenContext=(owner,actor,kind)=>['fictio-drive',owner,actor,kind].join(':
 export const encryptToken=(cfg,owner,actor,kind,token)=>seal(cfg.key,token,tokenContext(owner,actor,kind));
 function decryptToken(cfg,owner,row,kind) {
   try { return open(cfg.key,row[kind+'_cipher'],tokenContext(owner,row.drive_actor,kind)); }
-  catch { throw new ConnectionError('configuration',503); }
+  catch { throw new ConnectionError('configuration',503,{stage:'token_storage',reason:'decryption_failed',kind}); }
 }
 
 export async function googleToken(cfg,grant,fetcher=fetch) {
+  const refreshing=grant.grant_type==='refresh_token';
+  const stage=refreshing?'google_refresh':'google_exchange';
   let response;
   try {
     response=await fetcher('https://oauth2.googleapis.com/token',{
       method:'POST',body:new URLSearchParams({client_id:cfg.clientId,client_secret:cfg.clientSecret,...grant}),
       signal:AbortSignal.timeout(8000),
     });
-  } catch { throw new ConnectionError('network',503); }
+  } catch { throw new ConnectionError('network',503,{stage,reason:'request_failed'}); }
   const result=await response.json().catch(()=>null);
   if(!response.ok){
+    const failure=googleError(stage,result?.error,response.status);
     if(result?.error==='invalid_grant')
-      throw new ConnectionError(grant.refresh_token?'reauthorize':'interrupted');
-    if(['invalid_client','unauthorized_client','redirect_uri_mismatch','invalid_scope','unsupported_grant_type'].includes(result?.error))
-      throw new ConnectionError('configuration',503);
-    if(result?.error==='admin_policy_enforced')throw new ConnectionError('permission',403);
-    throw new ConnectionError('network',503);
+      throw new ConnectionError(refreshing?'reauthorize':'interrupted',409,failure.diagnostic);
+    if(response.status>=500 || response.status===429 || !result?.error)
+      throw new ConnectionError('network',503,{stage,reason:'upstream_unavailable',status:response.status});
+    throw failure;
   }
-  if(result?.scope && !scopes.every(scope=>result.scope.split(/\s+/).includes(scope)))
-    throw new ConnectionError('permission',403);
-  if(typeof result?.access_token!=='string' || !Number.isFinite(result.expires_in) || result.expires_in<=0)
-    throw new ConnectionError('network',503);
+  if(result?.scope!==undefined && (typeof result.scope!=='string' || !scopes.every(scope=>result.scope.split(/\s+/).includes(scope))))
+    throw new ConnectionError('permission',403,{stage,reason:'insufficient_scope'});
+  if(typeof result?.access_token!=='string' || !result.access_token || !Number.isFinite(result.expires_in) || result.expires_in<=0 ||
+    (result.refresh_token!==undefined && typeof result.refresh_token!=='string'))
+    throw new ConnectionError('network',503,{stage,reason:'invalid_response'});
   return result;
 }
 
@@ -111,8 +140,12 @@ export async function finishBinding({owner,row,cfg,rpc,flow,code,createDrive,fet
   const drive=createDrive(result.access_token,result.expires_in);
   let profile;
   try { profile=await drive.identity(); }
-  catch(error) { throw new ConnectionError(error.code==='permission'?'permission':'network',503); }
-  if(!/^[A-Za-z0-9_-]{1,255}$/.test(profile?.permissionId??''))throw new ConnectionError('permission',403);
+  catch(error) {
+    const reason=error.code==='permission'?'permission':'request_failed';
+    throw new ConnectionError(reason==='permission'?'permission':'network',reason==='permission'?403:503,{stage:'drive_identity',reason});
+  }
+  if(!/^[A-Za-z0-9_-]{1,255}$/.test(profile?.permissionId??''))
+    throw new ConnectionError('permission',403,{stage:'drive_identity',reason:'invalid_identity'});
   const actor=profile.permissionId;
   if(flow.intent==='reauthorize' && row?.drive_actor!==actor)throw new ConnectionError('account_mismatch');
   if(flow.intent==='switch' && row?.drive_actor===actor)throw new ConnectionError('same_account');
@@ -123,7 +156,7 @@ export async function finishBinding({owner,row,cfg,rpc,flow,code,createDrive,fet
     const checked=await googleToken(cfg,{grant_type:'refresh_token',refresh_token:saved},fetcher);
     refresh=checked.refresh_token??saved;
   }
-  if(!refresh)throw new ConnectionError('offline_grant');
+  if(!refresh)throw new ConnectionError('offline_grant',409,{stage:'google_exchange',reason:'no_refresh_token'});
 
   const isNewDrive=row?.drive_actor!==actor;
   const lease=randomUUID();
