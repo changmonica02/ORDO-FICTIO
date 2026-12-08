@@ -436,7 +436,10 @@ try{
       return node.scrollTop;
     });
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
-    await content.evaluate(node=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await page.waitForFunction(before=>{
+      const node=document.querySelector('.character-workbench .character-content-scroll');
+      return node&&node.scrollTop===Math.min(before,node.scrollHeight-node.clientHeight);
+    },beforeModeScroll);
     const afterModeScroll=await content.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight}));
     assert.equal(afterModeScroll.top,Math.min(beforeModeScroll,afterModeScroll.max));
     await page.getByRole('button',{name:'編輯',exact:true}).click();
