@@ -377,7 +377,7 @@ export class Drive {
   }
   readImageThumbnail(file){
     if(!file?.libraryAssetId||!file.libraryScope)return Promise.resolve(null);
-    const key='library:'+file.libraryScope.ownerId+':'+file.libraryAssetId;
+    const key=['library',file.libraryScope.ownerId,file.libraryScope.driveId,file.libraryAssetId].join(':');
     if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
     const task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
       .then(result=>result.state==='ready'?this.thumbnail(result.file).catch(()=>null):null)
@@ -386,7 +386,7 @@ export class Drive {
     return task;
   }
   children(parent) {
-    return this.list(quote(parent)+' in parents');
+    return this.list(quote(parent)+' in parents','drive',metadata+',size');
   }
   records() {
     if(this.#recordsInFlight)return this.#recordsInFlight;
@@ -547,8 +547,10 @@ export class Drive {
   }
   async #readImageReference({scope,assetId}={}) {
     const opened=await this.openImageLibrary(scope);
-    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)
+    if(opened.state!=='ready')
       return {state:opened.state==='trashed'?'trashed':'unavailable',asset:opened.index?.assets.find(row=>row.assetId===assetId)??null};
+    // A work stores a stable Asset ID across an explicitly confirmed root replacement.
+    scope={ownerId:scope.ownerId,driveId:scope.driveId,rootFolderId:opened.root.id};
     const asset=opened.index.assets.find(row=>row.assetId===assetId);
     if(!asset)return {state:'missing',asset:null};
     if(asset.state==='missing')return {state:'missing',asset};

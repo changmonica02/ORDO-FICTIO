@@ -93,3 +93,17 @@ test('image-set subfolders are ordinary user folders without legacy asset owners
  await client.folder('人物','library-root');
  assert.deepEqual(created,{name:'人物',mimeType:'application/vnd.google-apps.folder',parents:['library-root']});
 });
+
+test('an old work resolves its stable Asset ID through the rebuilt image root',async()=>{
+ const checksum='a'.repeat(64);
+ await withFiles({restored:{id:'restored',name:'portrait.png',mimeType:'image/png',parents:[root],sha256Checksum:checksum}},async()=>{
+  const client=new Drive('token');
+  const asset={assetId:'asset',fileId:'restored',state:'active',sha256:checksum};
+  client.openImageLibrary=async()=>({state:'ready',root:{id:root},index:{assets:[asset]}});
+  const scope={ownerId:'ordo',driveId:'drive',rootFolderId:'retired-root'};
+  const result=await client.readImageReference({scope,assetId:'asset'});
+  assert.equal(result.state,'ready');
+  assert.equal(result.file.id,'asset');
+  assert.equal(result.file.fileId,'restored');
+ });
+});
