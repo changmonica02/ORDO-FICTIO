@@ -431,9 +431,12 @@ try{
     await page.getByRole('button',{name:'編輯',exact:true}).click();
     await page.getByRole('button',{name:'主要資料',exact:true}).click();
     const content=page.locator('.character-content-scroll');
-    await content.evaluate(node=>node.scrollTop=500);
+    const beforeScroll=await content.evaluate(node=>{node.scrollTop=500;return {scrollTop:node.scrollTop,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight};});
+    console.log('切換前捲動',width,JSON.stringify(beforeScroll));
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
-    assert.equal(await content.evaluate(node=>node.scrollTop),500);
+    const afterScroll=await content.evaluate(node=>({scrollTop:node.scrollTop,scrollHeight:node.scrollHeight,clientHeight:node.clientHeight}));
+    console.log('切換後捲動',width,JSON.stringify(afterScroll));
+    assert.equal(afterScroll.scrollTop,beforeScroll.scrollTop);
     await page.getByRole('button',{name:'編輯',exact:true}).click();
     await page.getByRole('button',{name:'＋ 新增欄位',exact:true}).click();
     await page.getByRole('button',{name:'數值',exact:true}).click();
