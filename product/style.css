@@ -305,6 +305,13 @@ main{padding:1.25rem clamp(1rem,3vw,2.4rem) 3rem}
 @media(min-width:851px){.account-menu-toggle{right:1rem}.public-reader .account-menu-toggle{display:none}}
 body:has(.workspace[data-editing="true"]) .content{padding-top:0}
 body:has(.workspace[data-editing="true"]) #site-navigation{top:0}
+@media(min-width:851px){
+ .site-header{display:block;position:absolute;inset:0 0 auto;height:0;padding:0;border:0;background:transparent;overflow:visible}
+ .site-header>.brand,#navigation-toggle{display:none!important}
+}
+body:has(.workspace[data-editing="true"])>.site-header{display:block;height:0;padding:0;border:0;background:transparent;overflow:visible}
+body:has(.workspace[data-editing="true"])>.site-header>.brand,
+body:has(.workspace[data-editing="true"])>#navigation-toggle{display:none!important}
 .character-editor-content{width:100%;max-width:none;margin:0;padding:1.1rem clamp(.5rem,1.8vw,1.5rem);gap:1rem}
 .character-page-title{font-size:1.15rem;font-weight:650;color:var(--muted);margin:0}
 .character-basic-editor{border:0;border-radius:0;padding:.25rem 0 .75rem;background:transparent;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
