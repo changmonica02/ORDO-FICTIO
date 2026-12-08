@@ -63,7 +63,7 @@ test('重新授權拒絕不同 Google 帳號，換綁初始化失敗時維持目
 
 test('持久綁定 RPC 隔離憑證，保護既有公開卡並拒絕過期的換綁與刷新',async()=>{
   const db=new PGlite();
-  const migration='20261208144000_fictio_persistent_drive.sql';
+  const migration='20261208143942_fictio_persistent_drive.sql';
   const call=async(action,args={})=>(await db.query('select public.manage_fictio_drive($1,$2,$3) as v',[action,owner,args])).rows[0].v;
   const publish=async(action,args={},lease=owner)=>(await db.query('select public.manage_public_character_card($1,$2,$3,$4) as v',[action,owner,lease,args])).rows[0].v;
   const lease=randomUUID(), refreshLease=randomUUID();

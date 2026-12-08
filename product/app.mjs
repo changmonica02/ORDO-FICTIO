@@ -472,8 +472,15 @@ function refresh() {
       return [row.id,row.indexOnly&&prior?.storageFileId===row.storageFileId&&prior.storageVersion===row.storageVersion?prior:row];
     }));
     for(const row of records)if(!initialIds.has(row.id))merged.set(row.id,row);
-    records=[...merged.values()];
+    const next=[...merged.values()];
+    const previous=new Map(records.map(row=>[row.id,row]));
+    const changed=next.length!==previous.size || next.some(row=>{
+      const old=previous.get(row.id);
+      return !old || row.storageFileId!==old.storageFileId || row.storageVersion!==old.storageVersion;
+    });
+    records=next;
     saveWorkIndex();
+    return changed;
   })().finally(()=>{if(refreshInFlight?.task===task)refreshInFlight=undefined;});
   refreshInFlight={client,task};
   return task;
@@ -3097,9 +3104,9 @@ function refreshOnReturn(){
     if(user?.id!==owner)return;
     if(!drive || binding?.id!==driveBinding?.id || driveState!=='connected')return connectDrive();
     return refresh();
-  }).then(()=>{
-    if(!selected&&!draft&&!document.querySelector('dialog[open]')&&!app.contains(document.activeElement)
-      &&['home','character','world','novel','templates','trash'].includes(route()))render();
+  }).then(changed=>{
+    if(changed&&!selected&&!draft&&!document.querySelector('dialog[open], .work-actions-menu:popover-open')
+      &&!app.contains(document.activeElement)&&['home','character','world','novel','templates','trash'].includes(route()))render();
   }).catch(handleDriveError);
 }
 window.addEventListener('focus',refreshOnReturn);
