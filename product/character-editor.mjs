@@ -672,11 +672,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   if(toolbar&&!supportsDashboard)toolbar.append(layoutToolbar);
   root.setMode=next=>{
     if(next===mode)return;
+    const previousScroll=scrollHost?.scrollTop??scrollTop;
     if(mode!=='read')editingMode=mode;
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
     if(!editable&&narrowTools()){leftOpen=false;rightOpen=false;}
+    scrollTop=previousScroll;
     render();
+    if(scrollHost)scrollHost.scrollTop=previousScroll;
   };
   const refreshValues=()=>{
     const results=evaluateCharacterFormulas(data);
