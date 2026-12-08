@@ -532,7 +532,7 @@ function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=(
       preview.hidden=!image;preview.dataset.assetId=image?.id??'';
       if(image)onAssetPreview(preview,image);
     };
-    select.onchange=()=>{onChange({...data,basic:{...basic,avatarAssetId:select.value}},false);showPhoto();};
+    select.onchange=()=>{basic.avatarAssetId=select.value;onChange({...data,basic:{...basic}},false);showPhoto();};
     host.append(preview);showPhoto();
     if(mode==='use'&&imageActions)host.append(imageActions());
   }
@@ -607,6 +607,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       total.textContent=String(values.reduce((sum,value)=>sum+(Number.isFinite(value)?value:0),0))+
         (total.dataset.unit?' '+total.dataset.unit:'');
     }
+    for(const control of root.querySelectorAll('[data-field-display]')){
+      const value=String(data.fieldValues?.[control.dataset.fieldDisplay]??'');
+      control.dataset.value=value;
+      control.textContent=value||'填寫';
+    }
     for(const input of root.querySelectorAll('[data-field-id]')){
       if(input===document.activeElement)continue;
       const value=data.fieldValues?.[input.dataset.fieldId];
@@ -614,10 +619,16 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       else if(input.value!==String(value??''))input.value=value??'';
     }
   };
+  const rememberChange=()=>{
+    if(mode==='layout'&&supportsDashboard){
+      undo.push(data);
+      if(undo.length>40)undo.shift();
+      redo.length=0;
+    }else if(supportsDashboard){undo.length=0;redo.length=0;}
+  };
   const commit=(next,rename=false)=>{
     if(next===data)return;
-    if(mode==='layout'&&supportsDashboard){undo.push(data);if(undo.length>40)undo.shift();redo.length=0;}
-    else if(supportsDashboard){undo.length=0;redo.length=0;}
+    rememberChange();
     data=stabilizeCharacterFields(next);onChange(data,rename);refreshValues();
   };
   const imageActions=(attach,remove,{category,single=false}={})=>{
@@ -678,7 +689,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       try{
         const next=stabilizeCharacterFields(working);
         validateCharacterBlocks(next);
-        if(onSave){await onSave(next,false);data=next;}
+        if(onSave){await onSave(next,false);rememberChange();data=next;}
         else commit(next);
         modal.close();render();
       }catch(error){message.textContent=error.message;}
@@ -819,7 +830,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     const content=node('div',null,{className:'character-editor-content'});
     const blockDrag=dragging=>content.classList.toggle('character-editor-block-drag',dragging);
-    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit(next,rename&&next.basic.name!==item.title)},isWorld,assets,onAssetPreview,onAddImages?()=>imageActions(
+    if(activeTab==='base'&&data.basicBlock?.enabled!==false)content.append(basicEditor(data,mode,(next,rename)=>{commit({...data,basic:next.basic},rename&&next.basic.name!==item.title)},isWorld,assets,onAssetPreview,onAddImages?()=>imageActions(
       ([id])=>commit({...data,basic:{...data.basic,avatarAssetId:id}}),
       data.basic?.avatarAssetId?()=>commit({...data,basic:{...data.basic,avatarAssetId:''}}):null):undefined));
     const blocks=tabSections(data,activeTab);
@@ -956,6 +967,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:mode==='use'&&item.kind==='character',
+            onEditRequest:mode==='use'&&supportsDashboard&&
+              !['heading','divider','formula','image','statistics'].includes(component.type)
+              ?()=>openComponentForm(component):undefined,
             onFieldChange:(id,value,column)=>{commit(updateCharacterFieldValue(data,id,value));if(column?.type==='image')render();},
             onRemoveImage:mode==='use'&&item.kind==='character'&&component.type==='gallery'?id=>{
               commit(updateAt(data,activeTab,component.id,value=>({...value,
@@ -967,12 +981,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const editButton=button('⚙',()=>openComponentForm(component));
           editButton.setAttribute('aria-label','編輯元件 '+component.title);
           target.append(editButton);
-        }
-        if(mode==='use'&&supportsDashboard&&!isContainer(component)&&!['heading','divider','formula','image','statistics'].includes(component.type)){
-          const edit=button('編輯',()=>openComponentForm(component));
-          edit.setAttribute('aria-label','編輯 '+component.title);
-          edit.className='character-content-edit';
-          target.append(edit);
         }
         if(mode==='use'&&component.type==='image'&&onAddImages){
           const setImage=ids=>commit(updateAt(data,activeTab,component.id,value=>({...value,galleryAssetIds:ids})));
@@ -1110,14 +1118,22 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const destination=node('select',null,{ariaLabel:'移動元件至分頁與區塊'});
             destination.append(node('option','選擇目標區塊',{value:''}));
             const descendants=new Set(characterHierarchy([component]).map(entry=>entry.id));
-            for(const tab of tabs.filter(value=>!value.special))for(const entry of childrenFor(data,tab.id).filter(isContainer)){
-              if(!descendants.has(entry.id)&&(tab.id!==activeTab||entry.id!==block.id))destination.append(node('option',tab.title+'／'+entry.title,{value:JSON.stringify([tab.id,entry.id])}));
+            for(const tab of tabs.filter(value=>!value.special)){
+              const containers=childrenFor(data,tab.id).filter(isContainer);
+              if(!containers.length&&tab.id!==activeTab)
+                destination.append(node('option',tab.title+'／新增區塊',{value:JSON.stringify([tab.id,null])}));
+              for(const entry of containers){
+                if(!descendants.has(entry.id)&&(tab.id!==activeTab||entry.id!==block.id))
+                  destination.append(node('option',tab.title+'／'+entry.title,{value:JSON.stringify([tab.id,entry.id])}));
+              }
             }
             destination.onchange=()=>{
               if(!destination.value)return;
               const [tabId,blockId]=JSON.parse(destination.value);
               const removed=updateCharacterNode(data,component.id,()=>null,activeTab);
-              commit(appendTo(removed,tabId,blockId,component));
+              const next=blockId?appendTo(removed,tabId,blockId,component):
+                withBlocks(removed,[...tabSections(removed,tabId),{id:crypto.randomUUID(),type:'group',title:'內容',contents:[component]}],tabId);
+              commit(next);
               activeTab=tabId;selectedTabs.set(item.id,tabId);render();
             };
             right.append(destination);

@@ -2,7 +2,7 @@ import {verifiedOwner,previewWriterHeaders} from './public-character-card.js';
 
 const project='https://nfhhrrszncltxiuwyxty.supabase.co';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const operations=new Set(['publish_new','save_draft','discard_draft','publish_draft','download','history','my_resources','withdraw','republish','delete','report','set_remix','admin_status','admin_takedown','admin_official','admin_reports','admin_resolve_report']);
+const operations=new Set(['publish_new','save_draft','discard_draft','publish_draft','download','history','my_resources','withdraw','republish','delete','report','my_reports','set_remix','admin_status','admin_takedown','admin_official','admin_reports','admin_resolve_report']);
 function jsonObject(value){return value&&typeof value==='object'&&!Array.isArray(value);}
 function validTemplate(payload,category){
  if(!jsonObject(payload)||Buffer.byteLength(JSON.stringify(payload))>512_000)return false;
@@ -46,6 +46,20 @@ async function publicStructure(id,env,fetcher){
  return {status:200,body:{category:row.category,title:row.title,version_number:row.version.version_number,payload:{[field]:structure}}};
 }
 
+async function readReportHistory(owner,offset,headers,fetcher){
+ const url=new URL(project+'/rest/v1/fictio_resource_reports');
+ url.searchParams.set('select','id,resource_id,state,reason,details,created_at,resolved_at,resource:fictio_resources(title,status)');
+ url.searchParams.set('reporter_id','eq.'+owner);
+ url.searchParams.set('order','created_at.desc,id.desc');
+ url.searchParams.set('limit','25');
+ url.searchParams.set('offset',String(offset));
+ const result=await fetcher(url.href,{headers,cache:'no-store',signal:AbortSignal.timeout(6000)});
+ if(!result.ok)return responseError(503,'unavailable');
+ const entries=await result.json();
+ if(!Array.isArray(entries))return responseError(503,'unavailable');
+ return {status:200,body:{entries:entries.slice(0,24),hasMore:entries.length>24}};
+}
+
 export async function handleResourceRequest(req,{env=process.env,fetcher=fetch,ownerVerifier=verifiedOwner}={}){
  if(req.method==='GET'){
   const params=new URL(req.url,'https://fictio.invalid').searchParams;
@@ -87,11 +101,14 @@ export async function handleResourceRequest(req,{env=process.env,fetcher=fetch,o
  if(body.operation==='download'&&!uuid.test(body.payload.request_id??''))return responseError(400,'input');
  if(body.operation==='report'&&(!['copyright','safety','spam','other'].includes(body.payload.reason)||typeof (body.payload.details??'')!=='string'||(body.payload.details??'').length>2000))return responseError(400,'input');
  if(body.operation==='delete'&&body.payload.confirmed!==true)return responseError(409,'confirmation');
+ if(body.operation==='my_reports'&&body.payload.offset!==undefined&&
+  (!Number.isInteger(body.payload.offset)||body.payload.offset<0||body.payload.offset>10_000))return responseError(400,'input');
  const owner=await ownerVerifier(token,env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY);
  if(!owner)return responseError(401,'session');
  const writerHeaders=previewWriterHeaders(env);
  if(!writerHeaders)return responseError(503,'unavailable');
  try{
+  if(body.operation==='my_reports')return await readReportHistory(owner,body.payload.offset??0,writerHeaders,fetcher);
   const result=await restRpc('manage_fictio_resource_library',{p_owner:owner,p_operation:body.operation,p_payload:body.payload},writerHeaders,fetcher);
   return {status:200,body:result};
  }catch(error){

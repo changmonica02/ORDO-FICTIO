@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,4 +25,5 @@ jobs:
           FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY: fixture
           FICTIO_SUPABASE_PUBLISHABLE_KEY: fixture
           FICTIO_DRIVE_PREVIEW: '1'
+          FICTIO_BROWSER_MAP: '1'
 

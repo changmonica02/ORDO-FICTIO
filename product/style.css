@@ -328,3 +328,11 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 }
 
 .character-open-section{background:transparent;border:0;padding:.35rem 0}
+
+.character-component .character-content-trigger{
+ display:inline-flex;align-items:center;padding:.12rem .25rem;border:0;
+ min-height:44px;font:inherit;text-align:start;background:transparent;color:inherit
+}
+.character-component .character-content-trigger:hover,.character-component .character-content-trigger:focus-visible{
+ background:var(--paper);outline:1px solid var(--accent)
+}

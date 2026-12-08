@@ -2,7 +2,7 @@
 import { OutlinedField } from "./OutlinedField";
 import {categoricalRegions} from '../features/worldMap/core/categoricalRegions.mjs';
 import {createEcosystemPaths} from '../features/worldMap/ecosystemDrawing';
-import {assignment,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
+import {assignment,isAnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
 
 import {sphericalBrushRing,heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from '../features/worldMap/core/heightBrush.mjs';
 import {mapPalettes,elevationColors,elevationLevels,depthColors,depthLevels,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
@@ -25,7 +25,7 @@ function heightCellColor(height:number,ocean:boolean){
  const levels=ocean?depthLevels:elevationLevels,colors=ocean?depthColors:elevationColors;
  return colors[levels.filter(level=>height>=level).length];
 }
-export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,riverCreation,human,humanLayer,showHuman,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,display,editingHeight,lineStart,riverEditor}:{riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{points:number[][];onPoint:(point:[number,number])=>void};human?:HumanGeography;humanLayer?:HumanLayer;showHuman?:boolean;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:{rivers:{id:string;geometry:number[][];parentId:string|null;mouthLakeId:string|null;sourceLakeId:string|null}[];selectedId:string;geometry?:number[][];onSelect:(id:string)=>void;onChange:(geometry:number[][])=>void};drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>;lineStart?:[number,number]}){
+export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,riverCreation,human,humanLayer,humanSelection,humanFocus,showHuman,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,display,editingHeight,lineStart,riverEditor}:{riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{points:number[][];onPoint:(point:[number,number])=>void};human?:HumanGeography;humanLayer?:HumanLayer;humanSelection?:number;humanFocus?:{cell:number};showHuman?:boolean;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:{rivers:{id:string;geometry:number[][];parentId:string|null;mouthLakeId:string|null;sourceLakeId:string|null}[];selectedId:string;geometry?:number[][];onSelect:(id:string)=>void;onChange:(geometry:number[][])=>void};drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>;lineStart?:[number,number]}){
  const onPaint=riverCreation?(lon:number,lat:number)=>riverCreation.onPoint([lon,lat]):onHumanPaint??heightPaint,onStroke=onHumanStroke??heightStroke;
  const {language}=useLanguage(),text=globalMapText(language),canvas=useRef<HTMLCanvasElement>(null);
  const [view,commitView]=useState({zoom:1,x:0,y:0}),[size,setSize]=useState({w:800,h:400});
@@ -182,7 +182,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
  const riverScreen=(p:number[],shift=0)=>[size.w/2+riverPan+(p[0]+shift)*riverScale,size.h/2+view.y-p[1]*riverScale];
  const riverPoints=riverEditor?.geometry?.reduce<number[][]>((out,p)=>{const previous=out.at(-1)?.[0]??p[0];out.push([previous+((p[0]-previous+540)%360-180),p[1]]);return out;},[]);
  // Focus the chosen river so nearby routing anchors can be dragged separately.
- const territoryLayer=showHuman?humanLayer:display?.overlays.provinces?'provinces':display?.mode==='culture'?'cultures':'states';
+ const territoryLayer=showHuman&&!isAnnotationLayer(humanLayer)?humanLayer:display?.overlays.provinces?'provinces':display?.mode==='culture'?'cultures':'states';
  const humanPaths=useMemo(()=>{
   const m=drawing.scalarMesh;if(!human||!m||!territoryLayer||territoryLayer==='roads'||typeof Path2D==='undefined')return null;
   const owners=human[assignment[territoryLayer]],fills=new Map<number,{color:string;path:Path2D}>(),borders=new Path2D();
@@ -191,6 +191,41 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
   m.neighbors?.forEach((ns,i)=>{if(!owners[i])return;for(const j of ns){if(j<i||owners[i]===owners[j])continue;const a=m.cellRings?.[i],b=m.cellRings?.[j];if(!a||!b)continue;const edge=a.filter(p=>b.some(q=>Math.abs(p[1]-q[1])<1e-6&&Math.abs(((p[0]-q[0]+540)%360)-180)<1e-6));if(edge.length===2){borders.moveTo(...edge[0] as [number,number]);borders.lineTo(...edge[1] as [number,number]);}}});
   return {fills:[...fills.values()],borders};
  },[human,drawing.scalarMesh,territoryLayer]);
+ const religionPaths=useMemo(()=>{
+  if(!showHuman||humanLayer!=='religions')return [];
+  const entries=human?.religions?.filter(entry=>entry.visible)??[];
+  const colors=new Map<number,number[]>();
+  for(const entry of entries){
+   const color=[1,3,5].map(index=>parseInt(entry.color.slice(index,index+2),16));
+   for(const cell of entry.cells){
+    const totals=colors.get(cell)??[0,0,0,0];
+    for(let i=0;i<3;i++)totals[i]+=color[i];
+    totals[3]++;
+    colors.set(cell,totals);
+   }
+  }
+  const paths=new Map<string,Path2D>();
+  for(const [cell,totals] of colors){
+   const ring=drawing.scalarMesh?.cellRings?.[cell];
+   if(!ring||Number(drawing.scalarMesh?.heights?.[cell])<0)continue;
+   const rgb=totals.slice(0,3).map(value=>Math.round(value/totals[3]));
+   const color='rgb('+rgb.join(',')+')';
+   const path=paths.get(color)??new Path2D();
+   ring.forEach(([x,y],index)=>index?path.lineTo(x,y):path.moveTo(x,y));
+   path.closePath();paths.set(color,path);
+  }
+  return [...paths];
+ },[showHuman,humanLayer,human?.religions,drawing.scalarMesh]);
+ useEffect(()=>{
+  if(!humanFocus||!size.w||!size.h)return;
+  const point=drawing.scalarMesh?.points[humanFocus.cell];
+  if(!point)return;
+  const lon=Math.atan2(point[1],point[0])*180/Math.PI,lat=Math.asin(point[2])*180/Math.PI;
+  setView(previous=>{
+   const zoom=Math.max(3,previous.zoom),scale=Math.min(size.w/360,size.h/180)*zoom;
+   return {zoom,x:-lon*scale,y:lat*scale};
+  });
+ },[humanFocus]); // A layout resize does not re-center a selection the user has already panned away from.
  useEffect(()=>{
   const geometry=riverEditor?.rivers.find(r=>r.id===riverEditor.selectedId)?.geometry;
   if(!geometry?.length)return;
@@ -398,7 +433,25 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
     }
     if(showPack){ctx.strokeStyle='rgba(20,35,50,.32)';ctx.lineWidth=.35/s;ctx.beginPath();for(const ring of drawing.natural.pack.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.stroke();}
    }
-   const territoryFill=showHuman||display?.mode==='political'||display?.mode==='culture'||display?.overlays.provinces;
+   if(religionPaths.length){
+    ctx.globalAlpha=.4;
+    for(const [color,path] of religionPaths){ctx.fillStyle=color;ctx.fill(path);}
+    ctx.globalAlpha=1;
+   }
+   if((humanLayer==='landmarks'&&showHuman||display?.overlays.names)&&drawing.scalarMesh){
+    for(const landmark of human?.landmarks??[]){
+     if(landmark.center===null)continue;
+     const p=drawing.scalarMesh.points[landmark.center];
+     if(!p)continue;
+     const x=Math.atan2(p[1],p[0])*180/Math.PI,y=Math.asin(p[2])*180/Math.PI;
+     ctx.beginPath();ctx.fillStyle=landmark.color;
+     ctx.arc(x,y,(landmark.id===humanSelection?5:3)/s,0,2*Math.PI);
+     ctx.fill();ctx.lineWidth=1/s;ctx.strokeStyle='#fffdf8';ctx.stroke();
+     ctx.save();ctx.translate(x+5/s,y+2/s);ctx.scale(1,-1);
+     ctx.fillStyle=palette.ink;ctx.font=12/s+'px sans-serif';ctx.fillText(landmark.name,0,0);ctx.restore();
+    }
+   }
+   const territoryFill=showHuman&&!isAnnotationLayer(humanLayer)||display?.mode==='political'||display?.mode==='culture'||display?.overlays.provinces;
    if(human&&territoryLayer&&drawing.scalarMesh&&(showHuman||territoryFill||display?.overlays.borders||display?.overlays.roads)){
     const m=drawing.scalarMesh;
     if(territoryLayer!=='roads'){
@@ -414,7 +467,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
    if(settleTimer.current===null&&!pointers.current.size)refreshTiles(pass=>pass+1);
   });
   return()=>{if(refineFrame.current!==null){window.cancelAnimationFrame(refineFrame.current);refineFrame.current=null;}};
- },[sourceCellGeometry,humanPaths,territoryLayer,human,humanLayer,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,baseTiles,paintBase,tilePass,editGrid,previewCells]);
+ },[sourceCellGeometry,humanPaths,territoryLayer,human,humanLayer,humanSelection,religionPaths,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,baseTiles,paintBase,tilePass,editGrid,previewCells]);
  const moveCamera=useCallback((factor:number,fromX=0,fromY=0,toX=fromX,toY=fromY)=>setView(v=>{
   const zoom=Math.max(1,Math.min(32,v.zoom*factor)),scale=zoom/v.zoom;
   const y=toY+(v.y-fromY)*scale,limit=size.h*zoom/2;

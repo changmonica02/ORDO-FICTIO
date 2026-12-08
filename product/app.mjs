@@ -1286,6 +1286,38 @@ function resourceLibrary(){
  filter.onchange=()=>{resourceFilter=filter.value;offset=0;void loadResources();};
  search.oninput=()=>{resourceQuery=search.value;};
  search.onkeydown=event=>{if(event.key==='Enter'){offset=0;void loadResources();}};
+ if(resourceOwner)host.append(button('我的檢舉紀錄',()=>{
+  const modal=dialog('我的檢舉紀錄');
+  const entries=el('div');
+  modal.append(entries);
+  const reasons={copyright:'著作權',safety:'安全',spam:'垃圾內容',other:'其他'};
+  const statuses={open:'待處理',resolved:'已處理',dismissed:'未採納'};
+  const load=async(offset=0)=>{
+   entries.replaceChildren(el('p','正在讀取檢舉紀錄…',{role:'status'}));
+   try{
+    const result=await account.resource('my_reports',{offset},{expectedOwner:resourceOwner});
+    if(!modal.open||user?.id!==resourceOwner)return;
+    const content=result.entries.map(report=>{
+     const heading=el('h3',report.resource?.title??'投稿已無法查看');
+     if(report.resource?.status==='published'){
+      const link=el('a',report.resource.title,{href:'#template/'+report.resource_id});
+      link.addEventListener('click',()=>modal.close());
+      heading.replaceChildren(link);
+     }
+     return panel(heading,el('p',(reasons[report.reason]??report.reason)+'・'+(statuses[report.state]??report.state)),
+      el('p','送出於 '+new Date(report.created_at).toLocaleString('zh-TW')),
+      ...(report.details?[el('p',report.details)]:[]),
+      ...(report.resolved_at?[el('p','處理於 '+new Date(report.resolved_at).toLocaleString('zh-TW'))]:[]));
+    });
+    entries.replaceChildren(...(content.length?content:[el('p','目前沒有檢舉紀錄')]),
+     ...(offset?[button('上一頁',()=>load(offset-24))]:[]),
+     ...(result.hasMore&&offset<9976?[button('下一頁',()=>load(offset+24))]:[]));
+   }catch(error){
+    if(modal.open)entries.replaceChildren(el('p',error.message,{role:'alert'}),button('重試',()=>load(offset)));
+   }
+  };
+  void load();
+ }));
  if(resourceOwner)void account.resource('admin_status',{}, {expectedOwner:resourceOwner}).then(result=>{
   if(!host.isConnected||!result?.admin)return;
   administrator=true;

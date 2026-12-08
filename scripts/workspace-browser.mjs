@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const require=createRequire(import.meta.url);
@@ -14,12 +16,15 @@ const card={
   id:'character-fixture',kind:'character',title:'測試角色',parent:null,body:'',fields:[],assets:[],links:[],
   character_data:{pagesVersion:1,basePageTitle:'主要資料',wardrobePage:true,
     basic:{name:'測試角色'},basicBlock:{enabled:false},
-    sections:Array.from({length:24},(_,i)=>({id:'group-'+i,type:'group',title:'正文 '+i,
-      contents:[{id:'text-'+i,type:'rich_text',title:'內容 '+i,richText:'角色背景。'.repeat(600)}]})),
+    sections:[{id:'basic-fixture',type:'group',title:'角色欄位',contents:[
+      {id:'alias',type:'key_value',title:'簡介',keyValues:[{id:'alias-field',key:'別名',value:'旅人'}]},
+    ]},...Array.from({length:24},(_,i)=>({id:'group-'+i,type:'group',title:'正文 '+i,
+      contents:[{id:'text-'+i,type:'rich_text',title:'內容 '+i,richText:'角色背景。'.repeat(600)}]}))],
     tabs:Array.from({length:17},(_,i)=>({id:'page-'+i,title:tabName(i),sections:[]})),
     wardrobe:{outfits:[{id:'outfit',name:'測試套裝',assetIds:[]}],selectedOutfitId:'outfit'}},
 };
-const items=[card,...Array.from({length:124},(_,i)=>({...card,id:'other-'+i,title:'角色副卡 '+i,character_data:undefined}))];
+const items=[card,{...card,id:'world-fixture',kind:'world',title:'測試世界',character_data:undefined},
+  ...Array.from({length:123},(_,i)=>({...card,id:'other-'+i,title:'角色副卡 '+i,character_data:undefined}))];
 const savedAt='2026-12-08T00:00:00.000Z';
 const rows=new Map(items.map(item=>[item.id,{schema:1,id:'v-'+item.id,parents:[],savedAt,item}]));
 const browser=await chromium.launch({args:['--no-sandbox'],executablePath:process.env.CHROMIUM_EXECUTABLE});
@@ -27,7 +32,8 @@ const widths=[[1366,850],[1180,820],[820,1180],[390,844]];
 
 async function fixture(context,dir,latency=0){
   const requests=[];
-  const state={revoked:false,busy:0,external:false,bindingMismatch:false};
+  const state={revoked:false,busy:0,external:false,bindingMismatch:false,files:new Map(rows)};
+  const {publication}=await import(pathToFileURL(join(dir,'..','api/public-character-card.js')).href);
   await context.addInitScript(({owner,profile})=>{
     const encode=value=>btoa(JSON.stringify(value)).replace(/=+$/,'');
     const exp=Math.floor(Date.now()/1000)+3600;
@@ -48,14 +54,20 @@ async function fixture(context,dir,latency=0){
     if(url.host==='fictio.test'){
       if(url.pathname==='/api/public-character-card'){
         requests.push('binding');
-        // Include its server-side identity and database round trips in the fixture.
-        const verify=req.postDataJSON().operation==='verify_drive';
-        const baseline=dir.endsWith('/baseline/dist');
-        if(latency)await delay(latency*(baseline?5:4));
+        if(latency)await delay(latency);
         if(state.revoked)return json({error:'drive_session'},401);
-        if(state.bindingMismatch)return json({error:'drive_binding'},409);
-        if(verify&&state.busy>0){state.busy--;return json({error:'busy'},409);}
-        return json({ok:true,profile});
+        const body=req.postDataJSON();
+        try{
+          const result=await publication({operation:body.operation,slug:body.slug,body,ownerId:owner,
+            rpc:async action=>{
+              if(latency)await delay(latency);
+              if(action==='acquire'&&state.busy>0){state.busy--;return false;}
+              if(action==='verify_drive')return !state.bindingMismatch;
+              return action==='status'?{}:true;
+            },
+            drive:async()=>{if(latency)await delay(latency);return {user:profile};}});
+          return json(result);
+        }catch(error){return json({error:error.message},error.status??500);}
       }
       const path=join(dir,url.pathname==='/'?'index.html':url.pathname);
       try{return route.fulfill({path,body:await readFile(path)});}catch{return route.fulfill({status:404});}
@@ -69,29 +81,40 @@ async function fixture(context,dir,latency=0){
     if(url.hostname==='www.googleapis.com'){
       if(latency)await delay(latency);
       if(url.pathname.endsWith('/about')){requests.push('identity');return json({user:profile});}
+      if(url.pathname.endsWith('/generateIds'))return json({ids:[randomUUID()]});
+      if(url.pathname.includes('/upload/')&&req.method()==='POST'){
+        const parts=[...req.postData().matchAll(/Content-Type: application\/json(?:; charset=UTF-8)?\r\n\r\n([^\r\n]+)/g)];
+        const metadata=JSON.parse(parts[0][1]),record=JSON.parse(parts[1][1]);
+        const id=metadata.id??randomUUID();
+        state.files.set(id,record);
+        return json({id,version:'1'});
+      }
       if(url.pathname.endsWith('/files')){
         requests.push('index');
         const offset=Number(url.searchParams.get('pageToken')??0);
         const limit=Number(url.searchParams.get('pageSize')??100);
-        const versions=[...rows.values()].filter(row=>!state.external||row.item.id!=='other-0');
-        const files=versions.slice(offset,offset+limit).map(row=>({id:row.item.id,version:'1',
+        const requestedRevision=url.searchParams.get('q')?.match(/fictioRevision' and value = '([^']+)'/)?.[1];
+        const versions=[...state.files].filter(([,row])=>(!state.external||row.item.id!=='other-0')&&
+          (!requestedRevision||row.id===requestedRevision));
+        const files=versions.slice(offset,offset+limit).map(([id,row])=>({id,version:'1',
           appProperties:{fictioRecord:'1',fictioRevision:row.id,fictioItem:row.item.id},
-          description:JSON.stringify({...row,item:{...row.item,character_data:undefined}})}));
+          description:JSON.stringify({...row,item:{...row.item,character_data:undefined,project:undefined}})}));
         return json({files,...(offset+limit<versions.length?{nextPageToken:String(offset+limit)}:{})});
       }
       const id=url.pathname.split('/').at(-1);
       requests.push('body');
-      return json(rows.get(id)??{},rows.has(id)?200:404);
+      return json(state.files.get(id)??{},state.files.has(id)?200:404);
     }
     return route.fulfill({status:200,body:''});
   });
   return {requests,state};
 }
 
-const settled=page=>page.locator('.work-browser-items').waitFor();
+const settled=page=>page.waitForFunction(()=>Array.from(document.querySelectorAll('.work-browser-items'))
+  .some(node=>node.getBoundingClientRect().height>0));
 const work=(page,name)=>page.locator('.work-list-link').filter({has:page.getByText(name,{exact:true})});
 const openWork=(page,name='測試角色')=>work(page,name).click();
-const readyCard=page=>page.getByRole('navigation',{name:'角色卡分頁'}).waitFor();
+const readyCard=page=>page.waitForFunction(()=>Boolean(document.querySelector('.character-tabbar button')));
 
 async function benchmark(dir){
   const results=[];
@@ -162,7 +185,7 @@ async function checkMenu(page,trigger,touch=false){
     const bounds=node.getBoundingClientRect();
     return {left:bounds.left,top:bounds.top,right:bounds.right,bottom:bounds.bottom,width:innerWidth,height:innerHeight,
       rows:[...node.querySelectorAll('button')].map(button=>[button.getBoundingClientRect().top,getComputedStyle(button).borderLeftWidth]),
-      hit:node.contains(document.elementFromPoint(bounds.left+10,bounds.top+10))};
+      hit:node.contains(node.getRootNode().elementFromPoint(bounds.left+10,bounds.top+10))};
   });
   assert.ok(menu.hit&&menu.left>=0&&menu.top>=0&&menu.right<=menu.width&&menu.bottom<=menu.height,JSON.stringify(menu));
   assert.ok(menu.rows.every(([y,border],i)=>border==='0px'&&(i===0||y>menu.rows[i-1][0])));
@@ -172,6 +195,53 @@ async function checkMenu(page,trigger,touch=false){
   await popup.waitFor();
   await page.mouse.click(1,1);
   await popup.waitFor({state:'hidden'});
+}
+
+async function checkWorld(dir){
+  const context=await browser.newContext({viewport:{width:1366,height:850}});
+  const {state}=await fixture(context,dir);
+  const page=await context.newPage();
+  page.setDefaultTimeout(12000);
+  const action=name=>page.getByRole('button',{name,exact:true});
+  try{
+    await page.goto(origin+'/#world');
+    await settled(page);
+    await openWork(page,'測試世界');
+    await page.getByRole('dialog',{name:'地圖生成器'}).waitFor();
+    await action('生成').click();
+    await action('人文').waitFor({timeout:120000});
+    await checkMenu(page,action('更多操作'));
+    await action('人文').click();
+    await action('宗教').click();
+    page.once('dialog',modal=>modal.accept('星象信仰'));
+    await action('新增宗教').click();
+    await page.getByRole('textbox',{name:'正文',exact:true}).fill('觀察星象與曆法。');
+    await action('返回 · 宗教').click();
+    await action('地標').click();
+    page.once('dialog',modal=>modal.accept('海港'));
+    await action('新增城鎮').click();
+    await action('海港 · 未配置').waitFor();
+    await page.getByLabel('關聯條目',{exact:true}).selectOption('religions:1');
+    await action('星象信仰').click();
+    await action('海港').waitFor();
+    await action('儲存').click();
+    const saved=await Promise.race([
+      (async()=>{for(let i=0;i<120;i++){
+        const records=[...state.files.values()];
+        const data=records.findLast(row=>row.item.project?.humanGeography?.religions?.[0]?.body)?.item.project.humanGeography;
+        if(data)return data;
+        await delay(100);
+      }throw new Error('未取得雲端存檔回應');})(),
+      page.waitForEvent('pageerror',{timeout:13000}).then(error=>{throw error;}).catch(error=>{
+        if(error.name==='TimeoutError')return new Promise(()=>{});
+        throw error;
+      }),
+    ]);
+    assert.equal(saved.landmarks[0].center,null);
+    assert.deepEqual(saved.religions[0].references,[{layer:'landmarks',id:1}]);
+    assert.equal(saved.religions[0].body,'觀察星象與曆法。');
+    console.log('世界地圖 Worker、更多選單、人文條目關聯及儲存通過');
+  }finally{await context.close();}
 }
 
 try{
@@ -189,10 +259,23 @@ try{
     await page.goto(origin+'/#character');
     await settled(page);
     assert.equal(requests.filter(request=>request==='body').length,0);
-    await checkMenu(page,page.getByRole('button',{name:'測試角色的更多操作'}),width<1200);
+    const overviewMenu=page.getByRole('button',{name:'測試角色的更多操作'});
+    await checkMenu(page,overviewMenu,width<1200);
+    await overviewMenu.click();
+    await page.getByRole('button',{name:'設定角色卡封面',exact:true}).click();
+    await page.getByRole('dialog',{name:'設定角色卡封面'}).waitFor();
+    assert.equal(await page.locator('.work-actions-menu:popover-open').count(),0);
+    await page.keyboard.press('Escape');
     await openWork(page);
     await readyCard(page);
     await checkTabs(page,{scrollBody:true});
+    const alias=page.getByRole('button',{name:'編輯欄位 別名',exact:true});
+    if(width<1200)await alias.tap();else await alias.click();
+    const field=page.getByRole('textbox',{name:'別名',exact:true});
+    assert.equal(await field.inputValue(),'旅人');
+    await field.fill('未儲存別名');
+    await field.press('Escape');
+    assert.equal(await alias.textContent(),'旅人');
     await checkMenu(page,page.getByRole('button',{name:'測試角色的更多操作'}));
     await page.getByRole('button',{name:'版面工具',exact:true}).click();
     await checkTabs(page);
@@ -215,7 +298,20 @@ try{
     await settled(page);
     assert.equal(await work(page,'角色副卡 0').count(),0);
     assert.equal(await page.getByRole('button',{name:'更新 Drive 授權',exact:true}).count(),0);
-    state.revoked=true;
+    if(width===1366){
+      await page.evaluate(owner=>{
+        const key='fictio-drive:'+owner;
+        const cached=JSON.parse(localStorage.getItem(key));
+        sessionStorage.setItem('fixture-drive-state',JSON.stringify(cached));
+        cached.session.expiresAt=Date.now()-1;
+        localStorage.setItem(key,JSON.stringify(cached));
+      },owner);
+      await page.reload();
+      await page.getByRole('button',{name:'更新 Drive 授權',exact:true}).waitFor();
+      assert.equal(await work(page,'測試角色').count(),0);
+      await page.evaluate(owner=>localStorage.setItem('fictio-drive:'+owner,sessionStorage.getItem('fixture-drive-state')),owner);
+      state.bindingMismatch=true;
+    }else state.revoked=true;
     await page.reload();
     await page.getByRole('button',{name:'重新授權 Drive',exact:true}).waitFor();
     assert.equal(await work(page,'測試角色').count(),0);
@@ -223,6 +319,7 @@ try{
     console.log(width+'×'+height+' 通過');
     await context.close();
   }
+  if(process.env.FICTIO_BROWSER_MAP==='1')await checkWorld(dir);
 }finally{
   await browser.close();
 }

@@ -78,3 +78,22 @@ test('anonymous preview returns published structure only and can never open draf
  row.version.id='outdated';
  assert.equal((await handleResourceRequest(request,{env,fetcher})).status,404);
 });
+
+test('檢舉紀錄由已驗證的 ORDO 身分篩選，並保持分頁及伺服器金鑰隔離',async()=>{
+ const request={method:'POST',headers:{authorization:'Bearer valid'},
+  body:{operation:'my_reports',payload:{offset:24,reporter_id:'55555555-5555-4555-8555-555555555555'}}};
+ const fetcher=async(url,init)=>{
+  const query=new URL(url).searchParams;
+  assert.equal(query.get('reporter_id'),'eq.'+owner);
+  assert.equal(query.get('offset'),'24');
+  assert.equal(query.get('limit'),'25');
+  assert.equal(init.headers.apikey,env.FICTIO_SUPABASE_SECRET_KEY);
+  assert.equal(init.cache,'no-store');
+  return response(200,Array.from({length:25},(_,i)=>({id:'report-'+i})));
+ };
+ const result=await handleResourceRequest(request,{env,fetcher,ownerVerifier:async()=>owner});
+ assert.equal(result.body.entries.length,24);
+ assert.equal(result.body.hasMore,true);
+ const denied=await handleResourceRequest(request,{env,fetcher:()=>assert.fail('不可讀取私人紀錄'),ownerVerifier:async()=>null});
+ assert.equal(denied.status,401);
+});

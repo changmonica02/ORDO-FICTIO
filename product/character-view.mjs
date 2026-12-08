@@ -21,9 +21,17 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest}={}){
  const article=node("section",null,"character-component");
- if(section.title&&section.showTitle!==false&&section.type!=="divider")article.append(node("h3",section.title));
+ if(section.title&&section.showTitle!==false&&section.type!=="divider"){
+  const heading=node("h3",onEditRequest?null:section.title);
+  if(onEditRequest){
+   const edit=node("button",section.title,"character-content-trigger");
+   edit.type="button";edit.setAttribute("aria-label","編輯 "+section.title);edit.onclick=onEditRequest;
+   heading.append(edit);
+  }
+  article.append(heading);
+ }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
  const editCell=(cell,column,id,value)=>{
@@ -54,7 +62,39 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "heading": break;
   case "divider": article.append(node("hr"));break;
   case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange}));break;
-  case "key_value": {const list=node("dl");for(const item of section.keyValues??[]){const id=item.fieldId??item.id,definition=fieldDefinitions[id],value=fieldValue(id,item.value??"");list.append(node("dt",definition?.label??item.key??""),node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value))}article.append(list);break;}
+  case "key_value": {
+   const list=node("dl");
+   for(const item of section.keyValues??[]){
+    const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
+    const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
+    if(editable&&onFieldChange&&definition&&["text","long_text","number"].includes(definition.type)){
+     const edit=node("button",value===""?"填寫":value,"character-content-trigger");
+     edit.type="button";edit.setAttribute("aria-label","編輯欄位 "+label);
+     edit.dataset.fieldDisplay=id;edit.dataset.value=String(value??"");
+     edit.onclick=()=>{
+      const input=node(definition.type==="long_text"?"textarea":"input");
+      if(definition.type==="number"){input.type="number";input.step="any";}
+      input.value=edit.dataset.value;
+      input.setAttribute("aria-label",label);
+      const finish=(cancel=false)=>{
+       cell.replaceChildren(edit);
+       if(!cancel&&!input.validity?.badInput)onFieldChange(id,input.value,definition);
+      };
+      input.onblur=()=>finish();
+      input.onkeydown=event=>{
+       if(event.key==="Escape"||event.key==="Enter"&&definition.type!=="long_text"){
+        event.preventDefault();input.onblur=null;finish(event.key==="Escape");edit.focus();
+       }
+      };
+      cell.replaceChildren(input);input.focus();
+     };
+     cell.replaceChildren(edit);
+    }
+    list.append(node("dt",label),cell);
+   }
+   article.append(list);
+   break;
+  }
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
   case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文"),value=fieldValue(section.richTextFieldId,section.richText??"");detail.append(summary,richTextContent(value));article.append(detail);break;}
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[]){const id=tag.fieldId??tag.id;list.append(node("span",fieldValue(id,typeof tag==="string"?tag:""),"tag"));}article.append(list);if(section.richTextFieldId)article.append(node("p",fieldValue(section.richTextFieldId,""),"preview"));break}

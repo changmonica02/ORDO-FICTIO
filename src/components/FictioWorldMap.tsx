@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import FeatureIcon from './FeatureIcon';
 import GlobalWorldMapEditor from './GlobalWorldMapEditor';
 import WorldMapCreator from './WorldMapCreator';
 import {newMapDisplay} from '../features/worldMap/globalMapDisplay';
@@ -135,9 +136,9 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
    draftConflict={draft&&!matching&&recovered?{token:draft.token,blob:recovered}:undefined}
    repository={repository} beforeSave={async()=>{}} onSaved={async()=>{}} onClose={onClose}
    registerFlush={registerFlush} onImport={()=>void importMap()} initialDisplay={initialDisplay} onHistory={onHistory}
-   workActions={<><button type="button" onClick={onExportWorld}>匯出世界觀資料</button>
-    <button type="button" onClick={onWorldImages}>世界觀參考圖片</button>
-    {onTrash&&<button type="button" onClick={onTrash}>移至垃圾桶</button>}</>}
+   workActions={<><button type="button" onClick={onExportWorld}><FeatureIcon feature="export-nexus"/>匯出世界觀資料</button>
+    <button type="button" onClick={onWorldImages}><FeatureIcon feature="image"/>世界觀參考圖片</button>
+    {onTrash&&<button type="button" data-danger onClick={onTrash}><FeatureIcon feature="delete"/>移至垃圾桶</button>}</>}
    onDisplayChange={value=>{try{sessionStorage.setItem(displayKey,JSON.stringify(value));}catch{}}}
    mapSelector={maps.length>1?<select aria-label="切換世界地圖" value={item.id}
     className="max-w-36 min-h-11 rounded-lg border px-2" onChange={event=>{
