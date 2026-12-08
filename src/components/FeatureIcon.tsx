@@ -39,12 +39,21 @@ import {
   Share2,
   StickyNote,
   Layers,
+  Ellipsis, X, Plus, List, Upload, HardDrive, GripVertical, ChevronDown,
+  ChevronRight, PanelLeft, PanelRight, MousePointer2, TextCursorInput, AlignLeft,
+  Hash, Tag, SquareCheck, Link, Images, Columns2, Minus, Move, Maximize2, Undo2, Redo2,
   type LucideIcon,
 } from "lucide-react";
 
 /** Replace a component here to adopt a custom SVG without changing stored identifiers. */
 export const featureIcons: Record<string, LucideIcon> = {
   account: UserRound,
+  person: UserRound,
+  more: Ellipsis, close: X, add: Plus, list: List, upload: Upload, drive: HardDrive,
+  drag: GripVertical, expand: ChevronDown, next: ChevronRight, leftPanel: PanelLeft,
+  rightPanel: PanelRight, select: MousePointer2, text: TextCursorInput, longText: AlignLeft,
+  number: Hash, tag: Tag, checkbox: SquareCheck, link: Link, gallery: Images, columns: Columns2,
+  divider: Minus, move: Move, resize: Maximize2, undo: Undo2, redo: Redo2,
   settings: Settings,
   search: Search,
   import: Download,

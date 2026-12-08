@@ -260,6 +260,13 @@ try{
     await page.goto(origin+'/#character');
     await settled(page);
     assert.equal(requests.filter(request=>request==='body').length,0);
+    const filter=page.getByRole('searchbox',{name:'搜尋角色卡',exact:true});
+    assert.equal(await filter.getAttribute('placeholder'),'搜尋角色卡');
+    const views=page.getByRole('group',{name:'角色卡檢視'});
+    await views.getByRole('button',{name:'清單檢視'}).click();
+    assert.equal(await views.getByRole('button',{name:'清單檢視'}).getAttribute('aria-pressed'),'true');
+    await views.getByRole('button',{name:'網格檢視'}).click();
+    assert.equal(await views.getByRole('button',{name:'網格檢視'}).getAttribute('aria-pressed'),'true');
     const overviewMenu=page.getByRole('button',{name:'測試角色的更多操作'});
     await checkMenu(page,overviewMenu,width<1200);
     await overviewMenu.click();
@@ -277,6 +284,48 @@ try{
     await field.fill('未儲存別名');
     await field.press('Escape');
     assert.equal(await alias.textContent(),'旅人');
+    const selection=page.getByRole('button',{name:'選取 簡介',exact:true});
+    const inspector=page.getByRole('complementary',{name:'元件屬性',exact:true});
+    await alias.click();
+    await field.fill('旅行者');
+    await selection.click();
+    assert.equal(await alias.textContent(),'旅行者');
+    assert.equal(await selection.getAttribute('aria-pressed'),'true');
+    assert.equal(await inspector.isVisible(),false);
+    await page.getByRole('button',{name:'別名的欄位屬性',exact:true}).click();
+    await inspector.getByRole('heading',{name:'欄位屬性',exact:true}).waitFor();
+    assert.equal(await inspector.getByRole('textbox',{name:'欄位名稱',exact:true}).inputValue(),'別名');
+    await inspector.getByRole('button',{name:'收合屬性面板',exact:true}).click();
+    assert.equal(await alias.textContent(),'旅行者');
+    assert.equal(await inspector.isVisible(),false);
+    await page.locator('.character-page-title').click();
+    assert.equal(await selection.getAttribute('aria-pressed'),'false');
+    if(width===1366||width===820){
+      await selection.click();
+      await page.getByRole('button',{name:'簡介的元件操作',exact:true}).click();
+      await page.getByRole('button',{name:'在前方插入元件',exact:true}).click();
+      const componentPicker=page.getByRole('dialog',{name:'新增元件',exact:true});
+      await componentPicker.getByText('插入「簡介」之前',{exact:true}).waitFor();
+      if(width===820){
+        const focused=await componentPicker.evaluate(dialog=>dialog.querySelector('input[type=search]')===document.activeElement);
+        assert.equal(focused,false);
+      }
+      await componentPicker.getByRole('button',{name:/^分隔線/}).click();
+      const block=page.locator('[data-block-id="basic-fixture"]');
+      const order=await block.locator('.character-placement-grid > [data-component-id]').evaluateAll(cards=>cards.map(card=>card.dataset.componentId));
+      assert.equal(order.length,2);
+      assert.equal(order[1],'alias');
+      await block.getByRole('button',{name:'＋ 新增元件',exact:true}).click();
+      await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
+      const imageSource=page.getByRole('dialog',{name:'加入圖片',exact:true});
+      await imageSource.getByRole('button',{name:/^上傳圖片/}).waitFor();
+      await imageSource.getByRole('button',{name:/^FICTIO 圖片集/}).waitFor();
+      await imageSource.getByRole('button',{name:/^Google Drive/}).waitFor();
+      await imageSource.getByRole('button',{name:'關閉',exact:true}).click();
+      await imageSource.waitFor({state:'hidden'});
+      await block.getByRole('button',{name:'加入圖片',exact:true}).waitFor();
+      assert.equal(await alias.textContent(),'旅行者');
+    }
     const sidebar=page.getByRole('button',{name:'切換作品',exact:true});
     assert.equal(await work(page,'角色副卡 1').count(),0);
     await sidebar.click();

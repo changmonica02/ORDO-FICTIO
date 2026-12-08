@@ -71,3 +71,27 @@ export function closeActionMenu(panel){
   panel.hidePopover();
   if(focused)panel.previousElementSibling?.focus();
 }
+
+let nextActionMenuId=0;
+export function createActionMenu(label,{compact=false,className='',icon}={}){
+  const menu=document.createElement('div');
+  menu.className='work-actions '+className;
+  const trigger=document.createElement('button');
+  trigger.type='button';
+  trigger.className='work-actions-trigger';
+  trigger.textContent=compact?(icon?'':'⋯'):'更多操作';
+  trigger.setAttribute('aria-label',label);
+  if(compact)icon?.(trigger,'more');
+  const actions=document.createElement('div');
+  actions.id='work-actions-'+(++nextActionMenuId);
+  actions.className='work-actions-menu';
+  actions.setAttribute('popover','auto');
+  actions.setAttribute('role','group');
+  actions.setAttribute('aria-label',label);
+  trigger.setAttribute('popovertarget',actions.id);
+  trigger.setAttribute('aria-controls',actions.id);
+  trigger.setAttribute('aria-expanded','false');
+  bindActionMenu(trigger,actions);
+  menu.append(trigger,actions);
+  return {menu,trigger,actions};
+}

@@ -21,19 +21,48 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onFieldProperties,onRename}={}){
  const article=node("section",null,"character-component");
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
-  const heading=node("h3",onEditRequest?null:section.title);
-  if(onEditRequest){
+  const heading=node("h3",null);
+  if(onRename){
+   const title=node("button",section.title,"character-content-trigger character-component-title");
+   title.type="button";title.setAttribute("aria-label","重新命名 "+section.title);
+   title.onclick=()=>{
+    const input=node("input");
+    input.value=title.textContent;
+    input.setAttribute("aria-label","元件名稱");
+    const finish=cancel=>{
+     input.onblur=null;input.replaceWith(title);
+     const next=input.value.trim();
+     if(cancel||!next||next===title.textContent)return;
+     onRename(next);title.textContent=next;
+    };
+    input.onblur=()=>finish(false);
+    input.onkeydown=event=>{
+     if(event.isComposing||!["Escape","Enter"].includes(event.key))return;
+     event.preventDefault();finish(event.key==="Escape");title.focus({preventScroll:true});
+    };
+    title.replaceWith(input);input.focus();input.select();
+   };
+   heading.append(title);
+  }else if(onEditRequest){
    const edit=node("button",section.title,"character-content-trigger");
    edit.type="button";edit.setAttribute("aria-label","編輯 "+section.title);edit.onclick=onEditRequest;
    heading.append(edit);
-  }
+  }else heading.textContent=section.title;
   article.append(heading);
  }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
+ const contentEditor=container=>{
+  if(!onEditRequest||["rich_text","key_value","heading","divider","formula"].includes(section.type))return;
+  const edit=node("button","編輯內容","interface-ghost-button character-content-edit");
+  edit.type="button";
+  edit.setAttribute("aria-label","編輯 "+section.title);
+  edit.onclick=onEditRequest;
+  container.append(edit);
+ };
  const editCell=(cell,column,id,value)=>{
   if(!editable||!onFieldChange||!id||column.type==="formula"||column.editable===false)return false;
   const label=(column.label||"欄位")+"（表格儲存格）";
@@ -60,13 +89,15 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(control.type==='number')control.step='any';
      control.value=column.type==="color"&&/^#[0-9a-f]{6}$/i.test(latest??"")?latest:String(latest??"");
     }
-   control.className="character-inline-cell";
+   control.className="character-inline-cell character-active-input";
    control.setAttribute("aria-label",label);
+   const initial=control.type==="checkbox"?control.checked:control.value;
    const finish=(cancel=false)=>{
     control.onblur=null;
     control.replaceWith(trigger);
     if(cancel||control.validity?.badInput)return;
     const next=control.type==="checkbox"?control.checked:control.value;
+    if(next===initial)return;
     if(column.type!=="image"){
      trigger.dataset.value=String(next);
      trigger.textContent=next===""?"—":column.type==="checkbox"?(next?"✓":"—"):
@@ -76,7 +107,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    };
    control.onblur=()=>finish();
    control.onkeydown=event=>{
-    if(event.key==="Escape"||event.key==="Enter"&&column.type!=="long_text"){
+    if(!event.isComposing&&(event.key==="Escape"||event.key==="Enter"&&(column.type!=="long_text"||event.ctrlKey||event.metaKey))){
      event.preventDefault();finish(event.key==="Escape");trigger.focus();
     }
    };
@@ -94,7 +125,9 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
     const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
     if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
-     const edit=node("button",definition.type==="checkbox"?(value===true?"已勾選":"未勾選"):value||"—","character-content-trigger");
+     const edit=node("button",definition.type==="checkbox"?(value===true?"已勾選":"未勾選"):
+      value===""||value==null?"點一下填寫":value,"character-content-trigger");
+     edit.dataset.empty=String(value===""||value==null);
      edit.dataset.displayType=definition.type;
      edit.type="button";edit.setAttribute("aria-label","編輯欄位 "+label);
      edit.dataset.fieldDisplay=id;edit.dataset.value=String(value??"");
@@ -109,21 +142,33 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       if(input.type==="checkbox")input.checked=edit.dataset.value==="true";
       else input.value=edit.dataset.value;
       input.setAttribute("aria-label",label);
+      input.className="character-active-input";
+      const initial=input.type==="checkbox"?input.checked:input.value;
       const finish=(cancel=false)=>{
-       cell.replaceChildren(edit);
-       if(!cancel&&!input.validity?.badInput)onFieldChange(id,input.type==="checkbox"?input.checked:input.value,definition);
+       input.onblur=null;input.replaceWith(edit);
+       const next=input.type==="checkbox"?input.checked:input.value;
+       if(!cancel&&!input.validity?.badInput&&next!==initial)onFieldChange(id,next,definition);
       };
       input.onblur=()=>finish();
       input.onkeydown=event=>{
-       if(event.key==="Escape"||event.key==="Enter"&&definition.type!=="long_text"){
+       if(!event.isComposing&&(event.key==="Escape"||event.key==="Enter"&&
+         (definition.type!=="long_text"||event.ctrlKey||event.metaKey))){
         event.preventDefault();input.onblur=null;finish(event.key==="Escape");edit.focus();
        }
       };
-      cell.replaceChildren(input);input.focus();
+      edit.replaceWith(input);input.focus();
      };
      cell.replaceChildren(edit);
     }
-    list.append(node("dt",label),cell);
+    const term=node("dt",label);
+    term.dataset.fieldLabel=id;
+    if(onFieldProperties){
+     const settings=node("button","屬性","interface-ghost-button character-field-properties");
+     settings.type="button";settings.setAttribute("aria-label",label+"的欄位屬性");
+     settings.onclick=()=>onFieldProperties(id);
+     cell.append(settings);
+    }
+    list.append(term,cell);
    }
    article.append(list);
    if(onAddField){
@@ -133,7 +178,44 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    break;
   }
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
-  case "rich_text": {const detail=node("details"),summary=node("summary","展開／收合長文"),value=fieldValue(section.richTextFieldId,section.richText??"");detail.append(summary,richTextContent(value));article.append(detail);break;}
+  case "rich_text": {
+   const detail=node("details");
+   const summary=node("summary","展開／收合長文");
+   const id=section.richTextFieldId;
+   let text=fieldValue(id,section.richText??"");
+   const preview=richTextContent(text);
+   detail.append(summary,preview);
+   if(editable&&id&&onFieldChange){
+    const edit=node("button",text?"編輯長文":"點一下填寫長文","interface-ghost-button character-rich-editor-trigger");
+    edit.type="button";
+    edit.onclick=()=>{
+     const input=node("textarea",null,"character-active-input character-inline-long-text");
+     input.setAttribute("aria-label",section.title||"長文");
+     input.value=text;
+     const finish=cancel=>{
+      input.onblur=null;
+      if(!cancel&&input.value!==text){
+       const next=input.value;
+       onFieldChange(id,next);
+       text=next;preview.replaceChildren(...richTextContent(next).childNodes);
+       edit.textContent=next?"編輯長文":"點一下填寫長文";
+      }
+      input.remove();detail.hidden=false;edit.hidden=false;
+     };
+     input.onblur=()=>finish(false);
+     input.onkeydown=event=>{
+      if(event.isComposing)return;
+      if(event.key==="Escape"||event.key==="Enter"&&(event.ctrlKey||event.metaKey)){
+       event.preventDefault();finish(event.key==="Escape");edit.focus({preventScroll:true});
+      }
+     };
+     detail.hidden=true;edit.hidden=true;edit.after(input);input.focus();
+    };
+    article.append(edit);
+   }
+   article.append(detail);
+   break;
+  }
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[]){const id=tag.fieldId??tag.id;list.append(node("span",fieldValue(id,typeof tag==="string"?tag:""),"tag"));}article.append(list);if(section.richTextFieldId)article.append(node("p",fieldValue(section.richTextFieldId,""),"preview"));break}
   case "stats": {const list=node("ul",null,section.numericPresentation==="compound"?"character-compound-values":undefined);for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");row.append(node("span",label+(section.numericPresentation==="compound"?"　":": ")+val+(definition.unit?" "+definition.unit:"")+" / "+max));if(section.numericPresentation==="ring"){
     const ring=node("span",null,"character-stat-ring");
@@ -250,6 +332,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "links": case "music": {const items=section.type==="music"?section.music:section.externalLinks;const list=node("ul");for(const item of items??[]){const label=item.labelFieldId?fieldValue(item.labelFieldId,""):item.label,urlValue=item.urlFieldId?fieldValue(item.urlFieldId,""):item.url,url=safeCharacterLink(urlValue);const row=node("li");if(url){const link=node("a",label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",label||"無效連結"));list.append(row)}article.append(list);break}
   default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
  }
+ if(section.type==="rich_text"&&onEditRequest){
+  const options=node("button","文字格式","interface-ghost-button character-rich-format");
+  options.type="button";options.onclick=onEditRequest;article.append(options);
+ }else contentEditor(article);
  return article;
 }
 export function renderCharacterCard(item,data){

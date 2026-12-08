@@ -7,7 +7,8 @@ import {renderToStaticMarkup} from 'react-dom/server.browser';
 import FeatureIcon from '../src/components/FeatureIcon.tsx';
 import {authorize,Drive,DriveConnectionError} from './drive.mjs';
 import {account} from './account.mjs';
-import {bindActionMenu,closeActionMenu} from './action-menu.mjs';
+import {createActionMenu,closeActionMenu} from './action-menu.mjs';
+import {dialogHeader,searchField,segmentedControl,choiceContent} from './interface.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,remapWorkAssets} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
@@ -125,6 +126,7 @@ function preserveDraft() {
   catch {if(draft) say('此瀏覽器無法暫存草稿，請在關閉前儲存');}
 }
 const say = message => { status.textContent = message; };
+const saveStatusKind=message=>({'同步失敗':'error','同步中':'saving','待同步':'dirty'}[message]??'saved');
 function showSaveState(id, message, {announce = false} = {}){
   if(message==='同步失敗')characterSaveFailure=id;
   else if(characterSaveFailure===id)characterSaveFailure=undefined;
@@ -136,6 +138,7 @@ function showSaveState(id, message, {announce = false} = {}){
       retry.textContent=message==='同步失敗'?'重試儲存':'立即儲存';
     }
     if(local.textContent!==message)local.textContent=message;
+    local.dataset.state=saveStatusKind(message);
     if(announce)say('');
   }else if(announce)say(message);
 }
@@ -158,21 +161,7 @@ function button(text, action, primary=false) {
   };
   return node;
 }
-let nextActionMenuId=0;
-function actionMenu(label,{compact=false,className=''}={}){
-  const menu=el('div',null,{className:'work-actions '+className});
-  const preview=el('button',compact?'⋯':'更多操作',{type:'button',className:'work-actions-trigger',ariaLabel:label});
-  const actions=el('div',null,{className:'work-actions-menu',id:'work-actions-'+(++nextActionMenuId)});
-  actions.setAttribute('popover','auto');
-  actions.setAttribute('role','group');
-  actions.setAttribute('aria-label',label);
-  preview.setAttribute('popovertarget',actions.id);
-  preview.setAttribute('aria-controls',actions.id);
-  preview.setAttribute('aria-expanded','false');
-  bindActionMenu(preview,actions);
-  menu.append(preview,actions);
-  return {menu,actions};
-}
+const actionMenu=(label,options)=>createActionMenu(label,{...options,icon});
 function actionItem(label,feature,action,{danger=false}={}){
   const control=icon(button(label,action),feature);
   if(danger)control.dataset.danger='true';
@@ -372,7 +361,7 @@ function connectDrive(restore){
         },Math.max(0,next.session.expiresAt-Date.now()+20));
       }
       setDriveState('connected');
-      say(draft?'已找回尚未儲存的草稿':'已連結 Google Drive');
+      say(draft?'已找回尚未儲存的草稿':'');
       if(!hadWorkspace||route()==='settings')render();
       if(draft)await flush();
     }catch(error){
@@ -832,8 +821,8 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
   const index=new Map((scope.index?.assets??[]).map(asset=>[asset.fileId,asset]));
   const selected=new Set();
   const results=el('div',null,{className:'asset-gallery'});
-  const status=el('p',null,{role:'status'});
-  const locationLabel=el('p','圖片集');
+  const status=el('p',null,{role:'status',className:'image-library-status'});
+  const locationLabel=el('p','圖片集',{className:'image-library-location'});
   let path=[],entries=[],term='',grid=true,busy=false,authorizing=false;
   return new Promise((resolve,reject)=>{
     modal.addEventListener('close',()=>{if(!authorizing)resolve([]);},{once:true});
@@ -909,12 +898,11 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       }catch(error){if(connected())status.textContent=error.message;}
       finally{busy=false;}
     };
-    const search=input('搜尋目前資料夾','',value=>{term=value.trim().toLocaleLowerCase('zh-TW');redraw();});
-    const view=button('清單檢視',()=>{
-      grid=!grid;
-      view.textContent=grid?'清單檢視':'縮圖檢視';
-      redraw();
-    });
+    const search=el('input',null,{type:'search',ariaLabel:'搜尋目前資料夾',placeholder:'搜尋目前資料夾'});
+    search.oninput=()=>{term=search.value.trim().toLocaleLowerCase('zh-TW');redraw();};
+    const view=segmentedControl('圖片檢視',[
+      ['grid','縮圖檢視','overview'],['list','清單檢視','list'],
+    ],'grid',value=>{grid=value==='grid';redraw();},{icon});
     const picker=button('使用 Google Picker 授權圖片',async()=>{
       if(!connected()||busy)return;
       authorizing=true;
@@ -929,8 +917,15 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
         resolve(result.files.map(file=>libraryAsset(file,scope)));
       }catch(error){reject(error);}
     });
-    modal.append(group(up,view,picker),locationLabel,search,status,results);
-    if(!single)modal.append(submit);
+    const tools=group(icon(up,'closeSidebar'),view,icon(picker,'drive'));
+    tools.classList.add('image-library-toolbar');
+    const content=el('div',null,{className:'image-library-content'});
+    content.append(status,results);
+    modal.append(tools,locationLabel,searchField(search,{icon}),content);
+    if(!single){
+      const footer=group(button('取消',()=>modal.close()),submit);
+      footer.classList.add('interface-dialog-footer');modal.append(footer);
+    }
     void load([]);
   });
 }
@@ -1164,36 +1159,40 @@ async function writeShare(operation,row,state,{allowCreate=false}={}) {
 }
 
 async function publicationPanel(host,id) {
-  if (!user) return;
+  if(!user)return;
+  const progress=el('p','正在讀取分享狀態…',{role:'status'});
+  host.append(progress);
   try {
     const state=await shareStatus(id);
-    if (!host.isConnected) return;
+    if(!host.isConnected||!host.open)return;
     const row=()=>current(id)[0];
-    host.append(el('p',state.published?'角色卡已公開':'角色卡為私人'));
-    if (state.published) host.append(el('a','開啟公開角色卡',{href:'#share/'+id,target:'_blank',rel:'noopener'}));
-    host.append(button(state.published?'同步公開內容':'公開角色卡',async()=>{
+    progress.textContent=state.published?'角色卡已公開':'角色卡為私人';
+    const controls=group();controls.classList.add('interface-dialog-footer');
+    host.append(controls);
+    if (state.published) controls.append(el('a','開啟公開角色卡',{href:'#share/'+id,target:'_blank',rel:'noopener'}));
+    controls.append(button(state.published?'同步公開內容':'公開角色卡',async()=>{
       await flush();
       await refresh();
       if (current(id).length!==1) throw new Error('請先處理角色卡版本衝突');
       await loadRevisionDetails(current(id));
       if (!confirm('公開整張角色卡？角色卡內容與卡面引用圖片會公開；FICTIO 會建立獨立發布副本，不會公開圖片集或原始圖片。')) return;
       await writeShare(state.published?'update':'publish',row(),await shareStatus(id),{allowCreate:true});
-      render();
+      host.close();render();
     },true));
-    if (state.published) host.append(button('取消公開',async()=>{
+    if (state.published) controls.append(actionItem('取消公開','share',async()=>{
       if (!confirm('關閉公開網址並撤回 FICTIO 建立的素材分享權限？您在 Google Drive 自行建立的共用會保留。')) return;
       const result=await writeShare('revoke',row(),await shareStatus(id));
       say(result.cleanupPending?'公開網址已關閉，部分圖片權限仍待處理':
         result.retainedImages?'公開網址已關閉。Drive 既有共用權限仍可能讓圖片或資料夾被讀取。':'已取消公開');
-      render();
-    }));
-    if (state.cleanupPending) host.append(button('重試清理圖片權限',async()=>{
+      host.close();render();
+    },{danger:true}));
+    if (state.cleanupPending) controls.append(button('重試清理圖片權限',async()=>{
       const result=await writeShare('cleanup',row(),await shareStatus(id));
       say(result.cleanupPending?'部分圖片權限仍待處理，請確認原 Drive 帳號及分享設定':'圖片權限已清理');
       render();
     }));
   } catch(error) {
-    if (host.isConnected) host.append(el('p',error.message));
+    if(host.isConnected){progress.classList.add('interface-error');progress.textContent=error.message;}
   }
 }
 
@@ -1253,7 +1252,7 @@ function openResourceDraft(resource, owner, reload) {
  const summary=input('投稿簡介',manifest.summary,summary=>update({summary}),'textarea');
  summary.querySelector('textarea').maxLength=1000;
  const updateStructure=data=>update({payload:{[field]:snapshotCharacterTemplate(data)}});
- const content=renderCharacterEditor(editorItem,structure,{mode:'layout',onChange:updateStructure,onSave:async data=>{
+ const content=renderCharacterEditor(editorItem,structure,{icon,mode:'layout',onChange:updateStructure,onSave:async data=>{
   updateStructure(data);
   await autosave.flush();
  }});
@@ -1568,7 +1567,8 @@ function workCover(item){
     const image=el('img',null,{alt:'',loading:'lazy'});
     cover.append(image);
     characterPhotoPreview(image,file,item);
-  }else cover.append(el('span',kinds[item.kind],{className:'work-cover-kind'}));
+  }else if(item.kind==='character')icon(cover,'person');
+  else cover.append(el('span',kinds[item.kind],{className:'work-cover-kind'}));
   return cover;
 }
 function editor(k) {
@@ -1583,11 +1583,15 @@ function editor(k) {
   const active=k==='world'&&world&&!world.deleted
     ?worldMaps.find(map=>map.id===selected)??(world.project?world:worldMaps.find(map=>map.project||current(map.id)[0]?.hasProject)??worldMaps[0]??world)
     :selectedItem;
-  const search = input('搜尋'+(k==='template'?'私人模板':kinds[k]),query,value => {
+  const updateSearch=value=>{
     browse.query=query=value;
     browse.scroll=0;
     showItems();
-  });
+  };
+  const overviewSearch=el('input',null,{type:'search',ariaLabel:'搜尋角色卡',placeholder:'搜尋角色卡',value:query});
+  overviewSearch.oninput=()=>updateSearch(overviewSearch.value);
+  const search=k==='character'?searchField(overviewSearch,{icon}):
+    input('搜尋'+(k==='template'?'私人模板':kinds[k]),query,updateSearch);
   const newEntry = async (kind,parent = null,templateId) => {
     await flush();
     const item = createItem(kind,parent);
@@ -1634,8 +1638,14 @@ function editor(k) {
       mode='read';
       showNovelRoute(item,{replace:active?.kind==='novel'});
     });
-    open.append(workCover(item),el('strong',item.title));
-    if(k==='character')open.append(el('small',new Date(current(item.id)[0].savedAt).toLocaleDateString('zh-TW')));
+    const title=el('strong',item.title);
+    open.append(workCover(item));
+    if(k==='character'){
+      open.setAttribute('aria-label',item.title);
+      const description=el('span',null,{className:'work-card-caption'});
+      description.append(title,el('small',new Date(current(item.id)[0].savedAt).toLocaleDateString('zh-TW')));
+      open.append(description);
+    }else open.append(title);
 
     open.classList.add('work-list-link');
     if(browse.lastId===item.id)open.dataset.lastOpened='true';
@@ -1687,7 +1697,10 @@ function editor(k) {
     if(!query&&k==='character'&&characterCreate)empty.append(button('建立第一張角色卡',characterCreate));
     list.replaceChildren(...(matches.length?rows(matches):[empty]));
   }
-  const left=panel(group(search,sort,viewToggle,...(k==='template'?[category]:[])),list);
+  const views=k==='character'?segmentedControl('角色卡檢視',[
+    ['grid','網格檢視','overview'],['list','清單檢視','list'],
+  ],browse.view,value=>{list.dataset.view=browse.view=value;},{icon}):viewToggle;
+  const left=panel(group(search,sort,views,...(k==='template'?[category]:[])),list);
   let characterCreate;
   if (k==='template') {
     left.setAttribute('aria-label','私人模板清單');
@@ -1742,7 +1755,7 @@ function editor(k) {
     if(k==='character'){
       characterCreate=create;
       const title=el('div',null,{className:'character-overview-heading'});
-      title.append(el('h1','角色卡'),button('新增角色卡',create,true));
+      title.append(el('h1','角色卡'),icon(button('新增角色卡',create,true),'add'));
       left.prepend(title);
       left.classList.add('character-overview');
       search.classList.add('character-overview-search');
@@ -1824,7 +1837,7 @@ function editor(k) {
       const pickerList=el('div',null,{className:'character-switch-list'});
       const {menu,actions:popup}=actionMenu('切換作品',{compact:true,className:'character-switcher'});
       const trigger=menu.firstElementChild;
-      trigger.textContent='切換作品';
+      trigger.replaceChildren(document.createTextNode('切換作品'));
       popup.setAttribute('aria-label','切換角色卡');
       const pickerHeading=el('div',null,{className:'character-switch-heading'});
       pickerHeading.append(el('h2','切換作品'),close);
@@ -1919,7 +1932,7 @@ function editor(k) {
     update({...changes,...(rename?{title:data.basic.name}:{})});
     if(rename)heading.textContent=data.basic.name;
   };
-  const pickImages = async (replaced,{uploads,category,single=false}={}) => {
+  const pickImages = async (replaced,{uploads,category,single=false,source}={}) => {
     const client=drive;
     const access=dataAccess;
     let images;
@@ -1928,6 +1941,12 @@ function editor(k) {
       if(!scope||client!==drive||!right.isConnected)return;
       const result=await access.uploadImageLibraryImages(uploads,scope);
       if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒，圖片未建立引用');
+      images=result.files.map(file=>libraryAsset(file,scope));
+    }else if(source==='drive'){
+      const scope=await openSharedImageLibrary(access);
+      if(!scope||client!==drive||!right.isConnected)return;
+      const result=await access.pickImageLibraryImages(config.pickerKey,scope);
+      if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
       images=result.files.map(file=>libraryAsset(file,scope));
     }else images=await selectLibraryImages(access,{single:Boolean(replaced||single)});
     if(!images.length||client!==drive||!right.isConnected)return;
@@ -2070,6 +2089,7 @@ function editor(k) {
       className:'work-sync-label',role:'status',
     });
     state.dataset.workSync=active.id;
+    state.dataset.state=saveStatusKind(state.textContent);
     const retry=button(state.textContent==='同步失敗'?'重試儲存':'立即儲存',()=>flush());
     retry.className='work-save-retry';
     retry.hidden=!['待同步','同步失敗'].includes(state.textContent);
@@ -2116,24 +2136,29 @@ function editor(k) {
     const structuredData=characterDataForItem(active);
     const openResources=active.kind==='character'?()=>{
       const resources=dialog('圖片與素材');
-      resources.append(button('開啟 FICTIO 圖片集',async()=>{
+      resources.classList.add('character-source-dialog');
+      const choices=el('div',null,{className:'interface-choices'});
+      const browse=button(null,async()=>{
         await flush();
         if(!right.isConnected)return;
+        resources.close();location.hash='assets';
+      });
+      const pick=button(null,async()=>{
         resources.close();
-        location.hash='assets';
-      }),button('從 FICTIO 圖片集選取參考圖片',async()=>{
-        if(await pickImages()){
-          resources.close();
-          render();
-        }
-      }));
+        if(await pickImages())render();
+      });
+      choices.append(
+        choiceContent(browse,'開啟 FICTIO 圖片集','瀏覽資料夾、上傳及整理共用圖片。','folder',icon),
+        choiceContent(pick,'選取參考圖片','把圖片集裡的圖檔加入目前的角色卡素材。','gallery',icon),
+      );
+      resources.append(choices);
     }:undefined;
     if(openResources){
       const assets=icon(button('素材',openResources),'folder');
       assets.classList.add('work-resources-button');
       editorTools.insertBefore(assets,moreActions);
     }
-    characterEditor=renderCharacterEditor(active,structuredData,{
+    characterEditor=renderCharacterEditor(active,structuredData,{icon,
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       toolbar:active.templateCategory==='world'?undefined:editorTools,
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active,false,mode!=='read'),
@@ -2521,7 +2546,8 @@ function dialog(title) {
   const dismiss=()=>ref.current?.close();
   flushSync(()=>root.render(createElement(ModalDialog,{dialogRef:ref,onDismiss:dismiss,'aria-label':title})));
   const modal=ref.current;
-  modal.append(el('h2',title),button('關閉',dismiss));
+  modal.classList.add('interface-dialog');
+  modal.append(dialogHeader(title,dismiss,{icon}));
   modal.addEventListener('close',()=>{root.unmount();host.remove();},{once:true});
   return modal;
 }
