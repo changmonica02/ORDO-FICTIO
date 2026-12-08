@@ -21,7 +21,7 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField}={}){
  const article=node("section",null,"character-component");
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",onEditRequest?null:section.title);
@@ -36,26 +36,52 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
  const editCell=(cell,column,id,value)=>{
   if(!editable||!onFieldChange||!id||column.type==="formula"||column.editable===false)return false;
-  let control;
-  if(column.type==="checkbox"){
-   control=node("input");control.type="checkbox";control.checked=value===true;
-  }else if(column.type==="option"||column.type==="image"){
-   control=node("select");const empty=node("option","未選取");empty.value="";control.append(empty);
-   const choices=column.type==="image"?assets.filter(file=>file.mimeType?.startsWith("image/")).map(file=>[file.id,file.name??"圖片"])
-    :(column.choices??[]).map(choice=>[choice,choice]);
-   for(const [key,label] of choices){const option=node("option",label);option.value=key;control.append(option);}
-   control.value=String(value??"");
-  }else{
-   control=node(column.type==="long_text"?"textarea":"input");
-   control.type=column.type==="number"?"number":column.type==="color"?"color":"text";
-   if(control.type==='number')control.step='any';
-   control.value=column.type==="color"&&/^#[0-9a-f]{6}$/i.test(value??"")?value:String(value??"");
-  }
-  control.className="character-inline-cell";
-  control.dataset.fieldId=id;
-  control.setAttribute("aria-label",(column.label||"欄位")+"（表格儲存格）");
-  control.onchange=()=>onFieldChange(id,control.type==="checkbox"?control.checked:control.value,column);
-  if(column.type==='image')cell.append(control);else cell.replaceChildren(control);
+  const label=(column.label||"欄位")+"（表格儲存格）";
+  const trigger=node("button",column.type==="image"?"選取圖片":null,"character-content-trigger character-cell-trigger");
+  trigger.type="button";
+  trigger.setAttribute("aria-label",label);
+  if(column.type!=="image")trigger.append(...cell.childNodes);
+  if(!trigger.textContent&&!trigger.children.length)trigger.textContent="—";
+  cell.append(trigger);
+  trigger.onclick=()=>{
+   const latest=trigger.dataset.value??value;
+    let control;
+    if(column.type==="checkbox"){
+     control=node("input");control.type="checkbox";control.checked=latest===true||latest==="true";
+    }else if(column.type==="option"||column.type==="image"){
+     control=node("select");const empty=node("option","未選取");empty.value="";control.append(empty);
+     const choices=column.type==="image"?assets.filter(file=>file.mimeType?.startsWith("image/")).map(file=>[file.id,file.name??"圖片"])
+      :(column.choices??[]).map(choice=>[choice,choice]);
+     for(const [key,label] of choices){const option=node("option",label);option.value=key;control.append(option);}
+     control.value=String(latest??"");
+    }else{
+     control=node(column.type==="long_text"?"textarea":"input");
+     control.type=column.type==="number"?"number":column.type==="color"?"color":"text";
+     if(control.type==='number')control.step='any';
+     control.value=column.type==="color"&&/^#[0-9a-f]{6}$/i.test(latest??"")?latest:String(latest??"");
+    }
+   control.className="character-inline-cell";
+   control.setAttribute("aria-label",label);
+   const finish=(cancel=false)=>{
+    control.onblur=null;
+    control.replaceWith(trigger);
+    if(cancel||control.validity?.badInput)return;
+    const next=control.type==="checkbox"?control.checked:control.value;
+    if(column.type!=="image"){
+     trigger.dataset.value=String(next);
+     trigger.textContent=next===""?"—":column.type==="checkbox"?(next?"✓":"—"):
+      String(next)+(column.type==="number"&&column.unit?" "+column.unit:"");
+    }
+    onFieldChange(id,next,column);
+   };
+   control.onblur=()=>finish();
+   control.onkeydown=event=>{
+    if(event.key==="Escape"||event.key==="Enter"&&column.type!=="long_text"){
+     event.preventDefault();finish(event.key==="Escape");trigger.focus();
+    }
+   };
+   trigger.replaceWith(control);control.focus();
+  };
   return true;
  };
  switch(section.type){
@@ -67,18 +93,25 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    for(const item of section.keyValues??[]){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
     const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
-    if(editable&&onFieldChange&&definition&&["text","long_text","number"].includes(definition.type)){
-     const edit=node("button",value===""?"填寫":value,"character-content-trigger");
+    if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
+     const edit=node("button",definition.type==="checkbox"?(value===true?"已勾選":"未勾選"):value||"—","character-content-trigger");
+     edit.dataset.displayType=definition.type;
      edit.type="button";edit.setAttribute("aria-label","編輯欄位 "+label);
      edit.dataset.fieldDisplay=id;edit.dataset.value=String(value??"");
      edit.onclick=()=>{
-      const input=node(definition.type==="long_text"?"textarea":"input");
-      if(definition.type==="number"){input.type="number";input.step="any";}
-      input.value=edit.dataset.value;
+      const input=node(definition.type==="long_text"?"textarea":definition.type==="option"?"select":"input");
+      if(definition.type==="option"){
+       const empty=node("option","未選取");empty.value="";input.append(empty);
+       for(const choice of definition.choices??[]){const option=node("option",choice);option.value=choice;input.append(option);}
+      }
+      if(["number","checkbox","color","date"].includes(definition.type))input.type=definition.type;
+      if(input.type==="number")input.step="any";
+      if(input.type==="checkbox")input.checked=edit.dataset.value==="true";
+      else input.value=edit.dataset.value;
       input.setAttribute("aria-label",label);
       const finish=(cancel=false)=>{
        cell.replaceChildren(edit);
-       if(!cancel&&!input.validity?.badInput)onFieldChange(id,input.value,definition);
+       if(!cancel&&!input.validity?.badInput)onFieldChange(id,input.type==="checkbox"?input.checked:input.value,definition);
       };
       input.onblur=()=>finish();
       input.onkeydown=event=>{
@@ -93,6 +126,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     list.append(node("dt",label),cell);
    }
    article.append(list);
+   if(onAddField){
+    const add=node("button","＋ 新增欄位","character-inline-add");
+    add.type="button";add.onclick=onAddField;article.append(add);
+   }
    break;
   }
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}

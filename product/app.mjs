@@ -43,6 +43,8 @@ for(const link of shell.querySelectorAll('#site-navigation a')){
   icon(link,({templates:'folder',template:'creative',assets:'folder'})[page]??page);
 }
 let workListOpen, mapSetup, quickCreate, lastWorkspace;
+const characterRecents=new Map();
+let characterSaveFailure;
 const browserStates=new Map();
 function setNavigation(open){
   shell.dataset.navOpen=String(open);
@@ -74,7 +76,9 @@ function rememberDriveConnection(owner,connection){
 }
 function setDriveState(value){
   driveState=value;
-  document.querySelector('#drive-indicator').textContent=driveMessages[value];
+  const indicator=document.querySelector('#drive-indicator');
+  indicator.textContent=driveMessages[value];
+  indicator.hidden=!['expired','revoked','network','authorization','mismatch'].includes(value);
   window.dispatchEvent(new CustomEvent('fictio-drive-state',{detail:value}));
 }
 function driveFailure(error){
@@ -122,8 +126,15 @@ function preserveDraft() {
 }
 const say = message => { status.textContent = message; };
 function showSaveState(id, message, {announce = false} = {}){
+  if(message==='同步失敗')characterSaveFailure=id;
+  else if(characterSaveFailure===id)characterSaveFailure=undefined;
   const local=app.querySelector('[data-work-sync]');
   if(local?.dataset.workSync===id){
+    const retry=local.parentElement.querySelector('.work-save-retry');
+    if(retry){
+      retry.hidden=!['待同步','同步失敗'].includes(message);
+      retry.textContent=message==='同步失敗'?'重試儲存':'立即儲存';
+    }
     if(local.textContent!==message)local.textContent=message;
     if(announce)say('');
   }else if(announce)say(message);
@@ -477,7 +488,10 @@ async function flush() {
   if (!draft) return;
   const generation = accountGeneration;
   const client = drive;
-  if (!client) throw new Error('請連結 Google Drive 後再儲存');
+  if (!client){
+    showSaveState(draft.item.id,'同步失敗');
+    throw new Error('請連結 Google Drive 後再儲存');
+  }
   if (!pending) pending = {snapshot:draft,row:revision(draft.item,draft.parents)};
   const attempt=pending;
   const snapshot=attempt.snapshot;
@@ -548,7 +562,9 @@ async function moveWorkToTrash(id) {
   selected=undefined;
   if(item.kind==='novel')showNovelRoute(null,{replace:true});
   else if(item.kind==='chapter')showNovelRoute(current(item.parent)[0]?.item,{replace:true});
-  else render();
+  else if(item.kind==='character'&&route()==='character'&&location.hash.includes('/')){
+    history.replaceState(null,'','#character');render();
+  }else render();
 }
 
 async function permanentlyDeleteWork(id,{confirmed=false,renderAfter=true}={}){
@@ -615,6 +631,24 @@ async function switchItem(id,{skipMapFlush=false}={}) {
   if(mapSetup?.id!==id)mapSetup=undefined;
   selected = id;
   mode = 'edit';
+  render();
+}
+function showCharacterRoute(id){
+  const from=route()==='character'&&location.hash.includes('/')
+    ?history.state?.characterOrigin??'#character':location.hash||'#home';
+  const target='#character/'+encodeURIComponent(id);
+  if(target!==location.hash){
+    if(route()==='character'&&location.hash.includes('/'))history.replaceState({characterOrigin:from},'',target);
+    else history.pushState({characterOrigin:from},'',target);
+  }
+  const owner=user?.id??profile?.id;
+  if(owner){
+    const recent=characterRecents.get(owner)??[];
+    characterRecents.set(owner,[id,...recent.filter(entry=>entry!==id)].slice(0,5));
+  }
+  workListOpen=false;
+  selected=id;
+  mode='edit';
   render();
 }
 function showNovelRoute(item,{replace=false,fromOverview=false}={}) {
@@ -1563,6 +1597,7 @@ function editor(k) {
     else edit(item,[]);
     mode = 'edit';
     if(kind==='novel')showNovelRoute(item);
+    else if(kind==='character')showCharacterRoute(item.id);
     else render();
   };
   const duplicateItem = async source => {
@@ -1584,12 +1619,14 @@ function editor(k) {
     mode='edit';
     say('已建立獨立創作副本；圖片沿用共用圖片集引用');
     if(copies[0].kind==='novel')showNovelRoute(copies[0]);
+    else if(copies[0].kind==='character')showCharacterRoute(copies[0].id);
     else render();
   };
   const rows = entries => entries.map(item=>{
     const open=button(null,async()=>{
       browse.lastId=item.id;
       workListOpen=false;
+      if(item.kind==='character'){await flush();showCharacterRoute(item.id);return;}
       if(item.kind!=='novel'){
         await switchItem(item.id);return;
       }
@@ -1598,6 +1635,8 @@ function editor(k) {
       showNovelRoute(item,{replace:active?.kind==='novel'});
     });
     open.append(workCover(item),el('strong',item.title));
+    if(k==='character')open.append(el('small',new Date(current(item.id)[0].savedAt).toLocaleDateString('zh-TW')));
+
     open.classList.add('work-list-link');
     if(browse.lastId===item.id)open.dataset.lastOpened='true';
     if(item.id===active?.id)open.setAttribute('aria-current','true');
@@ -1643,9 +1682,13 @@ function editor(k) {
       (k!=='template'||!browse.category||(item.templateCategory??'character')===browse.category) && item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
     matches.sort((a,b)=>sortOrder==='title' ? a.title.localeCompare(b.title,'zh-TW') :
       current(b.id)[0].savedAt.localeCompare(current(a.id)[0].savedAt));
-    list.replaceChildren(...(matches.length ? rows(matches) : [el('p',query?'沒有符合的項目':'尚無'+kinds[k])]));
+    const empty=el('div',null,{className:'work-overview-empty'});
+    empty.append(el('p',query?'找不到符合搜尋的作品':'尚無'+kinds[k]));
+    if(!query&&k==='character'&&characterCreate)empty.append(button('建立第一張角色卡',characterCreate));
+    list.replaceChildren(...(matches.length?rows(matches):[empty]));
   }
   const left=panel(group(search,sort,viewToggle,...(k==='template'?[category]:[])),list);
+  let characterCreate;
   if (k==='template') {
     left.setAttribute('aria-label','私人模板清單');
   } else {
@@ -1690,13 +1733,20 @@ function editor(k) {
           const character=createItem('character');
           character.title='未命名角色卡';
           edit(instantiateBoundCharacter(character,source),[]);
-          mode='edit';render();
+          showCharacterRoute(character.id);
         }));
       }
       modal.append(description,blank,el('h3','系統模板'),system,
         el('h3','私人模板'),privateList.children.length?privateList:el('p','目前沒有私人角色卡模板。'),preview);
     };
-    left.firstElementChild.append(button('新增'+kinds[k],create,true));
+    if(k==='character'){
+      characterCreate=create;
+      const title=el('div',null,{className:'character-overview-heading'});
+      title.append(el('h1','角色卡'),button('新增角色卡',create,true));
+      left.prepend(title);
+      left.classList.add('character-overview');
+      search.classList.add('character-overview-search');
+    }else left.firstElementChild.append(button('新增'+kinds[k],create,true));
     if(quickCreate===k){
       quickCreate=undefined;
       queueMicrotask(()=>void Promise.resolve().then(create).catch(error=>say(error.message)));
@@ -1712,6 +1762,7 @@ function editor(k) {
     lastWorkspace=workspaceKey;
   }
   const workspace = el('div',null,{className:'workspace'});
+  if(k==='character')workspace.classList.add(editing?'character-workspace-shell':'character-overview-shell');
   if(k==='novel'){
     workspace.classList.add('novel-workspace');
     if(editing)workspace.classList.add('novel-workspace-open');
@@ -1728,7 +1779,7 @@ function editor(k) {
   };
   const sidebarButton=button('切換作品',()=>toggleWorkList(left.hidden));
   const closeWorkList=button('收合作品清單',()=>toggleWorkList(false));
-  if(editing&&k!=='world'){
+  if(editing&&k!=='world'&&k!=='character'){
     closeWorkList.className='work-list-close';
     left.prepend(closeWorkList);
     left.addEventListener('keydown',event=>{
@@ -1740,14 +1791,17 @@ function editor(k) {
   left.classList.add('work-list');
   right.classList.add('work-main');
   sidebarButton.setAttribute('aria-controls',left.id);
-  const listOpen=!editing||workListOpen===true;
+  const listOpen=!editing||k!=='character'&&workListOpen===true;
   if(listOpen)showItems();
   const leave=async()=>{
     await mapWorkspace?.flush();
     await flush();
     selected=undefined;
     if(k==='novel')showNovelRoute(null,{replace:true});
-    else render();
+    else if(k==='character'){
+      if(history.state?.characterOrigin)history.back();
+      else location.hash='character';
+    }else render();
   };
   const editorBar=el('div',null,{className:'work-editor-bar'});
   const editorTools=el('div',null,{className:'work-editor-tools'});
@@ -1761,7 +1815,52 @@ function editor(k) {
       icon(back,'closeSidebar');
       back.classList.add('work-back-icon');
     }
-    editorBar.append(back,heading,sidebarButton,editorTools);
+    editorBar.append(back,heading);
+    if(k==='character'){
+      const close=button('關閉',()=>closeActionMenu(popup));
+      close.className='character-picker-close';
+      close.setAttribute('aria-label','收合作品清單');
+      const pickerSearch=el('input',null,{type:'search',placeholder:'搜尋角色卡',ariaLabel:'搜尋角色卡'});
+      const pickerList=el('div',null,{className:'character-switch-list'});
+      const {menu,actions:popup}=actionMenu('切換作品',{compact:true,className:'character-switcher'});
+      const trigger=menu.firstElementChild;
+      trigger.textContent='切換作品';
+      popup.setAttribute('aria-label','切換角色卡');
+      const pickerHeading=el('div',null,{className:'character-switch-heading'});
+      pickerHeading.append(el('h2','切換作品'),close);
+      const footer=group(button('新增角色卡',()=>{closeActionMenu(popup);characterCreate();}),
+        button('前往角色卡總覽',async()=>{await flush();location.hash='character';}));
+      const draw=()=>{
+        const term=pickerSearch.value.trim().toLocaleLowerCase();
+        const all=items('character').filter(item=>!item.deleted&&item.title.toLocaleLowerCase().includes(term));
+        const recent=(characterRecents.get(user?.id??profile?.id)??[]).filter(id=>id!==active.id);
+        const makeRow=item=>{
+          const open=button(null,async()=>{
+            await flush();closeActionMenu(popup);
+            if(item.id!==active.id)showCharacterRoute(item.id);
+          });
+          open.setAttribute('aria-label',item.title);
+          open.append(workCover(item),el('strong',item.title));
+          if(item.id===active.id){open.setAttribute('aria-current','true');open.append(el('small','目前作品'));}
+          return open;
+        };
+        const shortcuts=term?[]:recent.flatMap(id=>all.filter(item=>item.id===id)).slice(0,3);
+        const shortcutIds=new Set(shortcuts.map(item=>item.id));
+        pickerList.replaceChildren(...(shortcuts.length?[el('h3','最近開啟'),...shortcuts.map(makeRow)]:[]),
+          ...all.filter(item=>!shortcutIds.has(item.id)).map(makeRow));
+        if(!all.length)pickerList.append(el('p','找不到符合搜尋的角色卡'));
+      };
+      pickerSearch.oninput=draw;
+      popup.append(pickerHeading,pickerSearch,pickerList,footer);
+      popup.addEventListener('beforetoggle',event=>{
+        if(event.newState==='open'){pickerSearch.value='';draw();}
+      });
+      popup.addEventListener('toggle',event=>{
+        if(event.newState==='open'&&popup.matches(':popover-open'))pickerSearch.focus({preventScroll:true});
+      });
+      editorBar.append(menu);
+    }else editorBar.append(sidebarButton);
+    editorBar.append(editorTools);
     right.prepend(editorBar);
     const size=new ResizeObserver(()=>{
       if(!editorBar.isConnected){size.disconnect();return;}
@@ -1776,7 +1875,7 @@ function editor(k) {
   workspace.dataset.listOpen=String(listOpen);
   sidebarButton.setAttribute('aria-expanded',String(listOpen));
   if(editing)sidebarButton.setAttribute('aria-label','切換作品');
-  workspace.append(left,right);
+  workspace.append(...(editing&&k==='character'?[right]:[left,right]));
   if(!editing){
     right.hidden=true;
     app.append(workspace);
@@ -1964,31 +2063,44 @@ function editor(k) {
     return;
   }
   const isCharacterEditor=active.kind==='character'||active.kind==='template';
+  let characterEditor;
   if(isCharacterEditor){
-    const modes=active.templateCategory==='world'?[['edit','編輯模式'],['read','檢視模式'],['layout','版面設計']]:[['edit','編輯模式'],['read','檢視模式']];
-    const modeButtons=modes.map(([value,label])=>{
-      const control=button(label,async()=>{await flush();mode=value;render();});
-      control.setAttribute('aria-pressed',String((mode==='edit'?'edit':mode)===value));
-      return control;
-    });
-    const segmented=el('div',null,{className:'character-mode-control',role:'group',ariaLabel:'角色卡模式'});
-    segmented.append(...modeButtons);
-    editorTools.append(segmented);
-  }
-  const {menu:moreActions,actions:manage}=workActions(active);
-  editorTools.append(...(isCharacterEditor?[]:[button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();})]),
-    ...(!isCharacterEditor&&mode!=='read'?[button('立即儲存',async()=>{await flush();await refresh();render();})]:[]),
-    moreActions);
-  if(isCharacterEditor&&mode!=='read'){
-    const state=el('span',draft?.item.id===active.id?(saving?'同步中':'待同步'):'已儲存',{
+    const state=el('span',draft?.item.id===active.id
+      ?(saving?'同步中':characterSaveFailure===active.id?'同步失敗':'待同步'):'已儲存',{
       className:'work-sync-label',role:'status',
     });
     state.dataset.workSync=active.id;
-    editorTools.prepend(state);
-    manage.prepend(actionItem('立即儲存','save',async()=>{await flush();await refresh();render();}));
+    const retry=button(state.textContent==='同步失敗'?'重試儲存':'立即儲存',()=>flush());
+    retry.className='work-save-retry';
+    retry.hidden=!['待同步','同步失敗'].includes(state.textContent);
+    const sync=el('div',null,{className:'work-save-status'});
+    sync.append(state,retry);
+    editorTools.append(sync);
+    const modeButton=button(mode==='read'?'編輯':'完成編輯',async()=>{
+      await flush();
+      if(!right.isConnected)return;
+      mode=mode==='read'?'edit':'read';
+      characterEditor.setMode(mode==='read'?'read':'use');
+      modeButton.textContent=mode==='read'?'編輯':'完成編輯';
+      editorBar.dataset.mode=mode;
+    },true);
+    editorBar.dataset.mode=mode;
+    editorTools.append(modeButton);
   }
+  const {menu:moreActions,actions:manage}=workActions(active);
+  if(!isCharacterEditor)editorTools.append(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
+    ...(mode!=='read'?[button('立即儲存',async()=>{await flush();await refresh();render();})]:[]));
+  if(active.kind==='character'&&user){
+    const share=icon(button('分享',()=>{
+      const sharing=dialog('角色卡分享');
+      void publicationPanel(sharing,active.id);
+    }),'share');
+    share.classList.add('work-share');
+    editorTools.append(share);
+  }
+  editorTools.append(moreActions);
   function workActions(active){
-    const {menu,actions}=actionMenu(active.title+'的更多操作');
+    const {menu,actions}=actionMenu(active.title+'的更多操作',{compact:active.kind==='character'});
     actions.append(actionItem('重新命名','rename',async()=>{
       const title=prompt('作品名稱',latest().title)?.trim();
       if(!title||title===latest().title)return;
@@ -2000,22 +2112,33 @@ function editor(k) {
       actionItem('移至垃圾桶','delete',()=>moveWorkToTrash(active.id),{danger:true}));
     return {menu,actions};
   }
-  if (active.kind==='character' && user && mode!=='read') {
-    manage.prepend(actionItem('分享','share',()=>{
-      const sharing=dialog('角色卡分享');
-      void publicationPanel(sharing,active.id);
-    }));
-  }
-  if (mode==='read' && isCharacterEditor) {
-    right.append(readCharacter(active, false, editorTools));
-  } else if(isCharacterEditor) {
+  if(isCharacterEditor) {
     const structuredData=characterDataForItem(active);
-    right.append(renderCharacterEditor(active,structuredData,{
+    const openResources=active.kind==='character'?()=>{
+      const resources=dialog('圖片與素材');
+      resources.append(button('開啟 FICTIO 圖片集',async()=>{
+        await flush();
+        if(!right.isConnected)return;
+        resources.close();
+        location.hash='assets';
+      }),button('從 FICTIO 圖片集選取參考圖片',async()=>{
+        if(await pickImages()){
+          resources.close();
+          render();
+        }
+      }));
+    }:undefined;
+    if(openResources){
+      const assets=icon(button('素材',openResources),'folder');
+      assets.classList.add('work-resources-button');
+      editorTools.insertBefore(assets,moreActions);
+    }
+    characterEditor=renderCharacterEditor(active,structuredData,{
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       toolbar:active.templateCategory==='world'?undefined:editorTools,
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active,false,mode!=='read'),
       onAddImages:active.kind==='character'?(uploads,options)=>pickImages(undefined,{uploads,...options}):undefined,
-      onWardrobe:active.kind==='character'?()=>privateWardrobe(active,mode==='read'?'read':'edit',acceptSave):undefined,
+      onWardrobe:active.kind==='character'?currentMode=>privateWardrobe(latest(),currentMode==='read'?'read':'edit',acceptSave):undefined,
       onChange:changeCharacter,
       onSave:async(data, rename)=>{
         if(!right.isConnected)throw new Error('此編輯畫面已更新，請重新開啟。');
@@ -2026,15 +2149,11 @@ function editor(k) {
         changeCharacter(data,rename);
         await flush();
       },
-    }));
-    if(active.kind==='character')manage.append(actionItem('開啟 FICTIO 圖片集','folder',async()=>{
-      await flush();
-      const item=current(active.id)[0]?.item;
-      if(!item||item.deleted)throw new Error('請先儲存作品');
-      const client=drive;
-      if(client!==drive||!right.isConnected)return;
-      location.hash='assets';
-    }),actionItem('從 FICTIO 圖片集選取參考圖片','image',async()=>{if(await pickImages())render();}));
+    });
+    right.append(characterEditor);
+    if(active.templateCategory==='world'){
+      editorTools.prepend(button('版面設計',async()=>{await flush();mode='layout';render();}));
+    }
     if(active.kind==='character')manage.append(actionItem('設定角色卡封面','image',()=>editCharacterCover(active.id)));
     if(active.kind==='character'&&active.templateBinding&&user){
       manage.append(actionItem('檢查原模板更新','sync',async()=>{
@@ -2121,7 +2240,7 @@ function editor(k) {
        world.world_data.basic.name=world.title;edit(world,[]);await flush();location.hash='world';
       }else{
        const character=createItem('character');character.title='未命名角色卡';
-       edit(instantiateBoundCharacter(character,source),[]);await flush();location.hash='character';
+       edit(instantiateBoundCharacter(character,source),[]);await flush();showCharacterRoute(character.id);
       }
     },true));
     if(active.kind==='template'&&user)right.append(button('投稿至創作資源庫',async()=>{
@@ -2141,6 +2260,7 @@ function editor(k) {
       edit({...source,templateSourceId:result.resource.id,templateSourceVersionId:result.version.id,
         templateSourceVersionNumber:result.version.version_number},[row.id]);await flush();say('投稿已立即公開');render();
     },true));
+    manage.append(...manage.querySelectorAll('[data-danger]'));
   } else if(active.kind==='novel'||active.kind==='chapter') {
     const novel=active.kind==='novel'?active:current(active.parent)[0]?.item;
     if(!novel||novel.deleted){right.append(el('p','找不到所屬小說'));app.append(workspace);return;}
@@ -2366,7 +2486,7 @@ function editor(k) {
       character.fields=source.fields.map(({label})=>({id:crypto.randomUUID(),label,value:''}));
       edit(character,[]);
       await flush();
-      location.hash='character';
+      showCharacterRoute(character.id);
     },true));
     const related = k==='template'?[]:items().filter(candidate=>linkedItem(active,candidate));
     if (related.length) {
@@ -2651,8 +2771,9 @@ function render() {
   document.querySelector('#ordo-indicator').textContent=user?'ORDO 已登入':driveState==='initializing'?'正在確認 ORDO 帳號':'ORDO 未登入';
   setDriveState(driveState);
   document.body.classList.toggle('public-reader',page==='share');
-  if(page==='novel'){
-    selected=location.hash.slice(1).split('/')[1]||undefined;
+  if(page==='novel'||page==='character'){
+    const id=location.hash.slice(1).split('/')[1];
+    selected=id||undefined;
   }
   if(page==='share') {
     app.replaceChildren(el('h1','公開角色卡'),el('p','正在讀取…'));
@@ -2696,6 +2817,9 @@ function render() {
           mode='read';
           history.pushState(null,'','#novel');
           showNovelRoute(item);
+        }else if(item.kind==='character'){
+          await flush();
+          showCharacterRoute(item.id);
         }else{
           await flush();
           selected=item.id;
@@ -2704,6 +2828,7 @@ function render() {
         }
           });
           open.className='work-list-link';
+          open.setAttribute('aria-label',item.title);
           open.append(workCover(item),el('strong',item.title));
           return open;
         }));
@@ -2712,7 +2837,7 @@ function render() {
     }
     return;
   }
-  if(!selected||!['character','world','novel','templates'].includes(page))
+  if(!(page==='character'&&drive)&&(!selected||!['character','world','novel','templates'].includes(page)))
     app.append(el('h1',page==='settings'?'帳號與設定':labels[page]??'創作工作區'));
   if (page==='settings') {
     const settings=panel(el('h2','Google Drive'),el('p',drive&&profile?'已連結 '+(profile.displayName??'Google Drive'):'尚未連結'));
@@ -2836,7 +2961,13 @@ window.addEventListener('scroll',()=>{
   if(browse&&document.querySelector('.workspace[data-editing="false"]'))browse.scroll=window.scrollY;
 },{passive:true});
 window.addEventListener('hashchange',async event=>{
-  try{await mapWorkspace?.flush();}catch(error){history.replaceState(null,'',event.oldURL);handleDriveError(error);return;}
+  try{
+    await mapWorkspace?.flush();
+    if(new URL(event.oldURL).hash.startsWith('#character/'))await flush();
+  }catch(error){
+    history.replaceState(null,'',event.oldURL);handleDriveError(error);return;
+  }
+  if(route()==='character'&&event.oldURL!==event.newURL)mode='edit';
   query='';
   workListOpen=undefined;
   if(narrowNav.matches)setNavigation(false);
