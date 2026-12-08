@@ -678,8 +678,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     editable=mode!=='read';
     if(!editable&&narrowTools()){leftOpen=false;rightOpen=false;}
     scrollTop=previousScroll;
+    console.log('MODESET BEFORE',previousScroll,root.isConnected,scrollHost?.isConnected,scrollHost?.scrollTop);
     render();
     if(scrollHost)scrollHost.scrollTop=previousScroll;
+    console.log('MODESET AFTER',previousScroll,root.isConnected,scrollHost?.isConnected,scrollHost?.scrollTop);
   };
   const refreshValues=()=>{
     const results=evaluateCharacterFormulas(data);

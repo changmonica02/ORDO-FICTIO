@@ -318,6 +318,7 @@ try{
     page.setDefaultTimeout(8000);
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
+    page.on('console',message=>{if(message.text().startsWith('MODESET'))console.log(message.text());});
     await page.goto(origin+'/#character');
     await settled(page);
     assert.equal(requests.filter(request=>request==='body').length,0);
