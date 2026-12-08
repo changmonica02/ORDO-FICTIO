@@ -672,19 +672,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   if(toolbar&&!supportsDashboard)toolbar.append(layoutToolbar);
   root.setMode=next=>{
     if(next===mode)return;
-    const previousScroll=scrollHost?.scrollTop??scrollTop;
     if(mode!=='read')editingMode=mode;
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
     if(!editable&&narrowTools()){leftOpen=false;rightOpen=false;}
-    scrollTop=previousScroll;
     render();
-    requestAnimationFrame(()=>{
-      const currentScrolls=[...document.querySelectorAll('.character-content-scroll')];
-      console.log('SCROLL TARGETS',previousScroll,JSON.stringify(currentScrolls.map(node=>({top:node.scrollTop,height:node.scrollHeight,client:node.clientHeight,parent:node.parentElement?.className}))));
-      for(const currentScroll of currentScrolls)currentScroll.scrollTop=previousScroll;
-      console.log('SCROLL AFTER',JSON.stringify(currentScrolls.map(node=>node.scrollTop)));
-    });
   };
   const refreshValues=()=>{
     const results=evaluateCharacterFormulas(data);

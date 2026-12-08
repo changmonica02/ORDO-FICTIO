@@ -318,7 +318,6 @@ try{
     page.setDefaultTimeout(8000);
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
-    page.on('console',message=>{if(message.text().startsWith('SCROLL '))console.log(message.text());});
     await page.goto(origin+'/#character');
     await settled(page);
     assert.equal(requests.filter(request=>request==='body').length,0);
@@ -432,10 +431,14 @@ try{
     await page.getByRole('button',{name:'編輯',exact:true}).click();
     await page.getByRole('button',{name:'主要資料',exact:true}).click();
     const content=page.locator('.character-content-scroll');
-    await content.evaluate(node=>node.scrollTop=500);
+    const beforeModeScroll=await content.evaluate(node=>{
+      node.scrollTop=Math.min(500,node.scrollHeight-node.clientHeight);
+      return node.scrollTop;
+    });
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
     await content.evaluate(node=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    assert.equal(await content.evaluate(node=>node.scrollTop),500);
+    const afterModeScroll=await content.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight}));
+    assert.equal(afterModeScroll.top,Math.min(beforeModeScroll,afterModeScroll.max));
     await page.getByRole('button',{name:'編輯',exact:true}).click();
     await page.getByRole('button',{name:'＋ 新增欄位',exact:true}).click();
     await page.getByRole('button',{name:'數值',exact:true}).click();
