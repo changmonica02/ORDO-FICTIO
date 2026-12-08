@@ -181,6 +181,15 @@ async function benchmark(dir){
 
 async function checkTabs(page,{scrollBody=false}={}){
   const tabs=page.getByRole('navigation',{name:'角色卡分頁'});
+  if(scrollBody){
+    await tabs.evaluate(nav=>{
+      const workbench=nav.parentElement.previousElementSibling;
+      const body=workbench.querySelector('.character-content-scroll')??workbench;
+      const fixture=document.createElement('div');
+      fixture.dataset.browserScrollFixture='true';fixture.setAttribute('aria-hidden','true');
+      fixture.style.height='1200px';body.append(fixture);
+    });
+  }
   const measure=await tabs.evaluate(nav=>{
     const bar=nav.parentElement;
     const body=bar.previousElementSibling.querySelector('.character-content-scroll')??bar.previousElementSibling;
