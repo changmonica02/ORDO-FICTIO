@@ -189,8 +189,11 @@ async function checkTabs(page,{scrollBody=false}={}){
       width:innerWidth,height:innerHeight,right:rect.right,bottom:rect.bottom,client:nav.clientWidth,
       scrollWidth:nav.scrollWidth,oneRow:new Set([...nav.children].map(tab=>Math.round(tab.getBoundingClientRect().top))).size===1,
       bodyHeight:body.clientHeight,bodyScroll:body.scrollHeight,bodyOverflow:getComputedStyle(body).overflowY,barTop:rect.top,
-      editorHeight:editor.getBoundingClientRect().height,editorMinHeight:getComputedStyle(editor).minHeight,editorDisplay:getComputedStyle(editor).display,
-      workbenchHeight:workbench.getBoundingClientRect().height,workbenchMinHeight:getComputedStyle(workbench).minHeight,workbenchFlex:getComputedStyle(workbench).flex,
+      editorTop:editor.getBoundingClientRect().top,editorHeight:editor.getBoundingClientRect().height,editorMinHeight:getComputedStyle(editor).minHeight,editorDisplay:getComputedStyle(editor).display,
+      workbenchHeight:workbench.getBoundingClientRect().height,workbenchMinHeight:getComputedStyle(workbench).minHeight,workbenchFlex:getComputedStyle(workbench).flex,windowScrollY:scrollY,
+      shellTop:document.querySelector('.shell')?.getBoundingClientRect().top,shellHeight:document.querySelector('.shell')?.getBoundingClientRect().height,
+      contentTop:document.querySelector('.content')?.getBoundingClientRect().top,contentHeight:document.querySelector('.content')?.getBoundingClientRect().height,
+      appTop:document.querySelector('#app')?.getBoundingClientRect().top,appHeight:document.querySelector('#app')?.getBoundingClientRect().height,
     };
   });
   assert.ok(measure.oneRow,JSON.stringify(measure));
