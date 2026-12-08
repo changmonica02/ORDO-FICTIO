@@ -681,7 +681,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     render();
     requestAnimationFrame(()=>{
       const currentScroll=root.querySelector('.character-content-scroll');
+      console.log('SCROLL CALLBACK',previousScroll,root.isConnected,Boolean(currentScroll),currentScroll?.scrollTop);
       if(root.isConnected&&currentScroll)currentScroll.scrollTop=previousScroll;
+      console.log('SCROLL RESTORED',currentScroll?.scrollTop);
     });
   };
   const refreshValues=()=>{
