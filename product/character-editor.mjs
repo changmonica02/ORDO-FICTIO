@@ -680,10 +680,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     scrollTop=previousScroll;
     render();
     requestAnimationFrame(()=>{
-      const currentScroll=root.querySelector('.character-content-scroll');
-      console.log('SCROLL CALLBACK',previousScroll,root.isConnected,Boolean(currentScroll),currentScroll?.scrollTop);
-      if(root.isConnected&&currentScroll)currentScroll.scrollTop=previousScroll;
-      console.log('SCROLL RESTORED',currentScroll?.scrollTop);
+      const currentScroll=document.querySelector('.character-content-scroll');
+      if(currentScroll)currentScroll.scrollTop=previousScroll;
     });
   };
   const refreshValues=()=>{
