@@ -184,11 +184,13 @@ async function checkTabs(page,{scrollBody=false}={}){
   const measure=await tabs.evaluate(nav=>{
     const bar=nav.parentElement;
     const body=bar.previousElementSibling.querySelector('.character-content-scroll')??bar.previousElementSibling;
-    const rect=bar.getBoundingClientRect();
+    const rect=bar.getBoundingClientRect(),editor=bar.parentElement,workbench=bar.previousElementSibling;
     return {
       width:innerWidth,height:innerHeight,right:rect.right,bottom:rect.bottom,client:nav.clientWidth,
       scrollWidth:nav.scrollWidth,oneRow:new Set([...nav.children].map(tab=>Math.round(tab.getBoundingClientRect().top))).size===1,
       bodyHeight:body.clientHeight,bodyScroll:body.scrollHeight,bodyOverflow:getComputedStyle(body).overflowY,barTop:rect.top,
+      editorHeight:editor.getBoundingClientRect().height,editorMinHeight:getComputedStyle(editor).minHeight,editorDisplay:getComputedStyle(editor).display,
+      workbenchHeight:workbench.getBoundingClientRect().height,workbenchMinHeight:getComputedStyle(workbench).minHeight,workbenchFlex:getComputedStyle(workbench).flex,
     };
   });
   assert.ok(measure.oneRow,JSON.stringify(measure));
