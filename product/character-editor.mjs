@@ -680,7 +680,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     scrollTop=previousScroll;
     render();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      const currentScroll=document.querySelector('.character-workbench .character-content-scroll');
+      const currentScroll=root.querySelector('.character-workbench .character-content-scroll');
       if(currentScroll)currentScroll.scrollTop=previousScroll;
     }));
   };
