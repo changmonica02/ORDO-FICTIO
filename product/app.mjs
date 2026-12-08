@@ -597,25 +597,20 @@ function startThumbnails(){
     const request=visibleThumbnails.shift();
     if(!request.image.isConnected||request.client!==drive||request.client.expired)continue;
     activeThumbnails++;
-    void request.read().then(async blob=>{
+    void request.read().then(({state,blob})=>{
       const {image,client,file}=request;
       if(client!==drive||client.expired||!image.isConnected||image.dataset.assetId!==file.id)return;
       if(!blob){
-        image.alt=(file.name??'圖片')+'（目前無法載入縮圖）';
-        if(file.libraryAssetId&&file.libraryScope){
-          const resolved=await dataAccess.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId});
-          if(resolved.state==='missing'){
-            image.alt='圖片引用失效，原始引用已保留';
-            request.onMissing?.();
-          }else if(resolved.state==='unavailable')image.title='圖片目前無法讀取，原始引用已保留';
-        }
+        const placeholder=el('span',state==='ready'?'暫無縮圖':'',{className:'asset-empty-thumbnail'});
+        image.replaceWith(placeholder);
+        if(state==='missing')request.onMissing?.(placeholder);
         return;
       }
       const url=URL.createObjectURL(blob);
       image.onload=image.onerror=()=>URL.revokeObjectURL(url);
       image.src=url;
-    }).catch(error=>{
-      if(request.image.isConnected)request.image.alt=(request.file.name??'作品圖片')+'（'+error.message+'）';
+    }).catch(()=>{
+      if(request.image.isConnected)request.image.hidden=true;
     }).finally(()=>{activeThumbnails--;startThumbnails();});
   }
 }
@@ -633,10 +628,13 @@ const thumbnailRequests=new WeakMap();
 function addImageRelinkControl(image,file){
   if(!image.isConnected||image.nextElementSibling?.classList.contains('image-relink-action'))return;
   const control=button('重新連結圖片',async()=>{
-    const scope=await openSharedImageLibrary(dataAccess);if(!scope)return;
-    const selected=await dataAccess.pickImageLibraryImages(config.pickerKey,scope);
-    if(selected.state!=='ready'||selected.files.length!==1)throw new Error('請選取一張位於 FICTIO 圖片集的圖片');
-    const result=await dataAccess.relinkImageReference({scope,assetId:file.libraryAssetId,file:selected.files[0]});
+    const access=dataAccess;
+    const scope=await openSharedImageLibrary(access);
+    if(!scope||access!==dataAccess)return;
+    const files=await access.selectExternalImages(config.pickerKey,{rootFolderId:scope.rootFolderId});
+    if(!files.length||access!==dataAccess)return;
+    if(files.length!==1)throw new Error('請選取一張位於 FICTIO 圖片集的圖片');
+    const result=await access.relinkImageReference({scope,assetId:file.libraryAssetId,file:files[0]});
     if(result.kind!=='relinked')throw new Error('SHA-256 不相符，原圖片引用維持空值');
     render();
   });
@@ -661,8 +659,8 @@ function characterPhotoPreview(image,file,item,publicReader=false,canEdit=false)
   if(publicReader){if(file.url)image.src=file.url;return;}
   const client=drive,access=dataAccess;
   if(!access){image.hidden=true;return;}
-  thumbnailRequests.set(image,{image,client,file,read:()=>access.readImageThumbnail(file),
-    onMissing:canEdit?()=>addImageRelinkControl(image,file):undefined});
+  thumbnailRequests.set(image,{image,client,file,read:()=>access.readImageThumbnail(file,{withStatus:true}),
+    onMissing:canEdit?placeholder=>addImageRelinkControl(placeholder,file):undefined});
   thumbnailObserver.observe(image);
 }
 function readCharacter(card,publicReader=false,toolbar) {
@@ -1756,12 +1754,78 @@ function editor(k) {
     right.prepend(host);
     const generation=accountGeneration;
     const close=leaveWorld;
+    const mapRevisionsBeforeImageChanges=new Set();
+    const worldImages=async()=>{
+      const access=dataAccess;
+      const connected=()=>host.isConnected&&generation===accountGeneration&&access===dataAccess;
+      await mapWorkspace?.flush();
+      await flush();
+      if(!connected())return;
+      const [row]=await loadRevisionDetails(current(world.id));
+      if(!connected())return;
+      if(!row||row.item.deleted||current(world.id).length!==1)throw new Error('請先確認世界觀版本');
+      let displayed=row;
+      const modal=dialog('世界觀參考圖片');
+      const list=el('div',null,{className:'asset-gallery'});
+      const save=async change=>{
+        await mapWorkspace?.flush();
+        await flush();
+        if(!connected())return;
+        const heads=current(world.id);
+        if(heads.length!==1||heads[0].id!==displayed.id)
+          throw new Error('世界觀版本已更新，請重新開啟參考圖片');
+        const next={...displayed.item,assets:change(displayed.item.assets)};
+        const sameWork=active.id===world.id;
+        if(sameWork)mapRevisionsBeforeImageChanges.add(displayed.id);
+        edit(next,[displayed.id],sameWork?acceptSave:undefined);
+        selected=active.id;
+        await flush();
+        displayed=current(world.id)[0];
+        if(modal.open)show();
+      };
+      const show=()=>{
+        list.replaceChildren(...displayed.item.assets.map(file=>{
+          const entry=panel();
+          const image=el('img',null,{alt:'',loading:'lazy'});
+          const open=button(file.name,()=>preview(file,displayed.item));
+          open.classList.add('asset-thumbnail');
+          open.prepend(image);
+          entry.append(open,button('移除引用',()=>save(assets=>assets.filter(asset=>asset.id!==file.id))));
+          characterPhotoPreview(image,file,displayed.item,false,true);
+          return entry;
+        }));
+        if(!displayed.item.assets.length)list.append(el('p','尚未加入參考圖片'));
+      };
+      const add=files=>save(assets=>[...new Map([...assets,...files].map(file=>[file.id,file])).values()]);
+      const pick=button('從 FICTIO 圖片集選取',async()=>{
+        modal.close();
+        const files=await selectLibraryImages(access);
+        if(files.length&&connected())await add(files);
+        if(connected())await worldImages();
+      });
+      const upload=el('input',null,{type:'file',accept:'image/*',multiple:true});
+      const uploadLabel=el('label','從裝置上傳圖片');
+      uploadLabel.append(upload);
+      upload.onchange=()=>void (async()=>{
+        try{
+          const scope=await openSharedImageLibrary(access);
+          if(!scope||!connected()||!modal.open)return;
+          const result=await access.uploadImageLibraryImages([...upload.files],scope);
+          if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+          if(connected()&&modal.open)await add(result.files.map(file=>libraryAsset(file,scope)));
+        }catch(error){handleDriveError(error);}
+        finally{upload.value='';}
+      })();
+      modal.append(group(pick,uploadLabel),list);
+      show();
+    };
     void import('../src/components/FictioWorldMap.tsx').then(({mountWorldMap})=>{
       if(!host.isConnected||generation!==accountGeneration)return;
       mapWorkspace=mountWorldMap(host,{
         item:latest(),revision:displayedRevision?.id??'',
         driveState,onReconnect:()=>void reconnect().catch(handleDriveError),
         onHistory:()=>showHistory(active.id),
+        onWorldImages:()=>void worldImages().catch(handleDriveError),
         maps:[...(world.project?[world]:[]),...worldMaps],
         onTrash:()=>moveWorkToTrash(world.id).catch(handleDriveError),
         onExportWorld:()=>void loadRevisionDetails(records.filter(row=>
@@ -1780,10 +1844,12 @@ function editor(k) {
           const [head]=currentVersions;
           if(head&&currentVersions.length===1&&head.item.title===title&&
              JSON.stringify(head.item.project)===JSON.stringify(project))return head.id;
-          if(currentVersions.length>1||(head?.id??'')!==base)
+          const sameMapWithNewImages=head?.id===displayedRevision?.id&&mapRevisionsBeforeImageChanges.has(base);
+          if(currentVersions.length>1||((head?.id??'')!==base&&!sameMapWithNewImages))
             throw new Error('地圖版本已更新，請從版本紀錄確認變更');
           update({project,title});
           await flush();
+          mapRevisionsBeforeImageChanges.clear();
           return displayedRevision.id;
         },
       });
@@ -2284,14 +2350,10 @@ function showHistory(id) {
   }
 }
 async function preview(file,item) {
-  let blob;
-  if(file.libraryAssetId){
-    const scope=await openSharedImageLibrary(dataAccess);
-    if(!scope) return;
-    const resolved=await dataAccess.readImageReference({scope,assetId:file.libraryAssetId});
-    if(resolved.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
-    blob=await dataAccess.readAsset(resolved.file);
-  }else blob=item?await dataAccess.readImageAsset(file):await dataAccess.readAsset(file);
+  const access=dataAccess;
+  if(!access)throw new Error('請先連結 Google Drive');
+  const blob=file.libraryAssetId||item?await access.readImageAsset(file):await access.readAsset(file);
+  if(access!==dataAccess)return;
   if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(blob.type)) throw new Error('無法預覽此圖片格式');
   const url=URL.createObjectURL(blob);
   const modal=dialog(file.name);
@@ -2310,7 +2372,7 @@ async function assetsView(){
     if(!scope||client!==drive||!host.isConnected)return;
     let navigation=imageLibraryNavigation.get(client);
     if(!navigation||navigation.rootFolderId!==scope.rootFolderId){
-      navigation={rootFolderId:scope.rootFolderId,path:[]};
+      navigation={rootFolderId:scope.rootFolderId,path:[],view:'grid',query:''};
       imageLibraryNavigation.set(client,navigation);
     }
     const currentFolder=navigation.path.at(-1);
@@ -2319,12 +2381,13 @@ async function assetsView(){
     const entries=await access.listAssets(destination);
     if(client!==drive||!host.isConnected)return;
     const index=scope.index;
-    const assetByFile=new Map((index?.assets??[]).filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
+    const assetByFile=new Map((index?.assets??[]).map(asset=>[asset.fileId,asset]));
     const rootButton=icon(button('圖片集根目錄',()=>{navigation.path=[];render();}),'home');
     const controls=[rootButton,button('重新整理',render)];
     if(navigation.path.length)controls.unshift(icon(button('上一層',()=>{navigation.path.pop();render();}),'closeSidebar'));
     const toolbar=group(...controls);
-    host.replaceChildren(el('h2','FICTIO圖片集'),el('p','此處只顯示圖片集及其下層已登記的圖片。移除作品或套裝中的引用不會變更 Drive 原圖。'),toolbar);
+    host.replaceChildren(el('h2','FICTIO圖片集'),toolbar,
+      el('p',['圖片集',...navigation.path.map(folder=>folder.name)].join(' ／ ')));
     const addExisting=button('使用 Google Picker 加入既有圖片',async()=>{
       const result=await access.pickImageLibraryImages(config.pickerKey,scope);
       if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
@@ -2346,9 +2409,17 @@ async function assetsView(){
     })();
     const uploadLabel=el('label','從裝置上傳');uploadLabel.append(fileInput);
     host.append(group(addExisting,folderName,createFolder,uploadLabel));
-    const list=el('div',null,{className:'list asset-gallery'}),search=input('搜尋目前資料夾','',term=>show(term));
-    host.append(search,list);
-    const show=(term='')=>{
+    const list=el('div',null,{className:'list asset-gallery'});
+    const search=input('搜尋目前資料夾',navigation.query,term=>{navigation.query=term;show();});
+    const switchView=button(navigation.view==='grid'?'清單檢視':'縮圖檢視',()=>{
+      navigation.view=navigation.view==='grid'?'list':'grid';
+      switchView.textContent=navigation.view==='grid'?'清單檢視':'縮圖檢視';
+      show();
+    });
+    host.append(group(search,switchView),list);
+    const show=()=>{
+      const term=navigation.query.trim();
+      list.dataset.view=navigation.view;
       list.replaceChildren();
       const matches=entries.filter(entry=>
         entry.name.toLocaleLowerCase('zh-TW').includes(term.toLocaleLowerCase('zh-TW'))&&
@@ -2360,26 +2431,15 @@ async function assetsView(){
           continue;
         }
         const asset=assetByFile.get(entry.id);
-        const file={...entry,id:asset.assetId,fileId:entry.id,libraryAssetId:asset.assetId,libraryScope:scope};
+        const file=libraryAsset({...entry,id:asset.assetId,fileId:entry.id,assetId:asset.assetId},scope);
         const previewButton=button(file.name,()=>preview(file));
         previewButton.classList.add('asset-thumbnail');
-        const image=el('img',null,{alt:'',loading:'lazy'});
-        previewButton.prepend(image);
-        const observer=new IntersectionObserver(observations=>{
-          if(!observations.some(observation=>observation.isIntersecting))return;
-          observer.disconnect();
-          if(!image.isConnected||client!==drive)return;
-          void access.readImageReference({scope,assetId:asset.assetId}).then(result=>{
-            if(result.state!=='ready')return;
-            return access.readThumbnail(result.file);
-          }).then(blob=>{
-            if(blob&&image.isConnected&&client===drive){
-              const url=URL.createObjectURL(blob);image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
-            }
-          }).catch(()=>{});
-        },{rootMargin:'120px'});
-        observer.observe(image);
-        list.append(panel(previewButton,el('p',file.name)));
+        if(navigation.view==='grid'){
+          const image=el('img',null,{alt:'',loading:'lazy'});
+          previewButton.prepend(image);
+          characterPhotoPreview(image,file);
+        }
+        list.append(previewButton);
       }
     };
     show();

@@ -278,15 +278,23 @@ export class Drive {
       if(!asset){
         const checksum=await this.#imageFingerprint(file);
         const matching=nextAssets.filter(row=>row.state==='missing'&&row.sha256===checksum);
-        if(matching.length===1){
-          const prior=matching[0],position=nextAssets.findIndex(row=>row.assetId===prior.assetId);
-          asset={...prior,fileId:file.id,name:file.name,mimeType:file.mimeType,state:'active'};
-          nextAssets[position]=asset;
-        }else{
-          asset=createImageAsset({...file,sha256Checksum:checksum},{scope,
-            ancestorIds:file.ancestorIds,pickerAuthorized:true});
-          nextAssets.push(asset);
+        const sameFile=nextAssets.find(row=>row.state==='missing'&&row.fileId===file.id);
+        let prior=sameFile;
+        if(!prior&&matching.length===1){
+          const candidate=matching[0];
+          try{
+            const original=await this.request('files/'+encodeURIComponent(candidate.fileId),{params:{fields:'id,trashed'}});
+            if(original.trashed)prior=candidate;
+          }catch(error){
+            // The index had already recorded loss before this lookup, instead of inferring loss from a 404.
+            if(error.status===404)prior=candidate;
+            else if(error.status!==403)throw error;
+          }
         }
+        asset=createImageAsset({...file,sha256Checksum:checksum},{scope,
+          ancestorIds:file.ancestorIds,pickerAuthorized:true,...(prior?{assetId:prior.assetId}:{})});
+        if(prior)nextAssets[nextAssets.findIndex(row=>row.assetId===prior.assetId)]=asset;
+        else nextAssets.push(asset);
         byFile.set(file.id,asset);indexChanged=true;
       }
       result.push({...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId});
@@ -360,8 +368,10 @@ export class Drive {
     await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
     return {kind:'relinked',assetId:match.assetId,fileId:verified.id};
   }
-  async markImageReferenceMissing({scope,assetId}={}){
+  async markImageReferenceMissing({scope,assetId,fileId}={}){
     const current=await this.#readImageIndex(scope);
+    const asset=current.index.assets.find(row=>row.assetId===assetId);
+    if(!asset||asset.state==='missing'||(fileId&&asset.fileId!==fileId))return current.index;
     const next=markImageMissing(current.index,assetId,{scope,expectedRevision:current.index.revision});
     if(next!==current.index)await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
     return next;
@@ -375,15 +385,18 @@ export class Drive {
     if(result.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
     return this.original(result.file);
   }
-  readImageThumbnail(file){
-    if(!file?.libraryAssetId||!file.libraryScope)return Promise.resolve(null);
+  readImageThumbnail(file,{withStatus=false}={}){
+    if(!file?.libraryAssetId||!file.libraryScope)
+      return Promise.resolve(withStatus?{state:'unavailable',blob:null}:null);
     const key=['library',file.libraryScope.ownerId,file.libraryScope.driveId,file.libraryAssetId].join(':');
-    if(this.#thumbnailRequests.has(key))return this.#thumbnailRequests.get(key);
-    const task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
-      .then(result=>result.state==='ready'?this.thumbnail(result.file).catch(()=>null):null)
-      .finally(()=>this.#thumbnailRequests.delete(key));
-    this.#thumbnailRequests.set(key,task);
-    return task;
+    let task=this.#thumbnailRequests.get(key);
+    if(!task){
+      task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
+        .then(async result=>({state:result.state,blob:result.state==='ready'?await this.thumbnail(result.file).catch(()=>null):null}))
+        .finally(()=>this.#thumbnailRequests.delete(key));
+      this.#thumbnailRequests.set(key,task);
+    }
+    return withStatus?task:task.then(result=>result.blob);
   }
   children(parent) {
     return this.list(quote(parent)+' in parents','drive',metadata+',size');
@@ -553,16 +566,21 @@ export class Drive {
     scope={ownerId:scope.ownerId,driveId:scope.driveId,rootFolderId:opened.root.id};
     const asset=opened.index.assets.find(row=>row.assetId===assetId);
     if(!asset)return {state:'missing',asset:null};
-    if(asset.state==='missing')return {state:'missing',asset};
     try{
       const file=await this.verifyImageSetSelection({id:asset.fileId,pickerAuthorized:true},scope.rootFolderId);
       const changedVersion=typeof file.version==='string'&&file.version!==asset.driveVersion;
       const changedHash=typeof file.sha256Checksum==='string'&&file.sha256Checksum.toLowerCase()!==asset.sha256;
       let currentAsset=asset;
-      if(changedVersion||changedHash){
+      if(asset.state==='missing'||changedVersion||changedHash){
         const checksum=await this.#imageFingerprint(file);
         const current=await this.#readImageIndex(scope);
-        const next=updateImageFingerprint(current.index,{scope,assetId,sha256:checksum,driveVersion:file.version,
+        const indexed=current.index.assets.find(row=>row.assetId===assetId);
+        if(!indexed||indexed.fileId!==asset.fileId)
+          throw Object.assign(new Error('圖片引用已在其他裝置更新，請重新載入'),{code:'revision_conflict'});
+        const next=asset.state==='missing'?{...current.index,assets:current.index.assets.map(row=>
+          row.assetId===assetId?createImageAsset({...file,sha256Checksum:checksum},{scope,assetId,
+            ancestorIds:file.ancestorIds,pickerAuthorized:true}):row
+        )}:updateImageFingerprint(current.index,{scope,assetId,sha256:checksum,driveVersion:file.version,
           expectedRevision:current.index.revision});
         if(next!==current.index)await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
         currentAsset=next.assets.find(row=>row.assetId===assetId)??asset;
@@ -570,10 +588,11 @@ export class Drive {
       return {state:'ready',asset:currentAsset,file:{...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId}};
     }catch(error){
       if(error.code==='image_trashed'){
-        await this.markImageReferenceMissing({scope,assetId});
+        if(asset.state!=='missing')await this.markImageReferenceMissing({scope,assetId,fileId:asset.fileId});
         return {state:'missing',asset:{...asset,state:'missing'}};
       }
-      if(error.status===404||error.status===403||error.code==='image_scope')return {state:'unavailable',asset};
+      if(error.status===404||error.status===403||error.code==='image_scope')
+        return {state:asset.state==='missing'?'missing':'unavailable',asset};
       throw error;
     }
   }

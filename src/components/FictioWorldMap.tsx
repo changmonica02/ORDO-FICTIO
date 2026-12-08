@@ -18,6 +18,7 @@ type Workspace={
  onClose:()=>void;
  onError:(error:Error)=>void;
  onHistory:()=>void;
+ onWorldImages:()=>void;
  onTrash?:()=>void;
  onExportWorld:()=>void;
  maps:MapItem[];
@@ -26,7 +27,7 @@ type Workspace={
  onReconnect:()=>void;
 };
 
-export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,onSave,onClose,onError,onHistory,onTrash,onExportWorld,maps,onSelect,driveState,onReconnect}:Workspace){
+export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,onSave,onClose,onError,onHistory,onWorldImages,onTrash,onExportWorld,maps,onSelect,driveState,onReconnect}:Workspace){
  const shadow=host.attachShadow({mode:'open'});
  const stylesheet=document.createElement('link');
  stylesheet.rel='stylesheet';
@@ -132,6 +133,7 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
    repository={repository} beforeSave={async()=>{}} onSaved={async()=>{}} onClose={onClose}
    registerFlush={registerFlush} onImport={()=>void importMap()} initialDisplay={initialDisplay} onHistory={onHistory}
    workActions={<><button type="button" onClick={onExportWorld}>匯出世界觀資料</button>
+    <button type="button" onClick={onWorldImages}>世界觀參考圖片</button>
     {onTrash&&<button type="button" onClick={onTrash}>移至垃圾桶</button>}</>}
    onDisplayChange={value=>{try{sessionStorage.setItem(displayKey,JSON.stringify(value));}catch{}}}
    mapSelector={maps.length>1?<select aria-label="切換世界地圖" value={item.id}

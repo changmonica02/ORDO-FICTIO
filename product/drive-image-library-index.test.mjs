@@ -14,7 +14,7 @@ function multipartMeta(body){
 }
 async function setup({rootMissing=false}={}){
  const original=globalThis.fetch;
- const state={rootMissing,index:null,indexFile:null,rootCreates:0,updates:0,root:{...root}};
+ const state={rootMissing,index:null,indexFile:null,images:{},rootCreates:0,updates:0,root:{...root}};
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(input),method=init.method??'GET',path=url.pathname;
   if(path.endsWith('/files')&&method==='GET'){
@@ -40,6 +40,7 @@ async function setup({rootMissing=false}={}){
    if(state.rootMissing)return response({error:{message:'missing'}},404);
    return response(state.root);
   }
+  if(method==='GET'&&state.images[id])return response(state.images[id]);
   if(method==='PATCH'&&id==='index-file'){
    state.updates++;state.index=JSON.parse(await init.body.text());state.indexFile.version=String(Number(state.indexFile.version)+1);
    return response({id,version:state.indexFile.version});
@@ -66,6 +67,25 @@ test('a moved or renamed bound root is found by its stable Drive ID',async()=>{
   const next=await env.drive.openImageLibrary({...scope,rootFolderId:first.root.id});
   assert.equal(next.state,'ready');assert.equal(next.root.id,first.root.id);assert.equal(next.root.name,'User renamed it');
   assert.equal(env.state.rootCreates,1);
+ }finally{env.close();}
+});
+test('reading a trashed then restored original keeps its stable reference',async()=>{
+ const env=await setup();
+ try{
+  const opened=await env.drive.openImageLibrary(scope);
+  const binding={...scope,rootFolderId:opened.root.id};
+  const sha256='a'.repeat(64);
+  env.state.index.assets=[{assetId:'asset-1',fileId:'original',name:'x.png',mimeType:'image/png',sha256,state:'active'}];
+  env.state.images.original={id:'original',name:'x.png',mimeType:'image/png',
+   parents:[opened.root.id],sha256Checksum:sha256,trashed:true};
+  assert.equal((await env.drive.readImageReference({scope:binding,assetId:'asset-1'})).state,'missing');
+  assert.equal(env.state.index.assets[0].state,'missing');
+  env.state.images.original.trashed=false;
+  const restored=await env.drive.readImageReference({scope:binding,assetId:'asset-1'});
+  assert.equal(restored.state,'ready');
+  assert.equal(restored.file.id,'asset-1');
+  assert.equal(restored.file.fileId,'original');
+  assert.equal(env.state.index.assets[0].state,'active');
  }finally{env.close();}
 });
 test('missing root is not rebuilt until explicitly confirmed and keeps references as missing',async()=>{
