@@ -390,7 +390,9 @@ try{
       const inserted=order.findIndex(id=>!previous.includes(id));
       assert.equal(inserted,order.indexOf('alias')-1);
       assert.deepEqual(order.filter(id=>previous.includes(id)),previous);
+      await componentPicker.waitFor({state:'hidden'});
       await page.locator('.character-inline-add:not(.character-page-add)').last().click();
+      await componentPicker.waitFor({state:'visible'});
       await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
       const imageSource=page.getByRole('dialog',{name:'加入圖片',exact:true});
       await imageSource.getByRole('button',{name:/^上傳圖片/}).waitFor();
