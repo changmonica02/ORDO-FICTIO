@@ -107,3 +107,21 @@ test('an old work resolves its stable Asset ID through the rebuilt image root',a
   assert.equal(result.file.fileId,'restored');
  });
 });
+
+test('concurrent missing previews share one reference check and expose the same state',async()=>{
+ const client=new Drive('token');
+ let checks=0;
+ client.readImageReference=async()=>{
+  checks++;
+  await Promise.resolve();
+  return {state:'missing'};
+ };
+ const file={libraryAssetId:'asset',libraryScope:{ownerId:'ordo',driveId:'drive',rootFolderId:root}};
+ const [left,right]=await Promise.all([
+  client.readImageThumbnail(file,{withStatus:true}),
+  client.readImageThumbnail(file,{withStatus:true}),
+ ]);
+ assert.equal(checks,1);
+ assert.deepEqual(left,{state:'missing',blob:null});
+ assert.deepEqual(right,left);
+});

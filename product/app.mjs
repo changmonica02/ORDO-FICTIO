@@ -46,8 +46,8 @@ setNavigation(!narrowNav.matches);
 navToggle.addEventListener('click',()=>setNavigation(shell.dataset.navOpen!=='true'));
 narrowNav.addEventListener('change',event=>setNavigation(!event.matches));
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
-let drive, dataAccess, profile, folders, folder, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
-let external = [], user, workspaceLoading, cachedWorks, refreshInFlight;
+let drive, dataAccess, profile, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
+let user, workspaceLoading, cachedWorks, refreshInFlight;
 const driveConnectionKey=owner=>'fictio-drive:'+owner;
 let driveState=account.enabled?'initializing':'disconnected',driveAttempt,driveExpiry;
 const driveMessages={
@@ -365,14 +365,13 @@ async function changeAccount(next) {
   const generation=++accountGeneration;
   try{sessionStorage.removeItem(workIndexKey());}catch{}
   browserStates.clear();
-  assetParents.clear();
   workspaceLoading=false;
   cachedWorks=undefined;
   lastWorkspace=undefined;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   drive?.invalidate();
-  drive=dataAccess=profile=folders=folder=selected=draft=pending=undefined;
-  records=[];external=[];query='';
+  drive=dataAccess=profile=selected=draft=pending=undefined;
+  records=[];query='';
   user=next;
   say('');
   driveAttempt=undefined;
@@ -2621,8 +2620,8 @@ function render() {
         driveAttempt=undefined;
         try{sessionStorage.removeItem(workIndexKey());}catch{}
         drive.invalidate();
-        drive=dataAccess=profile=folders=folder=selected=undefined;
-        records=[];external=[];
+        drive=dataAccess=profile=selected=undefined;
+        records=[];
         setDriveState('disconnected');
         say('已中斷 Drive 連結');
         render();

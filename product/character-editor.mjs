@@ -602,6 +602,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const value=results.get(output.dataset.formulaOutput);
       output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';
     }
+    for(const total of root.querySelectorAll('[data-table-total-fields]')){
+      const values=JSON.parse(total.dataset.tableTotalFields).map(id=>Number(data.fieldValues?.[id]??0));
+      total.textContent=String(values.reduce((sum,value)=>sum+(Number.isFinite(value)?value:0),0))+
+        (total.dataset.unit?' '+total.dataset.unit:'');
+    }
     for(const input of root.querySelectorAll('[data-field-id]')){
       if(input===document.activeElement)continue;
       const value=data.fieldValues?.[input.dataset.fieldId];
@@ -632,7 +637,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       finally{upload.value='';}
     };
     upload.onchange=()=>void run([...upload.files]);
-    controls.append(upload,button('上傳圖片',()=>upload.click()),button('從 Drive 選圖',()=>run()),
+    controls.append(upload,button('上傳圖片',()=>upload.click()),button('從 FICTIO 圖片集選取',()=>run()),
       ...(remove?[button('移除圖片引用',()=>{remove();render();})]:[]),message);
     return controls;
   };
@@ -951,7 +956,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:mode==='use'&&item.kind==='character',
-            onFieldChange:(id,value)=>commit(updateCharacterFieldValue(data,id,value))}):node('p','尚未連結資料表格')));
+            onFieldChange:(id,value,column)=>{commit(updateCharacterFieldValue(data,id,value));if(column?.type==='image')render();},
+            onRemoveImage:mode==='use'&&item.kind==='character'&&component.type==='gallery'?id=>{
+              commit(updateAt(data,activeTab,component.id,value=>({...value,
+                galleryAssetIds:value.galleryAssetIds.filter(assetId=>assetId!==id),
+              })));
+              render();
+            }:undefined}):node('p','尚未連結資料表格')));
         if((mode==='use'&&!supportsDashboard)||(mode==='layout'&&!dashboard)){
           const editButton=button('⚙',()=>openComponentForm(component));
           editButton.setAttribute('aria-label','編輯元件 '+component.title);

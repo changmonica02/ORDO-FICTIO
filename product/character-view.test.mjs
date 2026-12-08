@@ -30,11 +30,25 @@ test('角色卡表格在日常編輯模式直接修改儲存格，公式欄維�
   assert.equal(name.value,'舊名');
   name.value='新名';name.onchange();
   assert.equal(count.type,'number');
+  assert.equal(count.step,'any');
+  assert.equal(table.children.at(-1).children[1].dataset.tableTotalFields,'["count-value"]');
   count.value='4';count.onchange();
   assert.equal(imageSelect.tagName,'SELECT');
   assert.equal(imageSelect.value,'image-1');
   assert.equal(imageSelect.children[1].value,'image-1');
   assert.equal(formula.tagName,'OUTPUT');
   assert.deepEqual(changes,[['name-value','新名'],['count-value','4']]);
+  for(const collectionPresentation of ['list','cards']){
+   const view=renderCharacterComponent({type:'statistics',collectionPresentation,
+    tableColumns:[{id:'checked',label:'已完成',type:'checkbox'}],
+    statistics:[{id:'row',cells:{checked:'check-value'}}]},new Map(),{
+    fieldValues:{'check-value':true},editable:true,onFieldChange:(id,value)=>changes.push([id,value]),
+   });
+   const checkbox=view.children[0].children[0].children[0].children[1].children[0];
+   assert.equal(checkbox.checked,true);
+   checkbox.checked=false;
+   checkbox.onchange();
+   assert.deepEqual(changes.at(-1),['check-value',false]);
+  }
  }finally{globalThis.document=previous;}
 });
