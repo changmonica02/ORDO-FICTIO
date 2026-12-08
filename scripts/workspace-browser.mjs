@@ -352,11 +352,17 @@ try{
         const focused=await componentPicker.evaluate(dialog=>dialog.querySelector('input[type=search]')===document.activeElement);
         assert.equal(focused,false);
       }
-      await componentPicker.getByRole('button',{name:/^分隔線/}).click();
       const block=page.locator('.character-placement-grid').first();
-      const order=await block.locator('> .character-grid-cell[data-component-id]').evaluateAll(cards=>cards.map(card=>card.dataset.componentId));
-      assert.equal(order.length,2);
-      assert.equal(order[1],'alias');
+      const componentOrder=()=>block.locator('> .character-grid-cell[data-component-id]')
+        .evaluateAll(cards=>cards.map(card=>card.dataset.componentId));
+      const previous=await componentOrder();
+      await componentPicker.getByRole('button',{name:/^分隔線/}).click();
+      const order=await componentOrder();
+      assert.ok(previous.includes('alias'));
+      assert.equal(order.length,previous.length+1);
+      const inserted=order.findIndex(id=>!previous.includes(id));
+      assert.equal(inserted,order.indexOf('alias')-1);
+      assert.deepEqual(order.filter(id=>previous.includes(id)),previous);
       await page.getByRole('button',{name:'＋ 新增元件',exact:true}).last().click();
       await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
       const imageSource=page.getByRole('dialog',{name:'加入圖片',exact:true});

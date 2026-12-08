@@ -64,6 +64,7 @@ test('重新授權拒絕不同 Google 帳號，換綁初始化失敗時維持目
 test('持久綁定 RPC 隔離憑證，保護既有公開卡並拒絕過期的換綁與刷新',async()=>{
   const db=new PGlite();
   const migration='20261208143942_fictio_persistent_drive.sql';
+  const guard='20261208144834_protect_fictio_drive_binding.sql';
   const call=async(action,args={})=>(await db.query('select public.manage_fictio_drive($1,$2,$3) as v',[action,owner,args])).rows[0].v;
   const publish=async(action,args={},lease=owner)=>(await db.query('select public.manage_public_character_card($1,$2,$3,$4) as v',[action,owner,lease,args])).rows[0].v;
   const lease=randomUUID(), refreshLease=randomUUID();
@@ -78,12 +79,16 @@ test('持久綁定 RPC 隔離憑證，保護既有公開卡並拒絕過期的換
     await publish('release');
     await db.exec('reset role');
     await db.exec(readFileSync('supabase/migrations/'+migration,'utf8'));
+    await db.exec(readFileSync('supabase/migrations/'+guard,'utf8'));
     await db.exec('set role service_role');
     const legacy=await call('read');
     assert.equal(legacy.drive_actor,actor);
     assert.equal(legacy.refresh_cipher,null);
     assert.equal(await call('replace',{...replacement,binding:legacy.binding_id}),true);
     const stored=await call('read'), active={binding:stored.binding_id};
+    await publish('acquire');
+    await assert.rejects(publish('unbind_drive',{driveActor:actor}),/Use the current FICTIO/);
+    await publish('release');
     assert.equal((await call('claim',{...active,lease:refreshLease})).claimed,true);
     assert.equal(await call('claim',{...active,lease:randomUUID()}),'waiting');
     assert.equal(await call('refresh',{...active,lease:refreshLease,access:'new',expires:replacement.expires}),true);
@@ -113,6 +118,7 @@ test('持久綁定 RPC 隔離憑證，保護既有公開卡並拒絕過期的換
     await assert.rejects(call('read'),/permission denied/);
     await assert.rejects(db.query('select * from public.fictio_drive_connections'),/permission denied/);
     await db.exec('reset role');
+    await db.exec(readFileSync('supabase/rollback/'+guard,'utf8'));
     await db.exec(readFileSync('supabase/rollback/'+migration,'utf8'));
   }finally{await db.close();}
 });
