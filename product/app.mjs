@@ -1718,7 +1718,7 @@ function editor(k) {
   category.value=browse.category??'';
   category.onchange=()=>{browse.category=category.value;showItems();};
   const {menu:overviewMenu,actions:overviewActions}=actionMenu('檢視與排列',{compact:true,className:'overview-actions'});
-  const viewChoice=el('div',null,{className:'overview-choice-row',role:'group','aria-label':'檢視方式'});
+  const viewChoice=el('div',null,{className:'overview-choice-row',role:'group',ariaLabel:'檢視方式'});
   for(const [value,label] of [['grid','網格'],['list','清單']]){
     const choice=el('button',label,{type:'button'});
     choice.setAttribute('aria-pressed',String(browse.view===value));
@@ -2892,7 +2892,7 @@ function render() {
     const heading=el('div',null,{className:'work-overview-heading'});
     heading.append(el('h1','最近編輯'));
     const {menu:homeSettings,actions:homeActions}=actionMenu('檢視與排列',{compact:true,className:'overview-actions'});
-    const homeViews=el('div',null,{className:'overview-choice-row',role:'group','aria-label':'檢視方式'});
+    const homeViews=el('div',null,{className:'overview-choice-row',role:'group',ariaLabel:'檢視方式'});
     for(const [value,label] of [['grid','網格'],['list','清單']]){
       const control=el('button',label,{type:'button'});
       control.setAttribute('aria-pressed',String(homeBrowse.view===value));

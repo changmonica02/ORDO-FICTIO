@@ -266,10 +266,7 @@ try{
     const settings=page.getByRole('button',{name:'檢視與排列'});
     await settings.click();
     const views=page.getByRole('group',{name:'檢視方式'});
-    await views.getByRole('button',{name:'清單'}).click().catch(async error=>{
-      console.error(await page.locator('.overview-actions').evaluateAll(nodes=>nodes.map(node=>node.outerHTML)),errors);
-      throw error;
-    });
+    await views.getByRole('button',{name:'清單'}).click();
     assert.equal(await views.getByRole('button',{name:'清單'}).getAttribute('aria-pressed'),'true');
     await views.getByRole('button',{name:'網格'}).click();
     assert.equal(await views.getByRole('button',{name:'網格'}).getAttribute('aria-pressed'),'true');
