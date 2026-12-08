@@ -117,6 +117,38 @@ const work=(page,name)=>page.locator('.work-list-link').filter({has:page.getByTe
 const openWork=(page,name='測試角色')=>work(page,name).click();
 const readyCard=page=>page.waitForFunction(()=>Boolean(document.querySelector('.character-tabbar button')));
 
+async function checkPersistentDrive(dir){
+  const context=await browser.newContext({viewport:{width:1366,height:850}});
+  try{
+    const {state,requests}=await fixture(context,dir);
+    state.publicationOutage=true;
+    const page=await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(origin+'/#character');
+    await settled(page);
+    await work(page,'測試角色').waitFor();
+    assert.ok(!requests.includes('publication'));
+    assert.equal(await page.evaluate(owner=>localStorage.getItem('fictio-drive:'+owner),owner),null);
+    state.temporary=true;
+    await page.goto(origin+'/#settings');
+    await page.reload();
+    const settings=page.locator('#app');
+    await settings.getByText('已綁定｜測試 Drive',{exact:true}).waitFor();
+    const retry=settings.getByRole('button',{name:'檢查 Drive 連線',exact:true});
+    await retry.waitFor();
+    const authorize=settings.getByRole('button',{name:'重新授權 Drive',exact:true});
+    assert.equal(await authorize.count(),0);
+    state.temporary=false;
+    await retry.click();
+    await settings.getByText('Google Drive 連線正常',{exact:true}).waitFor();
+    state.revoked=true;
+    await page.reload();
+    await authorize.waitFor();
+    await settings.getByText('已綁定｜測試 Drive',{exact:true}).waitFor();
+    console.log('Drive 持久綁定與公開服務隔離通過');
+  }finally{await context.close();}
+}
+
 async function benchmark(dir){
   const results=[];
   for(let n=0;n<5;n++){
@@ -251,6 +283,7 @@ try{
   if(process.env.FICTIO_BENCH_BASELINE){
     console.log(JSON.stringify({baseline:await benchmark(process.env.FICTIO_BENCH_BASELINE),updated:await benchmark(dir)},null,2));
   }
+  await checkPersistentDrive(dir);
   for(const [width,height] of widths){
     const context=await browser.newContext({viewport:{width,height},hasTouch:width<1200});
     const {requests,state}=await fixture(context,dir);
@@ -403,24 +436,6 @@ try{
     await settled(page);
     assert.equal(await work(page,'角色副卡 0').count(),0);
     assert.equal(await page.getByRole('button',{name:'重新授權 Drive',exact:true}).count(),0);
-    if(width===1366){
-      assert.equal(await page.evaluate(owner=>localStorage.getItem('fictio-drive:'+owner),owner),null);
-      state.temporary=true;
-      await page.goto(origin+'/#settings');
-      await page.reload();
-      await page.getByText('已綁定｜測試 Drive',{exact:true}).waitFor();
-      await page.getByRole('button',{name:'檢查 Drive 連線',exact:true}).waitFor();
-      assert.equal(await page.getByRole('button',{name:'重新授權 Drive',exact:true}).count(),0);
-      state.temporary=false;
-      await page.getByRole('button',{name:'檢查 Drive 連線',exact:true}).click();
-      await page.getByText('Google Drive 連線正常',{exact:true}).waitFor();
-      await page.goto(origin+'/#character');
-      await settled(page);
-    }
-    state.revoked=true;
-    await page.reload();
-    await page.getByRole('button',{name:'重新授權 Drive',exact:true}).waitFor();
-    assert.equal(await work(page,'測試角色').count(),0);
     assert.deepEqual(errors,[]);
     console.log(width+'×'+height+' 通過');
     await context.close();

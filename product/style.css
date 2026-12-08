@@ -447,11 +447,14 @@ body:has(.workspace[data-editing="true"])>#navigation-toggle{display:none!import
 
 /* Character workspaces share canvas geometry in reading and editing. */
 body:has(.character-workspace-shell) .shell{min-height:0}
+body:has(.character-workspace-shell)>.site-header{z-index:11}
+body:has(.character-workspace-shell) .shell[data-nav-open="false"]{grid-template-columns:minmax(0,1fr)}
+body:has(.character-workspace-shell) .shell[data-nav-open="false"]>#site-navigation{display:none}
 body:has(.character-workspace-shell) #site-navigation{
  position:fixed;inset:3.7rem auto 0 0;z-index:9;width:min(19rem,88vw);
  max-height:none;background:var(--white);box-shadow:0 .55rem 1.5rem #36221926
 }
-.character-workspace-shell .work-editor-bar{gap:.25rem .65rem;padding:.38rem .1rem}
+.character-workspace-shell .work-editor-bar{z-index:10;gap:.25rem .65rem;padding:.38rem .1rem}
 .character-workspace-shell .work-editor-bar h1{font-size:clamp(1.15rem,2vw,1.6rem);flex:1;min-width:0;overflow-wrap:anywhere}
 .character-workspace-shell .work-editor-tools{width:auto;gap:.25rem}
 .character-workspace-shell .work-editor-tools :is(button,.work-sync-label){font-size:.85rem}
