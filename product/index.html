@@ -11,12 +11,14 @@
 <header class="site-header">
   <button type="button" id="navigation-toggle" aria-controls="site-navigation" aria-expanded="false">選單</button>
   <a class="brand" href="#home">FICTIO</a>
-  <div class="connection-summary">
+  <button type="button" id="account-menu-toggle" class="account-menu-toggle" popovertarget="account-menu" aria-controls="account-menu" aria-expanded="false" aria-label="帳號與雲端狀態">◉</button>
+  <div id="account-menu" class="connection-summary" popover="auto" aria-label="帳號與雲端狀態">
     <a id="ordo-indicator" href="#settings">ORDO 帳號</a>
     <a id="drive-indicator" href="#settings">Google Drive</a>
   </div>
 </header>
 <div class="shell"><nav id="site-navigation" aria-label="主導覽">
+  <a class="nav-brand" href="#home">FICTIO</a>
   <a href="#home">首頁</a>
   <span class="nav-label">創作</span>
   <a href="#character">角色卡</a><a href="#world">世界觀</a><a href="#novel">小說</a>
