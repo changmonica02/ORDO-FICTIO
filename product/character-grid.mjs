@@ -78,7 +78,11 @@ export function characterGridDrag(handle, grid, componentId, kind, update) {
     const y = Math.max(0, Math.min(4096, box.y + dy));
     const w = Math.max(1, Math.min(columns - box.x, box.w + dx));
     const height = Math.max(80, Math.min(1600, (box.h - 1 + dy) * rowHeight));
-    update(device, kind === 'resize' ? {x:box.x, y:box.y, w, height} : {x,y,w:box.w});
+    const patch=kind==='resize'?{x:box.x,y:box.y,w,height}
+      :kind==='resize-width'?{x:box.x,y:box.y,w}
+      :kind==='resize-height'?{x:box.x,y:box.y,height}
+      :{x,y,w:box.w};
+    update(device,patch);
   };
   handle.onkeydown = event => {
     const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
