@@ -656,7 +656,7 @@ try{
     assert.equal(await filter.getAttribute('placeholder'),'搜尋角色卡');
     const sortBy=page.getByRole('combobox',{name:'排列依據'});
     await sortBy.waitFor({state:'visible'});
-    const direction=page.getByRole('button',{name:/由新到舊|由舊到新/});
+    const direction=page.getByRole('button',{name:/排列方向/});
     await direction.waitFor({state:'visible'});
     const views=page.getByRole('group',{name:'檢視方式'});
     await views.getByRole('button',{name:'清單'}).click();

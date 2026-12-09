@@ -2121,8 +2121,10 @@ function editor(k) {
   sort.onchange=()=>{browse.sort=sort.value;showItems();};
   const sortLabel=el('label','排列依據');sortLabel.append(sort);
   const direction=button(browse.direction==='asc'?'由舊到新':'由新到舊',()=>{
-    browse.direction=browse.direction==='asc'?'desc':'asc';direction.textContent=browse.direction==='asc'?'由舊到新':'由新到舊';showItems();
+    browse.direction=browse.direction==='asc'?'desc':'asc';direction.textContent=browse.direction==='asc'?'由舊到新':'由新到舊';
+    direction.setAttribute('aria-label','排列方向：'+direction.textContent);showItems();
   });
+  direction.setAttribute('aria-label','排列方向：'+direction.textContent);
   const directionLabel=el('label','排列方向');directionLabel.append(direction);
   const category=el('select',null,{ariaLabel:'模板分類'});
   for(const [value,label] of [['','全部分類'],['character','角色卡'],['world','世界觀']])category.append(el('option',label,{value}));
