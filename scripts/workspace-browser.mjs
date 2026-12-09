@@ -767,8 +767,11 @@ try{
       '分享與素材須收納於工作區更多操作');
     const workspaceMenuTrigger=workspaceHeader.getByRole('button',{name:'測試角色的更多操作'});
     await workspaceMenuTrigger.click();
-    assert.equal(await workspaceHeader.getByRole('button',{name:'素材',exact:true}).isVisible(),true);
-    await workspaceHeader.getByRole('button',{name:'素材',exact:true}).click();
+    const workspacePopup=workspaceHeader.locator('.work-actions-menu:popover-open');
+    await workspacePopup.waitFor();
+    const assetsAction=workspacePopup.getByRole('button',{name:'素材',exact:true});
+    await assetsAction.waitFor({state:'visible'});
+    await assetsAction.click();
     const assetsDialog=page.getByRole('dialog',{name:'圖片與素材'});
     await assetsDialog.waitFor();
     await assetsDialog.getByRole('button',{name:'關閉',exact:true}).click();
