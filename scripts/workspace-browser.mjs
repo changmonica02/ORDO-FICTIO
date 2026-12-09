@@ -117,6 +117,94 @@ const work=(page,name)=>page.locator('.work-list-link').filter({has:page.getByTe
 const openWork=(page,name='測試角色')=>work(page,name).click();
 const readyCard=page=>page.waitForFunction(()=>Boolean(document.querySelector('.character-tabbar button')));
 
+async function checkSharedShell(dir){
+  const context=await browser.newContext({viewport:{width:1366,height:850},hasTouch:true});
+  try{
+    await fixture(context,dir);
+    const page=await context.newPage();
+    page.setDefaultTimeout(8000);
+    const nav=page.locator('#site-navigation');
+    const navToggle=page.locator('#navigation-toggle');
+    const trigger=page.locator('#account-menu-toggle');
+    const menu=page.locator('#account-menu');
+    const waitForClosed=async()=>{
+      await menu.waitFor({state:'hidden'});
+      assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+    };
+    const checkMenu=async()=>{
+      await trigger.tap();
+      await menu.waitFor();
+      assert.equal(await trigger.getAttribute('aria-expanded'),'true');
+      const button=await trigger.boundingBox(), panel=await menu.boundingBox();
+      const {width,height}=page.viewportSize();
+      assert.ok(panel.x>=0&&panel.x+panel.width<=width&&panel.y+panel.height<=height);
+      assert.ok(Math.abs(panel.x+panel.width-button.x-button.width)<=1);
+      assert.ok(panel.y>=button.y+button.height);
+      await menu.getByText('ORDO 已登入',{exact:true}).waitFor();
+      await menu.getByText('Google Drive 連線正常',{exact:true}).waitFor();
+    };
+    await page.goto(origin+'/#home');
+    await settled(page);
+    await waitForClosed();
+    assert.equal(await page.locator('#status').textContent(),'');
+    assert.equal(await page.locator('#notification').textContent(),'');
+    await checkMenu();
+    await page.keyboard.press('Escape');
+    await waitForClosed();
+    assert.ok(await trigger.evaluate(button=>button===document.activeElement));
+    await checkMenu();
+    await page.touchscreen.tap(2,2);
+    await waitForClosed();
+
+    // Keep the same page and session while moving in both directions across the breakpoint.
+    const sizes=[[1180,820],[1000,570],[851,500],[850,500],[820,1180],[700,520],[600,420],[507,420],[390,844],[320,400],[650,430],[850,500],[851,500],[1180,820],[1366,850]];
+    await checkMenu();
+    for(const [width,height] of sizes){
+      await page.setViewportSize({width,height});
+      await waitForClosed();
+      const narrow=width<=850;
+      await nav.waitFor({state:narrow?'hidden':'visible'});
+      if(narrow)await navToggle.tap();
+      const layout=await nav.evaluate(node=>{
+        const bounds=node.getBoundingClientRect();
+        const rows=[...node.children].filter(child=>child.getClientRects().length);
+        const boxes=rows.map(child=>child.getBoundingClientRect());
+        const settings=node.querySelector('a[href="#settings"]');
+        node.scrollTop=node.scrollHeight;
+        return {
+          singleColumn:boxes.every((box,i)=>box.left>=bounds.left&&box.right<=bounds.right&&
+            (i===0||box.top>=boxes[i-1].bottom-0.5))&&boxes.every(box=>box.left===boxes[0].left),
+          groups:rows.filter(child=>child.classList.contains('nav-label')).map(child=>child.textContent),
+          horizontallyContained:node.scrollWidth===node.clientWidth,
+          settingsReachable:settings.getBoundingClientRect().bottom<=bounds.bottom,
+          scrollable:node.scrollHeight>node.clientHeight&&node.scrollTop>0,
+        };
+      });
+      assert.ok(layout.singleColumn&&layout.horizontallyContained&&layout.settingsReachable,JSON.stringify({width,height,layout}));
+      assert.deepEqual(layout.groups,['創作','資源','管理']);
+      if(height<=500)assert.ok(layout.scrollable,JSON.stringify({width,height,layout}));
+      await navToggle.tap();
+      await nav.waitFor({state:'hidden'});
+      assert.equal(await navToggle.getAttribute('aria-expanded'),'false');
+      if(!narrow)await navToggle.tap();
+      await checkMenu();
+    }
+    await menu.getByRole('link',{name:'帳號與設定'}).tap();
+    await page.getByRole('heading',{name:'帳號與設定'}).waitFor();
+    await waitForClosed();
+    await checkMenu();
+    await page.evaluate(()=>{location.hash='character';});
+    await page.getByRole('heading',{name:'角色卡',exact:true}).waitFor();
+    await waitForClosed();
+    await checkMenu();
+    await page.getByRole('button',{name:'測試角色',exact:true}).focus();
+    await page.keyboard.press('Enter');
+    await readyCard(page);
+    await waitForClosed();
+    console.log('共用導覽及帳號面板通過同一頁面 15 次縮放、觸控關閉、鍵盤關閉及路由切換');
+  }finally{await context.close();}
+}
+
 async function checkPersistentDrive(dir){
   const context=await browser.newContext({viewport:{width:1366,height:850}});
   try{
@@ -138,13 +226,31 @@ async function checkPersistentDrive(dir){
     await retry.waitFor();
     const authorize=settings.getByRole('button',{name:'重新授權 Drive',exact:true});
     assert.equal(await authorize.count(),0);
+    const trigger=page.locator('#account-menu-toggle');
+    const notice=page.locator('#notification');
+    assert.ok((await trigger.getAttribute('aria-label')).includes('Drive 需要處理'));
+    await page.clock.install();
+    await page.clock.fastForward(4100);
+    assert.ok(await page.locator('#status').textContent());
     state.temporary=false;
     await retry.click();
     await settings.getByText('Google Drive 連線正常',{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector('#notification').textContent==='Google Drive 已恢復連線');
+    assert.equal(await page.locator('#status').textContent(),'');
+    await page.clock.fastForward(4100);
+    assert.equal(await notice.textContent(),'');
     state.revoked=true;
     await page.reload();
     await authorize.waitFor();
     await settings.getByText('已綁定｜測試 Drive',{exact:true}).waitFor();
+    state.revoked=false;
+    await page.goto(origin+'/#settings/drive-return');
+    await page.reload();
+    await settings.getByText('Google Drive 連線正常',{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.querySelector('#notification').textContent==='Google Drive 綁定已確認');
+    await page.clock.fastForward(4100);
+    assert.equal(await notice.textContent(),'');
+    assert.equal(await page.locator('#status').textContent(),'');
     console.log('Drive 持久綁定與公開服務隔離通過');
   }finally{await context.close();}
 }
@@ -324,6 +430,7 @@ try{
     console.log(JSON.stringify({baseline:await benchmark(process.env.FICTIO_BENCH_BASELINE),updated:await benchmark(dir)},null,2));
   }
   await checkPublicInfo(dir);
+  await checkSharedShell(dir);
   await checkPersistentDrive(dir);
   for(const [width,height] of widths){
     const context=await browser.newContext({viewport:{width,height},hasTouch:width<1200});

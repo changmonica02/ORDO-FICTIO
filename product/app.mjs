@@ -24,8 +24,10 @@ import {kinds,createItem,revision,heads,validRevision,cloneSubtree,remapWorldMap
 
 const app = document.querySelector('#app');
 const status = document.querySelector('#status');
+const notification = document.querySelector('#notification');
 const navToggle=document.querySelector('#navigation-toggle');
 const accountToggle=document.querySelector('#account-menu-toggle');
+const accountMenu=document.querySelector('#account-menu');
 const shell=document.querySelector('.shell');
 const narrowNav=matchMedia('(max-width: 850px)');
 const iconTemplates=new Map();
@@ -57,14 +59,35 @@ function setNavigation(open){
 }
 setNavigation(!narrowNav.matches);
 navToggle.addEventListener('click',()=>setNavigation(shell.dataset.navOpen!=='true'));
-narrowNav.addEventListener('change',event=>setNavigation(!event.matches&&!app.querySelector('.character-workspace-shell')));
+narrowNav.addEventListener('change',event=>setNavigation(!event.matches&&!app.querySelector('.workspace[data-editing="true"]')));
 const siteNavigation=document.querySelector('#site-navigation');
+siteNavigation.addEventListener('click',event=>{
+  if(event.target.closest('a')&&(narrowNav.matches||app.querySelector('.character-workspace-shell')))setNavigation(false);
+});
 siteNavigation.addEventListener('keydown',event=>{
   if(event.key!=='Escape')return;
-  const trigger=app.querySelector('.work-navigation-toggle');
-  if(!trigger)return;
+  const trigger=app.querySelector('.work-navigation-toggle')??navToggle;
   event.preventDefault();setNavigation(false);trigger.focus();
 });
+function setAccountMenu(open){
+  if(accountMenu.hidden===!open)return;
+  accountMenu.hidden=!open;
+  accountToggle.setAttribute('aria-expanded',String(open));
+}
+const closeAccountMenu=()=>setAccountMenu(false);
+accountToggle.addEventListener('click',()=>setAccountMenu(accountMenu.hidden));
+accountMenu.querySelector('a').addEventListener('click',closeAccountMenu);
+document.addEventListener('pointerdown',event=>{
+  if(!accountMenu.contains(event.target)&&!accountToggle.contains(event.target))closeAccountMenu();
+},{capture:true});
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||accountMenu.hidden)return;
+  event.preventDefault();
+  closeAccountMenu();
+  accountToggle.focus({preventScroll:true});
+});
+window.addEventListener('resize',closeAccountMenu);
+window.visualViewport?.addEventListener('resize',closeAccountMenu);
 const publicInfoLinks=[['/about/','產品介紹'],['/privacy/','隱私權政策'],['/terms/','服務條款'],['/help/','使用說明與常見問題'],['/data-deletion/','帳號與資料刪除說明'],['/licenses/','第三方授權聲明']];
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
 let drive, dataAccess, profile, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
@@ -79,11 +102,16 @@ const driveMessages={
   oauth_authorization:'Google 無法完成這次授權',
   session:'請登入 ORDO 以讀取 Drive 綁定',
 };
+const driveIssues=new Set(['reauthorize','network','permission','configuration','oauth_client','database','oauth_authorization','session']);
 function setDriveState(value){
   driveState=value;
   const indicator=document.querySelector('#drive-indicator');
   indicator.textContent=driveMessages[value];
-  indicator.hidden=!['reauthorize','network','permission','configuration','oauth_client','database','oauth_authorization','session'].includes(value);
+  const needsAttention=driveIssues.has(value);
+  indicator.toggleAttribute('data-issue',needsAttention);
+  accountToggle.toggleAttribute('data-drive-issue',needsAttention);
+  accountToggle.setAttribute('aria-label',needsAttention?'帳號與雲端狀態，Drive 需要處理':'帳號與雲端狀態');
+  if(value==='connected'&&status.dataset.source==='drive')say('');
   window.dispatchEvent(new CustomEvent('fictio-drive-state',{detail:value}));
 }
 function driveFailure(error){
@@ -97,7 +125,7 @@ function driveFailure(error){
     setDriveState(error.code);
   }
   preserveDraft();
-  say(error.message);
+  say(error.message,'drive');
 }
 let mapWorkspace;
 let accountGeneration = 0;
@@ -124,7 +152,16 @@ function preserveDraft() {
   try {if(draft) sessionStorage.setItem(key,JSON.stringify({draft,pending:pending && {row:pending.row,file:pending.file,includesDraft:pending.snapshot===draft}}));else sessionStorage.removeItem(key);}
   catch {if(draft) say('此瀏覽器無法暫存草稿，請在關閉前儲存');}
 }
-const say = message => { status.textContent = message; };
+function say(message,source=''){
+  status.textContent=message;
+  status.dataset.source=source;
+}
+let notificationTimer;
+function notify(message){
+  clearTimeout(notificationTimer);
+  notification.textContent=message;
+  if(message)notificationTimer=setTimeout(()=>{notification.textContent='';},4000);
+}
 const saveStatusKind=message=>({'同步失敗':'error','同步中':'saving','待同步':'dirty'}[message]??'saved');
 function showSaveState(id, message, {announce = false} = {}){
   if(message==='同步失敗')characterSaveFailure=id;
@@ -326,13 +363,15 @@ async function removeDriveBinding(){
   applyBinding(null);
   setDriveState('disconnected');
   render();
-  say('已解除 Google Drive 綁定');
+  notify('已解除 Google Drive 綁定');
 }
-function reconnect(){
+async function reconnect(){
   if(!user){if(route()!=='settings')location.hash='settings';return;}
   if(driveState==='reauthorize')return beginDriveAuthorization('reauthorize');
   if(driveState==='disconnected'&&driveBinding===null)return beginDriveAuthorization('bind');
-  return connectDrive();
+  const owner=user.id;
+  await connectDrive();
+  if(user?.id===owner&&driveState==='connected')notify('Google Drive 已恢復連線');
 }
 async function renewDriveAccess(client,owner,binding,rejectedToken){
   for(let attempt=0;;attempt++){
@@ -392,7 +431,7 @@ function connectDrive(){
       saveWorkIndex();
       recoverDraft();
       setDriveState('connected');
-      say(draft?'已找回尚未儲存的草稿':'');
+      if(draft)say('已找回尚未儲存的草稿');
       render();
       if(draft)await flush();
     }catch(error){
@@ -400,7 +439,7 @@ function connectDrive(){
       workspaceLoading=false;
       cachedWorks=undefined;
       if(Object.hasOwn(error,'binding'))applyBinding(error.binding);
-      if(error.code==='waiting'){setDriveState('network');say(error.message);}
+      if(error.code==='waiting'){setDriveState('network');say(error.message,'drive');}
       else driveFailure(error);
       if(!drive||route()==='settings')render();
     }
@@ -444,20 +483,24 @@ async function changeAccount(next) {
     try{localStorage.removeItem('fictio-drive:'+owner);}catch{}
   }
   say('');
+  notify('');
+  closeAccountMenu();
   setDriveState(next?'initializing':'disconnected');
   render();
   if(!next)return;
-  let message;
+  let bindingConfirmed=false, bindingFailure;
   if(location.hash==='#settings/drive-return'){
     history.replaceState(null,'','#settings');
     try{
       await account.drive('finish',next.id);
-      message='Google Drive 綁定已確認';
-    }catch(error){message=error.message;}
+      bindingConfirmed=true;
+    }catch(error){bindingFailure=error.message;}
   }
   if(user?.id!==next.id)return;
   await connectDrive();
-  if(message&&user?.id===next.id)say(message);
+  if(user?.id!==next.id)return;
+  if(bindingConfirmed)notify('Google Drive 綁定已確認');
+  if(bindingFailure)say(bindingFailure);
 }
 
 function refresh() {
@@ -2860,11 +2903,16 @@ function showCachedWorks(kind){
   app.append(list);
 }
 
+let renderedHash;
 function render() {
   mapWorkspace?.close();
   mapWorkspace=undefined;
   if(route()==='map'){
     history.replaceState(null,'','#world');
+  }
+  if(renderedHash!==location.hash){
+    closeAccountMenu();
+    renderedHash=location.hash;
   }
   const page=route();
   document.querySelector('#ordo-indicator').textContent=user?'ORDO 已登入':driveState==='initializing'?'正在確認 ORDO 帳號':'ORDO 未登入';
@@ -3089,6 +3137,7 @@ window.addEventListener('scroll',()=>{
   if(browse&&document.querySelector('.workspace[data-editing="false"]'))browse.scroll=window.scrollY;
 },{passive:true});
 window.addEventListener('hashchange',async event=>{
+  closeAccountMenu();
   try{
     await mapWorkspace?.flush();
     if(new URL(event.oldURL).hash.startsWith('#character/'))await flush();
