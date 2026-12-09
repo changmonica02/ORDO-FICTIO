@@ -11,6 +11,7 @@
 
 button,input,textarea,select{font:inherit;color:inherit;border-radius:var(--radius-control);background:var(--white);border:1px solid var(--line);padding:.55rem .75rem;max-width:100%;box-sizing:border-box}
 button{cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
 input,textarea,select{text-align:start}
 input[type=checkbox],input[type=radio],input[type=range],input[type=color]{accent-color:var(--accent)}
 button{min-height:var(--control-hit);transition:background-color 120ms,border-color 120ms,box-shadow 120ms}
@@ -21,7 +22,7 @@ button.primary:disabled{background:var(--disabled-bg);color:var(--disabled-ink);
 :where(button,a,input,textarea,select,summary):focus-visible{
  outline:2px solid var(--focus);outline-offset:2px
 }
-.primary{background:var(--accent);color:#fff;box-shadow:none}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:none}
 .primary:hover:not(:disabled){background:#7e3c2a}
 .interface-ghost-button,.interface-icon-button{
  background:transparent;border-color:transparent;display:inline-flex;gap:var(--space-2);
