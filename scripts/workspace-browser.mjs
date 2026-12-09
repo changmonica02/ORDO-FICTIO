@@ -788,7 +788,7 @@ try{
     await fieldInspector.getByRole('combobox',{name:'每橫排欄數'}).selectOption('4');
     const multiField=page.locator('.character-grid-cell[data-component-id="alias"] .character-field-grid');
     assert.equal(await multiField.getAttribute('data-columns'),'4');
-    if(width<1240)await page.keyboard.press('Escape');
+    if(width<1240)await fieldInspector.getByRole('button',{name:'收合屬性面板',exact:true}).click();
     await page.getByRole('button',{name:'別名的欄位屬性',exact:true}).click();
     await fieldInspector.getByRole('combobox',{name:'欄位跨欄寬度'}).selectOption('2');
     const aliasPair=page.locator('.character-grid-cell[data-component-id="alias"] .character-field-pair')
