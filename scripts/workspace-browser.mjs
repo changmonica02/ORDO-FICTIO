@@ -654,8 +654,10 @@ try{
     assert.equal(requests.filter(request=>request==='body').length,0);
     const filter=page.getByRole('searchbox',{name:'搜尋角色卡',exact:true});
     assert.equal(await filter.getAttribute('placeholder'),'搜尋角色卡');
-    const settings=page.getByRole('button',{name:'檢視與排列'});
-    await settings.click();
+    const sortBy=page.getByRole('combobox',{name:'排列依據'});
+    await sortBy.waitFor({state:'visible'});
+    const direction=page.getByRole('button',{name:/由新到舊|由舊到新/});
+    await direction.waitFor({state:'visible'});
     const views=page.getByRole('group',{name:'檢視方式'});
     await views.getByRole('button',{name:'清單'}).click();
     assert.equal(await views.getByRole('button',{name:'清單'}).getAttribute('aria-pressed'),'true');
