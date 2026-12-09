@@ -86,3 +86,54 @@ export function showInterfaceDialog(dialog){
   dialog.showModal();
   adjust();
 }
+
+
+export function overviewHeading(title,{action}={}){
+  const heading=document.createElement('div');
+  heading.className='shared-overview-heading work-overview-heading';
+  const label=document.createElement('h1');label.textContent=title;
+  heading.append(label);
+  if(action){const slot=document.createElement('div');slot.className='shared-overview-primary';slot.append(action);heading.append(slot);}
+  return heading;
+}
+
+export function overviewToolbar({primary=[],view}={}){
+  const toolbar=document.createElement('div');toolbar.className='shared-overview-toolbar';
+  const controls=document.createElement('div');controls.className='shared-overview-controls';
+  controls.append(...primary.filter(Boolean));
+  const display=document.createElement('div');display.className='shared-overview-view';
+  if(view)display.append(view);
+  toolbar.append(controls,display);
+  return toolbar;
+}
+
+export function overviewPage(title,{action,search,toolbar,content,className=''}={}){
+  const page=document.createElement('section');page.className=('shared-overview '+className).trim();
+  page.append(overviewHeading(title,{action}));
+  if(search)page.append(search);
+  if(toolbar)page.append(toolbar);
+  if(content)page.append(content);
+  return page;
+}
+
+export function overviewCard({open,cover,title,date,more,className=''}={}){
+  const row=document.createElement('div');row.className=('work-list-row shared-overview-card '+className).trim();
+  open.classList.add('work-list-link');
+  if(cover)open.append(cover);
+  const caption=document.createElement('span');caption.className='work-card-caption';
+  const name=document.createElement('strong');name.textContent=title;caption.append(name);
+  const metadata=document.createElement('small');metadata.textContent=date??'';if(date)caption.append(metadata);
+  open.append(caption);
+  row.append(open);
+  if(more){more.classList.add('work-list-more');row.append(more);}
+  return row;
+}
+
+export function overviewStatus(kind,message,{action}={}){
+  const state=document.createElement('div');state.className='work-overview-empty shared-overview-state';
+  state.dataset.state=kind;
+  state.setAttribute('role',kind==='error'?'alert':kind==='loading'?'status':'');
+  const text=document.createElement('p');text.textContent=message;state.append(text);
+  if(action)state.append(action);
+  return state;
+}

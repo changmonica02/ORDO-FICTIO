@@ -1,4 +1,5 @@
 import ActionMenu from './ActionMenu';
+import SharedWorkspaceHeader from './SharedWorkspaceHeader';
 "use client";
 import { OutlinedField } from "./OutlinedField";
 import {applyHeightSession,heightSessionDrawing} from '../features/worldMap/heightSession';
@@ -234,10 +235,11 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
   return()=>{document.body.style.overflow=overflow;if(previous?.isConnected)previous.focus();};
  },[editing,fullView]);
  return <div ref={surface} onKeyDown={e=>{if((e.target as Element).closest('dialog'))return;if(e.key==='Escape'&&!busy){e.preventDefault();if(painting){void finishHeight();}else if(panel){setPanel(null);}else if(editing)void close();else setFullView(false);}if(editing&&!busy&&!riverBaseline.current&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!(e.target as Element).closest('input,textarea,select,[contenteditable]')){e.preventDefault();void restoreHeight(e.shiftKey?'redo':'undo');}if(e.key==='Tab'&&(editing||fullView)){const items=[...(surface.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex="0"]')??[])].filter(el=>el.getClientRects().length);const first=items[0],last=items.at(-1);if(e.shiftKey&&(surface.current?.getRootNode() as ShadowRoot|Document).activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&(surface.current?.getRootNode() as ShadowRoot|Document).activeElement===last){e.preventDefault();first?.focus();}}}} role={editing||fullView?'dialog':undefined} aria-modal={editing||fullView?true:undefined} aria-label={text('title')} className={editing||fullView?'fixed inset-0 z-50 flex h-dvh min-w-0 flex-col bg-[var(--color-bg)] text-[var(--color-text)]':'relative flex min-w-0 flex-col'}>
-  <header className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2 [&_button]:min-h-11 [&_button]:rounded-lg [&_button]:border [&_button]:px-3 [&_button:disabled]:opacity-40">
-   {editing?<button disabled={saving||(working&&!!model)} onClick={()=>void close()}>{text('close')}</button>:fullView&&<button onClick={()=>setFullView(false)}>{text('cancel')}</button>}
-   <strong className="mr-auto min-w-0 flex-1 truncate">{map.title}</strong>
-   {driveControls}
+  <SharedWorkspaceHeader title={map.title} backLabel={editing?text('close'):text('cancel')}
+   disabled={editing&&(saving||(working&&!!model))}
+   onBack={()=>{if(editing){if(!(saving||(working&&!!model)))void close();}else setFullView(false);}}
+   center={<WorldMapSyncStatus localLabel={model?(dirty?text('pending'):text('saved')):text(working?'busy':'missing')} cloudState={cloudState}/>}
+   actions={<> {driveControls}
    {mapSelector&&<fieldset disabled={busy||!!conflict||replacing}>{typeof mapSelector==='function'?mapSelector(checkpointForSwitch):mapSelector}</fieldset>}
    {(editing||fullView)&&model&&<details className="relative"><summary className="flex min-h-11 cursor-pointer items-center rounded-lg border px-3">{language==='zh-TW'?'時間':'Time'} · {display.month+1}{language==='zh-TW'?' 月':''}</summary><div className="absolute right-0 top-full z-40 w-48 rounded-lg border bg-[var(--color-bg)] p-3 shadow-lg"><OutlinedField label={language==='zh-TW'?'月份':'Month'}><select aria-label={language==='zh-TW'?'月份':'Month'} className="min-h-11 w-full bg-transparent" value={display.month} onChange={e=>changeDisplay({...display,month:Number(e.target.value)})}>{Array.from({length:12},(_,i)=><option key={i} value={i}>{i+1}{language==='zh-TW'?' 月':''}</option>)}</select></OutlinedField><p className="text-xs opacity-70">{language==='zh-TW'?'切換月均氣候與河流流量；不推進歷史。':'Monthly climate and discharge; no historical simulation.'}</p></div></details>}
    {model&&<button aria-label={language==='zh-TW'?'詳細資訊':'Map information'} onClick={()=>setInfoOpen(true)}><CircleAlert aria-hidden="true" size={20}/></button>}
@@ -248,8 +250,7 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
     {editing&&onImport&&<button disabled={busy||dirty||!!conflict||replacing} onClick={onImport}>匯入地圖備份</button>}
     <button disabled={busy} onClick={()=>downloadMapBlob(globalMapBlob(current.current!.project),map.title,'nexus-map.json')}>{text('export')}</button>
    </ActionMenu>}
-   {!editing&&!fullView&&<button onClick={()=>setFullView(true)}>{text('readonly')}</button>}
-  </header>
+   {!editing&&!fullView&&<button onClick={()=>setFullView(true)}>{text('readonly')}</button>}</>}/>
   {error&&<p role="alert" className="shrink-0 break-words p-3 text-red-600">{naturalError||text(model?'failed':'loadFailed')}</p>}
   {error&&!model&&!working&&<button className="min-h-11 border px-3" onClick={()=>{setError(false);setWorking(true);setLoadAttempt(value=>value+1);}}>重試載入地圖</button>}
   {conflict&&<section role="alert" className="shrink-0 p-3 text-amber-700"><p>{text('conflict')}</p><button className="min-h-11 border px-3" onClick={()=>downloadMapBlob(conflict.blob,map.title+'-recovery','nexus-map.json')}>{text('exportDraft')}</button><button className="min-h-11 border px-3" disabled={saving} onClick={()=>setDiscardPrompt(true)}>{text('discardDraft')}</button></section>}
@@ -286,7 +287,6 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
    </div>
   </div>
 
-  <WorldMapSyncStatus localLabel={model?(dirty?text('pending'):text('saved')):text(working?'busy':'missing')} cloudState={cloudState}/>
   {infoOpen&&model&&<ModalDialog aria-label={language==='zh-TW'?'詳細資訊':'Map information'} dismissOnBackdrop onDismiss={()=>setInfoOpen(false)} className="w-[min(94vw,32rem)] rounded-xl border bg-[var(--color-bg)] p-5 text-[var(--color-text)] backdrop:bg-black/40"><header className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">{language==='zh-TW'?'詳細資訊':'Map information'}</h2><button aria-label={language==='zh-TW'?'關閉':'Close'} className="min-h-11 min-w-11" onClick={()=>setInfoOpen(false)}><X size={20}/></button></header><dl className="grid grid-cols-2 gap-3 text-sm">{(language==='zh-TW'?[
  ['陸地佔比',`${model.drawing.landPercent.toFixed(3)}%`],['陸地面積',`${Math.round(4*Math.PI*6371**2*model.drawing.landPercent/100).toLocaleString()} km²`],['海洋面積',`${Math.round(4*Math.PI*6371**2*(1-model.drawing.landPercent/100)).toLocaleString()} km²`],['一天時間','24 小時'],['總人口','尚未推演'],['國家數量',String(human.states.length)],['河流數量',String(model.project.naturalGeography?.rivers.length??0)],['湖泊數量',String(model.project.naturalGeography?.lakes.length??0)]
  ]:[['Land share',`${model.drawing.landPercent.toFixed(3)}%`],['Land area',`${Math.round(4*Math.PI*6371**2*model.drawing.landPercent/100).toLocaleString()} km²`],['Day length','24 hours'],['Population','Not simulated'],['Countries','Not simulated']]).map(([label,value])=><div key={label}><dt className="opacity-65">{label}</dt><dd className="mt-1 font-medium">{value}</dd></div>)}</dl></ModalDialog>}
