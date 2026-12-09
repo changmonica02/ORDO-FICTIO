@@ -548,6 +548,16 @@ async function checkWorkspaceHeader(header){
   assert.ok(Math.abs(boxes.width-boxes.viewport)<=1,JSON.stringify(boxes));
   assert.ok(Math.abs(boxes.statusCenter-(boxes.left+boxes.right)/2)<=1,JSON.stringify(boxes));
   assert.ok(boxes.actionsLeft>=boxes.left&&boxes.actionsRight<=boxes.right+1,JSON.stringify(boxes));
+  const indicator=header.locator('.shared-save-status > .shared-save-label');
+  await indicator.waitFor({state:'visible'});
+  assert.equal(await indicator.count(),1,'專用工作區只應有一個共用儲存狀態');
+  const status=await indicator.evaluate(node=>({
+    state:node.dataset.state,text:node.textContent.trim(),color:getComputedStyle(node).color,
+    dot:getComputedStyle(node,'::before').backgroundColor,display:getComputedStyle(node,'::before').display,
+  }));
+  assert.ok(['saved','dirty','saving','error','unavailable'].includes(status.state)&&status.text,JSON.stringify(status));
+  if(status.state==='unavailable')assert.equal(status.display,'none');
+  else assert.equal(status.dot,status.color,'儲存狀態圓點與文字須使用同一色階');
 }
 
 async function checkMenu(page,trigger,touch=false,outside){
