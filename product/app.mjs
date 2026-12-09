@@ -2513,13 +2513,10 @@ function editor(k) {
   if(!isCharacterEditor)editorTools.append(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
     ...(mode!=='read'?[button('立即儲存',async()=>{await flushRemote({retry:true});await refresh();render();})]:[]));
   if(active.kind==='character'&&user){
-    const share=icon(button(null,()=>{
+    manage.prepend(actionItem('分享','share',()=>{
       const sharing=dialog('角色卡分享');
       void publicationPanel(sharing,active.id);
-    }),'share');
-    share.append(el('span','分享'));share.setAttribute('aria-label','分享');share.title='分享';
-    share.classList.add('work-share');
-    editorTools.append(share);
+    }));
   }
   editorTools.append(moreActions);
   function workActions(active){
@@ -2557,10 +2554,7 @@ function editor(k) {
       resources.append(choices);
     }:undefined;
     if(openResources){
-      const assets=icon(button(null,openResources),'folder');
-      assets.append(el('span','素材'));assets.setAttribute('aria-label','素材');assets.title='素材';
-      assets.classList.add('work-resources-button');
-      editorTools.insertBefore(assets,moreActions);
+      manage.prepend(actionItem('素材','folder',openResources));
     }
     characterEditor=renderCharacterEditor(active,structuredData,{icon,
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
