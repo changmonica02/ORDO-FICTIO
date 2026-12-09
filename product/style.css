@@ -116,7 +116,7 @@ h1{font-size:clamp(1.65rem,4vw,2.65rem);margin:.3rem 0 .6rem}
 .public-reader .site-header>button,.public-reader .connection-summary,.public-reader .shell #site-navigation{display:none}
 .public-reader .shell{grid-template-columns:minmax(0,1fr)}
 @media(max-width:850px){
- #site-navigation{position:fixed;left:0;bottom:0;z-index:4;
+ #site-navigation{position:fixed;left:0;bottom:0;z-index:4;max-height:80dvh;
    background:var(--white);border-right:1px solid var(--line);border-bottom:0;box-shadow:0 .4rem 1.4rem #261c1726}
  #site-navigation .nav-label{display:block}
  .workspace{grid-template-columns:minmax(0,1fr)}
