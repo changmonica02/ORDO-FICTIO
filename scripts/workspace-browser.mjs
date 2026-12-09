@@ -537,7 +537,7 @@ async function checkTabs(page,{scrollBody=false}={}){
   }
 }
 
-async function checkMenu(page,trigger,touch=false){
+async function checkMenu(page,trigger,touch=false,outside){
   if(touch)await trigger.tap();else await trigger.click();
   const popup=page.locator('.work-actions-menu:popover-open');
   await popup.waitFor();
@@ -553,7 +553,8 @@ async function checkMenu(page,trigger,touch=false){
   await popup.waitFor({state:'hidden'});
   await trigger.click();
   await popup.waitFor();
-  await page.mouse.click(1,1);
+  if(outside)await outside.click();
+  else await page.mouse.click(1,1);
   await popup.waitFor({state:'hidden'});
 }
 
@@ -744,8 +745,15 @@ try{
     await work(page,'角色副卡 1').waitFor();
     await openWork(page,'測試角色');
     await readyCard(page);
-    await checkMenu(page,page.getByRole('button',{name:'測試角色的更多操作'}));
-    await page.getByRole('button',{name:'版面工具',exact:true}).click();
+    const workspaceHeader=page.locator('.shared-workspace-header');
+    const workspaceTitle=workspaceHeader.getByRole('heading',{name:'測試角色',exact:true});
+    await checkMenu(page,workspaceHeader.getByRole('button',{name:'測試角色的更多操作'}),
+      width<1200,workspaceTitle);
+    assert.equal(new URL(page.url()).hash,'#character/character-fixture');
+    assert.equal(await workspaceHeader.getAttribute('data-mode'),'edit');
+    const layoutTools=page.getByRole('button',{name:'版面工具',exact:true});
+    await layoutTools.click();
+    assert.equal(await page.getByRole('complementary',{name:'版面工具',exact:true}).isVisible(),true);
     await checkTabs(page);
     await page.getByRole('button',{name:'衣櫃',exact:true}).click();
     await checkTabs(page);
