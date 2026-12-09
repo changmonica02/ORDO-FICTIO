@@ -737,17 +737,13 @@ try{
       }
       assert.equal(await alias.textContent(),'旅行者');
     }
-    const sidebar=page.getByRole('button',{name:'切換作品',exact:true});
+    assert.equal(await page.getByRole('button',{name:'切換作品',exact:true}).count(),0,
+      '工作區須返回總覽後再選擇其他作品');
     assert.equal(await work(page,'角色副卡 1').count(),0);
-    await sidebar.click();
-    const picker=page.getByRole('group',{name:'切換角色卡'});
-    const pickerSearch=picker.getByRole('searchbox',{name:'搜尋角色卡'});
-    await pickerSearch.fill('角色副卡 1');
-    const candidate=picker.getByRole('button',{name:'角色副卡 1',exact:true});
-    await candidate.waitFor();
-    assert.equal(await picker.getByRole('button',{name:'測試角色',exact:false}).count(),0);
-    await page.getByRole('button',{name:'收合作品清單',exact:true}).click();
-    await picker.waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'返回作品清單',exact:true}).click();
+    await work(page,'角色副卡 1').waitFor();
+    await openWork(page,'測試角色');
+    await readyCard(page);
     await checkMenu(page,page.getByRole('button',{name:'測試角色的更多操作'}));
     await page.getByRole('button',{name:'版面工具',exact:true}).click();
     await checkTabs(page);
