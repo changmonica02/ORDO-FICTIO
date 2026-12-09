@@ -242,10 +242,10 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 .wardrobe-outfit img:not([src]){background:var(--paper)}
 
 /* Shared private workspace shell */
-:root{--site-header-height:3.75rem;--site-nav-width:14rem}
+:root{--site-header-height:3.75rem;--site-nav-width:14rem;--site-header-gutter:clamp(.75rem,2vw,1.5rem)}
 .site-header{
  position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(--space-3);
- width:100%;height:var(--site-header-height);padding:0 clamp(.75rem,2vw,1.5rem);
+ width:100%;height:var(--site-header-height);padding:0 var(--site-header-gutter);
  border:0;border-bottom:1px solid var(--line);background:var(--white)
 }
 .site-header>.brand{display:block;font:600 1.35rem Georgia,serif;letter-spacing:.1em;color:var(--ink);margin:0}
@@ -260,7 +260,7 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 .account-menu-toggle{right:auto;margin-left:auto}
 .account-menu-toggle[data-drive-issue]::after{content:"";position:absolute;top:.4rem;right:.4rem;width:.45rem;height:.45rem;border-radius:50%;background:var(--danger)}
 .connection-summary{
- position:absolute;top:calc(100% + .4rem);right:1rem;z-index:25;display:grid;gap:.3rem;
+ position:absolute;top:calc(100% + .4rem);right:var(--site-header-gutter);z-index:25;display:grid;gap:.3rem;
  width:min(20rem,calc(100vw - 1.5rem));max-height:calc(100dvh - var(--site-header-height) - 1rem);
  overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:.7rem;
  border:1px solid var(--line);border-radius:var(--radius-card);background:var(--white);box-shadow:var(--floating-shadow);font-size:.9rem
@@ -373,7 +373,7 @@ body:has(.workspace[data-editing="true"]) #app{padding:0;overflow:visible}
 
 /* Home and narrow layout */
 @media(max-width:850px){
- .site-header{height:3.5rem;--site-header-height:3.5rem;padding-inline:.5rem}
+ .site-header{height:3.5rem;--site-header-height:3.5rem;--site-header-gutter:.5rem;padding-inline:var(--site-header-gutter)}
  .site-header>.brand{font-size:1.2rem}
  .shell{display:block;min-height:calc(100dvh - var(--site-header-height))}
  #site-navigation{
