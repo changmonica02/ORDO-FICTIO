@@ -4,7 +4,7 @@
  --ink:#302b26;--muted:#6f665e;--line:#ded8ce;--line-strong:#c7b9aa;
  --accent:#914936;--accent-soft:#f2e7df;--danger:#a22f3a;--focus:#4c6074;
  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;--space-8:32px;
- --radius-control:7px;--radius-card:11px;--radius-dialog:15px;--control-hit:44px;
+ --radius-control:5px;--radius-card:5px;--radius-dialog:5px;--control-hit:44px;
  --floating-shadow:0 8px 28px #302b261c,0 2px 6px #302b2610;
  font:16px/1.55 system-ui,sans-serif;background:var(--paper);color:var(--ink);
 }
@@ -837,6 +837,50 @@ button[data-danger]{color:var(--danger)}
  .character-workspace-shell .work-save-status{inline-size:5rem}
 }
 @media(prefers-reduced-motion:reduce){button,.work-list-row{transition:none}}
+
+/* The field group owns its internal grid; the outer dashboard still places one component. */
+.character-multi-field{position:relative;container-type:inline-size;border:1px solid var(--line);
+ border-radius:5px;padding:.65rem .75rem .35rem;margin-block:.6rem .25rem;background:var(--white);min-width:0}
+.character-workspace .character-editor-component>.character-multi-field{padding:.65rem .75rem .35rem;border:1px solid var(--line)}
+.character-multi-field>h3,.character-workspace .character-multi-field>h3{
+ position:absolute;left:.65rem;top:-.77em;max-width:calc(100% - 3.8rem);margin:0;padding:0 .35rem;
+ background:var(--white);font-size:.85rem;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.character-multi-field .character-field-grid,.character-workspace .character-multi-field .character-field-grid,
+.character-card .character-multi-field .character-field-grid{
+ display:grid;grid-template-columns:repeat(var(--field-columns),minmax(0,1fr));
+ gap:.25rem .8rem;margin:.15rem 0;min-width:0;align-items:start}
+.character-field-grid[data-columns="1"]{--field-columns:1}
+.character-field-grid[data-columns="2"]{--field-columns:2}
+.character-field-grid[data-columns="3"]{--field-columns:3}
+.character-field-grid[data-columns="4"]{--field-columns:4}
+.character-field-pair{grid-column:span min(var(--field-span),var(--field-columns));min-width:0;
+ display:flex;align-items:baseline;gap:.4rem;flex-wrap:wrap;overflow-wrap:anywhere}
+.character-field-pair dt,.character-workspace .character-field-pair dt{flex:0 0 auto;font-size:.82rem;color:var(--muted)}
+.character-field-pair dd,.character-workspace .character-field-pair dd{flex:1 1 5rem;min-width:0;
+ margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.character-field-pair .character-content-trigger{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.character-field-pair .character-field-properties{flex:0 0 auto;min-height:32px}
+.character-field-order{display:flex;flex-wrap:wrap;gap:.25rem}
+@container (max-width:520px){
+ .character-field-grid[data-columns="4"]{--field-columns:3}
+}
+@container (max-width:410px){
+ .character-field-grid:is([data-columns="3"],[data-columns="4"]){--field-columns:2}
+}
+@container (max-width:270px){
+ .character-field-grid:not([data-columns="1"]){--field-columns:1}
+}
+.character-palette-entry{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:0 .4rem;
+ align-items:center;min-width:7rem}
+.character-palette-entry .swatch{grid-row:span 2;width:2rem;height:2rem;padding:0;border-radius:5px}
+.character-palette-entry .swatch:has(input){position:relative;overflow:hidden}
+.character-palette-entry .swatch input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.character-palette-entry small{color:var(--muted);font-size:.77rem;overflow-wrap:anywhere}
+.character-palette-entry>span:nth-child(2){overflow-wrap:anywhere}
+.character-workspace .character-editor-component{border-radius:5px}
+.character-workspace .character-selection-toggle{visibility:hidden}
+.character-workspace .character-selected-component .character-selection-toggle,
+.character-workspace .character-workbench[data-left="true"] .character-selection-toggle{visibility:visible}
 
 .character-grid-cell{position:relative}
 .character-grid-cell[data-selected]{z-index:2}

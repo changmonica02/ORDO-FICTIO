@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createBlankCharacterData,characterDataForItem,snapshotCharacterTemplate,instantiateCharacterTemplate} from './character-data.mjs';
+import {newCharacterComponent,stabilizeCharacterFields,validateCharacterBlocks,updateCharacterFieldValue,duplicateCharacterComponent,evaluateCharacterFormulas} from './character-blocks.mjs';
+
+test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化還原',()=>{
+ const item={id:'card',kind:'character',title:'角色'};
+ const empty=characterDataForItem({...item,character_data:createBlankCharacterData(item)});
+ assert.deepEqual(empty.sections,[]);
+ const group=newCharacterComponent('key_value','profile');
+ group.columnCount=4;
+ const name=group.keyValues[0];
+ name.span=2;
+ const number={id:'age',key:'年齡',value:25,span:1};
+ group.keyValues.push(number);
+ const formula={id:'double-age',type:'formula',title:'兩倍年齡',formula:'@{age} * 2'};
+ const data=stabilizeCharacterFields({...empty,sections:[{id:'root',type:'group',title:'',contents:[group,formula]}]});
+ validateCharacterBlocks(data);
+ assert.equal(evaluateCharacterFormulas(data).get('double-age').value,50);
+ const restored=characterDataForItem({...item,character_data:JSON.parse(JSON.stringify(data))});
+ const fields=restored.sections[0].contents[0];
+ assert.equal(fields.columnCount,4);
+ assert.deepEqual(fields.keyValues.map(value=>value.span),[2,1]);
+ assert.equal(restored.fieldValues.age,25);
+ const changed=updateCharacterFieldValue(restored,'age',31);
+ assert.equal(evaluateCharacterFormulas(changed).get('double-age').value,62);
+ const {duplicate,data:copied}=duplicateCharacterComponent(restored,fields);
+ assert.equal(duplicate.columnCount,4);
+ assert.equal(duplicate.keyValues[0].span,2);
+ assert.notEqual(duplicate.keyValues[1].fieldId,'age');
+ assert.equal(copied.fieldValues[duplicate.keyValues[1].fieldId],25);
+ const template=snapshotCharacterTemplate(restored);
+ const instance=instantiateCharacterTemplate(template,'next-card');
+ assert.equal(instance.sections[0].contents[0].columnCount,4);
+ assert.equal(instance.sections[0].contents[0].keyValues[0].span,2);
+});
+
+test('舊基本資料只整合一次，名稱仍可辨識且欄位擁有各自的值',()=>{
+ const item={id:'old',kind:'character',title:'舊角色',character_data:{
+  blocks_version:3,basic:{name:'舊角色',age:'24',race:'精靈'},basicBlock:{id:'basic:old',enabled:true},
+  sections:[],tabs:[],
+ }};
+ const data=characterDataForItem(item);
+ const fields=data.sections[0].contents[0];
+ assert.equal(fields.type,'key_value');
+ assert.deepEqual(fields.keyValues.map(entry=>data.fieldDefinitions[entry.fieldId].label),['姓名','年齡','種族']);
+ assert.equal(data.fieldValues[fields.keyValues[1].fieldId],'24');
+ assert.equal(data.fieldDefinitions[fields.keyValues[0].fieldId].basicName,true);
+ assert.equal(characterDataForItem({...item,character_data:data}).sections.length,1);
+});
+
+test('多欄位數目及跨欄值限定為一至四欄',()=>{
+ const component=newCharacterComponent('key_value','profile'),base=createBlankCharacterData({id:'x'});
+ const wrap=value=>stabilizeCharacterFields({...base,sections:[{id:'root',type:'group',contents:[value]}]});
+ assert.doesNotThrow(()=>validateCharacterBlocks(wrap(component)));
+ assert.throws(()=>validateCharacterBlocks(wrap({...component,columnCount:5})),/欄數不合法/);
+ const invalid=wrap(component);
+ invalid.sections[0].contents[0].keyValues[0].span=5;
+ assert.throws(()=>validateCharacterBlocks(invalid),/跨欄寬度不合法/);
+});

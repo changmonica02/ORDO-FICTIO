@@ -21,8 +21,9 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onFieldProperties,onRename}={}){
- const article=node("section",null,"character-component");
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename}={}){
+  const article=node("section",null,"character-component");
+  if(section.type==="key_value")article.classList.add("character-multi-field");
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",null);
   if(onRename){
@@ -119,11 +120,12 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "heading": break;
   case "divider": article.append(node("hr"));break;
   case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange}));break;
-  case "key_value": {
-   const list=node("dl");
+   case "key_value": {
+    const list=node("dl",null,"character-field-grid");
+    list.dataset.columns=String(Math.max(1,Math.min(4,Number(section.columnCount)||2)));
    for(const item of section.keyValues??[]){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
-    const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
+     const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
     if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
      const edit=node("button",definition.type==="checkbox"?(value===true?"已勾選":"未勾選"):
       value===""||value==null?"點一下填寫":value,"character-content-trigger");
@@ -168,7 +170,9 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      settings.onclick=()=>onFieldProperties(id);
      cell.append(settings);
     }
-    list.append(term,cell);
+     const pair=node("div",null,"character-field-pair");
+     pair.style.setProperty("--field-span",String(Math.max(1,Math.min(4,Number(item.span)||1))));
+     pair.append(term,cell);list.append(pair);
    }
    article.append(list);
    if(onAddField){
@@ -325,9 +329,13 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     table.append(totalRow);
    }else{
     const head=node("tr"),headers=section.statisticHeaders??{label:"項目",description:"介紹",value:"數值",unit:"單位"};for(const key of ["label","description","value","unit"])head.append(node("th",headers[key]||({label:"項目",description:"介紹",value:"數值",unit:"單位"})[key]));table.append(head);let total=0;for(const row of section.statistics??[]){const value=Number(row.value??row.count)||0;total+=value;const tr=node("tr");for(const cell of [row.label,row.description,value,row.unit??""])tr.append(node("td",cell??""));table.append(tr)}const totalRow=node("tr");totalRow.append(node("th","合計"),node("td",""),node("td",total),node("td",""));table.append(totalRow);
-   }article.append(table);break}
+    }article.append(table);
+    if(editable&&onAddTableRow){const add=node("button","＋ 新增資料列","character-inline-add");add.type="button";add.onclick=onAddTableRow;article.append(add);}
+    break}
   case "relations": {const list=node("ul");for(const relation of section.relations??[]){const values=[fieldValue(relation.targetNameFieldId,relation.targetName),fieldValue(relation.relationTypeFieldId,relation.relationType),fieldValue(relation.descriptionFieldId,relation.description)].filter(Boolean);list.append(node("li",values.join(" · ")));}article.append(list);break}
-  case "palette": {const list=node("div",null,"palette");for(const color of section.palette??[]){const id=color.fieldId??color.id,definition=fieldDefinitions[id]??color,value=fieldValue(id,color.color??"");const swatch=node("span",definition.label??color.label,"swatch");if(/^#[0-9a-f]{6}$/i.test(value??""))swatch.style.setProperty("--swatch",value);list.append(swatch)}article.append(list);break}
+   case "palette": {const list=node("div",null,"palette");for(const color of section.palette??[]){const id=color.fieldId??color.id,definition=fieldDefinitions[id]??color,value=fieldValue(id,color.color??"");const entry=node("div",null,"character-palette-entry"),swatch=node("span",null,"swatch");if(/^#[0-9a-f]{6}$/i.test(value??""))swatch.style.setProperty("--swatch",value);
+    if(editable&&onFieldChange){const input=node("input");input.type="color";input.value=/^#[0-9a-f]{6}$/i.test(value??"")?value:"#ffffff";input.setAttribute("aria-label","修改 "+(definition.label??color.label??"顏色"));input.onchange=()=>{swatch.style.setProperty("--swatch",input.value);onFieldChange(id,input.value)};swatch.append(input)}
+    entry.append(swatch,node("span",definition.label??color.label??"顏色"),node("small",value||"未設定"));list.append(entry)}article.append(list);break}
   case "image": case "gallery": {const list=node("div",null,"gallery");const ids=section.galleryAssetIds??[];for(const id of section.type==="image"?ids.slice(0,1):ids){const file=assets.find(item=>item.id===id);if(!file){list.append(node("span","找不到此角色素材"));continue}const image=node("img",null,"gallery-image");image.alt=file.name||"角色素材";image.style.objectFit=section.imageFit==="cover"?"cover":"contain";if(["1 / 1","4 / 5","16 / 9"].includes(section.imageAspectRatio))image.style.aspectRatio=section.imageAspectRatio;onAssetPreview(image,file);const caption=node("figure");caption.append(image,node("figcaption",file.name||"圖片"));if(onRemoveImage){const remove=node("button","移除引用");remove.type="button";remove.setAttribute("aria-label","移除 "+(file.name||"圖片")+" 的引用");remove.onclick=()=>onRemoveImage(id);caption.append(remove);}list.append(caption)}for(const item of section.gallery??[]){const caption=item.labelFieldId?fieldValue(item.labelFieldId,""):typeof item==="string"?item:item.label??item.url??"",rawUrl=item.urlFieldId?fieldValue(item.urlFieldId,""):typeof item==="string"?item:item.url??"",url=safeCharacterLink(rawUrl);if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);break}
   case "links": case "music": {const items=section.type==="music"?section.music:section.externalLinks;const list=node("ul");for(const item of items??[]){const label=item.labelFieldId?fieldValue(item.labelFieldId,""):item.label,urlValue=item.urlFieldId?fieldValue(item.urlFieldId,""):item.url,url=safeCharacterLink(urlValue);const row=node("li");if(url){const link=node("a",label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",label||"無效連結"));list.append(row)}article.append(list);break}
   default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
@@ -343,7 +351,7 @@ export function renderCharacterCard(item,data){
  const root=node("article",null,"character-card");
  const basic=data.basic??{};root.append(node("h2",basic.name||item.title||"未命名角色"));
  const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
- if(summary.length){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
+  if(summary.length&&!data.basicFieldsConsolidated){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
  if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&(c.richText===item.body||data.fieldValues?.[c.richTextFieldId]===item.body))))root.append(node("p",item.body,"preview"));
  const formulaValues=evaluateCharacterFormulas(data);
  const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues};

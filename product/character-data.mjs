@@ -8,6 +8,28 @@ export function createBlankCharacterData(item){
   basicBlock:{id:`basic:${id}`,enabled:true},sections:[],tabs:[]};
 }
 
+function consolidateBasicFields(data){
+ if(data.basicFieldsConsolidated)return data;
+ const basic=data.basic??{},additional=[
+  ["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],
+  ["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],
+  ...(basic.customFields??[]).map(item=>[item.key,item.value]),
+ ].filter(([,value])=>value!==undefined&&value!==null&&value!=="");
+ if(!additional.length)return {...data,basicFieldsConsolidated:true};
+ const prefix=(data.basicBlock?.id??"basic")+":multi-field",definitions={...data.fieldDefinitions},
+  values={...data.fieldValues};
+ const keyValues=[["姓名",basic.name],...additional].map(([label,value],index)=>{
+  const id=prefix+":"+index, type=typeof value==="number"?"number":"text";
+  definitions[id]={id,label,type,...(index===0?{basicName:true}:{})};values[id]=value??"";
+  return {id,fieldId:id,span:1};
+ });
+ const component={id:prefix,type:"key_value",title:"基本資料",columnCount:2,keyValues,size:{span:6}};
+ const root=data.sections?.find(block=>block.pageRoot);
+ const sections=root?data.sections.map(block=>block===root?{...block,contents:[...(block.contents??[]),component]}:block):
+  [...(data.sections??[]),{id:prefix+":block",type:"group",title:"",showTitle:false,contents:[component]}];
+ return {...data,sections,fieldDefinitions:definitions,fieldValues:values,basicFieldsConsolidated:true};
+}
+
 function profilePayload(item, key) {
  let payload=item[key];
  while (payload?.kind===item.kind && Array.isArray(payload.fields) && payload[key] && typeof payload[key]==='object') {
@@ -21,9 +43,9 @@ export function characterDataForItem(item){
  if(!item||item.kind!=="character"&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
  if(item.character_data){
   const blocks=normalizeCharacterBlocks(profilePayload(item,"character_data"),item.id);
-  const data=item.templateCategory==="world"?blocks:normalizeCharacterPages(blocks,item.id);
+   const data=item.templateCategory==="world"?blocks:consolidateBasicFields(normalizeCharacterPages(blocks,item.id));
   validateCharacterBlocks(data);
-  return data;
+   return data;
  }
  const fields=Array.isArray(item.fields)?item.fields:[];
  const entries=fields.map((field,index)=>({id:String(field.id||`legacy-field:${item.id}:${index}`),type:"key_value",
@@ -34,7 +56,7 @@ export function characterDataForItem(item){
  const data=normalizeCharacterBlocks({basic:{name:String(item.title??""),customFields:[]},
   sections,tabs:[],legacyCharacterSnapshot:legacy},item.id);
  validateCharacterBlocks(data);
- return normalizeCharacterPages(data,item.id);
+  return consolidateBasicFields(normalizeCharacterPages(data,item.id));
 }
 export function withCharacterData(item,data){
  if(item?.kind!=="character"&&item?.kind!=="template")throw new TypeError("此作品不能儲存角色卡資料");
@@ -59,7 +81,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   }
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
-  if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
+   if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{})}));
   if(section.type==='formula')next.formula=section.formula??'0';
   if(section.richTextFieldId)next.richTextFieldId=section.richTextFieldId;
   if(section.tags)next.tags=section.tags.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
@@ -84,7 +106,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
  ]));
  const pages=Object.fromEntries(["pagesVersion","basePageTitle","basePageHidden","wardrobePage","pageOrder"]
   .filter(key=>Object.hasOwn(normalized,key)).map(key=>[key,structuredClone(normalized[key])]));
- return {...pages,isTemplate:true,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock,...(normalized.basePageHidden?{enabled:false}:{})}:undefined,
+  return {...pages,isTemplate:true,basicFieldsConsolidated:normalized.basicFieldsConsolidated,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock,...(normalized.basePageHidden?{enabled:false}:{})}:undefined,
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
   sections:normalized.basePageHidden?[]:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.filter(tab=>!normalized.hiddenPageIds?.includes(tab.id)).map(tab=>({id:tab.id,title:tab.title,...(tab.mediaCategory?{mediaCategory:tab.mediaCategory}:{}),sections:(tab.sections??[]).map(structure)}))??[]};
 }
