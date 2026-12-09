@@ -1286,7 +1286,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(supportsDashboard&&component.appearance){
           const {background,border}=component.appearance;
           if(/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
-          if(border===false)surface.style.borderColor='transparent';
+          if(border===false){surface.style.borderColor='transparent';surface.dataset.borderless='true';}
         }
         card.dataset.componentId=component.id;
         if(!supportsDashboard){
