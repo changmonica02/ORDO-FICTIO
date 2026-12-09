@@ -15,6 +15,16 @@ export function dialogHeader(title,close,{icon,closeText='關閉'}={}){
   return header;
 }
 
+export function outlinedField(title,field){
+  const label=document.createElement('label');
+  label.className='interface-outlined-field';
+  const legend=document.createElement('span');
+  legend.className='interface-field-legend';
+  legend.textContent=title;
+  label.append(legend,field);
+  return label;
+}
+
 export function searchField(input,{icon}={}){
   const shell=document.createElement('div');
   shell.className='interface-search';
