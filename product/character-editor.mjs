@@ -13,7 +13,7 @@ import {renderCharacterComponent} from './character-view.mjs';
 const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
 const selectedTabs=new Map();
 const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=false,fieldId,choices=[]}={})=>{
-  const wrap=node('label',null,{className:'character-editor-field'+(type==='checkbox'?'':' character-outlined-field')});
+  const wrap=node('label',null,{className:'character-editor-field'+(type==='checkbox'?'':' character-outlined-field interface-outlined-field')});
   const input=node(tag,null,tag==='input'?{type,disabled}:{disabled});
   if(tag==='select'){
     input.append(node('option','請選擇',{value:''}));
@@ -26,7 +26,7 @@ const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=fals
   if(max!==undefined)input.max=max;
   input.oninput=()=>onChange(type==='checkbox'?input.checked:
     ['number','range'].includes(type)?(input.value===''?'':Number(input.value)):input.value);
-  wrap.append(node('span',label,{className:'character-editor-field-legend'}),input);
+  wrap.append(node('span',label,{className:'character-editor-field-legend'+(type==='checkbox'?'':' interface-field-legend')}),input);
   return wrap;
 };
 const button=(label,onClick)=>{const value=node('button',label,{type:'button'});value.onclick=onClick;return value};

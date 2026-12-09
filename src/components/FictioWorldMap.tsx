@@ -40,7 +40,10 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
  const headerStyle=document.createElement('link');
  headerStyle.rel='stylesheet';
  headerStyle.href='/workspace-header.css';
- shadow.append(stylesheet,menuStyle,headerStyle,container);
+ const controlsStyle=document.createElement('link');
+ controlsStyle.rel='stylesheet';
+ controlsStyle.href='/shared-controls.css';
+ shadow.append(stylesheet,controlsStyle,menuStyle,headerStyle,container);
  const root=createRoot(container);
  let registerSave:(()=>Promise<void>)|undefined;
  let mounted=true;

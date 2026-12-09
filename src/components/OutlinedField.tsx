@@ -10,8 +10,8 @@ export function OutlinedField({ label, children, description, error, className =
   const messageId = useId();
   const message = error ?? description;
   return (
-    <label className={"nexus-outlined-field " + className}>
-      <span className="nexus-outlined-legend">{label}</span>
+    <label className={"interface-outlined-field " + className}>
+      <span className="interface-field-legend">{label}</span>
       {Children.map(children, child => {
         if (!isValidElement<{ type?: string; placeholder?: string; "aria-describedby"?: string; "aria-invalid"?: boolean }>(child)) return child;
         const type = child.props.type ?? "text";
@@ -40,8 +40,8 @@ export function OutlinedFieldGroup({ label, children, description, error, classN
   const messageId = useId();
   const message = error ?? description;
   return (
-    <fieldset aria-describedby={message ? messageId : undefined} className={"nexus-outlined-group " + className}>
-      <legend className="nexus-outlined-legend">{label}</legend>
+    <fieldset aria-describedby={message ? messageId : undefined} className={"interface-outlined-group " + className}>
+      <legend className="interface-field-legend">{label}</legend>
       {children}
       {message && <p id={messageId} className="mt-1 text-xs" role={error ? "alert" : undefined}>{message}</p>}
     </fieldset>
