@@ -782,6 +782,21 @@ try{
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
     assert.ok(await content.getByText('42',{exact:true}).isVisible());
     await page.getByRole('button',{name:'編輯',exact:true}).click();
+    await page.getByRole('button',{name:'選取 簡介',exact:true}).click();
+    await page.getByRole('button',{name:'元件屬性',exact:true}).click();
+    const fieldInspector=page.getByRole('complementary',{name:'元件屬性',exact:true});
+    await fieldInspector.getByRole('combobox',{name:'每橫排欄數'}).selectOption('4');
+    const multiField=page.locator('.character-grid-cell[data-component-id="alias"] .character-field-grid');
+    assert.equal(await multiField.getAttribute('data-columns'),'4');
+    await page.getByRole('button',{name:'別名的欄位屬性',exact:true}).click();
+    await fieldInspector.getByRole('combobox',{name:'欄位跨欄寬度'}).selectOption('2');
+    const aliasPair=page.locator('.character-grid-cell[data-component-id="alias"] .character-field-pair')
+      .filter({has:page.locator('[data-field-label="alias-field"]')});
+    assert.equal(await aliasPair.evaluate(element=>element.style.getPropertyValue('--field-span')),'2');
+    assert.ok(await multiField.evaluate(element=>getComputedStyle(element).gridTemplateColumns.split(' ').length)<=4);
+    await page.getByRole('button',{name:'完成編輯',exact:true}).click();
+    assert.equal(await multiField.getAttribute('data-columns'),'4');
+    await page.getByRole('button',{name:'編輯',exact:true}).click();
     await page.getByRole('button',{name:'＋ 頁面',exact:true}).click();
     await page.getByRole('textbox',{name:'頁面名稱'}).fill('測試新頁');
     await page.getByRole('button',{name:'建立頁面',exact:true}).click();
