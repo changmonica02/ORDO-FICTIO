@@ -7,7 +7,8 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const require=createRequire(import.meta.url);
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE??'playwright');
+const engines=require(process.env.PLAYWRIGHT_MODULE??'playwright');
+const engine=process.env.FICTIO_BROWSER_ENGINE??'chromium';
 const origin='https://fictio.test';
 const owner='56b6963f-ae33-4649-a388-63e11e8b99bc';
 const profile={permissionId:'fixture-drive',displayName:'測試 Drive'};
@@ -27,12 +28,14 @@ const items=[card,{...card,id:'world-fixture',kind:'world',title:'測試世界',
   ...Array.from({length:123},(_,i)=>({...card,id:'other-'+i,title:'角色副卡 '+i,character_data:undefined}))];
 const savedAt='2026-12-08T00:00:00.000Z';
 const rows=new Map(items.map(item=>[item.id,{schema:1,id:'v-'+item.id,parents:[],savedAt,item}]));
-const browser=await chromium.launch({args:['--no-sandbox'],executablePath:process.env.CHROMIUM_EXECUTABLE});
+const browser=await engines[engine].launch(engine==='chromium'
+  ?{args:['--no-sandbox'],executablePath:process.env.CHROMIUM_EXECUTABLE}:{});
 const widths=[[1366,850],[1180,820],[820,1180],[390,844]];
 
 async function fixture(context,dir,latency=0){
   const requests=[];
-  const state={revoked:false,temporary:false,publicationOutage:false,external:false,files:new Map(rows)};
+  const changeTokens=new Map();
+  const state={revoked:false,temporary:false,publicationOutage:false,external:false,files:new Map(rows),deleteFailures:new Set()};
   const {publication}=await import(pathToFileURL(join(dir,'..','api/public-character-card.js')).href);
   await context.addInitScript(owner=>{
     const encode=value=>btoa(JSON.stringify(value)).replace(/=+$/,'');
@@ -45,8 +48,8 @@ async function fixture(context,dir,latency=0){
   },owner);
   await context.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
-    const json=(body,status=200)=>route.fulfill({status,json:body,headers:{
-      'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-allow-methods':'GET,POST'}});
+    const cors={'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,DELETE'};
+    const json=(body,status=200)=>route.fulfill({status,json:body,headers:cors});
     if(req.method()==='OPTIONS')return json({});
     if(url.host==='fictio.test'){
       if(url.pathname==='/api/drive-connection'){
@@ -56,7 +59,7 @@ async function fixture(context,dir,latency=0){
         const binding={id:'fixture-binding',profile};
         if(state.temporary&&operation!=='status')return json({error:'network',binding},503);
         if(state.revoked&&operation!=='status')return json({error:'reauthorize',binding},409);
-        return json({binding,access:{token:'fixture',expiresAt:Date.now()+3600_000}});
+        return json({owner,binding,access:{token:'fixture',expiresAt:Date.now()+3600_000}});
       }
       if(url.pathname==='/api/public-character-card'){
         requests.push('publication');
@@ -81,12 +84,47 @@ async function fixture(context,dir,latency=0){
     }
     if(url.hostname==='www.googleapis.com'){
       if(latency)await delay(latency);
+      const live=()=>new Map([...state.files].filter(([,row])=>!state.external||row.item.id!=='other-0'));
+      const metadata=([id,row])=>({id,version:'1',
+        appProperties:{fictioRecord:'1',fictioRevision:row.id,fictioItem:row.item.id},
+        description:JSON.stringify({...row,item:{...row.item,character_data:undefined,project:undefined}})});
+      const token=()=>{
+        const key=randomUUID();
+        changeTokens.set(key,live());
+        return key;
+      };
+      if(url.pathname.endsWith('/startPageToken')){
+        requests.push('cursor');
+        return json({startPageToken:token()});
+      }
+      if(url.pathname.endsWith('/changes')){
+        requests.push('changes');
+        const previous=changeTokens.get(url.searchParams.get('pageToken'));
+        if(!previous)return json({},410);
+        const current=live();
+        const changes=[...current].filter(([id,row])=>row!==previous.get(id))
+          .map(entry=>({fileId:entry[0],file:metadata(entry)}));
+        for(const id of previous.keys())if(!current.has(id))changes.push({fileId:id,removed:true});
+        return json({changes,newStartPageToken:token()});
+      }
       if(url.pathname.endsWith('/about')){requests.push('identity');return json({user:profile});}
-      if(url.pathname.endsWith('/generateIds'))return json({ids:[randomUUID()]});
+      if(url.pathname.endsWith('/generateIds')){
+        requests.push('reserve');
+        return json({ids:Array.from({length:Number(url.searchParams.get('count'))||1},()=>randomUUID())});
+      }
+      if(req.method()==='DELETE'){
+        const id=url.pathname.split('/').at(-1);
+        requests.push('delete');
+        if(state.deleteFailures.has(id))return json({},503);
+        return route.fulfill({status:state.files.delete(id)?204:404,headers:cors});
+      }
       if(url.pathname.includes('/upload/')&&req.method()==='POST'){
+        requests.push('write');
+        if(state.writeFailure)return json({},503);
         const parts=[...req.postData().matchAll(/Content-Type: application\/json(?:; charset=UTF-8)?\r\n\r\n([^\r\n]+)/g)];
         const metadata=JSON.parse(parts[0][1]),record=JSON.parse(parts[1][1]);
         const id=metadata.id??randomUUID();
+        if(state.files.has(id))return json({},409);
         state.files.set(id,record);
         return json({id,version:'1'});
       }
@@ -97,12 +135,14 @@ async function fixture(context,dir,latency=0){
         const requestedRevision=url.searchParams.get('q')?.match(/fictioRevision' and value = '([^']+)'/)?.[1];
         const versions=[...state.files].filter(([,row])=>(!state.external||row.item.id!=='other-0')&&
           (!requestedRevision||row.id===requestedRevision));
-        const files=versions.slice(offset,offset+limit).map(([id,row])=>({id,version:'1',
-          appProperties:{fictioRecord:'1',fictioRevision:row.id,fictioItem:row.item.id},
-          description:JSON.stringify({...row,item:{...row.item,character_data:undefined,project:undefined}})}));
+        const files=versions.slice(offset,offset+limit).map(metadata);
         return json({files,...(offset+limit<versions.length?{nextPageToken:String(offset+limit)}:{})});
       }
       const id=url.pathname.split('/').at(-1);
+      if(url.searchParams.get('fields')&&state.files.has(id)){
+        const row=state.files.get(id);
+        return json({id,version:'1',appProperties:{fictioRevision:row.id,fictioItem:row.item.id}});
+      }
       requests.push('body');
       return json(state.files.get(id)??{},state.files.has(id)?200:404);
     }
@@ -255,11 +295,96 @@ async function checkPersistentDrive(dir){
   }finally{await context.close();}
 }
 
+async function trashFromList(page,title){
+  await page.getByRole('button',{name:title+'的更多操作'}).click();
+  await page.getByRole('button',{name:'移至垃圾桶',exact:true}).click();
+  await work(page,title).waitFor({state:'hidden'});
+}
+async function waitFor(test){
+  for(let attempt=0;attempt<100;attempt++){
+    if(test())return;
+    await delay(50);
+  }
+  assert.ok(test(),'模擬 Drive 未達到預期狀態');
+}
+
+async function checkWorkspaceSync(dir){
+  const context=await browser.newContext({viewport:{width:820,height:650},hasTouch:true});
+  const {state,requests}=await fixture(context,dir,75);
+  function history(id,title,kind='novel',parent=null){
+    for(let index=0;index<4;index++){
+      const key=id+'-'+index;
+      state.files.set(key,{schema:1,id:key,parents:index?[id+'-'+(index-1)]:[],savedAt,
+        item:{id,kind,parent,title,body:'',fields:[],links:[],assets:[],deleted:kind==='novel'}});
+    }
+  }
+  history('cleanup-root','待永久刪除小說');
+  history('cleanup-child','待刪除章節','chapter','cleanup-root');
+  const page=await context.newPage();
+  page.on('dialog',dialog=>void dialog.accept());
+  page.setDefaultTimeout(8000);
+  try{
+    await page.goto(origin+'/#character');
+    await settled(page);
+    await delay(150);
+    let offset=requests.length;
+    await page.reload();
+    await settled(page);
+    assert.ok(requests.slice(offset).includes('binding'),'快取只在取得已驗證的綁定後啟用');
+    await delay(150);
+    assert.ok(requests.slice(offset).includes('changes'),'有效快取由變更記錄核對');
+    assert.ok(!requests.slice(offset).includes('index'),'暖啟動不重新列出全部版本');
+    state.writeFailure=true;
+    await trashFromList(page,'測試角色');
+    assert.ok(![...state.files.values()].some(row=>row.item.id===card.id&&row.item.deleted));
+    assert.ok(!/同步中/.test(await page.locator('#status').textContent()));
+    await page.close();
+    const reopened=await context.newPage();
+    reopened.on('dialog',dialog=>void dialog.accept());
+    reopened.setDefaultTimeout(8000);
+    await reopened.goto(origin+'/#trash');
+    await reopened.getByRole('heading',{name:'測試角色',exact:true}).waitFor();
+    const peer=await context.newPage();
+    await peer.goto(origin+'/#trash');
+    await peer.getByRole('heading',{name:'測試角色',exact:true}).waitFor();
+    state.writeFailure=false;
+    await waitFor(()=>[...state.files.values()].some(row=>row.item.id===card.id&&row.item.deleted));
+    await reopened.waitForFunction(()=>document.querySelector('#account-menu-toggle').dataset.syncState==='');
+    const trashCard=reopened.locator('.panel').filter({has:reopened.getByRole('heading',{name:'測試角色',exact:true})});
+    await trashCard.getByRole('button',{name:'還原',exact:true}).click();
+    await trashCard.waitFor({state:'hidden'}).catch(async error=>{
+      console.error('restore fixture',await reopened.locator('#status').textContent(),await reopened.locator('#sync-indicator').textContent(),requests.slice(-18));
+      throw error;
+    });
+    await waitFor(()=>[...state.files.values()].some(row=>row.item.id===card.id&&row.item.deleted===false));
+    assert.equal([...state.files.values()].filter(row=>row.item.id===card.id&&row.item.deleted).length,1);
+    state.deleteFailures.add('cleanup-child-1');
+    const purge=reopened.locator('.panel').filter({has:reopened.getByRole('heading',{name:'待永久刪除小說',exact:true})});
+    await purge.getByRole('button',{name:'永久刪除',exact:true}).click();
+    await purge.getByRole('button',{name:'重試永久刪除',exact:true}).waitFor();
+    assert.ok(state.files.has('cleanup-child-1'));
+    assert.ok(state.files.has('cleanup-root-3'));
+    assert.ok([...state.files.values()].some(row=>row.item.id==='cleanup-root'&&row.item.purgePending));
+    state.deleteFailures.clear();
+    await reopened.reload();
+    await waitFor(()=>[...state.files.values()].some(row=>row.item.id==='cleanup-root'&&row.item.purged&&!row.item.purgePending));
+    await purge.waitFor({state:'hidden'});
+    assert.ok(![...state.files.values()].some(row=>row.item.id==='cleanup-child'));
+    assert.equal([...state.files.values()].filter(row=>row.item.id==='cleanup-root').length,1);
+    console.log(engine+' 快取重新整理、分頁重開、同步排程、垃圾桶還原及部分刪除自動接續通過');
+  }finally{await context.close();}
+}
+
 async function benchmark(dir){
   const results=[];
   for(let n=0;n<5;n++){
     const context=await browser.newContext({viewport:{width:1366,height:850}});
-    const {requests}=await fixture(context,dir,80);
+    const {requests,state}=await fixture(context,dir,80);
+    for(let index=0;index<8;index++){
+      const id='bench-trash-'+index;
+      state.files.set(id,{schema:1,id,parents:index?['bench-trash-'+(index-1)]:[],savedAt,
+        item:{id:'bench-trash',kind:'novel',parent:null,title:'刪除效能測試',body:'',fields:[],links:[],assets:[],deleted:true}});
+    }
     const page=await context.newPage();
     page.setDefaultTimeout(8000);
     const sample=async(name,action)=>{
@@ -268,17 +393,34 @@ async function benchmark(dir){
       await action();
       results.push({name,ms:Math.round(performance.now()-start),requests:requests.slice(offset)});
     };
+    page.on('dialog',dialog=>void dialog.accept());
     await sample('cold',async()=>{await page.goto(origin+'/#character');await settled(page);});
-    for(let i=0;i<3;i++)await sample('reload',async()=>{await page.reload();await settled(page);});
+    await delay(160);
+    for(let i=0;i<3;i++){
+      await sample('reload',async()=>{await page.reload();await settled(page);});
+      await delay(160);
+    }
     await sample('open',async()=>{await openWork(page);await readyCard(page);});
     await sample('switch',async()=>{
       await page.getByRole('button',{name:'返回作品清單'}).click();
       await openWork(page,'角色副卡 1');await readyCard(page);
     });
+    await page.goto(origin+'/#character');
+    await work(page,'角色副卡 2').waitFor();
+    await sample('trash',()=>trashFromList(page,'角色副卡 2'));
+    await waitFor(()=>[...state.files.values()].some(row=>row.item.id==='other-2'&&row.item.deleted));
+    await page.waitForFunction(()=>!document.querySelector('#account-menu-toggle').dataset.syncState);
+    await page.goto(origin+'/#trash');
+    const purge=page.locator('.panel').filter({has:page.getByRole('heading',{name:'刪除效能測試',exact:true})});
+    await sample('purge',async()=>{
+      await purge.getByRole('button',{name:'永久刪除',exact:true}).click();
+      await purge.waitFor({state:'hidden'});
+      assert.equal([...state.files.values()].filter(row=>row.item.id==='bench-trash').length,1);
+    });
     await context.close();
   }
   const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
-  return Object.fromEntries(['cold','reload','open','switch'].map(name=>{
+  return Object.fromEntries(['cold','reload','open','switch','trash','purge'].map(name=>{
     const matches=results.filter(value=>value.name===name);
     return [name,{ms:median(matches.map(value=>value.ms)),requests:median(matches.map(value=>value.requests.length)),
       first:matches[0].requests}];
@@ -432,6 +574,9 @@ try{
   await checkPublicInfo(dir);
   await checkSharedShell(dir);
   await checkPersistentDrive(dir);
+  await checkWorkspaceSync(dir);
+  if(process.env.FICTIO_SYNC_ONLY==='1'||engine==='webkit')process.exitCode=0;
+  else {
   for(const [width,height] of widths){
     const context=await browser.newContext({viewport:{width,height},hasTouch:width<1200});
     const {requests,state}=await fixture(context,dir);
@@ -610,6 +755,7 @@ try{
     await context.close();
   }
   if(process.env.FICTIO_BROWSER_MAP==='1')await checkWorld(dir);
+  }
 }finally{
   await browser.close();
 }

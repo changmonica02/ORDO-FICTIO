@@ -20,6 +20,8 @@ import {createResourceDraftAutosave} from './resource-draft.mjs';
 import {reserveResourceDownload} from './resource-download.mjs';
 import {normalizeNovelSettings,orderedNovelChapters,chapterNeighbors,wordCount,parseNovelBody,novelReaderStyle,isSupportedNovelCover,novelCoverAsset} from './novel-editor.mjs';
 import {requestMap,drawMap,normalizeMapView} from './map.mjs';
+import {workspaceStore,retryAt} from './workspace-store.mjs';
+import {purgeLevels} from './purge.mjs';
 import {kinds,createItem,revision,heads,validRevision,cloneSubtree,remapWorldMapBlocks,workCoverId} from './model.mjs';
 
 const app = document.querySelector('#app');
@@ -90,8 +92,15 @@ window.addEventListener('resize',closeAccountMenu);
 window.visualViewport?.addEventListener('resize',closeAccountMenu);
 const publicInfoLinks=[['/about/','產品介紹'],['/privacy/','隱私權政策'],['/terms/','服務條款'],['/help/','使用說明與常見問題'],['/data-deletion/','帳號與資料刪除說明'],['/licenses/','第三方授權聲明']];
 const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
-let drive, dataAccess, profile, records = [], selected, draft, timer, saving, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
-let user, workspaceLoading, cachedWorks, refreshInFlight;
+let drive, dataAccess, profile, records = [], selected, draft, timer, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
+let user, workspaceLoading, refreshInFlight, lastRefresh=-Infinity;
+let store, syncChannel, queue=[], syncing, retryTimer, cacheTimer;
+let staging, queueStorageError=false, workspaceVerified=false;
+const workspaceTab=crypto.randomUUID();
+const activePurges=new Map();
+const purgeFailures=new Map();
+const remoteChanges=new Map();
+const hasWrites=()=>Boolean(queue.length||draft||syncing||activePurges.size||purgeFailures.size);
 let driveBinding, driveState=account.enabled?'initializing':'disconnected', driveAttempt;
 const driveMessages={
   initializing:'正在確認 ORDO 帳號', restoring:'正在恢復 Google Drive 連線…', syncing:'正在讀取 Drive 作品索引…',
@@ -110,10 +119,39 @@ function setDriveState(value){
   const needsAttention=driveIssues.has(value);
   indicator.toggleAttribute('data-issue',needsAttention);
   accountToggle.toggleAttribute('data-drive-issue',needsAttention);
-  accountToggle.setAttribute('aria-label',needsAttention?'帳號與雲端狀態，Drive 需要處理':'帳號與雲端狀態');
+  showSyncSummary();
   if(value==='connected'&&status.dataset.source==='drive')say('');
   window.dispatchEvent(new CustomEvent('fictio-drive-state',{detail:value}));
 }
+function showSyncSummary(){
+  const failed=queue.filter(entry=>entry.error);
+  const waiting=queue.length+Number(Boolean(draft));
+  const state=failed.length||purgeFailures.size||queueStorageError?'error':syncing||activePurges.size?'saving':waiting?'dirty':'';
+  accountToggle.dataset.syncState=state;
+  accountToggle.setAttribute('aria-label','帳號與雲端狀態'+
+    (driveIssues.has(driveState)?'，Drive 需要處理':state==='error'?'，同步需要處理':state==='saving'?'，同步中':state==='dirty'?'，等待同步':''));
+  document.querySelector('#sync-indicator').textContent=queueStorageError
+    ?'瀏覽器無法保存待同步資料，請保持此分頁開啟並立即儲存。'
+    :failed.length?'有 '+failed.length+' 項待重試：'+failed[0].error
+    :purgeFailures.size?'有 '+purgeFailures.size+' 項永久刪除待重試'
+    :state==='saving'?'同步中'+(waiting?'・'+waiting+' 項待同步':'')
+    :waiting?waiting+' 項待同步':'';
+  const details=document.querySelector('#sync-items');
+  details.replaceChildren(...[...queue.slice(0,5).map(entry=>entry.row.item.title||'未命名作品'),
+    ...[...activePurges.values()]].map(title=>el('li',title)));
+  details.hidden=!details.childElementCount;
+  document.querySelector('#sync-export').hidden=!failed.length;
+  document.querySelector('#sync-retry').hidden=!waiting&&!queueStorageError&&!purgeFailures.size;
+}
+document.querySelector('#sync-export').onclick=()=>{
+  download('fictio-pending-drafts.json',{schema:1,revisions:queue.filter(entry=>entry.error).map(entry=>entry.row)});
+};
+document.querySelector('#sync-retry').onclick=async()=>{
+  try{
+    if(purgeFailures.size)await permanentlyDeleteWorks([...purgeFailures.keys()],{silent:true});
+    await flushRemote({retry:true});
+  }catch(error){handleDriveError(error);}
+};
 function driveFailure(error){
   if(error.code==='binding_changed'){
     clearDriveWorkspace();
@@ -121,7 +159,10 @@ function driveFailure(error){
     driveAttempt=undefined;
     void connectDrive();
   }else if(Object.hasOwn(driveMessages,error.code)){
-    if(error.code==='reauthorize'&&drive)clearDriveWorkspace();
+    if(['reauthorize','session'].includes(error.code)&&drive){
+      if(hasWrites())notify('尚未同步的修改已保留。重新連結原帳號後可繼續同步。');
+      clearDriveWorkspace();
+    }
     setDriveState(error.code);
   }
   preserveDraft();
@@ -175,8 +216,9 @@ function showSaveState(id, message, {announce = false} = {}){
     }
     if(local.textContent!==message)local.textContent=message;
     local.dataset.state=saveStatusKind(message);
-    if(announce)say('');
-  }else if(announce)say(message);
+    if(announce&&message==='同步失敗')local.setAttribute('title','請查看帳號面板');
+  }
+  showSyncSummary();
 }
 function el(tag, text, props = {}) {
   const node = document.createElement(tag);
@@ -247,41 +289,48 @@ function input(title,value,change,tag='input') {
   return label;
 }
 function route() { return location.hash.slice(1).split('/')[0] || 'home'; }
-const workIndexKey=()=>user&&profile&&'fictio-work-index:'+user.id+':'+profile.permissionId;
-function readWorkIndex(){
-  try{
-    const value=JSON.parse(sessionStorage.getItem(workIndexKey())??'null');
-    if(value?.expiresAt>Date.now()&&Array.isArray(value.works))return value.works;
-  }catch{}
-  return [];
-}
 function saveWorkIndex(){
-  const key=workIndexKey();
-  if(!key)return;
-  const works=items().filter(item=>!item.deleted&&['character','world','novel','template'].includes(item.kind))
-    .map(({id,title,kind})=>({id,title,kind,savedAt:current(id)[0].savedAt}));
-  try{sessionStorage.setItem(key,JSON.stringify({expiresAt:Date.now()+3600_000,works}));}catch{}
+  clearTimeout(cacheTimer);
+  const scope=store;
+  if(!scope)return;
+  cacheTimer=setTimeout(()=>{if(scope===store)void scope.cache('records',{rows:records,cursor:drive?.changeCursor});},50);
 }
-let indexedRecords, recordsByItem;
+let indexedRecords, indexedQueue, recordsByItem;
 function recordIndex(){
-  if(indexedRecords!==records){
+  if(indexedRecords!==records||indexedQueue!==queue){
     recordsByItem=new Map();
-    for(const row of records){
+    const seen=new Set();
+    for(const row of [...records,...queue.filter(entry=>!entry.blocked).map(entry=>entry.row)]){
+      if(seen.has(row.id))continue;
+      seen.add(row.id);
       if(!recordsByItem.has(row.item.id))recordsByItem.set(row.item.id,[]);
       recordsByItem.get(row.item.id).push(row);
     }
     indexedRecords=records;
+    indexedQueue=queue;
   }
   return recordsByItem;
 }
 function versions(id) { return recordIndex().get(id)??[]; }
 function current(id) { return heads(versions(id)); }
+async function loadVisibilityRevision(row,access){
+  const parent=row.parents[0];
+  const source=records.find(prior=>prior.id===parent)??queue.find(prior=>prior.id===parent)?.row;
+  if(!source)throw new Error('原始作品版本已變更，請重新整理');
+  const base=source.indexOnly?(source.storageFileId
+    ?await access.readRevision(source.storageFileId,source.storageVersion)
+    :await loadVisibilityRevision(source,access)):source;
+  if(base.id!==parent||base.item.id!==row.item.id)throw new Error('作品索引與原始版本不符');
+  const {indexOnly,...full}=row;
+  return {...full,item:{...base.item,deleted:row.item.deleted}};
+}
 async function loadRevisionDetails(rows){
   const access=dataAccess;
   const details=[];
   for(let offset=0;offset<rows.length;offset+=8){
     details.push(...await Promise.all(rows.slice(offset,offset+8).map(async row=>{
       if(!row.indexOnly)return row;
+      if(!row.storageFileId)return loadVisibilityRevision(row,access);
       const full=await access.readRevision(row.storageFileId,row.storageVersion);
       if(full.id!==row.id||full.item.id!==row.item.id||
         full.savedAt!==row.savedAt||JSON.stringify(full.parents)!==JSON.stringify(row.parents))
@@ -290,11 +339,14 @@ async function loadRevisionDetails(rows){
     })));
   }
   if(access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
-  const byFile=new Map(details.map(row=>[row.storageFileId,row]));
+  const byFile=new Map(details.filter(row=>row.storageFileId).map(row=>[row.storageFileId,row]));
+  const pendingDetails=new Map(details.filter(row=>!row.storageFileId).map(row=>[row.id,row]));
+  if(pendingDetails.size)queue=queue.map(entry=>pendingDetails.has(entry.id)?{...entry,row:pendingDetails.get(entry.id)}:entry);
   records=records.map(row=>{
     const full=byFile.get(row.storageFileId);
     return row.indexOnly&&full?.storageVersion===row.storageVersion?full:row;
   });
+  saveWorkIndex();
   return details;
 }
 function selectedWorkRows(id,activeId=id){
@@ -327,13 +379,23 @@ function download(name, object) {
 function clearDriveWorkspace(){
   preserveDraft();
   clearTimeout(timer);
-  try{sessionStorage.removeItem(workIndexKey());}catch{}
+  clearTimeout(retryTimer);
+  clearTimeout(cacheTimer);
+  syncChannel?.close();
+  void store?.clear();
+  syncChannel=store=staging=syncing=undefined;
+  queue=[];
+  queueStorageError=false;
+  workspaceVerified=false;
+  activePurges.clear();
+  purgeFailures.clear();
+  remoteChanges.clear();
+  lastRefresh=-Infinity;
   accountGeneration++;
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   drive?.invalidate();
   drive=dataAccess=profile=selected=draft=pending=undefined;
   workspaceLoading=false;
-  cachedWorks=undefined;
   records=[];
   query='';
   lastWorkspace=mapSetup=quickCreate=characterSaveFailure=undefined;
@@ -347,16 +409,19 @@ function applyBinding(next){
 }
 async function beginDriveAuthorization(intent){
   if(!user)throw new DriveConnectionError('session',driveMessages.session);
+  const owner=user.id;
   if(intent==='switch'&&!confirm('確定更換 Google Drive 帳號？更換後會開啟新帳號中的作品和圖片集。原帳號的雲端檔案會保留。'))return;
   await mapWorkspace?.flush();
-  await flush();
-  const {url}=await account.drive('begin',user.id,{intent});
+  if(intent!=='reauthorize')await flushRemote();
+  else await flush();
+  if(owner!==user?.id)return;
+  const {url}=await account.drive('begin',owner,{intent});
   location.assign(url);
 }
 async function removeDriveBinding(){
   if(!confirm('確定解除 Google Drive 綁定？所有裝置都會中斷 Drive 連線。雲端檔案會保留。'))return;
   await mapWorkspace?.flush();
-  await flush();
+  await flushRemote();
   const owner=user?.id;
   await account.drive('remove',owner,{bindingId:driveBinding?.id});
   if(user?.id!==owner)return;
@@ -383,7 +448,7 @@ async function renewDriveAccess(client,owner,binding,rejectedToken){
     }
   }
 }
-function connectDrive(){
+function connectDrive(prefetched){
   if(!user)return Promise.resolve();
   if(driveAttempt)return driveAttempt;
   const owner=user.id;
@@ -393,7 +458,7 @@ function connectDrive(){
     try{
       let session;
       for(let attempt=0;;attempt++){
-        try{session=await account.drive('session',owner);break;}
+        try{session=await (attempt===0&&prefetched?prefetched():account.drive('session',owner));break;}
         catch(error){
           if(error.code!=='waiting'||attempt>=6||changedAccount())throw error;
           await new Promise(resolve=>setTimeout(resolve,400+200*attempt));
@@ -404,11 +469,14 @@ function connectDrive(){
       applyBinding(binding);
       if(!binding){setDriveState('disconnected');render();return;}
       if(drive){
-        await refresh();
+        drive.resumeAccess(credentials);
+        const changed=await refresh();
         if(changedAccount())return;
         setDriveState('connected');
         await flush();
-        if(route()==='settings')render();
+        scheduleSync();
+        void resumePurges(store);
+        if(route()==='settings'||changed&&refreshCanRender())render();
         return;
       }
       const next=new Drive(credentials.token,(credentials.expiresAt-Date.now())/1000,
@@ -417,31 +485,52 @@ function connectDrive(){
           if(active?.id!==binding.id)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
         });
       const access=createCreativeDataAccess(next);
+      const scope=workspaceStore(owner,binding.id,binding.profile.permissionId);
       workspaceLoading=true;
-      cachedWorks=readWorkIndex();
       setDriveState('syncing');
-      render();
-      const latest=await access.listRevisionIndex();
+      const [cached,operations]=await Promise.all([
+        scope.read('records'),scope.pending().catch(()=>null),
+      ]);
       if(changedAccount()){next.invalidate();return;}
+      const cachedRows=cached?.rows??cached;
+      const warm=Array.isArray(cachedRows)&&cachedRows.every(row=>validRevision(row)&&typeof row.savedAt==='string');
       drive=next;
       dataAccess=access;
-      records=latest;
+      store=scope;
+      queue=(operations??[]).filter(entry=>validRevision(entry.row));
+      queueStorageError=operations===null;
+      syncChannel=scope.channel();
+      if(syncChannel)syncChannel.onmessage=event=>void onWorkspaceChange(scope,event.data);
+      if(warm){
+        records=cachedRows;
+        next.useWorkspaceCache(scope,cachedRows,cached?.cursor);
+        workspaceLoading=false;
+        recoverDraft();
+        setDriveState('connected');
+        render();
+      }else{
+        next.useWorkspaceCache(scope,[]);
+        setDriveState('connected');
+        render();
+      }
+      const changed=await refresh();
+      if(changedAccount())return;
+      workspaceVerified=true;
       workspaceLoading=false;
-      cachedWorks=undefined;
-      saveWorkIndex();
-      recoverDraft();
-      setDriveState('connected');
-      if(draft)say('已找回尚未儲存的草稿');
-      render();
+      if(!warm){
+        recoverDraft();
+        render();
+      }else if(changed&&refreshCanRender())render();
       if(draft)await flush();
+      scheduleSync();
+      void resumePurges(scope);
     }catch(error){
       if(changedAccount())return;
       workspaceLoading=false;
-      cachedWorks=undefined;
       if(Object.hasOwn(error,'binding'))applyBinding(error.binding);
       if(error.code==='waiting'){setDriveState('network');say(error.message,'drive');}
       else driveFailure(error);
-      if(!drive||route()==='settings')render();
+      if(!workspaceVerified||route()==='settings')render();
     }
   })();
   driveAttempt=task;
@@ -465,14 +554,14 @@ function recoverDraft() {
         selected=saved.item.id;
         const attempt=recovered?.pending;
         if(validRevision(attempt?.row) && attempt.row.item.id===saved.item.id) {
-          const snapshot=attempt.includesDraft ? draft : {item:attempt.row.item,parents:attempt.row.parents};
+          const snapshot=attempt.includesDraft?draft:{...saved,item:attempt.row.item,parents:attempt.row.parents};
           pending={row:attempt.row,file:attempt.file,snapshot};
         }
       }
     } catch {}
   }
 }
-async function changeAccount(next) {
+async function changeAccount(next,prefetched) {
   if ((user?.id ?? null) === (next?.id ?? null)) return;
   const previousOwner=user?.id;
   clearDriveWorkspace();
@@ -497,28 +586,33 @@ async function changeAccount(next) {
     }catch(error){bindingFailure=error.message;}
   }
   if(user?.id!==next.id)return;
-  await connectDrive();
+  await connectDrive(bindingConfirmed||bindingFailure?undefined:prefetched);
   if(user?.id!==next.id)return;
   if(bindingConfirmed)notify('Google Drive 綁定已確認');
   if(bindingFailure)say(bindingFailure);
 }
 
-function refresh() {
+function refresh({full=false}={}) {
   if(!drive)return Promise.resolve();
-  if(refreshInFlight?.client===drive)return refreshInFlight.task;
+  if(refreshInFlight?.client===drive){
+    if(!full||refreshInFlight.full)return refreshInFlight.task;
+    const client=drive;
+    return refreshInFlight.task.then(()=>client===drive&&refresh({full:true}));
+  }
   const client=drive;
   const access=dataAccess;
-  const initialIds=new Set(records.map(row=>row.id));
+  if(full)client.resetChangeCursor();
+  remoteChanges.clear();
   const task=(async()=>{
     const latest=await access.listRevisionIndex();
     if(client!==drive)return;
-    // Keep a write acknowledged while this read was in flight.
+    // Apply confirmed mutations that finished while this index request was in flight.
     const retained=new Map(records.filter(row=>!row.indexOnly).map(row=>[row.id,row]));
     const merged=new Map(latest.map(row=>{
       const prior=retained.get(row.id);
       return [row.id,row.indexOnly&&prior?.storageFileId===row.storageFileId&&prior.storageVersion===row.storageVersion?prior:row];
     }));
-    for(const row of records)if(!initialIds.has(row.id))merged.set(row.id,row);
+    for(const [id,row] of remoteChanges){if(row)merged.set(id,row);else merged.delete(id);}
     const next=[...merged.values()];
     const previous=new Map(records.map(row=>[row.id,row]));
     const changed=next.length!==previous.size || next.some(row=>{
@@ -526,10 +620,12 @@ function refresh() {
       return !old || row.storageFileId!==old.storageFileId || row.storageVersion!==old.storageVersion;
     });
     records=next;
+    lastRefresh=performance.now();
+    workspaceVerified=true;
     saveWorkIndex();
     return changed;
   })().finally(()=>{if(refreshInFlight?.task===task)refreshInFlight=undefined;});
-  refreshInFlight={client,task};
+  refreshInFlight={client,task,full};
   return task;
 }
 function assertWorkWritable(item){
@@ -544,93 +640,279 @@ function assertWorkWritable(item){
     parentId=parent.parent;
   }
 }
-function edit(item,parents=current(item.id).map(row => row.id),onSave) {
-  if(item.indexOnly)throw new Error('請先重新開啟作品以讀取最新內容');
+function edit(item,parents=current(item.id).map(row => row.id),onSave,{revokePublic=false,visibility=false}={}) {
+  if(item.indexOnly&&!visibility)throw new Error('請先重新開啟作品以讀取最新內容');
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
-  draft = {item:structuredClone(item),parents,onSave};
+  draft = {item:structuredClone(item),parents,onSave,revokePublic,visibility};
   selected = item.id;
   showSaveState(item.id,'待同步',{announce:true});
   preserveDraft();
   clearTimeout(timer);
-  timer = setTimeout(() => flush().catch(error => say(error.message)),850);
+  timer=setTimeout(()=>void flush().catch(handleDriveError),0);
 }
-async function flush() {
+function refreshCanRender(){
+  return !selected&&!draft&&!document.querySelector('dialog[open], .work-actions-menu:popover-open')
+    &&!app.contains(document.activeElement)&&['home','character','world','novel','templates','trash'].includes(route());
+}
+async function reloadQueue(scope,entries){
+  const durable=new Set(entries.map(entry=>entry.id));
+  const acknowledged=new Set(records.map(row=>row.id));
+  if(queue.some(entry=>!durable.has(entry.id)&&!acknowledged.has(entry.id)))await refresh();
+  if(scope===store)queue=entries;
+}
+async function onWorkspaceChange(scope,reason){
+  if(scope!==store||!workspaceVerified)return;
+  try{
+    if(reason==='saved')await refresh();
+    await staging;
+    const entries=await scope.pending();
+    if(scope!==store)return;
+    await reloadQueue(scope,entries);
+    if(scope!==store)return;
+    showSyncSummary();
+    if(refreshCanRender())render();
+    scheduleSync();
+  }catch(error){if(scope===store)handleDriveError(error);}
+}
+function acceptRemote(row){
+  records=[...records.filter(prior=>prior.id!==row.id),row];
+  remoteChanges.set(row.id,row);
+  saveWorkIndex();
+}
+function deleteRemote(rows){
+  const removed=new Set(rows.map(row=>row.id));
+  for(const id of removed)remoteChanges.set(id,null);
+  records=records.filter(row=>!removed.has(row.id));
+  saveWorkIndex();
+}
+function scheduleSync(){
+  clearTimeout(retryTimer);
+  if(syncing||queueStorageError||!workspaceVerified||!drive||navigator.onLine===false||driveIssues.has(driveState))return;
+  const ready=queue.filter(entry=>!entry.blocked&&!queue.some(prior=>prior.id!==entry.id&&
+    (entry.row.parents.includes(prior.id)||prior.row.item.id===entry.row.item.parent)));
+  if(!ready.length)return;
+  const time=Math.min(...ready.map(entry=>Math.max(entry.retryAt??0,entry.readyAt??0)));
+  retryTimer=setTimeout(()=>void drainQueue().catch(handleDriveError),Math.max(0,time-Date.now()));
+}
+async function flush(){
   clearTimeout(timer);
-  while (saving) await saving;
-  if (!draft) return;
-  const generation = accountGeneration;
-  const client = drive;
-  if (!client){
-    showSaveState(draft.item.id,'同步失敗');
-    throw new Error('請連結 Google Drive 後再儲存');
+  if(staging)await staging;
+  if(!draft)return;
+  const scope=store;
+  const snapshot=draft;
+  const attempt=pending??{snapshot,row:{
+    ...revision(snapshot.item,snapshot.parents),
+    ...(snapshot.item.indexOnly?{indexOnly:true}:{}),
+  }};
+  let staged={id:attempt.row.id,row:attempt.row,created:Date.now(),readyAt:Date.now()+750,tab:workspaceTab,file:attempt.file,
+    ...(attempt.snapshot.revokePublic?{revokePublic:true}:{}),
+    ...(attempt.snapshot.visibility?{visibility:true}:{})};
+  const task=(async()=>{
+    if(!scope)throw new Error('請連結 Google Drive 後再儲存');
+    try{
+      const prior=staged.row.parents.length===1&&staged.row.parents[0];
+      const merged=prior&&!staged.file&&!staged.revokePublic&&!staged.visibility&&await scope.coalesce(staged,prior);
+      if(merged)staged=merged;
+      else await scope.put(staged);
+      queueStorageError=false;
+    }catch{
+      if(scope!==store)return;
+      queueStorageError=true;
+      showSyncSummary();
+      // With no durable store, keep the draft and use confirmed online saving.
+      pending=attempt;
+      await drainQueue();
+      if(!workspaceVerified||navigator.onLine===false)throw new Error('瀏覽器無法暫存草稿，請恢復連線後儲存');
+      const access=dataAccess;
+      assertWorkWritable(attempt.row.item);
+      attempt.file??=await access.reserveRevision();
+      preserveDraft();
+      if(scope!==store)return;
+      const row=await writeQueued({...staged,file:attempt.file,revoked:attempt.revoked},access);
+      if(scope!==store)return;
+      acceptRemote(row);
+      if(row.item.kind==='character'&&!row.item.deleted)void syncPublicRevision(row,scope).catch(error=>{
+        if(scope===store)say('作品已儲存，公開內容同步失敗。'+error.message);
+      });
+    }
+    if(scope!==store)return;
+    const durable=await scope.pending().catch(()=>null);
+    if(scope!==store)return;
+    if(durable){
+      try{await reloadQueue(scope,durable);}catch{if(scope===store)queue=[...queue.filter(entry=>entry.id!==staged.id),staged];}
+    }
+    // The worker in another tab may have already acknowledged this entry.
+    if(!queueStorageError&&!queue.some(entry=>entry.id===staged.id)&&!records.some(row=>row.id===staged.id))await refresh();
+    if(scope!==store)return;
+    if(draft===attempt.snapshot)draft=null;
+    else if(draft?.item.id===staged.row.item.id)draft.parents=[staged.id];
+    pending=null;
+    attempt.snapshot.onSave?.(records.find(row=>row.id===staged.id)??staged.row);
+    preserveDraft();
+    showSaveState(staged.row.item.id,queue.some(entry=>entry.id===staged.id)||draft?.item.id===staged.row.item.id?'待同步':'已儲存');
+    syncChannel?.postMessage('queued');
+  })();
+  staging=task;
+  try{await task;}finally{if(staging===task)staging=undefined;}
+  if(scope===store&&draft)return flush();
+  scheduleSync();
+}
+async function syncPublicRevision(row,scope){
+  if(scope!==store||!user)return;
+  const state=await shareStatus(row.item.id);
+  if(scope!==store||!state.published||state.revision===row.id)return;
+  const confirmed=versions(row.item.id).filter(version=>version.storageFileId);
+  if(heads(confirmed).length!==1){
+    say('作品版本需要確認，公開內容尚未更新');
+    return;
   }
-  if (!pending) pending = {snapshot:draft,row:revision(draft.item,draft.parents)};
-  const attempt=pending;
-  const snapshot=attempt.snapshot;
-  showSaveState(snapshot.item.id,'同步中',{announce:true});
-  saving = (async () => {
-    assertWorkWritable(snapshot.item);
-    attempt.file ??= await dataAccess.reserveRevision();
-    if (generation!==accountGeneration || client!==drive) return;
-    preserveDraft();
-    const row = await dataAccess.saveRevision(snapshot.item,snapshot.parents,attempt.row,attempt.file);
-    if (generation!==accountGeneration || client!==drive) return;
-    const index=records.findIndex(previous=>previous.id===row.id);
-    if (index===-1) records.push(row);
-    else records[index]=row;
-    indexedRecords=undefined;
-    saveWorkIndex();
-    snapshot.onSave?.(row);
-    if (draft === snapshot) draft = null;
-    else if (draft?.item.id === row.item.id) draft.parents = [row.id];
-    pending = null;
-    preserveDraft();
-    showSaveState(row.item.id,draft?.item.id===row.item.id?'待同步':'已儲存',{announce:true});
-    if (user && row.item.kind==='character' && !row.item.deleted) {
-      try {
-        const state=await shareStatus(row.item.id);
-        if (state.published && row.parents.includes(state.revision)) await writeShare('update',row,state);
-        else if(state.published && state.revision!==row.id) say('已儲存至 Google Drive，請確認版本後同步公開內容');
-      } catch(error) {
-        say('已儲存至 Google Drive。'+error.message);
+  const byId=new Map(confirmed.map(version=>[version.id,version]));
+  const parents=new Set(row.parents);
+  for(const parent of parents){
+    if(parent===state.revision){
+      const result=await writeShare('update',row,state);
+      if(!result||result.cleanupPending)throw Object.assign(new Error('公開內容的圖片權限尚待處理'),{code:'busy'});
+      return;
+    }
+    for(const previous of byId.get(parent)?.parents??[])parents.add(previous);
+  }
+  say('公開內容版本已變更，請在角色卡確認版本');
+}
+
+async function writeQueued(entry,access){
+  const scope=store;
+  if(entry.revokePublic&&user){
+    const row=records.find(row=>row.id===entry.row.parents[0]);
+    if(!row||heads(records.filter(prior=>prior.item.id===row.item.id)).some(prior=>prior.id!==row.id&&prior.id!==entry.id))
+      throw Object.assign(new Error('作品版本已變更，請先確認版本'),{code:'revision_conflict'});
+    await ensurePrivate(row,access);
+  }
+  if(scope!==store||access!==dataAccess)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+  const row=entry.visibility&&entry.row.indexOnly?await loadVisibilityRevision(entry.row,access):entry.row;
+  if(scope!==store||access!==dataAccess)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+  return access.saveRevision(row.item,row.parents,row,entry.file);
+}
+function drainQueue({retry=false}={}){
+  if(syncing)return syncing;
+  const scope=store,access=dataAccess;
+  if(!scope||!workspaceVerified||navigator.onLine===false)return Promise.resolve();
+  const task=scope.lock(async()=>{
+    if(scope!==store)return;
+    const loaded=await scope.pending().catch(()=>null);
+    if(!loaded||scope!==store)return;
+    await reloadQueue(scope,loaded);
+    if(scope!==store||!queue.length)return;
+    if(performance.now()-lastRefresh>10000)await refresh();
+    if(scope!==store)return;
+    const files=[];
+    const unreserved=loaded.filter(entry=>!entry.file&&(retry||(!entry.blocked&&entry.readyAt<=Date.now()&&
+      (entry.retryAt??0)<=Date.now())));
+    if(unreserved.length>1)files.push(...await access.reserveRevisions(Math.min(unreserved.length,20)));
+    for(let entry of loaded){
+      if(scope!==store)break;
+      if(!retry&&(entry.blocked||entry.retryAt>Date.now()||entry.readyAt>Date.now()))continue;
+      if(queue.some(prior=>prior.id!==entry.id&&
+        (entry.row.parents.includes(prior.id)||prior.row.item.id===entry.row.item.parent||
+         (prior.row.item.id===entry.row.item.id&&loaded.findIndex(row=>row.id===prior.id)<loaded.findIndex(row=>row.id===entry.id)))))continue;
+      const item=entry.row.item;
+      try{
+        const previous=heads(records.filter(row=>row.item.id===item.id));
+        if(previous[0]?.item.purged&&!item.purged)throw Object.assign(new Error('此作品已永久刪除，未同步的修改仍保存在此裝置'),{code:'revision_conflict'});
+        assertWorkWritable(item);
+        if(!entry.file){
+          const reserved=files.shift()??await access.reserveRevision();
+          const latest=await scope.reserve(entry.id,reserved);
+          if(!latest)continue;
+          entry=latest;
+        }
+        if(scope!==store)break;
+        showSaveState(item.id,'同步中');
+        let saved;
+        if(entry.acknowledged){
+          const known=records.find(row=>row.id===entry.id);
+          if(!known)throw Object.assign(new Error('雲端作品版本已移除，請確認目前的版本'),{code:'revision_conflict'});
+          [saved]=await loadRevisionDetails([known]);
+        }else{
+          saved=await writeQueued(entry,access);
+          if(scope!==store)break;
+          acceptRemote(saved);
+        }
+        if(item.kind==='character'&&!item.deleted&&!loaded.some(next=>next.row.item.id===item.id&&next.revokePublic)){
+          if(!entry.acknowledged){
+            entry={...entry,acknowledged:true};
+            await scope.put(entry);
+          }
+          await syncPublicRevision(saved,scope);
+        }
+        if(scope!==store)break;
+        await scope.remove(entry.id);
+        if(scope!==store)break;
+        queue=queue.filter(prior=>prior.id!==entry.id);
+        showSaveState(item.id,queue.some(prior=>prior.row.item.id===item.id)?'待同步':'已儲存');
+        syncChannel?.postMessage('saved');
+      }catch(error){
+        if(scope!==store)break;
+        const transient=['network','waiting','busy','unavailable','publication_unavailable'].includes(error.code)||error instanceof TypeError;
+        const attempts=(entry.attempts??0)+1;
+        const blocked=!transient||attempts>=6;
+        const failed={...entry,error:error.message,attempts,blocked,retryAt:retryAt(attempts)};
+        await scope.put(failed);
+        if(scope!==store)break;
+        queue=queue.map(prior=>prior.id===entry.id?failed:prior);
+        showSaveState(item.id,'同步失敗');
+        syncChannel?.postMessage('failed');
+        if(error instanceof DriveConnectionError&&error.code!=='network'){handleDriveError(error);break;}
       }
     }
-  })();
-  try { await saving; } catch(error){showSaveState(snapshot.item.id,'同步失敗');handleDriveError(error);throw error;} finally { saving = null; }
-  if (draft) await flush();
+  }).catch(error=>{
+    if(scope!==store)return;
+    if(error instanceof DriveConnectionError)handleDriveError(error);
+    else {
+      queueStorageError=true;
+      showSyncSummary();
+      throw error;
+    }
+  }).finally(()=>{
+    if(syncing===task)syncing=undefined;
+    if(scope===store){showSyncSummary();scheduleSync();}
+  });
+  syncing=task;
+  showSyncSummary();
+  return task;
+}
+async function flushRemote({retry=true}={}){
+  await flush();
+  if(!hasWrites())return;
+  await drainQueue({retry});
+  if(hasWrites())throw new Error('仍有未同步的修改，請在帳號面板重試。');
 }
 function leaveWorld() {
   mapSetup=selected=undefined;
   render();
 }
 
+async function ensurePrivate(row,access){
+  if(row.item.kind!=='character'||!user)return;
+  const id=row.item.id;
+  const state=await shareStatus(id);
+  if(access!==dataAccess)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+  const result=state.published?await writeShare('revoke',row,state)
+    :state.cleanupPending?await writeShare('cleanup',row,state):null;
+  if(result?.cleanupPending)throw Object.assign(new Error('公開網址已關閉，圖片撤權仍待完成'),{code:'busy'});
+}
 async function moveWorkToTrash(id) {
-  const client=drive;
-  const access=dataAccess;
-  const assertSession=()=>{
-    if(client!==drive||access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
-  };
   if(!confirm('要將此項目移至垃圾桶嗎？'))return;
+  const access=dataAccess;
   await mapWorkspace?.flush();
   await flush();
-  await refresh();
-  assertSession();
   const rows=current(id);
   if(rows.length!==1||rows[0].item.deleted)throw new Error('請先確認作品版本');
-  const [row]=await loadRevisionDetails(rows);
-  assertSession();
+  const [row]=rows;
+  if(access!==dataAccess)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
   const item=row.item;
-  if(item.kind==='character'&&user){
-    const state=await shareStatus(id);
-    assertSession();
-    const result=state.published?await writeShare('revoke',row,state)
-      :state.cleanupPending?await writeShare('cleanup',row,state):null;
-    if(result?.cleanupPending)throw new Error('公開網址已關閉，請先完成圖片撤權再移至垃圾桶。');
-  }
-  assertSession();
-  edit({...item,deleted:true},[row.id]);
+  edit({...item,deleted:true},[row.id],undefined,{revokePublic:item.kind==='character',visibility:true});
   await flush();
-  assertSession();
+  if(access!==dataAccess)return;
   selected=undefined;
   if(item.kind==='novel')showNovelRoute(null,{replace:true});
   else if(item.kind==='chapter')showNovelRoute(current(item.parent)[0]?.item,{replace:true});
@@ -638,64 +920,117 @@ async function moveWorkToTrash(id) {
     history.replaceState(null,'','#character');render();
   }else render();
 }
-
-async function permanentlyDeleteWork(id,{confirmed=false,renderAfter=true}={}){
-  if(route()!=='trash')throw new Error('請在垃圾桶內操作');
-  if(!confirmed&&!confirm('永久刪除此項目、其子項目及所有歷史版本？FICTIO 圖片集內的原圖會保留。'))return;
-  const access=dataAccess;
+async function purgeWork(id,access,scope,intent){
   const verify=()=>{
-    if(access!==dataAccess)throw new Error('Drive 連線已變更，請重新操作');
+    if(access!==dataAccess)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
   };
-  await flush();
-  await refresh();
-  verify();
-  const rows=current(id);
-  if(rows.length!==1||!rows[0].item.deleted)throw new Error('請先確認垃圾桶版本');
-  let [row]=await loadRevisionDetails(rows);
-  verify();
-  if(row.item.purged&&!row.item.purgePending)return;
+  const rows=heads(records.filter(row=>row.item.id===id));
+  if(rows.length!==1||!rows[0].item.deleted)throw new Error('請先確認垃圾桶版本已同步');
+  let [row]=rows;
+  const finalized=row.item.purged&&!row.item.purgePending;
+  const saveMarker=async (phase,makeMarker)=>{
+    if(!intent[phase]){
+      intent={...intent,[phase]:{file:await access.reserveRevision(),row:makeMarker()}};
+      verify();
+      if(!queueStorageError)await scope.putPurge(intent);
+    }
+    const {file,row:marker}=intent[phase];
+    verify();
+    const saved=await access.saveRevision(marker.item,marker.parents,marker,file);
+    verify();
+    acceptRemote(saved);
+    return saved;
+  };
   if(!row.item.purged){
-    if(row.item.kind==='character'&&user){
-      const state=await shareStatus(id);
-      verify();
-      const result=state.published?await writeShare('revoke',row,state)
-        :state.cleanupPending?await writeShare('cleanup',row,state):null;
-      if(result?.cleanupPending)throw new Error('請先完成圖片撤權');
+    if(intent.pending&&intent.pending.row.parents[0]!==row.id){
+      await scope.removePurge(id);
+      throw new Error('垃圾桶版本已變更，請重新確認永久刪除');
     }
-    edit({...createItem(row.item.kind,row.item.parent),id,title:row.item.title,deleted:true,purged:true,purgePending:true},[row.id]);
-    await flush();
-    row=current(id)[0];
+    await ensurePrivate(row,access);
+    verify();
+    row=await saveMarker('pending',()=>revision({...createItem(row.item.kind,row.item.parent),id,
+      title:row.item.title,deleted:true,purged:true,purgePending:true},[row.id]));
   }
-  const included=new Set([id]);
-  const children=new Map();
-  for(const record of records){
-    const parent=record.item.parent;
-    if(!parent)continue;
-    if(!children.has(parent))children.set(parent,new Set());
-    children.get(parent).add(record.item.id);
-  }
-  for(const parent of included)for(const child of children.get(parent)??[])included.add(child);
-  const obsolete=records.filter(record=>record.id!==row.id&&included.has(record.item.id));
-  // Keep child ancestry discoverable until their records are removed.
-  obsolete.sort((left,right)=>Number(left.item.id===id)-Number(right.item.id===id));
-  const removed=new Set();
-  try{
-    for(const record of obsolete){
+  for(const level of purgeLevels(records,id,row.id)){
+    for(let offset=0;offset<level.length;offset+=4){
       verify();
-      await access.deleteRevision(record);
-      removed.add(record.id);
+      const batch=level.slice(offset,offset+4);
+      const results=await access.deleteRevisions(batch);
+      verify();
+      deleteRemote(batch.filter((_,index)=>results[index].status==='fulfilled'));
+      const failure=results.find(result=>result.status==='rejected');
+      if(failure)throw failure.reason;
     }
-  }finally{
-    if(access===dataAccess)records=records.filter(record=>!removed.has(record.id));
   }
-  verify();
-  edit({...row.item,title:'',purgePending:false},[row.id]);
+  // Save the final tombstone before removing the pending one. The final tombstone
+  // prevents old clients and delayed edits from recreating this work.
+  if(!finalized){
+    await saveMarker('complete',()=>revision({...row.item,title:'',purgePending:false},[row.id]));
+    await access.deleteRevision(row);
+    verify();
+    deleteRemote([row]);
+  }
+}
+async function resumePurges(scope){
+  if(!scope||scope!==store)return;
+  const saved=await scope.purges().catch(()=>[]);
+  if(scope!==store)return;
+  const ids=new Set(saved.map(intent=>intent.id));
+  for(const row of records){
+    if(row.item.purgePending)ids.add(row.item.id);
+  }
+  const remaining=[...ids].filter(id=>!activePurges.has(id)&&!purgeFailures.has(id));
+  if(remaining.length)await permanentlyDeleteWorks(remaining,{silent:true}).catch(handleDriveError);
+}
+async function permanentlyDeleteWorks(ids,{silent=false}={}){
+  const access=dataAccess,scope=store;
   await flush();
-  await access.deleteRevision(row);
-  verify();
-  records=records.filter(record=>record.id!==row.id);
-  selected=undefined;
-  if(renderAfter)render();
+  if(!scope||scope!==store)return;
+  // Sync reversible changes first so purge never operates on a provisional trash entry.
+  if(queue.some(entry=>ids.includes(entry.row.item.id)))await drainQueue({retry:true});
+  if(queue.some(entry=>ids.includes(entry.row.item.id)))throw new Error('請先同步要永久刪除的項目');
+  if(ids.some(id=>activePurges.has(id)))return;
+  for(const id of ids){
+    const item=current(id)[0]?.item;
+    activePurges.set(id,item?.title||'永久刪除');
+    purgeFailures.delete(id);
+  }
+  showSyncSummary();
+  if(route()==='trash')render();
+  const results=await (async()=>{
+    if(!queueStorageError)await Promise.all(ids.map(id=>scope.rememberPurge(id)));
+    return scope.lock(async()=>{
+    if(scope!==store)return [];
+    await refresh({full:true});
+    const known=new Map((await scope.purges().catch(()=>[])).map(intent=>[intent.id,intent]));
+    const process=async id=>{
+      const intent=known.get(id)??{id};
+      if(!queueStorageError)await scope.putPurge(intent);
+      await purgeWork(id,access,scope,intent);
+      if(!queueStorageError)await scope.removePurge(id);
+    };
+    const results=[];
+    for(let offset=0;offset<ids.length;offset+=2){
+      results.push(...await Promise.allSettled(ids.slice(offset,offset+2).map(process)));
+    }
+    return results;
+    });
+  })().catch(error=>ids.map(()=>({status:'rejected',reason:error})));
+  if(scope!==store)return;
+  for(const [index,id] of ids.entries()){
+    activePurges.delete(id);
+    if(results[index]?.status==='rejected')purgeFailures.set(id,results[index].reason.message);
+  }
+  showSyncSummary();
+  syncChannel?.postMessage('saved');
+  if(route()==='trash')render();
+  const failed=results.filter(result=>result.status==='rejected');
+  if(failed.length)throw new Error(failed.length+' 項永久刪除待重試。'+failed[0].reason.message);
+  if(!silent&&ids.length>1)say('已清空此次確認的垃圾桶項目');
+}
+async function permanentlyDeleteWork(id){
+  if(!confirm('永久刪除此項目、其子項目及所有歷史版本？FICTIO 圖片集內的原圖會保留。'))return;
+  await permanentlyDeleteWorks([id]);
 }
 async function switchItem(id,{skipMapFlush=false}={}) {
   if(!skipMapFlush)await mapWorkspace?.flush();
@@ -1258,7 +1593,7 @@ async function publicationPanel(host,id) {
     host.append(controls);
     if (state.published) controls.append(el('a','開啟公開角色卡',{href:'#share/'+id,target:'_blank',rel:'noopener'}));
     controls.append(button(state.published?'同步公開內容':'公開角色卡',async()=>{
-      await flush();
+      await flushRemote();
       await refresh();
       if (current(id).length!==1) throw new Error('請先處理角色卡版本衝突');
       await loadRevisionDetails(current(id));
@@ -1471,10 +1806,13 @@ function resourceLibrary(){
  }).catch(()=>{});
  async function loadResources(){
   const request=++requestNumber;
+  const scope=store;
+  const params=resourceId?{id:resourceId}:{category:resourceCategory,filter:resourceFilter,q:resourceQuery,offset};
+  const cachePart=!resourceId&&!params.offset&&!params.q&&params.filter==='all'?'resources-'+params.category:null;
   list.replaceChildren(el('p','載入資源…'));navigation.replaceChildren();
-  try{
-   const rows=await account.resourceList(resourceId?{id:resourceId}:{category:resourceCategory,filter:resourceFilter,q:resourceQuery,offset});
-   if(!list.isConnected||request!==requestNumber)return;
+  const present=rows=>{
+   if(!list.isConnected||request!==requestNumber||scope!==store)return;
+   navigation.replaceChildren();
    if(!resourceId&&offset>0)navigation.append(button('上一頁',()=>{offset=Math.max(0,offset-24);return loadResources();}));
    if(!resourceId&&rows.length===24&&offset<9976)navigation.append(button('下一頁',()=>{offset+=24;return loadResources();}));
    list.replaceChildren(...(rows.length?rows.map(row=>{
@@ -1554,7 +1892,19 @@ function resourceLibrary(){
     }));
     return card;
    }):[el('p','目前沒有符合條件的投稿')]));
-  }catch(error){if(request===requestNumber)list.replaceChildren(el('p',error.message));}
+  };
+  const remote=account.resourceList(params).then(rows=>({rows}),error=>({error}));
+  const cached=cachePart&&await scope?.read(cachePart);
+  if(Array.isArray(cached))present(cached);
+  const {rows,error}=await remote;
+  if(request!==requestNumber||scope!==store||!list.isConnected)return;
+  if(error){
+   if(!Array.isArray(cached))list.replaceChildren(el('p',error.message));
+   else navigation.append(el('p','資源清單暫時無法更新'),button('重新整理資源',loadResources));
+   return;
+  }
+  present(rows);
+  if(cachePart)void scope?.cache(cachePart,rows);
  }
  async function loadOwn(){
   own.replaceChildren(el('p','載入投稿…'));
@@ -2201,12 +2551,12 @@ function editor(k) {
   let characterEditor;
   if(isCharacterEditor){
     const state=el('span',draft?.item.id===active.id
-      ?(saving?'同步中':characterSaveFailure===active.id?'同步失敗':'待同步'):'已儲存',{
+      ?(syncing?'同步中':characterSaveFailure===active.id?'同步失敗':'待同步'):queue.some(entry=>entry.row.item.id===active.id)?(characterSaveFailure===active.id?'同步失敗':'待同步'):'已儲存',{
       className:'work-sync-label',role:'status',
     });
     state.dataset.workSync=active.id;
     state.dataset.state=saveStatusKind(state.textContent);
-    const retry=button(state.textContent==='同步失敗'?'重試儲存':'立即儲存',()=>flush());
+    const retry=button(state.textContent==='同步失敗'?'重試儲存':'立即儲存',()=>flushRemote({retry:true}));
     retry.className='work-save-retry';
     retry.hidden=!['待同步','同步失敗'].includes(state.textContent);
     const sync=el('div',null,{className:'work-save-status'});
@@ -2225,7 +2575,7 @@ function editor(k) {
   }
   const {menu:moreActions,actions:manage}=workActions(active);
   if(!isCharacterEditor)editorTools.append(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
-    ...(mode!=='read'?[button('立即儲存',async()=>{await flush();await refresh();render();})]:[]));
+    ...(mode!=='read'?[button('立即儲存',async()=>{await flushRemote({retry:true});await refresh();render();})]:[]));
   if(active.kind==='character'&&user){
     const share=icon(button('分享',()=>{
       const sharing=dialog('角色卡分享');
@@ -2877,32 +3227,6 @@ async function editCharacterCover(id){
     if(file)await save(file.id,file);
   }),button('儲存封面',()=>save(select.value||null),true));
 }
-function showCachedWorks(kind){
-  const matches=(cachedWorks??[]).filter(work=>kind==='home'?work.kind!=='template':work.kind===kind)
-    .sort((left,right)=>right.savedAt.localeCompare(left.savedAt));
-  if(!matches.length)return;
-  const list=el('ul',null,{className:'cached-work-list'});
-  list.append(...matches.slice(0,kind==='home'?8:undefined).map(work=>{
-    const entry=el('li');
-    entry.append(button(work.title,async()=>{
-      const ownerGeneration=accountGeneration;
-      await driveAttempt;
-      if(ownerGeneration!==accountGeneration||!drive||driveState!=='connected')return;
-      const item=current(work.id)[0]?.item;
-      if(!item||item.deleted){say('此作品已自清單移除。');return;}
-      if(item.kind==='novel'){mode='read';showNovelRoute(item);return;}
-      selected=item.id;
-      mode='edit';
-      const target=item.kind==='template'?'templates':item.kind;
-      if(route()===target)render();
-      else location.hash=target;
-    }));
-    return entry;
-  }));
-  if(kind==='home')app.append(el('h2','最近編輯'));
-  app.append(list);
-}
-
 let renderedHash;
 function render() {
   mapWorkspace?.close();
@@ -2988,7 +3312,6 @@ function render() {
     homeDirection.onclick=()=>{homeBrowse.direction=homeBrowse.direction==='asc'?'desc':'asc';
       homeDirection.textContent=homeBrowse.direction==='asc'?'由舊到新':'由新到舊';renderRecent();};
     if (!drive) home.append(heading,el('p','連結 Google Drive 後即可在此管理角色卡、世界觀與小說。'),connectionButton());
-    if(workspaceLoading&&!drive)showCachedWorks('home');
     if(drive) {
       renderRecent();
       home.append(heading,...(recentGrid.childElementCount?[recentGrid]:[el('p','尚無最近編輯的作品。')]));
@@ -3029,12 +3352,13 @@ function render() {
     identity.append(el('div',null,{className:'account-info-footer'},identityLinks));
     if(account.enabled) identity.append(user ? group(el('span',user.email??'已登入'),
       button('登出 ORDO',async()=>{await flush();
+        if(hasWrites()&&!confirm('尚有操作待同步。登出後可用原帳號在此裝置接續，確定登出？'))return;
         await account.signOut();
         await changeAccount(null);})) : accountLogin());
     else identity.append(el('p','中央帳號尚未啟用。'));
     if(config.drivePreview) settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。'));
     if(drive) settings.append(group(button('匯出創作備份',async()=>{
-      await flush();download('fictio-backup.json',{schema:1,revisions:await completeBackup()});
+      await flushRemote();download('fictio-backup.json',{schema:1,revisions:await completeBackup()});
     }),button('從備份還原',()=>restoreDialog())));
 
     const overview=el('div',null,{className:'settings-grid'});
@@ -3046,15 +3370,18 @@ function render() {
     app.append(overview);
     return;
   }
-  if(workspaceLoading&&!drive&&['character','world','novel','templates'].includes(page)){
-    showCachedWorks(page==='templates'?'template':page);
+  if(workspaceLoading&&['character','world','novel','templates','trash'].includes(page)){
     app.append(el('p','正在與 Google Drive 核對作品…',{role:'status'}));
     return;
   }
   if (!drive && page==='template') {resourceLibrary();if(!location.hash.split('/')[1])app.append(panel(el('p','連結 Google Drive 後可管理私人模板及下載投稿。'),connectionButton()));return;}
   if (!drive) {app.append(panel(el('p','請先連結 Google Drive 以開啟創作工作區。'),connectionButton()));return;}
   if(page==='trash'){
-    const deleted=[...recordIndex().values()].map(rows=>heads(rows)[0].item)
+    const deleted=[...recordIndex().values()].map(rows=>{
+      const head=heads(rows)[0].item;
+      return head.purged&&!head.purgePending
+        ?rows.find(row=>row.item.purgePending)?.item??head:head;
+    })
       .filter(item=>item.deleted&&(!item.purged||item.purgePending)
         &&(!item.parent||!current(item.parent)[0]?.item.purged));
     const works=el('section',null,{className:'trash-works'});
@@ -3081,16 +3408,21 @@ function render() {
         }
         else view.append(el('p',full.body||normalizeNovelSettings(full.novel_settings).synopsis||'這個項目沒有正文',{className:'preview'}));
       }),button('還原',async()=>{
-      await flush();
-      await refresh();
-      const latest=await loadRevisionDetails(current(item.id));
-      if(latest.length!==1 || !latest[0].item.deleted) throw new Error('項目狀態已變更，請重新整理');
-      if(latest[0].item.purged)throw new Error('此項目已開始永久刪除');
-      assertWorkWritable(latest[0].item);
-      edit({...latest[0].item,deleted:false},[latest[0].id]);
-      await flush();
-      render();
-    })]),button(item.purgePending?'繼續永久刪除':'永久刪除',()=>permanentlyDeleteWork(item.id))));
+        await flush();
+        const rows=current(item.id);
+        if(rows.length===1&&!rows[0].item.deleted){render();return;}
+        if(rows.length!==1)throw new Error('項目狀態已變更，請確認版本');
+        const [latest]=rows;
+        if(latest.item.purged)throw new Error('此項目已開始永久刪除');
+        assertWorkWritable(latest.item);
+        edit({...latest.item,deleted:false},[latest.id],undefined,{visibility:true});
+        await flush();
+        render();
+      })]),...(
+        activePurges.has(item.id)?[el('span','正在永久刪除',{role:'status'})]:[
+          ...(purgeFailures.has(item.id)?[el('p',purgeFailures.get(item.id),{role:'alert'})]:[]),
+          button(item.purgePending||purgeFailures.has(item.id)?'重試永久刪除':'永久刪除',()=>permanentlyDeleteWork(item.id)),
+        ])));
 
       }):[el('p',deleted.length?'這個分類沒有創作項目':'垃圾桶沒有創作項目')]));
     };
@@ -3098,7 +3430,6 @@ function render() {
     const controls=group(el('h2','創作項目'),filter);
     if(deleted.length)controls.append(button('清空垃圾桶',async()=>{
       if(!confirm('永久刪除垃圾桶內所有創作項目、子項目與歷史版本？Google Drive 原圖會保留。'))return;
-      const client=drive;
       const ids=new Set(deleted.map(item=>item.id));
       const roots=deleted.filter(item=>{
         const seen=new Set([item.id]);
@@ -3108,15 +3439,7 @@ function render() {
         }
         return true;
       });
-      try{
-        for(const {id} of roots){
-          if(client!==drive)throw new Error('Drive 連線已變更，垃圾桶操作已停止');
-          await permanentlyDeleteWork(id,{confirmed:true,renderAfter:false});
-        }
-        say('已清空此次確認的垃圾桶項目');
-      }finally{
-        if(client===drive&&route()==='trash')render();
-      }
+      await permanentlyDeleteWorks(roots.map(item=>item.id));
     }));
     works.append(controls,results);
     show();
@@ -3161,6 +3484,7 @@ function handleDriveError(error){
 let returnedAt=-Infinity;
 function refreshOnReturn(){
   if(document.visibilityState!=='visible'||performance.now()-returnedAt<250)return;
+  if(performance.now()-lastRefresh<3000)return;
   returnedAt=performance.now();
   if(!user||route()==='share'||driveAttempt)return;
   const owner=user.id;
@@ -3169,8 +3493,7 @@ function refreshOnReturn(){
     if(!drive || binding?.id!==driveBinding?.id || driveState!=='connected')return connectDrive();
     return refresh();
   }).then(changed=>{
-    if(changed&&!selected&&!draft&&!document.querySelector('dialog[open], .work-actions-menu:popover-open')
-      &&!app.contains(document.activeElement)&&['home','character','world','novel','templates','trash'].includes(route()))render();
+    if(changed&&refreshCanRender())render();
   }).catch(handleDriveError);
 }
 window.addEventListener('focus',refreshOnReturn);
@@ -3181,18 +3504,34 @@ window.addEventListener('offline',()=>{
   if (draft) say('網路已中斷，未儲存的修改已保留');
 });
 window.addEventListener('online',()=>{void connectDrive();void activeResourceDraft?.flush().catch(error=>say(error.message));});
-window.addEventListener('beforeunload',event=>{if(draft||activeResourceDraft?.hasChanges()){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(draft||staging||activeResourceDraft?.hasChanges()){event.preventDefault();event.returnValue='';}});
 render();
 if (account.enabled) {
   let accountCheck, observedId, authEpoch=0;
   const syncAccount = () => {
     const epoch=authEpoch;
     if(accountCheck?.epoch===epoch)return accountCheck.task;
-    const task=account.user().then(value=>{
+    const task=(async()=>{
+      let next, initial;
+      if(location.hash!=='#settings/drive-return'&&route()!=='share'){
+        const candidate=await account.sessionUser().catch(()=>null);
+        if(epoch!==authEpoch)return;
+        if(candidate){
+          // The connection API already verifies the ORDO token against the
+          // central auth service. A stored user is usable only for that owner.
+          initial=await account.drive('session',candidate.id)
+            .then(value=>({value,owner:candidate.id}),error=>({error,owner:candidate.id}));
+          if(initial.value?.owner===candidate.id)next=candidate;
+        }
+      }
+      next??=await account.user();
       if(epoch!==authEpoch)return;
-      if(!value&&!user){setDriveState('disconnected');render();return;}
-      return changeAccount(value);
-    }).catch(error=>{if(epoch===authEpoch)say(error.message);})
+      if(!next&&!user){setDriveState('disconnected');render();return;}
+      return changeAccount(next,initial&&next&&initial.owner===next.id?async()=>{
+        if(initial.error)throw initial.error;
+        return initial.value;
+      }:undefined);
+    })().catch(error=>{if(epoch===authEpoch)say(error.message);})
       .finally(()=>{if(accountCheck?.task===task)accountCheck=undefined;});
     accountCheck={epoch,task};
     return task;
@@ -3210,3 +3549,4 @@ if (account.enabled) {
   });
   void syncAccount();
 }
+

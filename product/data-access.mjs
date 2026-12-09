@@ -4,8 +4,8 @@ const METHODS={openImageLibrary:"openImageLibrary",saveImageLibraryIndex:"saveIm
  uploadImageLibraryImages:"uploadImageLibraryImages",relinkImageReference:"relinkImageReference",
  markImageReferenceMissing:"markImageReferenceMissing",readImageReference:"readImageReference",
  verifyImageSetFolder:"verifyImageSetFolder",listRevisions:"records",listRevisionIndex:"recordIndex",
- readRevision:"loadRevision",reserveRevision:"reserveRevisionFile",saveRevision:"save",
- deleteRevision:"deleteRevision",sharePublication:"share",readAsset:"original",
+ readRevision:"loadRevision",reserveRevision:"reserveRevisionFile",reserveRevisions:"reserveRevisionFiles",saveRevision:"save",
+ deleteRevision:"deleteRevision",deleteRevisions:"deleteRevisions",sharePublication:"share",readAsset:"original",
  readImageAsset:"readImageAsset",readImageThumbnail:"readImageThumbnail",listAssets:"children",
  readThumbnail:"thumbnail",createFolder:"folder",selectExternalImages:"pick"};
 export function createCreativeDataAccess(storage){

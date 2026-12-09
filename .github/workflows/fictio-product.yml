@@ -19,7 +19,7 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm test
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - run: npm run build && node scripts/workspace-browser.mjs
         env:
           FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY: fixture
@@ -27,3 +27,7 @@ jobs:
           FICTIO_DRIVE_PREVIEW: '1'
           FICTIO_BROWSER_MAP: '1'
 
+      - run: node scripts/workspace-browser.mjs
+        env:
+          FICTIO_BROWSER_ENGINE: webkit
+          FICTIO_SYNC_ONLY: '1'

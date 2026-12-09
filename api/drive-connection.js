@@ -139,7 +139,7 @@ export default async function handler(req,res){
     }
     if(operation==='session' && !binding){
       configuration(process.env);
-      return res.status(200).json({binding:null});
+      return res.status(200).json({binding:null,owner});
     }
     const cfg=configuration(process.env);
     if(operation==='begin')return res.status(200).json(begin(req,res,cfg,owner,row,intent));
@@ -155,7 +155,7 @@ export default async function handler(req,res){
       return res.status(200).json({ok:true});
     }
     const access=await getAccess({owner,row,cfg,rpc,rejectedToken});
-    return res.status(200).json({binding,access});
+    return res.status(200).json({binding,access,...(operation==='session'?{owner}:{})});
   }catch(error){
     logFailure(operation??'request',error);
     return res.status(error instanceof ConnectionError?error.status:503).json({

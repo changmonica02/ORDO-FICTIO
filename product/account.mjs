@@ -8,8 +8,14 @@ const client = config.centralAuthKey ? createClient(centralAuthOrigin, config.ce
   auth: {flowType: 'pkce', storageKey: 'ordo-fictio-account'},
 }) : null;
 
+const resourceRequests=new Map();
+
 export const account = {
   enabled:Boolean(client),
+  async sessionUser() {
+    const {data,error}=await client.auth.getSession();
+    return error?null:data.session?.user??null;
+  },
   async user() {
     if (!client) return null;
     const {data,error} = await client.auth.getUser();
@@ -107,10 +113,15 @@ export const account = {
   },
   async resourceList({category,filter='all',q='',id,offset=0}={}) {
     const query=new URLSearchParams({filter,...(category?{category}:{}),...(q?{q}:{}),...(id?{id}:{}),...(offset?{offset:String(offset)}:{})});
-    const response=await fetch('/api/fictio-resources?'+query,{cache:'no-store'});
-    const result=await response.json().catch(()=>null);
-    if(!response.ok||!Array.isArray(result))throw new Error('創作資源庫目前無法載入，請稍後重試');
-    return result;
+    const key=query.toString();
+    if(resourceRequests.has(key))return resourceRequests.get(key);
+    const task=fetch('/api/fictio-resources?'+query,{cache:'no-store'}).then(async response=>{
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||!Array.isArray(result))throw new Error('創作資源庫目前無法載入，請稍後重試');
+      return result;
+    }).finally(()=>resourceRequests.delete(key));
+    resourceRequests.set(key,task);
+    return task;
   },
   async resourcePreview(id) {
     const response=await fetch('/api/fictio-resources?'+new URLSearchParams({id,preview:'structure'}),{cache:'no-store'});

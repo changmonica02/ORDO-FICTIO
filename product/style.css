@@ -863,3 +863,18 @@ button[data-danger]{color:var(--danger)}
 .account-info-footer{margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--line)}
 .account-info-links{display:flex;flex-wrap:wrap;gap:.65rem 1rem;font-size:.9rem}
 .account-info-links a{color:var(--accent);text-underline-offset:.18em}
+
+.account-menu-toggle[data-sync-state="saving"]::after,
+.account-menu-toggle[data-sync-state="dirty"]::after,
+.account-menu-toggle[data-sync-state="error"]::after {
+  content: "";
+  position: absolute;
+  inset: 5px 5px auto auto;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 100%;
+}
+.account-menu-toggle[data-sync-state="error"]::after { background: #ad382d; }
+.connection-summary #sync-indicator:empty { display: none; }
+.connection-summary #sync-items { margin: 0; padding-inline-start: 1.25rem; }

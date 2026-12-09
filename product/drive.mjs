@@ -19,6 +19,7 @@ export class DriveConnectionError extends Error {
 const recordQuery="appProperties has { key = 'fictioRecord' and value = '1' }";
 const indexQuery="appProperties has { key = 'fictioRecordIndex' and value = '1' }";
 const indexLimit=800_000;
+const verifiedDelete=Symbol('verifiedDelete');
 
 function summarizeRevision({schema,id,parents,savedAt,item}) {
   const coverId=workCoverId(item);
@@ -61,15 +62,38 @@ export class Drive {
   #accessRequest;
   #active=true;
   #validateBinding;
+  #workspaceCache;
+  #indexedRows;
+  #changeCursor;
+  #indexWrites=new Map();
+  #recordReads=new AbortController();
   constructor(token,seconds=3600,loadAccess,validateBinding) {
     this.#token=token;
     this.#expires=Date.now()+seconds*1000;
     this.#loadAccess=loadAccess;
     this.#validateBinding=validateBinding;
   }
+  resumeAccess({token,expiresAt}){
+    if(this.#active&&!this.#accessRequest){
+      this.#token=token;
+      this.#expires=expiresAt;
+    }
+  }
+  get changeCursor(){return this.#changeCursor;}
+  resetChangeCursor(){this.#changeCursor=undefined;}
+  useWorkspaceCache(store,rows,cursor){
+    if(typeof cursor==='string'&&rows.every(row=>row.storageFileId)){
+      this.#changeCursor=cursor;
+      this.#indexedRows=new Map(rows.map(row=>[row.storageFileId,row]));
+    }
+    this.#workspaceCache=store;
+    for(const row of rows)if(!row.indexOnly&&row.storageFileId&&row.storageVersion)
+      this.#recordCache.set(row.storageFileId,{version:row.storageVersion,row});
+  }
   get inactive(){return !this.#active;}
   invalidate() {
     this.#active=false;this.#token='';this.#expires=0;
+    this.#recordReads.abort();
     this.#recordCache.clear();this.#legacyIndex=undefined;this.#thumbnailCache.clear();this.#imageIndexCache.clear();
   }
   async #access(rejectedToken) {
@@ -88,12 +112,12 @@ export class Drive {
     }).finally(()=>{this.#accessRequest=undefined;});
     return this.#accessRequest;
   }
-  async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={}}={}) {
+  async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={},[verifiedDelete]:bindingChecked=false}={}) {
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
     const headers = {...extraHeaders};
     if (resource?.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = resource.id+'/'+resource.resourceKey;
-    if(method!=='GET')await this.#validateBinding?.();
+    if(method!=='GET'&&!bindingChecked)await this.#validateBinding?.();
     let token=await this.#access();
     let refreshed=false;
     for (let attempt = 0; ; attempt += 1) {
@@ -101,14 +125,16 @@ export class Drive {
       headers.Authorization='Bearer '+token;
       let response;
       try {
-        response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.timeout(30_000)});
+        response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.any([this.#recordReads.signal,AbortSignal.timeout(30_000)])});
       } catch {
+        if(!this.#active)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
         if (method === 'GET' && attempt < 2 && globalThis.navigator?.onLine !== false) {
           await this.waitBeforeRetry(attempt);
           continue;
         }
         throw new DriveConnectionError('network','無法連線至 Google Drive，請檢查網路後重試');
       }
+      if(!this.#active)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
       if (response.ok) return response.status === 204 ? undefined : format==='response' ? response : response[format]();
       if (response.status === 401) {
         if(refreshed)throw new DriveConnectionError('permission','Google Drive 拒絕新權杖，請確認服務與授權範圍');
@@ -135,7 +161,7 @@ export class Drive {
       }
       if (limited || response.status>=500) throw new DriveConnectionError('network','Google Drive 暫時無法回應，已保留綁定');
       if (response.status === 403) throw new DriveConnectionError('permission','Google Drive 拒絕此操作，請確認檔案權限');
-      throw new Error('Google Drive 操作失敗（'+response.status+'）');
+      throw Object.assign(new Error('Google Drive 操作失敗（'+response.status+'）'),{status:response.status});
     }
   }
   async waitBeforeRetry(attempt, retryAfter = 0) {
@@ -187,8 +213,9 @@ export class Drive {
     const file=await this.#imageIndexFile(scope);
     if(!file)return {index:null,file:null,etag:null};
     const key=JSON.stringify([scope.ownerId,scope.driveId,scope.rootFolderId??null]);
-    const cached=this.#imageIndexCache.get(key);
-    if(file.version&&cached?.file.id===file.id&&cached.file.version===file.version)
+    const cached=this.#imageIndexCache.get(key)??await this.#workspaceCache?.read('image-index');
+    const cacheScope={...scope,rootFolderId:scope.rootFolderId??cached?.index?.rootFolderId};
+    if(file.version&&cached?.file.id===file.id&&cached.file.version===file.version&&validateImageIndex(cached.index,cacheScope))
       return structuredClone(cached);
     const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response'});
     const parsed=await response.json().catch(()=>null);
@@ -199,6 +226,7 @@ export class Drive {
     if(file.version&&!this.inactive){
       if(this.#imageIndexCache.size>=8)this.#imageIndexCache.delete(this.#imageIndexCache.keys().next().value);
       this.#imageIndexCache.set(key,structuredClone(value));
+      void this.#workspaceCache?.cache('image-index',value);
     }
     return value;
   }
@@ -469,11 +497,78 @@ export class Drive {
   }
   recordIndex(){
     if(this.#indexInFlight)return this.#indexInFlight;
-    const task=this.readRecordIndex().finally(()=>{this.#indexInFlight=undefined;});
+    this.#indexWrites.clear();
+    const task=this.readRecordIndex().then(rows=>{
+      if(!this.#indexWrites.size)return rows;
+      for(const [file,row] of this.#indexWrites){
+        if(row)this.#indexedRows.set(file,row);
+        else this.#indexedRows.delete(file);
+      }
+      return [...this.#indexedRows.values()];
+    }).finally(()=>{this.#indexInFlight=undefined;});
     this.#indexInFlight=task;
     return task;
   }
   async readRecordIndex(){
+    if(this.#changeCursor){
+      try{return await this.#readRecordChanges();}
+      catch(error){
+        if(![400,403,404,410,422].includes(error.status)&&error.code!=='permission')throw error;
+        this.#changeCursor=undefined;
+      }
+    }
+    // Capture the cursor before the snapshot. Later changes can be replayed
+    // without a gap, even when they arrive during the listing.
+    let cursor;
+    if(this.#workspaceCache){
+      try{
+        const response=await this.request('changes/startPageToken',{params:{fields:'startPageToken'}});
+        if(typeof response?.startPageToken==='string')cursor=response.startPageToken;
+      }catch(error){
+        if(['reauthorize','binding_changed','session'].includes(error.code))throw error;
+      }
+    }
+    const rows=await this.#readRecordSnapshot();
+    this.#changeCursor=cursor;
+    this.#indexedRows=new Map(rows.map(row=>[row.storageFileId,row]));
+    return rows;
+  }
+  async #readRecordChanges(){
+    const next=new Map(this.#indexedRows);
+    const changes=new Map();
+    let pageToken=this.#changeCursor,newStartPageToken;
+    while(pageToken){
+      const page=await this.request('changes',{params:{pageToken,spaces:'appDataFolder',pageSize:1000,includeRemoved:true,
+        fields:'nextPageToken,newStartPageToken,changes(fileId,removed,file(id,version,description,appProperties,trashed))'}});
+      for(const change of page.changes??[])changes.set(change.fileId,change);
+      pageToken=page.nextPageToken;
+      newStartPageToken=page.newStartPageToken;
+    }
+    if(typeof newStartPageToken!=='string')throw Object.assign(new Error('Drive 變更紀錄已失效'),{status:410});
+    const updates=[];
+    for(const [id,{removed,file}] of changes){
+      if(removed||file?.trashed||file?.appProperties?.fictioRecord!=='1'){
+        next.delete(id);
+        this.#recordCache.delete(id);
+      }else if(!file.version||file.version!==next.get(id)?.storageVersion)updates.push(file);
+    }
+    const changed=await this.readRevisionBatch(updates,async file=>{
+      const cached=this.#recordCache.get(file.id);
+      if(file.version&&cached?.version===file.version)return cached.row;
+      let summary;
+      if(file.description?.length<=16_384){
+        try{summary=parseIndexSummary(JSON.parse(file.description));}catch{}
+      }
+      if(summary?.id!==file.appProperties?.fictioRevision||summary?.item.id!==file.appProperties?.fictioItem)
+        return this.loadRevision(file.id,file.version);
+      return {...summary,item:{...summary.item,indexOnly:true},storageFileId:file.id,storageVersion:file.version,indexOnly:true};
+    });
+    for(const row of changed)next.set(row.storageFileId,row);
+    this.#indexedRows=next;
+    this.#changeCursor=newStartPageToken;
+    return [...next.values()];
+  }
+  async #readRecordSnapshot(){
     const files=await this.list('('+recordQuery+' or '+indexQuery+')','appDataFolder','id,version,description,appProperties',1000);
     const revisions=files.filter(file=>file.appProperties?.fictioRecord==='1');
     const indexFile=files.filter(file=>file.appProperties?.fictioRecordIndex==='1').sort((a,b)=>a.id.localeCompare(b.id))[0];
@@ -534,14 +629,22 @@ export class Drive {
     }
     return rows;
   }
+  async reserveRevisionFiles(count=1) {
+    const response=await this.request('files/generateIds',{params:{count,space:'appDataFolder',type:'files'}});
+    if(response.ids?.length!==count)throw new Error('無法取得版本的 Drive 檔案識別碼');
+    return response.ids;
+  }
   async reserveRevisionFile() {
-    const response = await this.request('files/generateIds',{params:{count:1,space:'appDataFolder',type:'files'}});
-    if (!response.ids?.[0]) throw new Error('無法取得版本的 Drive 檔案識別碼');
-    return response.ids[0];
+    return (await this.reserveRevisionFiles())[0];
   }
   async save(item,parents,pending = revision(item,parents),reservedId) {
-    const existing = await this.list('appProperties has { key = \'fictioRevision\' and value = '+quote(pending.id)+' }','appDataFolder');
-    let file = existing[0];
+    // Reserved IDs remain stable across retries, including after a successful create
+    // whose response never reached the client. Legacy callers keep revision lookup.
+    let file;
+    if(!reservedId){
+      const existing=await this.list("appProperties has { key = 'fictioRevision' and value = "+quote(pending.id)+' }','appDataFolder');
+      file=existing[0];
+    }
     if (!file) {
       try {
         file = await this.create({
@@ -559,13 +662,21 @@ export class Drive {
     if (!file?.id) throw new Error('無法確認版本已寫入 Google Drive');
     const row={...pending,storageFileId:file.id,...(file.version?{storageVersion:file.version}:{})};
     if(file.version)this.#recordCache.set(file.id,{version:file.version,row});
+    this.#indexedRows?.set(file.id,row);
+    if(this.#indexInFlight)this.#indexWrites.set(file.id,row);
     return row;
   }
-  async deleteRevision(row) {
+  async deleteRevisions(rows){
+    await this.#validateBinding?.();
+    return Promise.allSettled(rows.map(row=>this.deleteRevision(row,verifiedDelete)));
+  }
+  async deleteRevision(row, verification) {
     if (!row?.storageFileId) throw new Error('找不到創作資料的 Drive 檔案識別碼');
-    try{await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE'});}
+    try{await this.request('files/'+encodeURIComponent(row.storageFileId),{method:'DELETE',[verifiedDelete]:verification===verifiedDelete});}
     catch(error){if(error.status!==404)throw error;}
     this.#recordCache.delete(row.storageFileId);
+    this.#indexedRows?.delete(row.storageFileId);
+    if(this.#indexInFlight)this.#indexWrites.set(row.storageFileId,null);
   }
   upload(file,parent) {
     if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');
