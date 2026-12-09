@@ -620,6 +620,13 @@ function refresh({full=false}={}) {
       return !old || row.storageFileId!==old.storageFileId || row.storageVersion!==old.storageVersion;
     });
     records=next;
+    if(changed&&selected&&current(selected).length>1&&!app.querySelector('[data-version-conflict]')){
+      const notice=el('div',null,{className:'notice'});
+      notice.dataset.versionConflict='';
+      const itemId=selected;
+      notice.append(el('span','目前作品有來自其他裝置的版本。'),button('查看版本',()=>showHistory(itemId)));
+      app.prepend(notice);
+    }
     lastRefresh=performance.now();
     workspaceVerified=true;
     saveWorkIndex();
@@ -2427,7 +2434,9 @@ function editor(k) {
     return images;
   };
   if (branches.length>1) {
-    right.append(el('p','有多個裝置儲存了不同版本。選擇一個版本合併；其他內容仍可在歷史中查看。',{className:'notice'}),
+    const notice=el('p','有多個裝置儲存了不同版本。選擇一個版本合併；其他內容仍可在歷史中查看。',{className:'notice'});
+    notice.dataset.versionConflict='';
+    right.append(notice,
       group(...branches.map(row=>button('採用 '+new Date(row.savedAt).toLocaleString('zh-TW'),async()=>{
         await flush();
         edit(row.item,current(active.id).map(head=>head.id));

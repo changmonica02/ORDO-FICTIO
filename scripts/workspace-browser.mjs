@@ -32,11 +32,31 @@ const browser=await engines[engine].launch(engine==='chromium'
   ?{args:['--no-sandbox'],executablePath:process.env.CHROMIUM_EXECUTABLE}:{});
 const widths=[[1366,850],[1180,820],[820,1180],[390,844]];
 
-async function fixture(context,dir,latency=0){
+async function fixture(context,dir,latency=0,sharedFiles=new Map(rows)){
   const requests=[];
   const changeTokens=new Map();
-  const state={revoked:false,temporary:false,publicationOutage:false,external:false,files:new Map(rows),deleteFailures:new Set()};
+  const state={revoked:false,temporary:false,publicationOutage:false,external:false,files:sharedFiles,deleteFailures:new Set()};
   const {publication}=await import(pathToFileURL(join(dir,'..','api/public-character-card.js')).href);
+  const multipartBodies=new Map();
+  if(engine==='webkit'){
+    // The WebKit inspector can omit Blob request bodies from Playwright routing.
+    // Capture the actual synthetic multipart payload without changing the upload body.
+    await context.exposeFunction('fictioFixtureUpload',(id,body)=>{multipartBodies.set(id,body);});
+    await context.addInitScript(()=>{
+      const request=window.fetch.bind(window);
+      window.fetch=async (url,options)=>{
+        if(url instanceof URL&&url.hostname==='www.googleapis.com'&&url.pathname.startsWith('/upload/')&&
+          options?.method==='POST'&&options.body instanceof Blob){
+          const id=crypto.randomUUID();
+          await window.fictioFixtureUpload(id,await options.body.text());
+          const headers=new Headers(options.headers);
+          headers.set('X-Fictio-Fixture-Upload',id);
+          return request(url,{...options,headers});
+        }
+        return request(url,options);
+      };
+    });
+  }
   await context.addInitScript(owner=>{
     const encode=value=>btoa(JSON.stringify(value)).replace(/=+$/,'');
     const exp=Math.floor(Date.now()/1000)+3600;
@@ -120,8 +140,12 @@ async function fixture(context,dir,latency=0){
       }
       if(url.pathname.includes('/upload/')&&req.method()==='POST'){
         requests.push('write');
+        const bodyId=req.headers()['x-fictio-fixture-upload'];
+        const body=req.postData()??multipartBodies.get(bodyId);
+        multipartBodies.delete(bodyId);
         if(state.writeFailure)return json({},503);
-        const parts=[...req.postData().matchAll(/Content-Type: application\/json(?:; charset=UTF-8)?\r\n\r\n([^\r\n]+)/g)];
+        assert.ok(body,'模擬 Drive 未取得上傳內容');
+        const parts=[...body.matchAll(/Content-Type: application\/json(?:; charset=UTF-8)?\r\n\r\n([^\r\n]+)/g)];
         const metadata=JSON.parse(parts[0][1]),record=JSON.parse(parts[1][1]);
         const id=metadata.id??randomUUID();
         if(state.files.has(id))return json({},409);
@@ -375,6 +399,46 @@ async function checkWorkspaceSync(dir){
   }finally{await context.close();}
 }
 
+async function checkTwoDevices(dir){
+  const [first,second]=await Promise.all([browser.newContext(),browser.newContext()]);
+  try{
+    const shared=new Map(rows);
+    await Promise.all([fixture(first,dir,60,shared),fixture(second,dir,60,shared)]);
+    const [a,b]=await Promise.all([first.newPage(),second.newPage()]);
+    await Promise.all([a,b].map(async page=>{
+      await page.goto(origin+'/#character');
+      await settled(page);
+    }));
+    const rename=async(page,title)=>{
+      page.once('dialog',dialog=>void dialog.accept(title));
+      await page.getByRole('button',{name:'測試角色的更多操作'}).click();
+      await page.getByRole('button',{name:'重新命名',exact:true}).click();
+      await work(page,title).waitFor();
+    };
+    const titles=['裝置 A 版本','裝置 B 版本'];
+    await Promise.all([rename(a,titles[0]),rename(b,titles[1])]);
+    await waitFor(()=>titles.every(title=>[...shared.values()].some(row=>row.item.title===title)));
+    const heads=[...shared.values()].filter(row=>titles.includes(row.item.title));
+    assert.deepEqual(heads.map(row=>row.parents),[['v-character-fixture'],['v-character-fixture']]);
+    const delta=a.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/changes'));
+    await a.reload();
+    await delta;
+    await settled(a);
+    await a.locator('.work-list-link').filter({hasText:/裝置 [AB] 版本/}).click();
+    await a.getByText(/有多個裝置儲存了不同版本|目前作品有來自其他裝置的版本/).waitFor();
+    await b.goto(origin+'/#novel');
+    await b.goto(origin+'/#character');
+    await work(b,'角色副卡 2').waitFor();
+    b.on('dialog',dialog=>void dialog.accept());
+    await second.setOffline(true);
+    await trashFromList(b,'角色副卡 2');
+    assert.ok(![...shared.values()].some(row=>row.item.id==='other-2'&&row.item.deleted));
+    await second.setOffline(false);
+    await waitFor(()=>[...shared.values()].some(row=>row.item.id==='other-2'&&row.item.deleted));
+    console.log('獨立瀏覽器工作階段保留衝突版本，斷線操作與恢復同步通過');
+  }finally{await Promise.all([first.close(),second.close()]);}
+}
+
 async function benchmark(dir){
   const results=[];
   for(let n=0;n<5;n++){
@@ -575,6 +639,7 @@ try{
   await checkSharedShell(dir);
   await checkPersistentDrive(dir);
   await checkWorkspaceSync(dir);
+  if(engine==='chromium')await checkTwoDevices(dir);
   if(process.env.FICTIO_SYNC_ONLY==='1'||engine==='webkit')process.exitCode=0;
   else {
   for(const [width,height] of widths){
