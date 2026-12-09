@@ -9,7 +9,7 @@ import SharedWorkspaceHeader from '../src/components/SharedWorkspaceHeader.tsx';
 import {Drive,DriveConnectionError} from './drive.mjs';
 import {account} from './account.mjs';
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
-import {dialogHeader,searchField,segmentedControl,choiceContent,overviewHeading as createOverviewHeading,overviewToolbar as createOverviewToolbar,overviewPage as createOverviewPage,overviewCard as createOverviewCard,overviewStatus as createOverviewStatus} from './interface.mjs';
+import {dialogHeader,outlinedField,searchField,segmentedControl,choiceContent,overviewHeading as createOverviewHeading,overviewToolbar as createOverviewToolbar,overviewPage as createOverviewPage,overviewCard as createOverviewCard,overviewStatus as createOverviewStatus} from './interface.mjs';
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,remapWorkAssets} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
@@ -283,11 +283,9 @@ function panel(...nodes) {
   return node;
 }
 function input(title,value,change,tag='input') {
-  const label = el('label',title);
   const field = el(tag,null,{value});
   field.oninput = () => change(field.value);
-  label.append(field);
-  return label;
+  return outlinedField(title,field);
 }
 function route() { return location.hash.slice(1).split('/')[0] || 'home'; }
 function saveWorkIndex(){
