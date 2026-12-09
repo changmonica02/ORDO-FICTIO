@@ -763,6 +763,15 @@ try{
     await readyCard(page);
     const workspaceHeader=page.locator('.shared-workspace-header');
     await checkWorkspaceHeader(workspaceHeader);
+    assert.equal(await workspaceHeader.locator('.shared-workspace-actions > .work-share,.shared-workspace-actions > .work-resources-button').count(),0,
+      '分享與素材須收納於工作區更多操作');
+    const workspaceMenuTrigger=workspaceHeader.getByRole('button',{name:'測試角色的更多操作'});
+    await workspaceMenuTrigger.click();
+    assert.equal(await workspaceHeader.getByRole('button',{name:'素材',exact:true}).isVisible(),true);
+    await workspaceHeader.getByRole('button',{name:'素材',exact:true}).click();
+    const assetsDialog=page.getByRole('dialog',{name:'圖片與素材'});
+    await assetsDialog.waitFor();
+    await assetsDialog.getByRole('button',{name:'關閉',exact:true}).click();
     const workspaceTitle=workspaceHeader.getByRole('heading',{name:'測試角色',exact:true});
     await checkMenu(page,workspaceHeader.getByRole('button',{name:'測試角色的更多操作'}),
       width<1200,workspaceTitle);
