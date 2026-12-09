@@ -3282,7 +3282,7 @@ function render() {
     for(const [href,label] of publicInfoLinks)aboutLinks.append(el('a',label,{href}));
     about.append(aboutLinks);
     overview.append(identity,settings,about);
-    app.append(overview);
+    app.append(el('h1','帳號與設定'),overview);
     return;
   }
   if(workspaceLoading&&['character','world','novel','templates','trash'].includes(page)){
