@@ -1745,7 +1745,7 @@ function resourceLibrary(){
  const moreMenu=actionMenu('更多操作',{compact:true,className:'resource-library-more'});
  const more=moreMenu.menu,managementActions=moreMenu.actions;
  host.append(...(resourceId?[el('a','返回公開資源清單',{href:'#template'})]:[]),list,navigation,own);
- const myButton=button(resourceOwner?'管理我的投稿':'登入後管理投稿',async()=>{
+ const myButton=actionItem(resourceOwner?'管理我的投稿':'登入後管理投稿','documents',async()=>{
   if(!user){app.append(panel(el('h2','登入 ORDO'),accountLogin()));return;}
   await loadOwn();
  });
@@ -1754,7 +1754,7 @@ function resourceLibrary(){
  filter.onchange=()=>{resourceFilter=filter.value;offset=0;void loadResources();};
  search.oninput=()=>{resourceQuery=search.value;};
  search.onkeydown=event=>{if(event.key==='Enter'){offset=0;void loadResources();}};
- if(resourceOwner)managementActions.append(button('我的檢舉紀錄',()=>{
+ if(resourceOwner)managementActions.append(actionItem('我的檢舉紀錄','flag',()=>{
   const modal=dialog('我的檢舉紀錄');
   const entries=el('div');
   modal.append(entries);
@@ -1899,7 +1899,7 @@ function resourceLibrary(){
      },true));
     }));
     return card;
-   }):[createOverviewStatus('empty','目前沒有符合條件的投稿')]));
+   }):[createOverviewStatus('empty','目前沒有符合條件的創作資源',{icon,detail:'試著調整搜尋條件'})]));
   };
   const remote=account.resourceList(params).then(rows=>({rows}),error=>({error}));
   const cached=cachePart&&await scope?.read(cachePart);
@@ -2018,8 +2018,7 @@ function workCover(item){
     const image=el('img',null,{alt:'',loading:'lazy'});
     cover.append(image);
     characterPhotoPreview(image,file,item);
-  }else if(item.kind==='character')icon(cover,'person');
-  else cover.append(el('span',kinds[item.kind],{className:'work-cover-kind'}));
+  }else icon(cover,({character:'person',world:'world',novel:'novel',template:'folder'})[item.kind]??'documents');
   return cover;
 }
 function editor(k) {
@@ -2114,7 +2113,7 @@ function editor(k) {
   });
   const list=el('div',null,{className:'list work-browser-items'});
   list.dataset.view=browse.view;
-  const viewChoice=segmentedControl('檢視方式',[['grid','網格','grid'],['list','清單','list']],browse.view,value=>{browse.view=value;list.dataset.view=value;},{icon});
+  const viewChoice=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],browse.view,value=>{browse.view=value;list.dataset.view=value;},{icon});
   const sort=el('select',null,{ariaLabel:'排列依據'});
   sort.append(el('option','最近編輯',{value:'updated'}),el('option','名稱',{value:'title'}));
   sort.value=browse.sort??'updated';
@@ -2199,9 +2198,9 @@ function editor(k) {
     };
     if(k==='character'){
       characterCreate=create;
-      const add=icon(button('＋ 建立',create,true),'add');add.classList.add('work-overview-add');overviewHeadingNode.append(add);
+      const add=icon(button('建立',create,true),'add');add.classList.add('work-overview-add');overviewHeadingNode.append(add);
     }else if(k!=='template'){
-      const add=icon(button('＋ 建立',create,true),'add');add.classList.add('work-overview-add');overviewHeadingNode.append(add);
+      const add=icon(button('建立',create,true),'add');add.classList.add('work-overview-add');overviewHeadingNode.append(add);
     }
     if(quickCreate===k){
       quickCreate=undefined;
@@ -2263,7 +2262,6 @@ function editor(k) {
   editorTemplate.innerHTML=renderToStaticMarkup(createElement(SharedWorkspaceHeader,{title:active?.title??'',backLabel:'返回作品清單'}));
   const editorBar=editorTemplate.content.firstElementChild;
   const editorCenter=editorBar.querySelector('.shared-workspace-center');
-  const editorLeading=editorBar.querySelector('.shared-workspace-leading');
   const editorTools=editorBar.querySelector('.shared-workspace-actions');
   editorTools.classList.add('work-editor-tools');
   if(editing&&k!=='world'){
@@ -2272,7 +2270,6 @@ function editor(k) {
     back.textContent='';back.setAttribute('aria-label','返回作品清單');back.title='返回作品清單';icon(back,'closeSidebar');
     editorBar.querySelector('.shared-workspace-back')?.replaceWith(back);
     editorBar.querySelector('.shared-workspace-title').textContent=active?.title??'';
-    editorBar.append(editorTools);
     right.prepend(editorBar);
     const size=new ResizeObserver(()=>{
       if(!editorBar.isConnected){size.disconnect();return;}
@@ -2518,10 +2515,11 @@ function editor(k) {
   if(!isCharacterEditor)editorTools.append(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
     ...(mode!=='read'?[button('立即儲存',async()=>{await flushRemote({retry:true});await refresh();render();})]:[]));
   if(active.kind==='character'&&user){
-    const share=icon(button('分享',()=>{
+    const share=icon(button(null,()=>{
       const sharing=dialog('角色卡分享');
       void publicationPanel(sharing,active.id);
     }),'share');
+    share.append(el('span','分享'));share.setAttribute('aria-label','分享');share.title='分享';
     share.classList.add('work-share');
     editorTools.append(share);
   }
@@ -2561,7 +2559,8 @@ function editor(k) {
       resources.append(choices);
     }:undefined;
     if(openResources){
-      const assets=icon(button('素材',openResources),'folder');
+      const assets=icon(button(null,openResources),'folder');
+      assets.append(el('span','素材'));assets.setAttribute('aria-label','素材');assets.title='素材';
       assets.classList.add('work-resources-button');
       editorTools.insertBefore(assets,moreActions);
     }
@@ -3035,7 +3034,7 @@ async function assetsView(){
     host.append(group(addExisting,folderName,createFolder,uploadLabel));
     const list=el('div',null,{className:'list asset-gallery'});
     const search=input('搜尋目前資料夾',navigation.query,term=>{navigation.query=term;show();});
-    const switchView=segmentedControl('檢視方式',[['grid','網格','grid'],['list','清單','list']],navigation.view,value=>{navigation.view=value;show();},{icon});
+    const switchView=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],navigation.view,value=>{navigation.view=value;show();},{icon});
     const content=el('div',null,{className:'asset-library-content'});
     content.append(el('p',['圖片集',...navigation.path.map(folder=>folder.name)].join(' ／ ')),list);
     const page=createOverviewPage('FICTIO圖片集',{search:searchField(search,{icon}),
@@ -3208,7 +3207,7 @@ function render() {
     const homeBrowse=browserStates.get('home')??{view:'grid',sort:'updated',direction:'desc'};
     browserStates.set('home',homeBrowse);
     const recentGrid=el('div',null,{className:'list work-browser-items','data-view':homeBrowse.view});
-    const homeViews=segmentedControl('檢視方式',[['grid','網格','grid'],['list','清單','list']],homeBrowse.view,value=>{homeBrowse.view=value;recentGrid.dataset.view=value;},{icon});
+    const homeViews=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],homeBrowse.view,value=>{homeBrowse.view=value;recentGrid.dataset.view=value;},{icon});
     const homeSort=el('select',null,{ariaLabel:'排列依據'});
     homeSort.append(el('option','最近編輯',{value:'updated'}),el('option','名稱',{value:'title'}));homeSort.value=homeBrowse.sort;
     const homeSortLabel=el('label','排列依據');homeSortLabel.append(homeSort);

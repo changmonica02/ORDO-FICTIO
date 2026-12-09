@@ -28,6 +28,7 @@ import {
   Map,
   ContactRound,
   Inbox,
+  Flag,
   Folder,
   Home,
   Trash2,
@@ -105,6 +106,7 @@ export const featureIcons: Record<string, LucideIcon> = {
   home: Home,
   trash: Trash2,
   inbox: Inbox,
+  flag: Flag,
   note_flow: PencilLine,
   note_paged: PencilLine,
 };

@@ -537,6 +537,19 @@ async function checkTabs(page,{scrollBody=false}={}){
   }
 }
 
+async function checkWorkspaceHeader(header){
+  const boxes=await header.evaluate(node=>{
+    const bounds=node.getBoundingClientRect();
+    const status=node.querySelector('.shared-workspace-center').getBoundingClientRect();
+    const actions=node.querySelector('.shared-workspace-actions').getBoundingClientRect();
+    return {width:bounds.width,left:bounds.left,right:bounds.right,viewport:innerWidth,
+      statusCenter:(status.left+status.right)/2,actionsLeft:actions.left,actionsRight:actions.right};
+  });
+  assert.ok(Math.abs(boxes.width-boxes.viewport)<=1,JSON.stringify(boxes));
+  assert.ok(Math.abs(boxes.statusCenter-(boxes.left+boxes.right)/2)<=1,JSON.stringify(boxes));
+  assert.ok(boxes.actionsLeft>=boxes.left&&boxes.actionsRight<=boxes.right+1,JSON.stringify(boxes));
+}
+
 async function checkMenu(page,trigger,touch=false,outside){
   if(touch)await trigger.tap();else await trigger.click();
   const popup=page.locator('.work-actions-menu:popover-open');
@@ -597,7 +610,10 @@ async function checkWorld(dir){
     await page.getByRole('dialog',{name:'地圖生成器'}).waitFor();
     await action('生成').click();
     await action('人文').waitFor({timeout:120000});
-    await checkMenu(page,action('更多操作'));
+    const header=page.locator('.shared-workspace-header');
+    await checkWorkspaceHeader(header);
+    const title=header.getByRole('heading',{name:'測試世界',exact:true});
+    await checkMenu(page,action('更多操作'),false,title);
     await action('人文').click();
     await action('宗教').click();
     page.once('dialog',modal=>modal.accept('星象信仰'));
@@ -746,6 +762,7 @@ try{
     await openWork(page,'測試角色');
     await readyCard(page);
     const workspaceHeader=page.locator('.shared-workspace-header');
+    await checkWorkspaceHeader(workspaceHeader);
     const workspaceTitle=workspaceHeader.getByRole('heading',{name:'測試角色',exact:true});
     await checkMenu(page,workspaceHeader.getByRole('button',{name:'測試角色的更多操作'}),
       width<1200,workspaceTitle);
@@ -757,7 +774,7 @@ try{
     await checkTabs(page);
     await page.getByRole('button',{name:'衣櫃',exact:true}).click();
     await checkTabs(page);
-    await checkMenu(page,page.getByRole('button',{name:'測試套裝的更多操作'}),width<1200);
+    await checkMenu(page,page.getByRole('button',{name:'測試套裝的更多操作'}),width<1200,workspaceTitle);
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
     await checkTabs(page);
     assert.equal(await page.getByRole('button',{name:'衣櫃',exact:true}).getAttribute('aria-current'),'page');

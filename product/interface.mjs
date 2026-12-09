@@ -129,11 +129,13 @@ export function overviewCard({open,cover,title,date,more,className=''}={}){
   return row;
 }
 
-export function overviewStatus(kind,message,{action}={}){
+export function overviewStatus(kind,message,{action,icon,detail}={}){
   const state=document.createElement('div');state.className='work-overview-empty shared-overview-state';
   state.dataset.state=kind;
-  state.setAttribute('role',kind==='error'?'alert':kind==='loading'?'status':'');
+  if(kind!=='empty')state.setAttribute('role',kind==='error'?'alert':'status');
+  if(kind==='empty'&&icon)icon(state,'inbox');
   const text=document.createElement('p');text.textContent=message;state.append(text);
+  if(detail){const hint=document.createElement('small');hint.textContent=detail;state.append(hint);}
   if(action)state.append(action);
   return state;
 }
