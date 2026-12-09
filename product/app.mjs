@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import ModalDialog from '../src/components/ModalDialog.tsx';
 import {renderToStaticMarkup} from 'react-dom/server.browser';
 import FeatureIcon from '../src/components/FeatureIcon.tsx';
-import SharedWorkspaceHeader from '../src/components/SharedWorkspaceHeader.tsx';
+import SharedWorkspaceHeader, {WorkspaceSaveStatus} from '../src/components/SharedWorkspaceHeader.tsx';
 import {Drive,DriveConnectionError} from './drive.mjs';
 import {account} from './account.mjs';
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
@@ -218,6 +218,7 @@ function showSaveState(id, message, {announce = false} = {}){
     if(local.textContent!==message)local.textContent=message;
     local.dataset.state=saveStatusKind(message);
     if(announce&&message==='同步失敗')local.setAttribute('title','請查看帳號面板');
+    else if(message!=='同步失敗')local.removeAttribute('title');
   }
   showSyncSummary();
 }
@@ -2486,17 +2487,20 @@ function editor(k) {
   const isCharacterEditor=active.kind==='character'||active.kind==='template';
   let characterEditor;
   if(isCharacterEditor){
-    const state=el('span',draft?.item.id===active.id
-      ?(syncing?'同步中':characterSaveFailure===active.id?'同步失敗':'待同步'):queue.some(entry=>entry.row.item.id===active.id)?(characterSaveFailure===active.id?'同步失敗':'待同步'):'已儲存',{
-      className:'work-sync-label',role:'status',
-    });
-    state.dataset.workSync=active.id;
-    state.dataset.state=saveStatusKind(state.textContent);
-    const retry=button(state.textContent==='同步失敗'?'重試儲存':'立即儲存',()=>flushRemote({retry:true}));
-    retry.className='work-save-retry';
-    retry.hidden=!['待同步','同步失敗'].includes(state.textContent);
-    const sync=el('div',null,{className:'work-save-status'});
-    sync.append(state,retry);
+    const message=draft?.item.id===active.id
+      ?(syncing?'同步中':characterSaveFailure===active.id?'同步失敗':'待同步'):queue.some(entry=>entry.row.item.id===active.id)?(characterSaveFailure===active.id?'同步失敗':'待同步'):'已儲存';
+    const statusTemplate=document.createElement('template');
+    statusTemplate.innerHTML=renderToStaticMarkup(createElement(WorkspaceSaveStatus,{
+      state:saveStatusKind(message),label:message,workId:active.id,
+      retryLabel:message==='同步失敗'?'重試儲存':message==='待同步'?'立即儲存':'',
+    }));
+    const sync=statusTemplate.content.firstElementChild;
+    const retry=sync.querySelector('.work-save-retry');
+    retry.onclick=async()=>{
+      retry.disabled=true;
+      try{await flushRemote({retry:true});}catch(error){handleDriveError(error);}
+      finally{retry.disabled=false;}
+    };
     editorCenter.append(sync);
     const modeButton=button(mode==='read'?'編輯':'完成編輯',async()=>{
       await flush();
