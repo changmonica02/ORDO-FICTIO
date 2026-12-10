@@ -131,7 +131,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  switch(section.type){
   case "heading": break;
   case "divider": article.append(node("hr"));break;
-  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange}));break;
+  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate}));break;
    case "key_value": {
     const list=node("dl",null,"character-field-grid");
     const alignmentGroups=characterAlignmentGroups(section);
