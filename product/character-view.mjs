@@ -21,9 +21,15 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId}={}){
   const article=node("section",null,"character-component");
-  if(section.type==="key_value")article.classList.add("character-multi-field");
+  if(section.type==="key_value"){
+   article.classList.add("character-multi-field");
+   if(section.appearance?.border===false)article.dataset.borderless="true";
+   if(/^#[0-9a-f]{6}$/i.test(section.appearance?.background??""))article.style.backgroundColor=section.appearance.background;
+   if(section.appearance?.fontSize)article.dataset.fieldFont=section.appearance.fontSize;
+   if(section.appearance?.fieldDividers)article.dataset.fieldDividers="true";
+  }
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",null);
   if(onRename){
@@ -163,20 +169,22 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      cell.replaceChildren(edit);
     }
     const term=node("dt",label);
-    term.dataset.fieldLabel=id;
     if(onFieldProperties){
-     const settings=node("button","屬性","interface-ghost-button character-field-properties");
-     settings.type="button";settings.setAttribute("aria-label",label+"的欄位屬性");
+     const settings=node("button",label||"未命名欄位","character-field-label");
+     settings.type="button";settings.dataset.fieldLabel=id;settings.setAttribute("aria-label",label+"的欄位屬性");
+     settings.setAttribute("aria-pressed",String(selectedFieldId===id));
      settings.onclick=()=>onFieldProperties(id);
-     cell.append(settings);
-    }
+     term.replaceChildren(settings);
+    }else term.dataset.fieldLabel=id;
      const pair=node("div",null,"character-field-pair");
+     if(selectedFieldId===id)pair.dataset.fieldSelected="true";
      pair.style.setProperty("--field-span",String(Math.max(1,Math.min(4,Number(item.span)||1))));
      pair.append(term,cell);list.append(pair);
    }
    article.append(list);
    if(onAddField){
-    const add=node("button","＋ 新增欄位","character-inline-add");
+    const add=node("button","＋","character-inline-add character-field-add");
+    add.setAttribute("aria-label","新增欄位");add.title="新增欄位";
     add.type="button";add.onclick=onAddField;article.append(add);
    }
    break;

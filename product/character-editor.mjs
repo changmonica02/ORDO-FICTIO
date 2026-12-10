@@ -1063,6 +1063,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           ...pageRoot.contents.slice(pageRoot.contents.findIndex(entry=>entry.id===beforeId))]:[...pageRoot.contents,component]}],activeTab);
       return {component,next};
     };
+    const addDefaultField=component=>{
+      const id=crypto.randomUUID();
+      const next={...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{id,label:'新欄位',type:'text'}},
+        fieldValues:{...data.fieldValues,[id]:''}};
+      commit(updateAt(next,activeTab,component.id,current=>({...current,keyValues:[...(current.keyValues??[]),{id,fieldId:id,span:1}]})));
+      selectedComponent=component.id;inspectorField=id;
+      render();
+      findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.click();
+    };
     const openPicker=(containerId,fieldComponent,beforeId,initialType)=>{
       const title=fieldComponent?'新增欄位':'新增元件';
       const modal=node('dialog',null,{className:'interface-dialog character-picker',ariaLabel:title});
@@ -1319,7 +1328,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             onEditRequest:editable&&supportsDashboard&&
               !['heading','divider','formula','image','statistics','key_value'].includes(component.type)
               ?()=>openComponentForm(component,'use'):undefined,
-            onAddField:editable&&component.type==='key_value'?()=>openPicker(block.id,component):undefined,
+            onAddField:dashboard&&selectedComponent===component.id&&component.type==='key_value'?()=>addDefaultField(component):undefined,
+            selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
              onAddTableRow:editable&&component.type==='statistics'?()=>{
                const rowId=crypto.randomUUID(),definitions={...data.fieldDefinitions},values={...data.fieldValues},cells={};
                for(const column of component.tableColumns??[]){
@@ -1435,15 +1445,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
              if(component.type==='key_value'){
                const layout=node('fieldset',null,{className:'character-inspector-group'});
                layout.append(node('legend','欄位排列'));
-               const columns=node('select',null,{ariaLabel:'每橫排欄數'});
-               for(const count of [1,2,3,4])columns.append(node('option',count+' 欄',{value:String(count)}));
-               columns.value=String(component.columnCount??2);
-               columns.onchange=()=>{
-                 commit(updateAt(data,activeTab,component.id,current=>({...current,columnCount:Number(columns.value)})));
-                 render();
-               };
-               const label=node('label','每橫排欄數');label.append(columns);layout.append(label);
-               layout.append(button('新增欄位',()=>openPicker(block.id,component)));
+               if(!selectedField){
+                 layout.append(node('span','每橫排欄數'),segmentedControl('每橫排欄數',
+                   [1,2,3,4].map(count=>[String(count),String(count)]),String(component.columnCount??2),value=>{
+                     commit(updateAt(data,activeTab,component.id,current=>({...current,columnCount:Number(value)})));render();
+                   }));
+               }
+               if(!selectedField)layout.append(button('新增欄位',()=>addDefaultField(component)));
                if(selectedField){
                  const index=component.keyValues.findIndex(entry=>entry.fieldId===inspectorField);
                  const entry=component.keyValues[index];
@@ -1517,6 +1525,22 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               if(selectedField.type==='option')basic.append(field('選項（以頓號分隔）',(selectedField.choices??[]).join('、'),
                 value=>updateDefinition({choices:value.split('、').map(entry=>entry.trim()).filter(Boolean)})));
               right.append(basic);
+            }
+            if(component.type==='key_value'&&!selectedField){
+              const settings=node('div',null,{className:'character-multi-field-settings'});
+              const rename=field('元件名稱',component.title,title=>commit(updateAt(data,activeTab,component.id,current=>({...current,title}))));
+              rename.querySelector('input').addEventListener('change',()=>render());
+              const toggle=(label,checked,apply)=>{
+                const control=node('input',null,{type:'checkbox',checked});
+                control.onchange=()=>{apply(control.checked);render();};
+                const row=node('label',label,{className:'character-boolean-setting'});row.append(control);return row;
+              };
+              const patchAppearance=patch=>commit(updateAt(data,activeTab,component.id,current=>({...current,appearance:{...current.appearance,...patch}})));
+              settings.append(rename,
+                toggle('顯示名稱',component.showTitle!==false,showTitle=>commit(updateAt(data,activeTab,component.id,current=>({...current,showTitle})))),
+                toggle('顯示外框',component.appearance?.border!==false,border=>patchAppearance({border})),
+                toggle('欄位分隔線',component.appearance?.fieldDividers===true,fieldDividers=>patchAppearance({fieldDividers})));
+              right.insertBefore(settings,right.children[2]??null);
             }
             const advancedSettings=!isContainer(component)?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
             const index=block.contents.findIndex(value=>value.id===component.id);
