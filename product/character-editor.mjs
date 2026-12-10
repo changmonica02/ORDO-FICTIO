@@ -1306,7 +1306,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(singleImage){surface.dataset.singleImage='true';surface.dataset.hasImage=String(hasSingleImage);surface.dataset.imageFrame=String(component.appearance?.border===true);}
         if(supportsDashboard&&component.appearance){
           const {background,border}=component.appearance;
-          if(component.type!=='key_value'&&component.appearance.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
+          if(component.appearance.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
           if(border===false){surface.style.borderColor='transparent';surface.dataset.borderless='true';}
         }
         card.dataset.componentId=component.id;
@@ -1318,12 +1318,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(component.size?.height)target.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
         const viewComponent=materializeCharacterTable(data,component);
-        if(component.appearance?.border===true)surface.dataset.explicitBorder='true';
+        if(component.appearance?.border===true||component.type==='key_value'&&component.appearance?.border!==false)surface.dataset.explicitBorder='true';
+        if(supportsDashboard)surface.dataset.innerPadding=String(component.appearance?.padding??!singleImage);
         if(isContainer(component)){
           surface.dataset.container='true';
           surface.style.borderColor=component.appearance?.border===true?'var(--line)':'transparent';
           surface.style.backgroundColor=component.appearance?.showBackground===true?component.appearance.background??'#ffffff':'transparent';
-          surface.style.padding='.2rem 0';
+          if(!supportsDashboard)surface.style.padding='.2rem 0';
           if(component.title&&component.showTitle!==false)target.append(node('h3',component.title));
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
@@ -1351,10 +1352,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                commit(next);render();
              }:undefined,
              onFieldSelect:dashboard&&component.type==='key_value'?id=>selectComponent(component.id,{fieldId:id}):undefined,
-              onFieldActivate:dashboard&&component.type==='key_value'?(id,part)=>{
-                if(selectedComponent!==component.id||inspectorField!==id)selectComponent(component.id,{fieldId:id});
-                const selector=part==='name'?'[data-field-label]':'[data-field-display]';
-                const control=Array.from(findComponent(component.id)?.querySelectorAll(selector)??[]).find(el=>(part==='name'?el.dataset.fieldLabel:el.dataset.fieldDisplay)===id);
+              onFieldActivate:dashboard?(id,part)=>{
+                if(selectedComponent!==component.id||inspectorField!==id){selectComponent(component.id,{fieldId:id});return;}
+                const selector=part==='name'?'[data-field-label]':part==='content'?'[data-content-field]':'[data-field-display]';
+                const control=Array.from(findComponent(component.id)?.querySelectorAll(selector)??[]).find(el=>(part==='name'?el.dataset.fieldLabel:part==='content'?el.dataset.contentField:el.dataset.fieldDisplay)===id);
                 control?.beginCharacterFieldEdit?.();
               }:undefined,
               onFieldRename:dashboard&&component.type==='key_value'?(id,label)=>{
@@ -1581,7 +1582,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               };
               const patchAppearance=patch=>commit(updateAt(data,activeTab,component.id,current=>({...current,appearance:{...current.appearance,...patch}})));
               settings.append(toggle('顯示標題',component.showTitle!==false,showTitle=>commit(updateAt(data,activeTab,component.id,current=>({...current,showTitle})))),
-                toggle('顯示外框',isContainer(component)||singleImage?component.appearance?.border===true:component.appearance?.border!==false,border=>patchAppearance({border})),
+                toggle('顯示外框',component.type==='key_value'?component.appearance?.border!==false:component.appearance?.border===true,border=>patchAppearance({border})),
+                toggle('內部留白',component.appearance?.padding??!singleImage,padding=>{
+                  const state=grid.characterGrid,box=state?.placed?.get(component.id);
+                  let next=updateAt(data,activeTab,component.id,current=>({...current,appearance:{...current.appearance,padding}}));
+                  if(state?.square&&box&& !singleImage){const layouts=next.componentLayouts??{},prior=layouts[component.id]??{};next={...next,componentLayouts:{...layouts,[component.id]:{...prior,[state.device]:{...prior[state.device],x:box.x,y:box.y,w:box.w,h:box.h}}}};}
+                  commit(next);
+                }),
                 toggle('顯示背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)settings.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
               if(component.type==='key_value'){
