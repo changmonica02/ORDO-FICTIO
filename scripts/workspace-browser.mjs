@@ -768,7 +768,7 @@ try{
       const rect=await aliasSurface.boundingBox();
       await page.mouse.move(rect.x+rect.width-5,rect.y+rect.height-5);
       await page.mouse.down();await page.mouse.move(rect.x+rect.width-5,rect.y+rect.height+55,{steps:10});await page.mouse.up();
-      assert.notEqual(await aliasCard.evaluate(card=>card.style.gridRow),before.y);
+      await page.waitForFunction(before=>document.querySelector('.character-grid-cell[data-component-id="alias"]')?.style.gridRow!==before,before.y);
       assert.equal(await aliasSurface.getAttribute('data-component-selected'),'true');
       await page.getByRole('button',{name:'復原',exact:true}).click();
       await page.locator('.character-content-scroll').click({position:{x:2,y:2}});
