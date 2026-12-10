@@ -1146,3 +1146,9 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-empty-image-action [role="status"]{position:absolute;top:100%;width:140px;left:50%;transform:translateX(-50%);text-align:center}
 .character-workspace .character-selection-tools:has(.character-replace-image-action){max-width:none;white-space:nowrap}
 .character-workspace .character-replace-image-action{flex-wrap:nowrap}
+
+.character-workspace .character-editor-component[data-single-image][data-has-image="true"]{min-height:0;border-width:0;border-radius:0}
+.character-workspace .character-editor-component[data-single-image][data-has-image="true"][data-image-frame="true"]{border-width:1px;border-radius:5px}
+.character-workspace .character-editor-component[data-single-image]>.character-component>h3{flex:none;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.character-workspace .character-editor-component[data-single-image][data-has-image="true"]>.character-component>h3{position:absolute;left:6px;top:6px;z-index:1;background:var(--white);padding:2px 4px;max-width:calc(100% - 12px)}
+.character-workspace .character-editor-component[data-single-image].character-grid-fixed-height{overflow:visible}
