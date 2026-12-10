@@ -76,7 +76,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       if(image&&!ratio&&!image.dataset.gridLoadBound){image.dataset.gridLoadBound='true';image.addEventListener('load',sync,{once:true});}
       const naturalImageHeight=ratio?(w*columnPitch-gap)/ratio:0;
       const fixed=Boolean(naturalImageHeight)||(square?position?.h!=null||position?.height!=null:Boolean(position?.height));
-      const requested=naturalImageHeight||(square&&position?.h!=null?position.h*unit:position?.height);
+      const requested=(square&&position?.h!=null?position.h*unit:position?.height)??(naturalImageHeight||undefined);
       body.style.height=fixed?requested+'px':'';
       body.classList.toggle('character-grid-fixed-height',fixed);
       const height=fixed?requested:body.getBoundingClientRect().height;
@@ -106,6 +106,14 @@ export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=
   if(kind==='resize-image'){const change=dx||Math.round(dy*box.w/Math.max(1,box.h));const width=Math.max(1,Math.min(columns-box.x,box.w+change));return width!==box.w?{x:box.x,y:box.y,w:width,h:null,height:null}:null;}
   if(kind==='resize-width')return dx&&w!==box.w?{x:box.x,y:box.y,w}:null;
   if(kind==='resize-height')return dy?{x:box.x,y:box.y,...heightPatch}:null;
+  if(kind==='resize-proportional'){
+    if(!dx&&!dy)return null;
+    const change=Math.abs(dx/box.w)>=Math.abs(dy/box.h)?dx/box.w:dy/box.h;
+    const factor=Math.max(1/box.w,Math.min((columns-box.x)/box.w,1+change));
+    const width=Math.max(1,Math.min(columns-box.x,Math.round(box.w*factor)));
+    const h=Math.max(1,Math.min(4096,Math.round(box.h*factor)));
+    return {x:box.x,y:box.y,w:width,...(square?{h,height:null}:{height:h*unit})};
+  }
   if(kind==='resize'){
     const patch={x:box.x,y:box.y};
     if(dx&&w!==box.w)patch.w=w;
@@ -115,6 +123,12 @@ export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=
   const x=Math.max(0,Math.min(columns-box.w,box.x+dx));
   const y=Math.max(0,Math.min(4096,box.y+dy));
   return x!==box.x||y!==box.y?{x,y,w:box.w}:null;
+}
+
+function validPatch(box,patch,placed,id,kind,unit){
+  if(!kind.startsWith('resize')||!placed)return true;
+  const a={...box,...patch,h:patch.h??(patch.height!=null?Math.ceil(patch.height/unit):box.h)};
+  return ![...placed].some(([other,b])=>other!==id&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h);
 }
 
 export function characterGridDrag(handle, grid, componentId, kind, update, {direct=false}={}) {
@@ -132,7 +146,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     const state=snapshot();
     if(!state)return;
     const patch=characterGridPatch(state.box,state.columns,kind,...delta,state.unit,state.square);
-    if(patch)update(state.device,patch);
+    if(patch&&validPatch(state.box,patch,grid.characterGrid?.placed,componentId,kind,state.unit))update(state.device,patch);
   };
   let start,preview,suppressClick=false;
   if(direct)handle.addEventListener('click',event=>{
@@ -192,7 +206,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(direct)suppressClick=true;
     const patch=characterGridPatch(box,columns,kind,...deltaFor(event),start.unit,start.square);
     clear();
-    if(patch)update(device,patch);
+    if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight))update(device,patch);
   };
   if(direct){
     handle.onpointerleave=()=>{if(start&&!start.active&&!handle.hasPointerCapture?.(start.pointerId))clear();};

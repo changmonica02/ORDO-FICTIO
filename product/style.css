@@ -589,7 +589,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-basic-value strong{font-weight:500;color:var(--ink)}
 .character-workspace .character-editor-component{position:relative;min-width:0}
 .character-workspace .character-editor-component:not([data-explicit-border]){
- background:transparent;border-color:transparent;box-shadow:none
+ border-color:transparent;box-shadow:none
 }
 
 .character-workspace .character-editor-component h3{font-size:1rem}
@@ -1133,9 +1133,9 @@ body:has(.character-workspace-shell) #site-navigation{
 
 /* Single-image card: frame is inside its fixed outer geometry. */
 .character-workspace .character-editor-component[data-single-image]{box-sizing:border-box;position:relative;display:flex;flex-direction:column;min-height:80px;padding:0;border:1px solid transparent;box-shadow:none}
-.character-workspace .character-editor-component[data-single-image][data-image-frame="true"]{border-color:var(--line);padding:6px}
+.character-workspace .character-editor-component[data-single-image][data-image-frame="true"]{border-color:var(--line)}
 .character-workspace .character-editor-component[data-single-image][data-has-image="false"]{min-height:96px}
-.character-workspace .character-editor-component[data-single-image].character-selected-component{background-color:transparent}
+
 .character-workspace .character-editor-component[data-single-image]>.character-component{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;padding:0;overflow:hidden}
 .character-workspace .character-editor-component[data-single-image] .gallery{display:flex;flex:1;min-height:0;min-width:0;margin:0;padding:0}
 .character-workspace .character-editor-component[data-single-image] .gallery figure{display:flex;flex:1;min-height:0;min-width:0;align-items:center;justify-content:center;margin:0;padding:0}
@@ -1150,7 +1150,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-editor-component[data-single-image][data-has-image="true"]{min-height:0;border-width:0;border-radius:0}
 .character-workspace .character-editor-component[data-single-image][data-has-image="true"][data-image-frame="true"]{border-width:1px;border-radius:5px}
 .character-workspace .character-editor-component[data-single-image]>.character-component>h3{flex:none;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.character-workspace .character-editor-component[data-single-image][data-has-image="true"]>.character-component>h3{position:absolute;left:6px;top:6px;z-index:1;background:var(--white);padding:2px 4px;max-width:calc(100% - 12px)}
+.character-workspace .character-editor-component[data-single-image][data-has-image="true"]>.character-component>h3{position:absolute;left:6px;top:6px;z-index:1;background:transparent;padding:2px 4px;max-width:calc(100% - 12px)}
 .character-workspace .character-editor-component[data-single-image].character-grid-fixed-height{overflow:visible}
 
 /* Stable central canvas and contextual tools. Side rails never affect grid geometry. */
@@ -1239,3 +1239,8 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-long-panel h3{margin:0;flex:none}
 .character-long-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
 .character-long-input{box-sizing:border-box;width:100%;height:100%;resize:none;font:inherit}
+
+/* Independent image frame and content scaling. */
+.character-workspace .character-editor-component[data-single-image] .gallery figure{overflow:hidden}
+.character-workspace .character-editor-component[data-single-image] .gallery-image{transform-origin:center center}
+.character-workspace .character-grid-cell>.character-editor-component[data-single-image][data-inner-padding="true"]{padding:.55rem .65rem}
