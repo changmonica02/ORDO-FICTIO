@@ -720,43 +720,21 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const targetTab=activeTab;
     const message=node('p','',{role:'status'});
     const trigger=button(label,()=>{
-      const modal=node('dialog',null,{className:'interface-dialog character-source-dialog',ariaLabel:label});
-      const close=()=>modal.close();
-      const upload=node('input',null,{type:'file',accept:'image/png,image/jpeg,image/webp,image/avif,image/gif',multiple:!single,hidden:true});
-      const run=async(source,files)=>{
-        if(files&&!files.length)return;
-        close();
-        trigger.disabled=true;
-        message.textContent='正在處理圖片…';
+      if(trigger.disabled)return;
+      trigger.disabled=true;
+      message.textContent='正在處理圖片…';
+      void (async()=>{
         try{
-          const imported=await onAddImages(files,{category,single,source});
+          const imported=await onAddImages(undefined,{category,single,source:'library'});
           if(!imported?.length||!root.isConnected)return;
           if(componentId&&!childrenFor(data,targetTab).some(component=>component.id===componentId))return;
           assets=[...new Map([...assets,...imported].map(file=>[file.id,file])).values()];
           attach(imported.map(file=>file.id),targetTab);
+          if(componentId&&activeTab===targetTab)selectedComponent=componentId;
           render();
-          if(activeTab===targetTab){
-            const target=componentId?findComponent(componentId):root;
-            target?.querySelector('.character-image-actions button')?.focus({preventScroll:true});
-          }
         }catch(error){message.textContent=error.message;return;}
-        finally{
-          trigger.disabled=false;
-          if(message.textContent==='正在處理圖片…')message.textContent='';
-        }
-      };
-      upload.onchange=()=>void run('upload',[...upload.files]);
-      const sources=node('div',null,{className:'interface-choices'});
-      for(const [title,description,glyph,action] of [
-        ['上傳圖片','從這台裝置選取圖檔，存入 FICTIO 圖片集。','upload',()=>upload.click()],
-        ['FICTIO 圖片集','瀏覽已加入圖片集的圖片。','gallery',()=>run('library')],
-        ['Google Drive','授權使用 FICTIO 圖片集資料夾中的既有圖檔。','drive',()=>run('drive')],
-      ]){
-        sources.append(choiceContent(button(null,action),title,description,glyph,icon));
-      }
-      modal.append(dialogHeader(label,close,{icon}),sources,upload);
-      modal.addEventListener('close',()=>modal.remove(),{once:true});
-      showInterfaceDialog(modal);
+        finally{trigger.disabled=false;if(message.textContent==='正在處理圖片…')message.textContent='';}
+      })();
     });
     trigger.className='interface-ghost-button character-image-trigger';
     icon?.(trigger,'image');
@@ -1154,8 +1132,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         trigger?.scrollIntoView({block:'nearest'});
         if(trigger?.beginCharacterFieldEdit)trigger.beginCharacterFieldEdit();else trigger?.click();
       }else if(['image','gallery'].includes(type)){
-        const trigger=surface?.querySelector('.character-image-trigger');
-        trigger?.focus({preventScroll:true});trigger?.click();
+        selectComponent(component.id);
       }else if(type==='rich_text'){
         const trigger=surface?.querySelector('.character-rich-editor-trigger');
         if(trigger)trigger.click();
@@ -1217,11 +1194,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const type of types){
           const label=CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===type).label;
           const tool=button(label,()=>{
-            const containers=characterHierarchy(blocks).filter(isContainer);
-            const target=containers.find(entry=>entry.id===selectedComponent)??containers.find(entry=>
-              entry.contents?.some(child=>child.id===selectedComponent));
-            if(containers.length&&!target){openPicker(undefined,undefined,undefined,type);return;}
-            const {component,next}=addComponent(type,target?.id);
+            const {component,next}=addComponent(type,supportsDashboard?pageRoot.id:undefined);
             commit(next);if(narrowTools())leftOpen=false;render();continueAfterInsert(component,type);
           });
           icon?.(tool,typeIcons[type]);
@@ -1278,6 +1251,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const card=supportsDashboard?node('div',null,{className:'character-grid-cell'}):surface;
         if(supportsDashboard){card.append(surface);entries.push({component,card,body:surface});}
         const target=supportsDashboard?surface:card;
+        const singleImage=component.type==='image'&&supportsDashboard;
+        const hasSingleImage=singleImage&&Boolean(component.galleryAssetIds?.length);
+        if(singleImage){surface.dataset.singleImage='true';surface.dataset.hasImage=String(hasSingleImage);surface.dataset.imageFrame=String(component.appearance?.border===true);}
         if(supportsDashboard&&component.appearance){
           const {background,border}=component.appearance;
           if(component.type!=='key_value'&&component.appearance.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
@@ -1366,9 +1342,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const setImages=(ids,tab=activeTab)=>commit(updateAt(data,tab,component.id,value=>({
             ...value,galleryAssetIds:single?ids:[...new Set([...(value.galleryAssetIds??[]),...ids])],
           })));
-          target.append(imageActions(setImages,single&&hasImage?()=>setImages([]):null,{
-            category:page?.mediaCategory,single,label:single&&hasImage?'更換圖片':'加入圖片',componentId:component.id,
-          }));
+          const imageControls=imageActions(setImages,single&&hasImage&&!singleImage?()=>setImages([]):null,{
+            category:page?.mediaCategory,single,label:single&&hasImage?'替換圖片':'加入圖片',componentId:component.id,
+          });
+          if(singleImage){
+            if(!hasImage){imageControls.classList.add('character-empty-image-action');const add=imageControls.querySelector('button');add.textContent='＋';add.setAttribute('aria-label','加入圖片');}
+            else imageControls.classList.add('character-replace-image-action');
+            if(!hasImage||selectedComponent===component.id)target.append(imageControls);
+          }else target.append(imageControls);
         }
         if(dashboard){
           target.tabIndex=0;
@@ -1423,10 +1404,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             resizeWidth.classList.add('character-edge-handle','character-width-handle');
             resizeHeight.classList.add('character-edge-handle','character-height-handle');
             resize.classList.add('character-edge-handle','character-corner-handle');
-            card.append(resizeWidth,resizeHeight,resize);
-            characterGridDrag(resizeWidth,grid,component.id,'resize-width',updatePosition);
-            characterGridDrag(resizeHeight,grid,component.id,'resize-height',updatePosition);
-            characterGridDrag(resize,grid,component.id,'resize',updatePosition);
+            if(!hasSingleImage){card.append(resizeWidth,resizeHeight);characterGridDrag(resizeWidth,grid,component.id,'resize-width',updatePosition);characterGridDrag(resizeHeight,grid,component.id,'resize-height',updatePosition);}
+            card.append(resize);
+            characterGridDrag(resize,grid,component.id,hasSingleImage?'resize-image':'resize',updatePosition);
+            if(hasSingleImage){const replace=target.querySelector('.character-replace-image-action');if(replace)controls.append(replace);}
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
             propertyHeading.textContent='元件屬性';
             
@@ -1528,7 +1509,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               };
               const patchAppearance=patch=>commit(updateAt(data,activeTab,component.id,current=>({...current,appearance:{...current.appearance,...patch}})));
               settings.append(toggle('顯示標題',component.showTitle!==false,showTitle=>commit(updateAt(data,activeTab,component.id,current=>({...current,showTitle})))),
-                toggle('顯示外框',isContainer(component)?component.appearance?.border===true:component.appearance?.border!==false,border=>patchAppearance({border})),
+                toggle('顯示外框',isContainer(component)||singleImage?component.appearance?.border===true:component.appearance?.border!==false,border=>patchAppearance({border})),
                 toggle('顯示背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)settings.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
               if(component.type==='key_value'){
@@ -1556,7 +1537,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               selectedComponent=undefined;inspectorField=undefined;render();
             });
             remove.dataset.danger='true';
-            controls.append(componentMenu(component.title+'的元件操作',[
+            controls.append(componentMenu((component.title||'元件')+'的元件操作',[
+              ...(hasSingleImage?[button('放大檢視圖片',()=>target.querySelector('img.gallery-image')?.characterEnlarge?.()),button('移除圖片',()=>{commit(updateAt(data,activeTab,component.id,value=>({...value,galleryAssetIds:[]})));render();}),button('複製元件',()=>copySelected(false)),button('複製元件（共用資料）',()=>copySelected(true)),remove]:[]),
               ...(index>0?[button('上移元件',()=>reorder(-1))]:[]),
               ...(index<block.contents.length-1?[button('下移元件',()=>reorder(1))]:[]),
               button('在前方插入元件',()=>openPicker(block.id,undefined,component.id)),
@@ -1579,7 +1561,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               ...(advancedSettings?[advancedSettings]:[]),
               button('移動至其他分頁或容器',()=>openDestination()),
             ]));
-             if(['image','gallery'].includes(component.type)){
+             if(component.type==='gallery'){
               const presentation=node('details');
               presentation.append(node('summary','圖片呈現'));
               const fit=node('select',null,{ariaLabel:'圖片顯示方式'});

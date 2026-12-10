@@ -63,19 +63,24 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const span = device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
       if(square)card.style.gridColumn=(Math.max(0,Math.min(columns-w,position?.x??0))+1)+' / span '+w;
-      const fixed=square?position?.h!=null||position?.height!=null:Boolean(position?.height);
-      const requested=square&&position?.h!=null?position.h*unit:position?.height;
+      const image=component.type==='image'&&component.galleryAssetIds?.length?body.querySelector('img.gallery-image'):null;
+      const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
+      if(image&&!ratio&&!image.dataset.gridLoadBound){image.dataset.gridLoadBound='true';image.addEventListener('load',sync,{once:true});}
+      const naturalImageHeight=ratio?(w*columnPitch-gap)/ratio:0;
+      const fixed=Boolean(naturalImageHeight)||(square?position?.h!=null||position?.height!=null:Boolean(position?.height));
+      const requested=naturalImageHeight||(square&&position?.h!=null?position.h*unit:position?.height);
       body.style.height=fixed?requested+'px':'';
       body.classList.toggle('character-grid-fixed-height',fixed);
       const height=fixed?requested:body.getBoundingClientRect().height;
-      return {id:component.id, position, span, height:square?Math.max(unit,height):Math.max(body.offsetHeight,position?.height??0)+8};
+      return {id:component.id, position, span, imageHeight:naturalImageHeight,height:square?Math.max(unit,height):Math.max(body.offsetHeight,requested??0)+8};
     });
     const placed = placeCharacterComponents(entriesWithSizes, columns,unit);
     for (const {component, card,body} of entries) {
       const {x, y, w, h} = placed.get(component.id);
       card.style.gridColumn = (x + 1) + ' / span ' + w;
       card.style.gridRow = (y + 1) + ' / span ' + h;
-      if(square){card.style.height=h*unit+'px';body.style.height=h*unit+'px';}
+      const imageHeight=entriesWithSizes.find(entry=>entry.id===component.id)?.imageHeight;
+      if(square){card.style.height=(imageHeight||h*unit)+'px';body.style.height=(imageHeight||h*unit)+'px';}
     }
     Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
   };
@@ -91,6 +96,7 @@ export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=
   const w=Math.max(1,Math.min(columns-box.x,box.w+dx));
   const height=Math.max(80,Math.min(1600,(box.h-1+dy)*unit));
   const heightPatch=square?{h:Math.max(1,Math.min(4096,box.h+dy)),height:null}:{height};
+  if(kind==='resize-image'){const change=dx||Math.round(dy*box.w/Math.max(1,box.h));const width=Math.max(1,Math.min(columns-box.x,box.w+change));return width!==box.w?{x:box.x,y:box.y,w:width,h:null,height:null}:null;}
   if(kind==='resize-width')return dx&&w!==box.w?{x:box.x,y:box.y,w}:null;
   if(kind==='resize-height')return dy?{x:box.x,y:box.y,...heightPatch}:null;
   if(kind==='resize'){
@@ -170,7 +176,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     }
     Object.assign(preview.style,{left:start.left+'px',top:start.top+'px',
       width:(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)+'px',
-      height:(patch.h!=null?patch.h*start.unit:patch.height??start.height)+'px'});
+      height:(kind==='resize-image'?start.height*(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)/start.width:patch.h!=null?patch.h*start.unit:patch.height??start.height)+'px'});
   };
   handle.onpointerup=event=>{
     if(!start||event.pointerId!==start.pointerId)return;

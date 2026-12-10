@@ -33,3 +33,9 @@ test('等距方格的定位、碰撞與縮放採同一單位',()=>{
  assert.deepEqual(characterGridPatch(placed.get('a'),24,'resize',2,1,16,true),{x:2,y:2,w:7,h:4,height:null});
  assert.deepEqual(characterGridPatch(placed.get('a'),24,'move',1,1,16,true),{x:3,y:3,w:5});
 });
+
+test('圖片等比例縮放只儲存寬度，清除手動高度',()=>{
+ const box={x:2,y:4,w:8,h:12};
+ assert.deepEqual(characterGridPatch(box,24,'resize-image',4,6,16,true),{x:2,y:4,w:12,h:null,height:null});
+ assert.deepEqual(characterGridPatch(box,24,'resize-image',0,6,16,true),{x:2,y:4,w:12,h:null,height:null});
+});

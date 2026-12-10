@@ -1143,6 +1143,7 @@ function characterPhotoPreview(image,file,item,publicReader=false,canEdit=false)
       const view=dialog(file.name??'角色圖片');
       view.append(el('img',null,{src:file.url,alt:file.name??'角色圖片',referrerPolicy:'no-referrer'}));
     };
+    image.characterEnlarge=enlarge;
     image.onclick=enlarge;
     image.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();enlarge();}};
   }
@@ -1343,7 +1344,17 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
         resolve(result.files.map(file=>libraryAsset(file,scope)));
       }catch(error){reject(error);}
     });
-    const tools=group(icon(up,'closeSidebar'),view,icon(picker,'drive'));
+    picker.textContent='從 Drive 加入';icon(picker,'drive');
+    const upload=el('input',null,{type:'file',accept:'image/png,image/jpeg,image/webp,image/avif,image/gif',multiple:!single,hidden:true});
+    const uploadButton=button('上傳圖片',()=>upload.click());icon(uploadButton,'upload');
+    upload.onchange=async()=>{
+      if(!connected()||busy||!upload.files.length)return;
+      busy=true;status.textContent='正在上傳圖片…';
+      try{const result=await access.uploadImageLibraryImages([...upload.files],scope);if(!connected())return;if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');const files=result.files.map(file=>libraryAsset(file,scope));if((single&&files.length!==1)||files.some(file=>!accept(file)))throw new Error('圖片不符合格式或數量要求');finish(files);}
+      catch(error){if(connected())status.textContent=error.message;}
+      finally{busy=false;upload.value='';}
+    };
+    const tools=group(icon(up,'closeSidebar'),view,uploadButton,picker,upload);
     tools.classList.add('image-library-toolbar');
     const content=el('div',null,{className:'image-library-content'});
     content.append(status,results);
