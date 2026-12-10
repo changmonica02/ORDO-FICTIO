@@ -285,9 +285,10 @@ async function checkPersistentDrive(dir){
     await page.goto(origin+'/#settings');
     await page.reload();
     const settings=page.locator('#app');
-    await settings.getByText('已綁定｜測試 Drive',{exact:true}).waitFor();
+    await settings.locator('.settings-row').filter({has:settings.getByRole('heading',{name:'Google Drive',exact:true})}).getByText('測試 Drive',{exact:true}).waitFor();
     const retry=settings.getByRole('button',{name:'檢查 Drive 連線',exact:true});
     await retry.waitFor();
+    await settings.locator('.settings-connection[data-state="network"]').getByText('需要處理',{exact:true}).waitFor();
     const authorize=settings.getByRole('button',{name:'重新授權 Drive',exact:true});
     assert.equal(await authorize.count(),0);
     const trigger=page.locator('#account-menu-toggle');
@@ -298,7 +299,7 @@ async function checkPersistentDrive(dir){
     assert.ok(await page.locator('#status').textContent());
     state.temporary=false;
     await retry.click();
-    await settings.getByText('Google Drive 連線正常',{exact:true}).waitFor();
+    await settings.locator('.settings-connection[data-state="connected"]').getByText('已連線',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#notification').textContent==='Google Drive 已恢復連線');
     assert.equal(await page.locator('#status').textContent(),'');
     await page.clock.fastForward(4100);
@@ -306,11 +307,12 @@ async function checkPersistentDrive(dir){
     state.revoked=true;
     await page.reload();
     await authorize.waitFor();
-    await settings.getByText('已綁定｜測試 Drive',{exact:true}).waitFor();
+    await settings.locator('.settings-connection[data-state="reauthorize"]').getByText('授權失效',{exact:true}).waitFor();
+    await settings.locator('.settings-row').filter({has:settings.getByRole('heading',{name:'Google Drive',exact:true})}).getByText('測試 Drive',{exact:true}).waitFor();
     state.revoked=false;
     await page.goto(origin+'/#settings/drive-return');
     await page.reload();
-    await settings.getByText('Google Drive 連線正常',{exact:true}).waitFor();
+    await settings.locator('.settings-connection[data-state="connected"]').getByText('已連線',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.querySelector('#notification').textContent==='Google Drive 綁定已確認');
     await page.clock.fastForward(4100);
     assert.equal(await notice.textContent(),'');
