@@ -79,8 +79,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const {x, y, w, h} = placed.get(component.id);
       card.style.gridColumn = (x + 1) + ' / span ' + w;
       card.style.gridRow = (y + 1) + ' / span ' + h;
-      const imageHeight=entriesWithSizes.find(entry=>entry.id===component.id)?.imageHeight;
-      if(square){card.style.height=(imageHeight||h*unit)+'px';body.style.height=(imageHeight||h*unit)+'px';}
+      if(square){card.style.height=h*unit+'px';body.style.height=h*unit+'px';}
     }
     Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
   };
@@ -144,7 +143,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
   ];
   handle.onpointerdown=event=>{
     if(!event.isPrimary||event.button!==0||!card)return;
-    if(direct&&(event.target.closest('.character-grid-cell')!==card||event.target.closest('input,textarea,select,a,summary,[contenteditable],.work-actions-menu,.character-image-actions,.character-field-pair')||(event.target.closest('button')&&!event.target.closest('.character-component-title'))))return;
+    if(direct&&(event.target.closest('.character-grid-cell')!==card||event.target.closest('input,textarea,select,a,summary,[contenteditable],.work-actions-menu,.character-image-actions,.character-alignment-handle')||(event.target.closest('button')&&!event.target.closest('.character-component-title,[data-field-label],[data-field-display],[data-content-field]'))))return;
     suppressClick=false;
     const state=snapshot();
     if(!state||!state.pitch)return;
