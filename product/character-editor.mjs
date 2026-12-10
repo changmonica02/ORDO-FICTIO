@@ -3,7 +3,7 @@ import {
   CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, CHARACTER_FORMULA_FUNCTIONS, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent, updateCharacterNode, characterHierarchy,
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
-  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground,
+  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldLines,
 } from './character-blocks.mjs';
 import {mountCharacterGrid,characterGridDrag,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
@@ -628,7 +628,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
-  let selectedComponent, inspectorField, panelTab='components', lineSettingsOpen=false, leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
+  let selectedComponent, inspectorField, panelTab='components', lineSettingsOpen=false, alignmentSettingsOpen=false, leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick;
   const undo=[],redo=[];
@@ -1304,6 +1304,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               ?()=>openComponentForm(component,'use'):undefined,
             onAddField:dashboard&&selectedComponent===component.id&&component.type==='key_value'?()=>addDefaultField(component):undefined,
             selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
+            onAlignmentWidth:dashboard&&selectedComponent===component.id?(groupId,width)=>{commit(updateAt(data,activeTab,component.id,current=>characterAlignmentChange(current,{type:'width',groupId,width})));render();}:undefined,
              onAddTableRow:dashboard&&selectedComponent===component.id&&component.type==='statistics'?()=>{
                const rowId=crypto.randomUUID(),definitions={...data.fieldDefinitions},values={...data.fieldValues},cells={};
                for(const column of component.tableColumns??[]){
@@ -1475,6 +1476,23 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   if(!entry)return;
                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(item=>item.id===entry.id?{...item,span:Number(value),fullRow:(current.columnCount??2)>1?Number(value)===(current.columnCount??2):Boolean(item.fullRow)}:item)})));render();
                 }));
+              if(entry&&selectedField?.type!=='palette'){
+                const groups=characterAlignmentGroups(component),active=entry.alignmentGroupId??'default';
+                const change=action=>{commit(updateAt(data,activeTab,component.id,current=>characterAlignmentChange(current,{entryId:entry.id,...action})));render();};
+                const details=node('details',null,{open:alignmentSettingsOpen,className:'character-alignment-settings'});
+                details.ontoggle=()=>{alignmentSettingsOpen=details.open;};
+                const summary=node('summary','對齊組');summary.append(node('span',active==='default'?'預設組':'對齊組 '+(groups.findIndex(group=>group.id===active)+1),{className:'character-alignment-current'}));details.append(summary);
+                const heading=node('div',null,{className:'character-alignment-heading'});heading.append(node('span','套用對齊組'),button('＋',()=>change({type:'add'})));heading.lastChild.setAttribute('aria-label','新增對齊組');details.append(heading);
+                for(const [index,group] of groups.entries()){
+                  const row=node('div',null,{className:'character-alignment-option'});
+                  const count=component.keyValues.filter(item=>(item.alignmentGroupId??'default')===group.id).length;
+                  const name=index===0?'預設組':'對齊組 '+(index+1);
+                  const choose=button(name,()=>change({type:'assign',groupId:group.id}));choose.setAttribute('aria-pressed',String(active===group.id));choose.append(node('small',count+' 個欄位'));row.append(choose);
+                  if(index!==0)row.append(componentMenu(name+'的更多操作',[button('刪除對齊組',()=>change({type:'delete',groupId:group.id}))]));
+                  const preview=node('div',null,{className:'character-alignment-preview'});preview.style.setProperty('--alignment-preview',Math.min(90,group.width/24*100)+'%');row.append(preview);details.append(row);
+                }
+                details.append(button('恢復系統預設',()=>change({type:'reset'})));individual.append(details);
+              }
               if(selectedField?.type==='palette'){
                 const palette=normalizePaletteValue(data.fieldValues?.[fieldId]);
                 const apply=patch=>{commit(updateCharacterFieldValue(data,fieldId,{...normalizePaletteValue(data.fieldValues?.[fieldId]),...patch}));render();};
@@ -1539,11 +1557,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const details=node('details',null,{open:lineSettingsOpen});
                 details.ontoggle=()=>{lineSettingsOpen=details.open;};
                 details.append(node('summary','分線'));
-                for(const [value,label] of [['none','無'],['underline','底線'],['divider','分割線']]){
-                  const radio=node('input',null,{type:'radio',name:'character-line-mode',value,checked:(component.appearance?.lineMode??'none')===value});
-                  radio.onchange=()=>{if(radio.checked){patchAppearance({lineMode:value});render();}};
-                  const option=node('label',label,{className:'character-line-option'});option.prepend(radio);details.append(option);
-                }
+                const lines=characterFieldLines(component.appearance);
+                for(const [value,label] of [['underline','底線'],['divider','分隔線'],['vertical','垂直線']])details.append(toggle(label,lines[value],checked=>patchAppearance({[value]:checked})));
                 settings.append(details);
               }
               right.insertBefore(settings,right.children[1]??null);

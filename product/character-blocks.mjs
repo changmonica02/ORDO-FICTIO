@@ -54,7 +54,7 @@ export function updateCharacterComponent(data,id,value,tabId="base"){
 }
 export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:"",size:{span:4}};
  if(type==="group"||type==="columns"){value.contents=[];value.size={span:12};}
-  if(type==="key_value"){value.columnCount=2;value.appearance={border:true,showBackground:false,background:"#fffdf8",lineMode:"none"};value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
+  if(type==="key_value"){value.columnCount=2;value.appearance={border:true,showBackground:false,background:"#fffdf8",underline:false,divider:false,vertical:false};value.alignmentGroups=[{id:"default",width:2}];value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
  if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
  if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="relations")value.relations=[];if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
@@ -65,6 +65,40 @@ export const CHARACTER_TABLE_TYPES=Object.freeze([
 ]);
 const TABLE_TYPES=new Set(CHARACTER_TABLE_TYPES.map(([type])=>type));
 const FIELD_TYPES=new Set([...TABLE_TYPES,"date","palette"]);
+
+// Alignment IDs are local to a component, not shared field-data IDs.
+export const DEFAULT_CHARACTER_ALIGNMENT_WIDTH=2;
+export function characterAlignmentWidth(value){
+ return typeof value==='number'&&Number.isFinite(value)?Math.round(Math.max(1,Math.min(24,value))*4)/4:DEFAULT_CHARACTER_ALIGNMENT_WIDTH;
+}
+export function characterAlignmentGroups(component){
+ const groups=[{id:'default',width:DEFAULT_CHARACTER_ALIGNMENT_WIDTH}];
+ for(const group of Array.isArray(component.alignmentGroups)?component.alignmentGroups:[]){
+  if(!group||typeof group.id!=='string'||!group.id||group.id.length>100)continue;
+  if(group.id==='default'){groups[0].width=characterAlignmentWidth(group.width);continue;}
+  if(!groups.some(item=>item.id===group.id))groups.push({id:group.id,width:characterAlignmentWidth(group.width)});
+ }
+ return groups;
+}
+export function characterFieldLines(appearance={}){
+ return {underline:appearance.underline??appearance.lineMode==='underline',divider:appearance.divider??appearance.lineMode==='divider',vertical:appearance.vertical===true};
+}
+export function characterAlignmentChange(component,action){
+ const groups=characterAlignmentGroups(component),entries=component.keyValues??[];
+ const entry=entries.find(item=>item.id===action.entryId);
+ const groupId=action.groupId??entry?.alignmentGroupId??'default';
+ if(!groups.some(group=>group.id===groupId))return component;
+ if(action.type==='width'||action.type==='reset')return {...component,alignmentGroups:groups.map(group=>group.id===groupId?{...group,width:action.type==='reset'?DEFAULT_CHARACTER_ALIGNMENT_WIDTH:characterAlignmentWidth(action.width)}:group)};
+ if(action.type==='add'&&entry){
+  const id=action.id??crypto.randomUUID();
+  if(groups.some(group=>group.id===id))return component;
+  return {...component,alignmentGroups:[...groups,{id,width:groups.find(group=>group.id===groupId).width}],keyValues:entries.map(item=>item.id===entry.id?{...item,alignmentGroupId:id}:item)};
+ }
+ if(action.type==='assign'&&entry)return {...component,alignmentGroups:groups,keyValues:entries.map(item=>item.id===entry.id?{...item,alignmentGroupId:groupId}:item)};
+ if(action.type==='delete'&&groupId!=='default')return {...component,alignmentGroups:groups.filter(group=>group.id!==groupId),keyValues:entries.map(item=>item.alignmentGroupId===groupId?{...item,alignmentGroupId:'default'}:item)};
+ return component;
+}
+
 export function stabilizeCharacterFields(data){
  const fieldDefinitions={...(data.fieldDefinitions??{})},fieldValues={...(data.fieldValues??{})};
  if(data.blocks_version===2){for(const [id,definition] of Object.entries(fieldDefinitions)){const value=fieldValues[id];if(definition.type==="text"&&value!==""&&value!==null&&value!==undefined&&Number.isFinite(Number(value)))fieldDefinitions[id]={...definition,type:"number"};}}
@@ -77,9 +111,13 @@ export function stabilizeCharacterFields(data){
  };
  const stabilizeComponent=component=>{
   const next={...component};
+  if(component.type==='key_value'){
+   next.alignmentGroups=characterAlignmentGroups(component);
+   next.appearance={...component.appearance,...characterFieldLines(component.appearance)};delete next.appearance.lineMode;
+  }
   if(Array.isArray(next.keyValues))next.keyValues=next.keyValues.map((entry,index)=>{
    const id=String(entry.id||component.id+":field:"+index),raw=entry.fieldId?fieldValues[entry.fieldId]:entry.value,type=entry.fieldId?(fieldDefinitions[entry.fieldId]?.type??(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text")):(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text"),fieldId=define(entry.fieldId||id,entry.key,type,entry.fieldId?undefined:entry.value);
-    return {id,fieldId,...(component.type==="key_value"&&entry.span!==undefined?{span:Math.max(1,Math.min(4,Number(entry.span)||1))}:{}) ,...(component.type==="key_value"&&typeof entry.fullRow==="boolean"?{fullRow:entry.fullRow}:{})};
+    return {id,fieldId,...(component.type==="key_value"&&entry.span!==undefined?{span:Math.max(1,Math.min(4,Number(entry.span)||1))}:{}) ,...(component.type==="key_value"&&typeof entry.fullRow==="boolean"?{fullRow:entry.fullRow}:{}) ,...(component.type==="key_value"?{alignmentGroupId:next.alignmentGroups.some(group=>group.id===entry.alignmentGroupId)?entry.alignmentGroupId:"default"}:{})};
   });
   if(Array.isArray(next.stats))next.stats=next.stats.map((entry,index)=>{
    const id=String(entry.id||component.id+":stat:"+index),current=fieldDefinitions[entry.fieldId||id]??{},fieldId=define(entry.fieldId||id,entry.label,"number",entry.fieldId?undefined:(entry.value===""?"":Number(entry.value??0)),{max:current.max??(Number(entry.max)>0?Number(entry.max):100),unit:current.unit??entry.unit??""});

@@ -1,4 +1,4 @@
-import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground} from './character-blocks.mjs';
+import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldLines} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 function richTextContent(value){
@@ -21,13 +21,13 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth}={}){
   const article=node("section",null,"character-component");
   if(section.type==="key_value"){
    article.classList.add("character-multi-field");
    if(section.appearance?.border===false)article.dataset.borderless="true";
    article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
-   article.dataset.lineMode=section.appearance?.lineMode??"none";
+   const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
   }
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",null);
@@ -131,6 +131,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange}));break;
    case "key_value": {
     const list=node("dl",null,"character-field-grid");
+    const alignmentGroups=characterAlignmentGroups(section);
     list.dataset.columns=String(Math.max(1,Math.min(4,Number(section.columnCount)||2)));
    for(const entries of characterFieldRows(section)){
      const row=node("div",null,"character-field-row");
@@ -214,6 +215,23 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
      pair.style.setProperty("--field-span",String(span));
      const content=node("div",null,"character-field-content");content.append(term,cell);pair.append(content);row.append(pair);
+     if(definition?.type!=='palette'){
+      const group=alignmentGroups.find(group=>group.id===item.alignmentGroupId)??alignmentGroups[0];
+      pair.dataset.alignmentGroup=group.id;pair.style.setProperty('--character-name-width',group.width+'em');
+      const line=node('span',null,'character-vertical-line');line.setAttribute('aria-hidden','true');content.append(line);
+      if(selectedFieldId===id&&onAlignmentWidth){
+       const handle=node('button',null,'character-alignment-handle');handle.type='button';handle.setAttribute('aria-label','調整 '+label+' 的對齊組');handle.title='拖曳調整同組欄位';
+       content.append(handle);
+       const preview=width=>{for(const target of article.querySelectorAll('[data-alignment-group]'))if(target.dataset.alignmentGroup===group.id)target.style.setProperty('--character-name-width',width+'em');};
+       let drag;
+       handle.onclick=event=>{event.preventDefault();event.stopPropagation();};
+       handle.onpointerdown=event=>{if(!event.isPrimary||event.button!==0)return;event.preventDefault();event.stopPropagation();const em=parseFloat(getComputedStyle(content).fontSize);drag={id:event.pointerId,x:event.clientX,em,width:term.getBoundingClientRect().width/em,next:group.width};handle.setPointerCapture(event.pointerId);};
+       handle.onpointermove=event=>{if(!drag||event.pointerId!==drag.id)return;event.stopPropagation();const dx=event.clientX-drag.x;if(Math.abs(dx)<2&&!drag.moved)return;drag.moved=true;drag.next=characterAlignmentWidth(drag.width+dx/drag.em);preview(drag.next);};
+       handle.onpointerup=event=>{if(!drag||event.pointerId!==drag.id)return;event.stopPropagation();const result=drag;drag=undefined;if(result.moved&&result.next!==group.width)onAlignmentWidth(group.id,result.next);else preview(group.width);};
+       const cancel=()=>{if(drag){drag=undefined;preview(group.width);}};handle.onpointercancel=cancel;handle.onlostpointercapture=cancel;
+       handle.onkeydown=event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();event.stopPropagation();onAlignmentWidth(group.id,characterAlignmentWidth(group.width+(event.key==='ArrowRight'?.25:-.25)));};
+      }
+     }
    }
    list.append(row);
    }

@@ -72,6 +72,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);
   if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;
   if(section.appearance)next.appearance=structuredClone(section.appearance);
+  if(section.type==='key_value'&&section.alignmentGroups)next.alignmentGroups=structuredClone(section.alignmentGroups);
   for(const key of ['layoutMode','columnCount','gap','showTitle','imageFit','imageAspectRatio','pageRoot'])
    if(Object.hasOwn(section,key))next[key]=section[key];
   if(section.tableId)next.tableId=section.tableId;
@@ -81,7 +82,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   }
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
-   if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{}),...(typeof item.fullRow==='boolean'?{fullRow:item.fullRow}:{})}));
+   if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{}),...(typeof item.fullRow==='boolean'?{fullRow:item.fullRow}:{}),...(item.alignmentGroupId?{alignmentGroupId:item.alignmentGroupId}:{})}));
   if(section.type==='formula')next.formula=section.formula??'0';
   if(section.richTextFieldId)next.richTextFieldId=section.richTextFieldId;
   if(section.tags)next.tags=section.tags.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));

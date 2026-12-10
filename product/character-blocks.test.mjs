@@ -153,3 +153,24 @@ test('條件與集合公式使用型別、同列欄及穩定集合參照',()=>{
  data.sections[0].contents[0].statistics.pop();
  assert.equal(evaluateCharacterFormulas(data).get('count').value,1);
 });
+
+import {characterAlignmentGroups,characterAlignmentChange,characterFieldLines} from './character-blocks.mjs';
+test('alignment groups share local widths and recover without losing references',()=>{
+ let component={type:'key_value',keyValues:[{id:'a',span:1},{id:'b',span:3}]};
+ component=characterAlignmentChange(component,{type:'width',groupId:'default',width:4});
+ component=characterAlignmentChange(component,{type:'add',entryId:'b',id:'extra'});
+ assert.deepEqual(characterAlignmentGroups(component),[{id:'default',width:4},{id:'extra',width:4}]);
+ component=characterAlignmentChange(component,{type:'width',groupId:'extra',width:5});
+ assert.equal(component.alignmentGroups[0].width,4);
+ component=characterAlignmentChange(component,{type:'reset',entryId:'b'});
+ assert.equal(component.alignmentGroups[1].width,2);
+ component=characterAlignmentChange(component,{type:'delete',groupId:'extra'});
+ assert.equal(component.keyValues[1].alignmentGroupId,'default');
+ assert.equal(component.keyValues[1].span,3);
+ assert.equal(characterAlignmentChange(component,{type:'delete',groupId:'default'}),component);
+});
+test('legacy line modes migrate independently',()=>{
+ assert.deepEqual(characterFieldLines({lineMode:'underline'}),{underline:true,divider:false,vertical:false});
+ assert.deepEqual(characterFieldLines({lineMode:'divider'}),{underline:false,divider:true,vertical:false});
+ assert.deepEqual(characterFieldLines({underline:true,divider:true,vertical:true}),{underline:true,divider:true,vertical:true});
+});

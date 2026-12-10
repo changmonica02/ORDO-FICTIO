@@ -251,3 +251,13 @@ test('私人模板與公開快照保留容器排列、固定畫面位置及單�
  assert.equal(located.contents[0].imageFit,'cover');
  assert.deepEqual(copy.componentLayouts[located.id].desktop,source.componentLayouts.container.desktop);
 });
+
+test('alignment layout survives normalization and template snapshot/instantiation',()=>{
+ const source={blocks_version:3,basic:{name:'角色'},basicBlock:{id:'basic',enabled:false},sections:[{id:'group',type:'group',contents:[{id:'fields',type:'key_value',keyValues:[{id:'a',key:'身高',value:'170',alignmentGroupId:'default'},{id:'b',key:'辨識特徵',value:'',alignmentGroupId:'extra',span:2}],alignmentGroups:[{id:'default',width:2},{id:'extra',width:4}],appearance:{underline:true,divider:true,vertical:true}}]}],tabs:[]};
+ const snapshot=snapshotCharacterTemplate(source);
+ const field=snapshot.sections[0].contents[0];
+ assert.deepEqual(field.alignmentGroups,source.sections[0].contents[0].alignmentGroups);
+ assert.equal(field.keyValues[1].alignmentGroupId,'extra');
+ assert.equal(field.appearance.vertical,true);
+ assert.equal(field.appearance.divider,true);
+});
