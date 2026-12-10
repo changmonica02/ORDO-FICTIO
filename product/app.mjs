@@ -1249,9 +1249,9 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
   const results=el('div',null,{className:'asset-gallery'});
   const status=el('p',null,{role:'status',className:'image-library-status'});
   const locationLabel=el('p','圖片集',{className:'image-library-location'});
-  let path=[],entries=[],term='',grid=true,busy=false,authorizing=false;
+  let path=[],entries=[],term='',grid=true,busy=false,authorizing=false,uploadController;
   return new Promise((resolve,reject)=>{
-    modal.addEventListener('close',()=>{if(!authorizing)resolve([]);},{once:true});
+    modal.addEventListener('close',()=>{uploadController?.abort();if(!authorizing)resolve([]);},{once:true});
     const connected=()=>modal.open&&client===drive&&access===dataAccess;
     const finish=files=>{resolve(connected()?files:[]);modal.close();};
     const use=async ids=>{
@@ -1346,17 +1346,20 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
     picker.textContent='從 Drive 加入';icon(picker,'drive');
     const upload=el('input',null,{type:'file',accept:'image/png,image/jpeg,image/webp,image/avif,image/gif',multiple:!single,hidden:true});
     const uploadButton=button('上傳圖片',()=>upload.click());icon(uploadButton,'upload');
+    const progress=el('progress',null,{hidden:true});
+    const cancelUpload=button('取消上傳',()=>uploadController?.abort());cancelUpload.hidden=true;
     upload.onchange=async()=>{
       if(!connected()||busy||!upload.files.length)return;
+      uploadController=new AbortController();progress.hidden=false;cancelUpload.hidden=false;uploadButton.disabled=picker.disabled=true;
       busy=true;status.textContent='正在上傳圖片…';
-      try{const result=await access.uploadImageLibraryImages([...upload.files],scope,{parentFolderId:path.at(-1)?.id??scope.rootFolderId});if(!connected())return;if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');const files=result.files.map(file=>libraryAsset(file,scope));if((single&&files.length!==1)||files.some(file=>!accept(file)))throw new Error('圖片不符合格式或數量要求');finish(files);}
-      catch(error){if(connected())status.textContent=error.message;}
-      finally{busy=false;upload.value='';}
+      try{const result=await access.uploadImageLibraryImages([...upload.files],scope,{parentFolderId:path.at(-1)?.id??scope.rootFolderId,signal:uploadController.signal,onProgress:({stage,completed,total})=>{if(!connected())return;status.textContent=stage==='verify'?'正在確認圖片集與索引…':stage==='upload'?`已上傳 ${completed} / ${total} 張圖片`:stage==='index'?'正在建立圖片引用…':'圖片處理完成';if(stage==='upload'&&total){progress.max=total;progress.value=completed;}else progress.removeAttribute('value');}});if(!connected())return;if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');const files=result.files.map(file=>libraryAsset(file,scope));if((single&&files.length!==1)||files.some(file=>!accept(file)))throw new Error('圖片不符合格式或數量要求');finish(files);}
+      catch(error){if(connected())status.textContent=uploadController.signal.aborted?'已取消；已傳至 Drive 的圖片仍會保留。':error.message;}
+      finally{busy=false;upload.value='';progress.hidden=true;cancelUpload.hidden=true;uploadButton.disabled=picker.disabled=false;uploadController=undefined;}
     };
     const tools=group(icon(up,'closeSidebar'),view,uploadButton,picker,upload);
     tools.classList.add('image-library-toolbar');
     const content=el('div',null,{className:'image-library-content'});
-    content.append(status,results);
+    content.append(status,progress,cancelUpload,results);
     modal.append(tools,locationLabel,searchField(search,{icon}),content);
     if(!single){
       const footer=group(button('取消',()=>modal.close()),submit);

@@ -112,7 +112,8 @@ export class Drive {
     }).finally(()=>{this.#accessRequest=undefined;});
     return this.#accessRequest;
   }
-  async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={},[verifiedDelete]:bindingChecked=false}={}) {
+  async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={},signal,[verifiedDelete]:bindingChecked=false}={}) {
+    signal?.throwIfAborted();
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
     const headers = {...extraHeaders};
@@ -125,8 +126,9 @@ export class Drive {
       headers.Authorization='Bearer '+token;
       let response;
       try {
-        response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.any([this.#recordReads.signal,AbortSignal.timeout(30_000)])});
+        response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.any([this.#recordReads.signal,AbortSignal.timeout(30_000),...(signal?[signal]:[])])});
       } catch {
+        signal?.throwIfAborted();
         if(!this.#active)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
         if (method === 'GET' && attempt < 2 && globalThis.navigator?.onLine !== false) {
           await this.waitBeforeRetry(attempt);
@@ -191,13 +193,13 @@ export class Drive {
     } while (pageToken);
     return result;
   }
-  async create(meta,content) {
+  async create(meta,content,{signal}={}) {
     const boundary = 'fictio-'+crypto.randomUUID();
     const parts = ['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(meta)];
     if (content) parts.push('\r\n--'+boundary+'\r\nContent-Type: '+content.type+'\r\n\r\n',content);
     parts.push('\r\n--'+boundary+'--\r\n');
     return this.request('files',{base:upload,method:'POST',params:{uploadType:'multipart',fields:metadata},
-      body:new Blob(parts,{type:'multipart/related; boundary='+boundary})});
+      signal,body:new Blob(parts,{type:'multipart/related; boundary='+boundary})});
   }
   async identity() {
     const profile = await this.request('about',{params:{fields:'user(permissionId,displayName,emailAddress)'}});
@@ -303,7 +305,8 @@ export class Drive {
     const bytes=await this.original(file).then(blob=>blob.arrayBuffer());
     return sha256Hex(bytes);
   }
-  async addImageReferences({scope,files=[]}={}) {
+  async addImageReferences({scope,files=[],signal}={}) {
+    signal?.throwIfAborted();
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)
       throw new Error('目前圖片集根資料夾已變更，請重新載入');
@@ -314,11 +317,13 @@ export class Drive {
       verified.push(...await Promise.all(files.slice(offset,offset+4)
         .map(file=>this.verifyImageSetSelection(file,scope.rootFolderId))));
     }
+    signal?.throwIfAborted();
     const current=await this.#readImageIndex(scope),nextAssets=[...current.index.assets];
     const byFile=new Map(nextAssets.filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
     const result=[];
     let indexChanged=false;
     for(const file of verified){
+      signal?.throwIfAborted();
       let asset=byFile.get(file.id);
       if(!asset){
         const checksum=await this.#imageFingerprint(file);
@@ -345,6 +350,7 @@ export class Drive {
       result.push({...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId});
     }
     if(indexChanged){
+      signal?.throwIfAborted();
       await this.saveImageLibraryIndex({scope,index:{...current.index,assets:nextAssets},
         expectedRevision:current.index.revision});
     }
@@ -377,23 +383,31 @@ export class Drive {
     }
     throw new Error('只能在 FICTIO 圖片集及其下層資料夾上傳');
   }
-  async uploadImageLibraryImages(files,scope,{parentFolderId=scope.rootFolderId}={}) {
+  async uploadImageLibraryImages(files,scope,{parentFolderId=scope.rootFolderId,signal,onProgress=()=>{}}={}) {
+    const check=()=>signal?.throwIfAborted();
+    check();onProgress({stage:'verify'});
     const opened=await this.openImageLibrary(scope);
+    check();
     if(opened.state!=='ready')return opened;
+    if(opened.root.id!==scope.rootFolderId)throw new Error('圖片集根資料夾已變更');
     if(!Array.isArray(files))throw new TypeError('上傳圖片清單無效');
     await this.verifyImageSetFolder(parentFolderId,opened.root.id);
-    const uploaded=[];
+    const current=await this.#readImageIndex(scope,{requireEtag:true});
+    if(current.file&&!current.etag)throw Object.assign(new Error('無法取得圖片索引的安全寫入版本，尚未上傳圖片'),{code:'index_etag_missing'});
+    check();
+    const uploaded=[];let completed=0;
+    onProgress({stage:'upload',completed,total:files.length});
     for(let offset=0;offset<files.length;offset+=4){
-      uploaded.push(...await Promise.all(files.slice(offset,offset+4)
-        .map(file=>this.upload(file,parentFolderId))));
+      check();
+      uploaded.push(...await Promise.all(files.slice(offset,offset+4).map(async file=>{
+        const result=await this.upload(file,parentFolderId,{signal});
+        onProgress({stage:'upload',completed:++completed,total:files.length});return result;
+      })));
     }
-    const selected=[];
-    for(let offset=0;offset<uploaded.length;offset+=4){
-      selected.push(...await Promise.all(uploaded.slice(offset,offset+4).map(file=>
-        this.verifyImageSetSelection({id:file.id,resourceKey:file.resourceKey,pickerAuthorized:true},opened.root.id))));
-    }
+    check();onProgress({stage:'index'});
     const referenced=await this.addImageReferences({
-      scope:{...scope,rootFolderId:opened.root.id},files:selected});
+      scope:{...scope,rootFolderId:opened.root.id},files:uploaded.map(file=>({id:file.id,resourceKey:file.resourceKey,pickerAuthorized:true})),signal});
+    check();onProgress({stage:'complete'});
     return {state:'ready',root:opened.root,files:referenced};
   }
   async uploadImageLibraryImage(file,scope,options) {
@@ -678,9 +692,9 @@ export class Drive {
     this.#indexedRows?.delete(row.storageFileId);
     if(this.#indexInFlight)this.#indexWrites.set(row.storageFileId,null);
   }
-  upload(file,parent) {
+  upload(file,parent,options) {
     if (!/^image\/(png|jpeg|gif|webp|avif|bmp|tiff|heic|heif)$/.test(file.type)) throw new Error('請選擇支援的點陣圖片');
-    return this.create({name:file.name,parents:[parent],appProperties:{}},file);
+    return this.create({name:file.name,parents:[parent],appProperties:{}},file,options);
   }
   async thumbnail(file) {
     if(!file.thumbnailLink)return null;
