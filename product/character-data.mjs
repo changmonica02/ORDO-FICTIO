@@ -88,7 +88,6 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.stats)next.stats=section.stats.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.ratings)next.ratings=section.ratings.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.relations)next.relations=section.relations.map(item=>({...item}));
-  if(section.palette)next.palette=section.palette.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.tendency)next.tendency=section.tendency.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column}));
   if(section.statistics)next.statistics=section.statistics.map(item=>structuredClone(item));
@@ -119,7 +118,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
   if(section.tableId)next.tableId=newId(section.tableId);
   if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column,id:newId(column.id)}));
   for(const key of ["keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
-  for(const key of ["tags","ratings","tendency","palette"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
+  for(const key of ["tags","ratings","tendency"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
   for(const key of ["gallery","externalLinks","music"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.labelFieldId?{labelFieldId:newId(entry.labelFieldId)}:{}),...(entry.urlFieldId?{urlFieldId:newId(entry.urlFieldId)}:{})}));
   if(section.richTextFieldId)next.richTextFieldId=newId(section.richTextFieldId);
   if(section.relations)next.relations=section.relations.map(entry=>({...entry,id:newId(entry.id),targetNameFieldId:newId(entry.targetNameFieldId),relationTypeFieldId:newId(entry.relationTypeFieldId),descriptionFieldId:newId(entry.descriptionFieldId)}));

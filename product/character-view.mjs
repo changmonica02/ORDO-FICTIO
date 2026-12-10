@@ -1,4 +1,4 @@
-import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows} from './character-blocks.mjs';
+import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 function richTextContent(value){
@@ -139,7 +139,16 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      for(const {entry:item,span} of entries){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
      const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
-    if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
+    if(definition?.type==="palette"){
+      const swatch=node(editable&&onFieldChange?"button":"div",null,"character-palette-swatch");
+      swatch.style.background=paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";
+      if(editable&&onFieldChange){
+        swatch.type="button";swatch.dataset.fieldDisplay=id;swatch.dataset.displayType="palette";swatch.setAttribute("aria-label","編輯欄位 "+label);
+        swatch.beginCharacterFieldEdit=()=>{const input=node("input");input.type="color";input.value=normalizePaletteValue(value).colors[0];input.setAttribute("aria-label",label+" 主色");input.className="character-palette-picker";cell.append(input);input.onchange=()=>{const palette=normalizePaletteValue(value);palette.colors[0]=input.value;input.remove();onFieldChange(id,palette,definition);};input.onblur=()=>input.remove();input.focus();if(typeof input.showPicker==="function"){try{input.showPicker();}catch{input.click();}}else input.click();};
+        swatch.onclick=event=>{if(event.target!==swatch)return;if(onFieldActivate)onFieldActivate(id,"value");else swatch.beginCharacterFieldEdit();};
+      }
+      cell.replaceChildren(swatch);
+    }else if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
      const edit=node("button",definition.type==="checkbox"?(value===true?"已勾選":"未勾選"):
       value===""||value==null?"點一下填寫":value,"character-content-trigger");
      edit.dataset.empty=String(value===""||value==null);
@@ -199,6 +208,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     }else term.dataset.fieldLabel=id;
      const pair=node("div",null,"character-field-pair");
      pair.dataset.fieldPair=id;
+     if(definition?.type==="palette")pair.dataset.fieldKind="palette";
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
      pair.style.setProperty("--field-span",String(span));
@@ -366,9 +376,6 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     if(editable&&onAddTableRow){const add=node("button","＋ 新增資料列","character-inline-add");add.type="button";add.onclick=onAddTableRow;article.append(add);}
     break}
   case "relations": {const list=node("ul");for(const relation of section.relations??[]){const values=[fieldValue(relation.targetNameFieldId,relation.targetName),fieldValue(relation.relationTypeFieldId,relation.relationType),fieldValue(relation.descriptionFieldId,relation.description)].filter(Boolean);list.append(node("li",values.join(" · ")));}article.append(list);break}
-   case "palette": {const list=node("div",null,"palette");for(const color of section.palette??[]){const id=color.fieldId??color.id,definition=fieldDefinitions[id]??color,value=fieldValue(id,color.color??"");const entry=node("div",null,"character-palette-entry"),swatch=node("span",null,"swatch");if(/^#[0-9a-f]{6}$/i.test(value??""))swatch.style.setProperty("--swatch",value);
-    if(editable&&onFieldChange){const input=node("input");input.type="color";input.value=/^#[0-9a-f]{6}$/i.test(value??"")?value:"#ffffff";input.setAttribute("aria-label","修改 "+(definition.label??color.label??"顏色"));input.onchange=()=>{swatch.style.setProperty("--swatch",input.value);onFieldChange(id,input.value)};swatch.append(input)}
-    entry.append(swatch,node("span",definition.label??color.label??"顏色"),node("small",value||"未設定"));list.append(entry)}article.append(list);break}
   case "image": case "gallery": {const list=node("div",null,"gallery");const ids=section.galleryAssetIds??[];for(const id of section.type==="image"?ids.slice(0,1):ids){const file=assets.find(item=>item.id===id);if(!file){list.append(node("span","找不到此角色素材"));continue}const image=node("img",null,"gallery-image");image.alt=file.name||"角色素材";image.style.objectFit=section.imageFit==="cover"?"cover":"contain";if(["1 / 1","4 / 5","16 / 9"].includes(section.imageAspectRatio))image.style.aspectRatio=section.imageAspectRatio;onAssetPreview(image,file);const caption=node("figure");caption.append(image,node("figcaption",file.name||"圖片"));if(onRemoveImage){const remove=node("button","移除引用");remove.type="button";remove.setAttribute("aria-label","移除 "+(file.name||"圖片")+" 的引用");remove.onclick=()=>onRemoveImage(id);caption.append(remove);}list.append(caption)}for(const item of section.gallery??[]){const caption=item.labelFieldId?fieldValue(item.labelFieldId,""):typeof item==="string"?item:item.label??item.url??"",rawUrl=item.urlFieldId?fieldValue(item.urlFieldId,""):typeof item==="string"?item:item.url??"",url=safeCharacterLink(rawUrl);if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);break}
   case "links": case "music": {const items=section.type==="music"?section.music:section.externalLinks;const list=node("ul");for(const item of items??[]){const label=item.labelFieldId?fieldValue(item.labelFieldId,""):item.label,urlValue=item.urlFieldId?fieldValue(item.urlFieldId,""):item.url,url=safeCharacterLink(urlValue);const row=node("li");if(url){const link=node("a",label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",label||"無效連結"));list.append(row)}article.append(list);break}
   default: article.append(node("p","此內容類型目前以唯讀方式保留。"));

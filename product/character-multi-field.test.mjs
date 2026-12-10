@@ -75,3 +75,15 @@ test('格數縮減、擴張、整排與依序比例換排',()=>{
  assert.deepEqual(rows(resizeCharacterFieldColumns(resizeCharacterFieldColumns(two,1),4)),[[1,1,1,1],[1,1],[4],[1,1,1,1]]);
  assert.deepEqual(two.keyValues.map(x=>x.id),c.keyValues.map(x=>x.id));
 });
+
+test('色票單色分層漸層及三色保留',async()=>{
+ const {normalizePaletteValue,paletteBackground,updateCharacterFieldValue}=await import('./character-blocks.mjs');
+ const value={mode:'layer',count:3,colors:['#112233','#445566','#778899']};
+ assert.match(paletteBackground(value),/135deg/);assert.match(paletteBackground(value),/#445566/);
+ assert.equal(paletteBackground({...value,mode:'solid'}),'#112233');
+ assert.deepEqual(normalizePaletteValue({...value,mode:'gradient'}).colors,value.colors);
+ assert.throws(()=>normalizePaletteValue({...value,count:4}));
+ assert.throws(()=>normalizePaletteValue({...value,colors:['red','#445566','#778899']}));
+ const data={fieldDefinitions:{a:{id:'a',type:'palette'}},fieldValues:{a:''}};
+ assert.deepEqual(updateCharacterFieldValue(data,'a',value).fieldValues.a,value);
+});

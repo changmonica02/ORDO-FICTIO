@@ -129,7 +129,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(!state||!state.pitch)return;
     const body=card.firstElementChild;
     if(!body)return;
-    if(!direct)handle.setPointerCapture(event.pointerId);
+    if(!direct||!event.target.closest('button'))handle.setPointerCapture(event.pointerId);
     start={...state,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
       width:body.offsetWidth,height:body.offsetHeight,left:body.offsetLeft,top:body.offsetTop,active:!direct};
   };
@@ -167,7 +167,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(patch)update(device,patch);
   };
   if(direct){
-    handle.onpointerleave=()=>{if(start&&!start.active)clear();};
+    handle.onpointerleave=()=>{if(start&&!start.active&&!handle.hasPointerCapture?.(start.pointerId))clear();};
   }
   handle.onpointercancel=clear;
   handle.onlostpointercapture=event=>{if(event.target===handle&&event.pointerId===start?.pointerId)clear();};

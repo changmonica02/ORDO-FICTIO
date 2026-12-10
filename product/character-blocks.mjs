@@ -1,4 +1,4 @@
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"多欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"palette",label:"色票"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"多欄位"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"relations",label:"關係"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 export function normalizeCharacterBlocks(source,documentId){
  const data=structuredClone(source);if(data.blocks_version>=2)return stabilizeCharacterFields(data);const seen=new Set();
@@ -57,14 +57,14 @@ export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has
   if(type==="key_value"){value.title="基本資料";value.columnCount=2;value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
  if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
- if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="relations")value.relations=[];if(type==="palette")value.palette=[];if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
+ if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="relations")value.relations=[];if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
 }
 export const CHARACTER_TABLE_TYPES=Object.freeze([
  ["text","短文字"],["long_text","長文字"],["number","數值"],["formula","公式"],
  ["checkbox","核取方塊"],["color","色票"],["image","圖片"],["dice","骰子表達式"],["option","選項"],
 ]);
 const TABLE_TYPES=new Set(CHARACTER_TABLE_TYPES.map(([type])=>type));
-const FIELD_TYPES=new Set([...TABLE_TYPES,"date"]);
+const FIELD_TYPES=new Set([...TABLE_TYPES,"date","palette"]);
 export function stabilizeCharacterFields(data){
  const fieldDefinitions={...(data.fieldDefinitions??{})},fieldValues={...(data.fieldValues??{})};
  if(data.blocks_version===2){for(const [id,definition] of Object.entries(fieldDefinitions)){const value=fieldValues[id];if(definition.type==="text"&&value!==""&&value!==null&&value!==undefined&&Number.isFinite(Number(value)))fieldDefinitions[id]={...definition,type:"number"};}}
@@ -108,10 +108,6 @@ export function stabilizeCharacterFields(data){
    const relationTypeFieldId=define(entry.relationTypeFieldId||id+":type","關係","text",entry.relationTypeFieldId?undefined:entry.relationType??"");
    const descriptionFieldId=define(entry.descriptionFieldId||id+":description","描述","long_text",entry.descriptionFieldId?undefined:entry.description??"");
    return {id,targetNameFieldId,relationTypeFieldId,descriptionFieldId};
-  });
-  if(Array.isArray(next.palette))next.palette=next.palette.map((entry,index)=>{
-   const id=String(entry.id||component.id+":color:"+index),fieldId=define(entry.fieldId||id,entry.label,"text",entry.fieldId?undefined:entry.color??"");
-   return {id,fieldId};
   });
   if(Array.isArray(next.gallery))next.gallery=next.gallery.map((entry,index)=>{
    const legacy=typeof entry==="string"?{label:entry,url:""}:entry,id=String(legacy.id||component.id+":gallery-link:"+index);
@@ -227,7 +223,7 @@ export function validateCharacterBlocks(data){
   if(id!==definition.id)throw Error("欄位定義 ID 不一致；未儲存。");
   if(!FIELD_TYPES.has(definition.type))throw Error("欄位資料類型不合法");
   if(definition.type==="number"&&definition.max!==undefined&&(!Number.isFinite(definition.max)||definition.max<=0))throw Error("數值上限不合法");
-  const value=data.fieldValues?.[id];if(definition.type==="number"&&value!==undefined&&value!==""&&(!Number.isFinite(Number(value))))throw Error("數值欄位只接受有效數值。");
+  const value=data.fieldValues?.[id];if(definition.type==="palette")normalizePaletteValue(value);if(definition.type==="number"&&value!==undefined&&value!==""&&(!Number.isFinite(Number(value))))throw Error("數值欄位只接受有效數值。");
  }
  for(const id of Object.keys(data.fieldValues??{}))if(!data.fieldDefinitions?.[id])throw Error("存在沒有定義的欄位值；未儲存。");
  for(const component of componentsIn(data)){
@@ -236,7 +232,7 @@ export function validateCharacterBlocks(data){
    if(type&&definition.type!==type)throw Error("欄位類型與元件不一致；未儲存。");
   };
   for(const entry of [...(component.keyValues??[]),...(component.stats??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,component.type==="key_value"?undefined:"number");}
-  for(const entry of [...(component.tags??[]),...(component.ratings??[]),...(component.tendency??[]),...(component.palette??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,component.tags? "text":component.palette?"text": "number");}
+  for(const entry of [...(component.tags??[]),...(component.ratings??[]),...(component.tendency??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,component.tags? "text": "number");}
   for(const entry of [...(component.gallery??[]),...(component.externalLinks??[]),...(component.music??[])]){check(entry.id,"元件資料");requireField(entry.labelFieldId,"text");requireField(entry.urlFieldId,"text");}
   for(const entry of component.relations??[]){check(entry.id,"元件資料");requireField(entry.targetNameFieldId,"text");requireField(entry.relationTypeFieldId,"text");requireField(entry.descriptionFieldId,"long_text");}
   if(component.richTextFieldId)requireField(component.richTextFieldId,"long_text");
@@ -270,7 +266,7 @@ export function characterFieldValue(data,id){return Object.hasOwn(data.fieldValu
 export function updateCharacterFieldValue(data,id,value){
  const definition=characterFieldDefinition(data,id);if(!definition)throw Error("找不到欄位定義；原資料已保留。");
  if(definition.type==="number"&&value!==""&&(!Number.isFinite(Number(value))))throw Error("數值欄位只接受有效數值。");
- const normalized=definition.type==="number"&&value!==""?Number(value):value;
+ const normalized=definition.type==="palette"?normalizePaletteValue(value):definition.type==="number"&&value!==""?Number(value):value;
  return {...data,fieldValues:{...(data.fieldValues??{}),[id]:normalized}};
 }
 export function updateCharacterFieldDefinition(data,id,patch){
@@ -307,7 +303,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
     cells:Object.fromEntries(Object.entries(row.cells).map(([column,id])=>[copyId(column),fieldId(id)])),
     ...(row.cellAppearance?{cellAppearance:Object.fromEntries(Object.entries(row.cellAppearance)
      .map(([column,appearance])=>[copyId(column),appearance]))}:{})}));
-   else if(["keyValues","stats","tags","ratings","tendency","palette","relations","gallery","externalLinks","music"].includes(key)){
+   else if(["keyValues","stats","tags","ratings","tendency","relations","gallery","externalLinks","music"].includes(key)){
     node[key]=value.map(entry=>({...entry,id:copyId(entry.id),...Object.fromEntries(
      Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,id])=>[name,fieldId(id)]))}));
    }
@@ -514,4 +510,17 @@ export function characterFieldRows(component){
  const columns=Math.max(1,Math.min(4,component.columnCount??2));const rows=[];let row=[],used=0;
  for(const entry of component.keyValues??[]){const span=characterFieldIsFull(entry,columns)?columns:Math.max(1,Math.min(columns,entry.span??1));if(used+span>columns){rows.push(row);row=[];used=0;}row.push({entry,span});used+=span;if(used===columns){rows.push(row);row=[];used=0;}}
  if(row.length)rows.push(row);return rows;
+}
+
+export function normalizePaletteValue(value){
+ if(value===""||value==null)return {mode:"solid",count:2,colors:["#808080","#ffffff","#000000"]};
+ if(!value||!["solid","layer","gradient"].includes(value.mode)||![2,3].includes(value.count)||!Array.isArray(value.colors)||value.colors.length!==3||value.colors.some(c=>typeof c!=="string"||!/^#[0-9a-f]{6}$/i.test(c)))throw Error("色票資料不合法");
+ return {mode:value.mode,count:value.count,colors:value.colors.map(c=>c.toLowerCase())};
+}
+export function paletteBackground(value){
+ const {mode,count,colors}=normalizePaletteValue(value);
+ if(mode==="solid")return colors[0];
+ const active=colors.slice(0,count);
+ if(mode==="gradient")return "linear-gradient(135deg, "+active.join(", ")+")";
+ return "linear-gradient(135deg, "+active.map((color,i)=>color+" "+(100*i/count)+"% "+(100*(i+1)/count)+"%").join(", ")+")";
 }
