@@ -49,7 +49,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const width=rect.width-['borderLeftWidth','borderRightWidth','paddingLeft','paddingRight'].reduce((sum,key)=>sum+(parseFloat(style[key])||0),0);
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
     const nested=grid.dataset.containerLayout;
-    const square=grid.dataset.pageGrid==='true';
+    const square=grid.dataset.pageGrid==='true'||Boolean(nested);
     const columns=square?CHARACTER_GRID_COLUMNS:nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
       ? Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2)
       : device==='desktop'?12:device==='tablet'?6:4;
@@ -73,7 +73,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const entriesWithSizes = entries.map(({component, card, body}) => {
       const position = square ? layouts?.[component.id] : undefined;
       const legacySpan = component.size?.span ?? 4;
-      const span = !square && device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
+      const span = nested==='stack'?columns:nested==='grid'?Math.max(1,Math.floor(columns/Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2))):!square && device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
       if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
       if(square){card.style.position='absolute';card.style.width=w*unit+'px';card.style.left='0px';card.style.top='0px';}
@@ -95,7 +95,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       card.style.gridRow = (y + 1) + ' / span ' + h;
       if(square){card.style.left=x*unit+'px';card.style.top=y*unit+'px';card.style.width=w*unit+'px';card.style.height=h*unit+'px';body.style.height='100%';}
     }
-    if(square)grid.style.minHeight='max(100%, '+Math.max(0,...Array.from(placed.values(),b=>b.y+b.h))*unit+'px)';
+    if(square){const height=Math.max(nested?1:0,...Array.from(placed.values(),b=>b.y+b.h))*unit+'px';grid.style.minHeight=nested?height:'max(100%, '+height+')';}
     Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}
   };

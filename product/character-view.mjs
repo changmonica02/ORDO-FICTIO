@@ -23,6 +23,7 @@ function richTextContent(value){
 }
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth}={}){
   const article=node("section",null,"character-component");
+  article.style.setProperty("--character-text-scale",String(Math.max(50,Math.min(200,Number(section.appearance?.textScale)||100))/100));
   if(section.type==="key_value"){
    article.classList.add("character-multi-field");
    if(section.appearance?.border===false)article.dataset.borderless="true";

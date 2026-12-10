@@ -111,9 +111,10 @@ export function stabilizeCharacterFields(data){
  };
  const stabilizeComponent=component=>{
   const next={...component};
+  if(component.appearance){next.appearance={...component.appearance,textScale:Math.max(50,Math.min(200,Number(component.appearance.textScale)||100))};delete next.appearance.lineMode;}
   if(component.type==='key_value'){
    next.alignmentGroups=characterAlignmentGroups(component);
-   next.appearance={...component.appearance,...characterFieldLines(component.appearance)};delete next.appearance.lineMode;
+   next.appearance={...next.appearance,...characterFieldLines(component.appearance)};delete next.appearance.lineMode;
   }
   if(Array.isArray(next.keyValues))next.keyValues=next.keyValues.map((entry,index)=>{
    const id=String(entry.id||component.id+":field:"+index),raw=entry.fieldId?fieldValues[entry.fieldId]:entry.value,type=entry.fieldId?(fieldDefinitions[entry.fieldId]?.type??(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text")):(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text"),fieldId=define(entry.fieldId||id,entry.key,type,entry.fieldId?undefined:entry.value);

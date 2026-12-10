@@ -1276,6 +1276,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(block.pageRoot)grid.dataset.pageGrid='true';
       if(nested){
         grid.dataset.containerLayout=layoutMode;
+        if(supportsDashboard)grid.dataset.pageGrid='true';
         grid.style.setProperty?.('--container-columns',String(columnCount));
         if(!supportsDashboard)grid.style.gridTemplateColumns=layoutMode==='grid'?`repeat(${columnCount},minmax(0,1fr))`:'minmax(0,1fr)';
         if(layoutMode==='grid')grid.classList?.add('character-multi-column','character-container-grid');
@@ -1300,7 +1301,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const hasSingleImage=singleImage&&Boolean(component.galleryAssetIds?.length);
         if(singleImage){surface.dataset.singleImage='true';surface.dataset.hasImage=String(hasSingleImage);surface.dataset.imageFrame=String(component.appearance?.border===true);}
         {
-          const {background,border}=component.appearance??{};
+          const {background,border,textScale}=component.appearance??{};
+          surface.style.setProperty('--character-text-scale',String(Math.max(50,Math.min(200,Number(textScale)||100))/100));
           surface.style.backgroundColor=component.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??'')?background:'transparent';
           if(border===false){surface.style.borderColor='transparent';surface.dataset.borderless='true';}
         }
@@ -1589,6 +1591,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 }),
                 toggle('背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)appearance.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
+              appearance.append(field('文字比例（%）',component.appearance?.textScale??100,textScale=>{if(textScale!==''&&Number.isFinite(textScale))patchAppearance({textScale:Math.max(50,Math.min(200,textScale))});},{type:'number',min:50,max:200}));
               settings.append(appearance);
               if(component.type==='key_value'){
                 const details=node('div',null,{className:'character-inspector-lines',ariaLabel:'分線'});

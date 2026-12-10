@@ -1275,13 +1275,12 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-properties-panel .character-alignment-preview{height:6px}
 
 /* Canvas typography follows the page grid, not the application font. */
-.character-workspace .character-placement-grid[data-page-grid] :is(.character-component,.character-field-pair,dt,dd,.character-content-trigger,.character-field-label){font-size:var(--character-row-pitch,16px)}
-.character-workspace .character-placement-grid[data-page-grid] .character-editor-component h3{font-size:calc(var(--character-row-pitch,16px) * 1.2)}
+.character-workspace .character-placement-grid[data-page-grid] :is(.character-component,.character-field-pair,dt,dd,.character-content-trigger,.character-field-label){font-size:calc(var(--character-row-pitch,16px) * var(--character-text-scale,1))}
+.character-workspace .character-placement-grid[data-page-grid] .character-editor-component h3{font-size:calc(var(--character-row-pitch,16px) * var(--character-text-scale,1) * 1.2)}
 .character-workspace .character-placement-grid[data-page-grid] .character-grid-cell>.character-editor-component[data-inner-padding="true"]{padding:calc(var(--character-row-pitch,16px) * .5)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * .8)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * 1.1)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font] .character-field-pair :is(dt,dd,.character-content-trigger,.character-field-label){font-size:inherit}
-@media(min-width:900px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:20px}}
 
 /* Absolute page cells share the same fractional coordinates as grid paint. */
 .character-workspace .character-placement-grid[data-page-grid]{display:block;position:relative;flex-shrink:0}
