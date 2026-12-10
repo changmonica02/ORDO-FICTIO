@@ -285,7 +285,7 @@ async function checkPersistentDrive(dir){
     await page.goto(origin+'/#settings');
     await page.reload();
     const settings=page.locator('#app');
-    await settings.locator('.settings-row').filter({has:settings.getByRole('heading',{name:'Google Drive',exact:true})}).getByText('測試 Drive',{exact:true}).waitFor();
+    await settings.locator('.settings-row').filter({has:page.getByRole('heading',{name:'Google Drive',exact:true})}).getByText('測試 Drive',{exact:true}).waitFor();
     const retry=settings.getByRole('button',{name:'檢查 Drive 連線',exact:true});
     await retry.waitFor();
     await settings.locator('.settings-connection[data-state="network"]').getByText('需要處理',{exact:true}).waitFor();
@@ -308,7 +308,7 @@ async function checkPersistentDrive(dir){
     await page.reload();
     await authorize.waitFor();
     await settings.locator('.settings-connection[data-state="reauthorize"]').getByText('授權失效',{exact:true}).waitFor();
-    await settings.locator('.settings-row').filter({has:settings.getByRole('heading',{name:'Google Drive',exact:true})}).getByText('測試 Drive',{exact:true}).waitFor();
+    await settings.locator('.settings-row').filter({has:page.getByRole('heading',{name:'Google Drive',exact:true})}).getByText('測試 Drive',{exact:true}).waitFor();
     state.revoked=false;
     await page.goto(origin+'/#settings/drive-return');
     await page.reload();
