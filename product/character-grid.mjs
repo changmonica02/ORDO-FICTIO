@@ -100,6 +100,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
   observer.observe(grid);
   for (const {body} of entries) observer.observe(body);
   grid.characterGrid = state;
+  sync();
   return observer;
 }
 
@@ -123,7 +124,7 @@ export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=
     const patch={x:box.x,y:box.y};
     if(dx&&w!==box.w)patch.w=w;
     if(dy)Object.assign(patch,heightPatch);
-    return 'w' in patch||'height' in patch?patch:null;
+    return 'w' in patch||'h' in patch||'height' in patch?patch:null;
   }
   const x=Math.max(0,Math.min(columns-box.w,box.x+dx));
   const y=Math.max(0,Math.min(4096,box.y+dy));
