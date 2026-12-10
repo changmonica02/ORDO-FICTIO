@@ -5,7 +5,7 @@ import {
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldLines,
 } from './character-blocks.mjs';
-import {mountCharacterGrid,characterGridDrag,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
+import {mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
 import {dialogHeader,searchField,segmentedControl,showInterfaceDialog,choiceContent} from './interface.mjs';
 import {renderCharacterComponent} from './character-view.mjs';
@@ -855,7 +855,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         scrollHost=oldScroll;
       }
       root.replaceChildren(...nextChildren);
-      root.querySelector?.('.character-placement-grid[data-page-grid]')?.characterGrid?.sync?.();
+      for(const grid of root.querySelectorAll?.('.character-placement-grid')??[])grid.characterGrid?.sync?.();
       const restored=[];
       for(const selector of scrollRegions){
         const region=root.querySelector?.(selector),position=scrollPositions.get(selector);
@@ -1638,7 +1638,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const label=node('label','圖片縮放 '+(component.imageScale??100)+'%');label.append(scale);
               scale.oninput=()=>{label.firstChild.textContent='圖片縮放 '+scale.value+'%';const image=target.querySelector('img.gallery-image');if(image)image.style.transform=`scale(${Number(scale.value)/100})`;};
               scale.onchange=()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:Number(scale.value)})));render();};
-              settings.append(label,button('恢復預設比例',()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:100})));render();}),button('貼合圖片比例',()=>{const state=grid.characterGrid,box=state?.placed?.get(component.id),image=target.querySelector('img.gallery-image');if(!box||!image?.naturalWidth||!image.naturalHeight)return;const ratio=image.naturalWidth/image.naturalHeight;const h=Math.max(1,Math.round(box.w*state.columnPitch/ratio/state.unit));const w=box.w;const collision=[...state.placed].some(([id,b])=>id!==component.id&&box.x<b.x+b.w&&b.x<box.x+w&&box.y<b.y+b.h&&b.y<box.y+h);if(!collision)updatePosition(state.device,{x:box.x,y:box.y,w,h,height:null});}));right.append(settings);
+              settings.append(label,button('恢復預設比例',()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:100})));render();}),button('貼合圖片比例',()=>{const state=grid.characterGrid,box=state?.placed?.get(component.id),image=target.querySelector('img.gallery-image');if(!box||!image?.naturalWidth||!image.naturalHeight)return;const style=getComputedStyle(target);const sum=keys=>keys.reduce((n,k)=>n+(parseFloat(style[k])||0),0);const patch=fitCharacterImageBox(box,state,component.id,image.naturalWidth/image.naturalHeight,sum(['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth']),sum(['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth']));if(patch)updatePosition(state.device,patch);}));right.append(settings);
              }
              if(component.type==='gallery'){
               const presentation=node('details');

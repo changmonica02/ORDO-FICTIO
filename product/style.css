@@ -1244,3 +1244,9 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-editor-component[data-single-image] .gallery figure{overflow:hidden}
 .character-workspace .character-editor-component[data-single-image] .gallery-image{transform-origin:center center}
 .character-workspace .character-grid-cell>.character-editor-component[data-single-image][data-inner-padding="true"]{padding:.55rem .65rem}
+
+/* Surface appearance is independent of selection and component content. */
+.character-workspace .character-editor-component:not([data-explicit-border]){border-color:transparent;box-shadow:none}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]{min-height:0;height:100%;align-self:stretch}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-single-image] .gallery figure{position:relative;overflow:hidden;align-items:center;justify-content:center}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-single-image] .gallery-image{object-position:center center;flex:none}

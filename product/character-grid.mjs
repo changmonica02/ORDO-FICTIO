@@ -40,7 +40,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
   if (typeof ResizeObserver === 'undefined') return;
   const state = {sync:()=>sync()};
   const sync = () => {
-    if (!grid.isConnected) {observer.disconnect();return;}
+    if (!grid.isConnected) return;
     const rect=grid.getBoundingClientRect(),style=getComputedStyle(grid);
     const width=rect.width-['borderLeftWidth','borderRightWidth','paddingLeft','paddingRight'].reduce((sum,key)=>sum+(parseFloat(style[key])||0),0);
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
@@ -131,6 +131,20 @@ function validPatch(box,patch,placed,id,kind,unit){
   return ![...placed].some(([other,b])=>other!==id&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h);
 }
 
+export function fitCharacterImageBox(box, state, componentId, ratio, insetX=0, insetY=0){
+  if(!box||!Number.isFinite(ratio)||ratio<=0||!state?.unit||!state.columnPitch)return null;
+  const maxW=state.columns-box.x, maxH=Math.min(4096,Math.max(box.h*2,Math.ceil(maxW*state.columnPitch/ratio/state.unit)+Math.ceil(insetY/state.unit)+2));
+  let best=null;
+  for(let w=1;w<=maxW;w++)for(let h=1;h<=maxH;h++){
+    const width=w*state.columnPitch-insetX,height=h*state.unit-insetY;
+    if(width<=0||height<=0||!validPatch(box,{w,h},state.placed,componentId,'resize',state.unit))continue;
+    const error=Math.abs(Math.log(width/height/ratio));
+    const distance=Math.hypot((w-box.w)/box.w,(h-box.h)/box.h);
+    if(!best||error<best.error-1e-9||Math.abs(error-best.error)<1e-9&&distance<best.distance)best={w,h,error,distance};
+  }
+  return best?{x:box.x,y:box.y,w:best.w,h:best.h,height:null}:null;
+}
+
 export function characterGridDrag(handle, grid, componentId, kind, update, {direct=false}={}) {
   const snapshot=()=>{
     const state=grid.characterGrid;
@@ -188,7 +202,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
       return;
     }
     const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event),start.unit,start.square);
-    if(!patch){preview?.remove();preview=undefined;return;}
+    if(!patch||!validPatch(start.box,patch,grid.characterGrid?.placed,componentId,kind,start.unit)){preview?.remove();preview=undefined;return;}
     if(!preview){
       preview=document.createElement('div');
       preview.className='character-resize-preview';
