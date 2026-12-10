@@ -21,7 +21,7 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename}={}){
   const article=node("section",null,"character-component");
   if(section.type==="key_value"){
    article.classList.add("character-multi-field");
@@ -175,7 +175,8 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       edit.replaceWith(input);input.focus();
      };
      edit.beginCharacterFieldEdit=beginEdit;
-     edit.onclick=()=>onFieldActivate?onFieldActivate(id,beginEdit):beginEdit();
+     edit.onclick=()=>onFieldActivate?onFieldActivate(id,"value"):beginEdit();
+      cell.onclick=event=>{if(event.target===cell)edit.onclick();};
      cell.replaceChildren(edit);
     }
     const term=node("dt",label);
@@ -183,12 +184,22 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      const settings=node("button",label||"未命名欄位","character-field-label");
      settings.type="button";settings.dataset.fieldLabel=id;settings.setAttribute("aria-label",label+"的欄位屬性");
      settings.setAttribute("aria-pressed",String(selectedFieldId===id));
-     settings.onclick=()=>onFieldSelect?onFieldSelect(id):onFieldProperties(id);
+     const beginName=()=>{
+       if(!settings.isConnected||!onFieldRename)return;
+       const input=node("input");input.value=settings.textContent;input.className="character-active-input";
+       input.setAttribute("aria-label","欄位名稱");
+       const finish=cancel=>{input.onblur=null;input.replaceWith(settings);const next=input.value.trim();if(!cancel&&next&&next!==settings.textContent){settings.textContent=next;onFieldRename(id,next);}};
+       input.onblur=()=>finish(false);
+       input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();finish(event.key==="Escape");settings.focus();}};
+       settings.replaceWith(input);input.focus();input.select();
+      };
+      settings.beginCharacterFieldEdit=beginName;
+      settings.onclick=()=>onFieldRename?onFieldActivate(id,"name"):onFieldSelect?onFieldSelect(id):onFieldProperties(id);
      term.replaceChildren(settings);
     }else term.dataset.fieldLabel=id;
      const pair=node("div",null,"character-field-pair");
      pair.dataset.fieldPair=id;
-     if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('button,input,textarea,select,a'))onFieldSelect(id);};
+     if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
      pair.style.setProperty("--field-span",String(span));
      pair.append(term,cell);row.append(pair);

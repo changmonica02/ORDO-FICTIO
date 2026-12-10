@@ -1349,22 +1349,18 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                }));
                commit(next);render();
              }:undefined,
-             onFieldSelect:dashboard&&component.type==='key_value'?id=>{
-               lastValueClick=undefined;
-               if(selectedComponent!==component.id)selectComponent(component.id);
-               else selectComponent(component.id,{fieldId:id});
-             }:undefined,
-             onFieldActivate:dashboard&&component.type==='key_value'?(id,begin)=>{
-               const now=performance.now(),key=component.id+':'+id;
-               const double=lastValueClick?.key===key&&now-lastValueClick.time<450;
-               lastValueClick={key,time:now};
-               if(double){selectedComponent=component.id;inspectorField=id;lastValueClick=undefined;render();
-                 findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.beginCharacterFieldEdit?.();return;}
-               if(selectedComponent!==component.id){selectComponent(component.id);return;}
-               if(inspectorField!==id){selectComponent(component.id,{fieldId:id});return;}
-               lastValueClick=undefined;begin();
-             }:undefined,
-             onComponentSelect:dashboard?()=>{lastValueClick=undefined;selectComponent(component.id);}:undefined,
+             onFieldSelect:dashboard&&component.type==='key_value'?id=>selectComponent(component.id,{fieldId:id}):undefined,
+              onFieldActivate:dashboard&&component.type==='key_value'?(id,part)=>{
+                if(selectedComponent!==component.id||inspectorField!==id)selectComponent(component.id,{fieldId:id});
+                const selector=part==='name'?'[data-field-label]':'[data-field-display]';
+                const control=Array.from(findComponent(component.id)?.querySelectorAll(selector)??[]).find(el=>(part==='name'?el.dataset.fieldLabel:el.dataset.fieldDisplay)===id);
+                control?.beginCharacterFieldEdit?.();
+              }:undefined,
+              onFieldRename:dashboard&&component.type==='key_value'?(id,label)=>{
+                commit(updateCharacterFieldDefinition(data,id,{label}));
+                for(const target of root.querySelectorAll('[data-field-label]'))if(target.dataset.fieldLabel===id)target.textContent=label;
+              }:undefined,
+              onComponentSelect:dashboard?()=>{lastValueClick=undefined;selectComponent(component.id);}:undefined,
              onRename:undefined,
             onFieldChange:(id,value,column)=>{
               const previous=data.fieldValues?.[id];
@@ -1457,111 +1453,77 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             characterGridDrag(resizeHeight,grid,component.id,'resize-height',updatePosition);
             characterGridDrag(resize,grid,component.id,'resize',updatePosition);
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
-            propertyHeading.textContent=selectedField?'欄位屬性':'元件屬性';
-            const context=node('p',selectedField?selectedField.label:
-              (CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===component.type)?.label??component.type),{className:'character-inspector-context'});
-            if(selectedField){
-              const back=button('‹ '+(component.title||'未命名元件'),()=>selectComponent(component.id));
-              back.className='character-inspector-back';back.setAttribute('aria-label','返回元件屬性');right.append(back,context);
-            }else right.append(context);
-             if(component.type==='key_value'){
-               const layout=node('fieldset',null,{className:'character-inspector-group'});
-               layout.append(node('legend','欄位排列'));
-               if(!selectedField){
-                 layout.append(node('span','每排格數'),segmentedControl('每排格數',
-                   [1,2,3,4].map(count=>[String(count),String(count)]),String(component.columnCount??2),value=>{
-                     commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
-                   }));
-               }
-               if(selectedField){
-                 const index=component.keyValues.findIndex(entry=>entry.fieldId===inspectorField);
-                 const entry=component.keyValues[index];
-                 layout.append(node('span','欄位佔格'),segmentedControl('欄位佔格',
-                   Array.from({length:component.columnCount??2},(_,i)=>[String(i+1),String(i+1)]),
-                   String(Math.min(entry.span??1,component.columnCount??2)),value=>{
-                     commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(field=>
-                       field.id===entry.id?{...field,span:Number(value),fullRow:Number(value)===(current.columnCount??2)}:field)})));render();
-                   }));
-                 const reorder=delta=>{
-                   commit(updateAt(data,activeTab,component.id,current=>{
-                     const values=[...current.keyValues];
-                     [values[index],values[index+delta]]=[values[index+delta],values[index]];
-                     return {...current,keyValues:values};
-                   }));
-                   render();
-                 };
-                 const order=node('div',null,{className:'character-field-order'});
-                 if(index>0)order.append(button('欄位前移',()=>reorder(-1)));
-                 if(index<component.keyValues.length-1)order.append(button('欄位後移',()=>reorder(1)));
-                 layout.append(order);
-                 if(component.keyValues.length>1){const removeField=button('從元件移除欄位',()=>{
-                   const related=characterFieldDependents(data,inspectorField,component.id);
-                   if(!confirm(related.length?'此欄位仍被 '+related.join('、')+' 引用；移除顯示後原值會保留。要繼續嗎？':'從元件移除欄位？原始資料會保留。'))return;
-                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.filter(value=>value.id!==entry.id)})));
-                   inspectorField=undefined;render();
-                 });removeField.dataset.danger='true';removeField.dataset.fieldRemove='true';layout.append(removeField);}
-               }
-               right.append(layout);
-             }
-            if(selectedField){
-              const basic=node('fieldset',null,{className:'character-inspector-group'});
-              basic.append(node('legend','基本設定'));
-              const fieldId=inspectorField;
+            propertyHeading.textContent='元件屬性';
+            right.append(node('p',CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===component.type)?.label??component.type,{className:'character-inspector-context'}));
+            if(component.type==='key_value'){
+              const layout=node('fieldset',null,{className:'character-inspector-group'});
+              layout.append(node('legend','欄位排列'),node('span','每排格數'),segmentedControl('每排格數',
+                [1,2,3,4].map(n=>[String(n),String(n)]),String(component.columnCount??2),value=>{
+                  commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
+                }));
+              right.append(layout);
+              const individual=node('fieldset',null,{className:'character-inspector-group character-individual-settings',disabled:!selectedField});
+              individual.append(node('legend','個別欄位'));
+              const fieldId=inspectorField,index=component.keyValues.findIndex(entry=>entry.fieldId===fieldId),entry=component.keyValues[index];
+              const kind=node('select',null,{ariaLabel:'欄位類型'});
+              for(const [value,label] of fieldKinds)kind.append(node('option',label,{value}));
+              kind.value=selectedField?.type??'';
+              const feedback=node('p','',{role:'status',className:'interface-error'});
               const updateDefinition=patch=>{
-                let next=updateCharacterFieldDefinition(data,fieldId,patch);
+                if(!selectedField)return;
                 const value=data.fieldValues?.[fieldId];
                 if(patch.type==='number'&&value!==undefined&&value!==''&&!Number.isFinite(Number(value))){
-                  feedback.textContent='目前內容無法轉為數值，請先修改欄位內容。';
-                  kind.value=selectedField.type;return;
+                  feedback.textContent='目前內容無法轉為數值，請先修改欄位內容。';kind.value=selectedField.type;return;
                 }
                 if(patch.type==='checkbox'&&value!==undefined&&value!==''&&typeof value!=='boolean'){
-                  feedback.textContent='請先清空原有內容，再改為核取方塊。';
-                  kind.value=selectedField.type;return;
+                  feedback.textContent='請先清空原有內容，再改為核取方塊。';kind.value=selectedField.type;return;
                 }
+                let next=updateCharacterFieldDefinition(data,fieldId,patch);
                 if(patch.type==='number'&&value!==undefined)next=updateCharacterFieldValue(next,fieldId,value);
                 commit(next);
               };
-              const name=field('欄位名稱',selectedField.label,label=>updateDefinition({label}));
-              name.querySelector('input').addEventListener('change',()=>{
-                const input=name.querySelector('input');
-                for(const target of root.querySelectorAll('[data-field-label]')){
-                  if(target.dataset.fieldLabel===fieldId)target.textContent=input.value;
-                }
-                context.textContent=input.value;
-              });
-              const kind=node('select',null,{ariaLabel:'欄位類型'});
-              for(const [value,label] of fieldKinds)kind.append(node('option',label,{value}));
-              kind.value=selectedField.type;
-              const feedback=node('p','',{role:'status',className:'interface-error'});
-              kind.onchange=()=>{
-                const before=data;
-                updateDefinition({type:kind.value});
-                if(data!==before)render();
-              };
+              kind.onchange=()=>{const before=data;updateDefinition({type:kind.value});if(data!==before)render();};
               const typeLabel=node('label','欄位類型');typeLabel.append(kind);
-              basic.append(name,typeLabel,feedback);
-              if(selectedField.type==='option')basic.append(field('選項（以頓號分隔）',(selectedField.choices??[]).join('、'),
-                value=>updateDefinition({choices:value.split('、').map(entry=>entry.trim()).filter(Boolean)})));
-              right.insertBefore(basic,right.querySelector('.character-inspector-group'));
-              const entry=component.keyValues.find(value=>value.fieldId===fieldId);
-              const reference=node('div',null,{className:'character-inspector-group'});
-              reference.append(node('span','資料引用'));
+              individual.append(typeLabel,feedback);
+              if(selectedField?.type==='option')individual.append(field('選項（以頓號分隔）',(selectedField.choices??[]).join('、'),value=>updateDefinition({choices:value.split('、').map(x=>x.trim()).filter(Boolean)})));
+              individual.append(node('span','欄位佔格'),segmentedControl('欄位佔格',
+                Array.from({length:component.columnCount??2},(_,i)=>[String(i+1),String(i+1)]),
+                selectedField?String(Math.min(entry.span??1,component.columnCount??2)):'',value=>{
+                  if(!entry)return;
+                  commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(item=>item.id===entry.id?{...item,span:Number(value),fullRow:(current.columnCount??2)>1?Number(value)===(current.columnCount??2):Boolean(item.fullRow)}:item)})));render();
+                }));
+              const reorder=delta=>{
+                if(index<0||index+delta<0||index+delta>=component.keyValues.length)return;
+                commit(updateAt(data,activeTab,component.id,current=>{const values=[...current.keyValues];[values[index],values[index+delta]]=[values[index+delta],values[index]];return {...current,keyValues:values};}));render();
+              };
+              const order=node('div',null,{className:'character-field-order'});
+              const prev=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));
+              prev.disabled=index<=0;next.disabled=index<0||index>=component.keyValues.length-1;order.append(prev,next);individual.append(order);
               const linked=node('select',null,{ariaLabel:'連結既有欄位'});
-              linked.append(node('option','目前資料：'+selectedField.label,{value:''}));
+              linked.append(node('option',selectedField?'目前資料：'+selectedField.label:'',{value:''}));
               for(const definition of Object.values(data.fieldDefinitions??{})){
-                if(definition.id===fieldId||definition.orphaned||definition.type!==selectedField.type)continue;
+                if(!selectedField||definition.id===fieldId||definition.orphaned||definition.type!==selectedField.type)continue;
                 linked.append(node('option',definition.label,{value:definition.id}));
               }
               linked.onchange=()=>{
-                if(!linked.value||!confirm('改用既有欄位資料？原始資料會保留。')){linked.value='';return;}
+                if(!entry||!linked.value||!confirm('改用既有欄位資料？原始資料會保留。')){linked.value='';return;}
                 const id=linked.value;
                 commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(value=>value.id===entry.id?{...value,fieldId:id}:value)})));
                 inspectorField=id;render();
               };
-              reference.append(linked);right.append(reference);
-              const fieldRemove=right.querySelector('[data-field-remove]');if(fieldRemove)right.append(fieldRemove);
+              const reference=node('label','資料引用');reference.append(linked);individual.append(reference);
+              if(component.keyValues.length>1){
+                const removeField=button('從元件移除欄位',()=>{
+                  if(!entry)return;
+                  const related=characterFieldDependents(data,fieldId,component.id);
+                  if(!confirm(related.length?'此欄位仍被 '+related.join('、')+' 引用；移除顯示後原值會保留。要繼續嗎？':'從元件移除欄位？原始資料會保留。'))return;
+                  commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.filter(value=>value.id!==entry.id)})));
+                  inspectorField=undefined;render();
+                });removeField.dataset.danger='true';removeField.dataset.fieldRemove='true';individual.append(removeField);
+              }
+              right.append(individual);
             }
-            if(!selectedField){
+            {
               const settings=node('div',null,{className:'character-multi-field-settings'});
               const rename=field('元件名稱',component.title,title=>commit(updateAt(data,activeTab,component.id,current=>({...current,title}))));
               rename.querySelector('input').addEventListener('change',()=>render());
@@ -1668,7 +1630,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const border=node('input',null,{type:'checkbox',checked:isContainer(component)?component.appearance?.border===true:component.appearance?.border!==false});
             border.onchange=()=>changeAppearance({border:border.checked});
             borderLabel.append(border);
-            if(!selectedField){
+            {
               if(component.type==='key_value'){
                 const font=node('select',null,{ariaLabel:'文字大小'});
                 for(const [value,label] of [['small','小'],['normal','標準'],['large','大']])font.append(node('option',label,{value}));
@@ -1711,7 +1673,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               destination.addEventListener('change',()=>{if(destination.value)close();},{once:true});
               dialog.addEventListener('close',()=>dialog.remove(),{once:true});showInterfaceDialog(dialog);
             }
-            if(!selectedField){
+            {
               const actions=node('div',null,{className:'character-inspector-actions'});
               const duplicate=button('複製元件',()=>copySelected(false));
               const deleteAction=button('刪除元件',()=>remove.click());deleteAction.dataset.danger='true';

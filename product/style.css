@@ -1067,3 +1067,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-field-row{display:grid;gap:.8rem;min-width:0;align-items:start}
 .character-field-row>.character-field-pair{grid-column:auto;min-width:0}
 .character-workspace[data-design="true"] .character-editor-component,.character-workspace[data-design="true"] .character-component-title{touch-action:none}
+
+.character-field-pair dd>.character-content-trigger{width:100%;text-align:start}
+.character-workspace .character-field-pair :is(.character-field-label,.character-content-trigger){cursor:text}
+.character-individual-settings:disabled{opacity:.45}
