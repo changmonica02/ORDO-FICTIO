@@ -846,7 +846,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     // Build the next view off-DOM: never leave the live workspace empty during an edit.
     const nextChildren=[];
     const installView=()=>{
-      const oldScroll=root.querySelector('.character-content-scroll');
+      const oldScroll=root.querySelector?.('.character-content-scroll');
       const newScroll=nextChildren.map(child=>child.querySelector?.('.character-content-scroll')).find(Boolean);
       if(samePage&&oldScroll&&newScroll){
         // Keep the scroll container connected while replacing its contents.
@@ -855,7 +855,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         scrollHost=oldScroll;
       }
       root.replaceChildren(...nextChildren);
-      root.querySelector('.character-placement-grid[data-page-grid]')?.characterGrid?.sync();
+      root.querySelector?.('.character-placement-grid[data-page-grid]')?.characterGrid?.sync?.();
       const restored=[];
       for(const selector of scrollRegions){
         const region=root.querySelector?.(selector),position=scrollPositions.get(selector);
