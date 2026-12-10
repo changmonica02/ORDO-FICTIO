@@ -3242,44 +3242,67 @@ function render() {
     return;
   }
   if (page==='settings') {
-    const settings=panel(el('h2','Google Drive'));
-    const identity=panel(el('h2','ORDO 帳號'));
-    const google=driveBinding?.profile;
-    settings.append(el('p',google
-      ? '已綁定｜'+(google.emailAddress??google.displayName??'原 Google Drive 帳號')
-      : driveBinding===null?'尚未綁定':'尚未取得綁定狀態'),
-      el('p',user?driveMessages[driveState]:'登入 ORDO 後可管理 Drive 綁定',{role:'status'}));
-    if(user && !['initializing','restoring','syncing'].includes(driveState)){
-      const actions=group();
-      if(driveBinding){
-        if(driveState==='reauthorize')actions.append(button('重新授權 Drive',()=>beginDriveAuthorization('reauthorize'),true));
-        else if(['network','permission','database','oauth_authorization'].includes(driveState))actions.append(button('檢查 Drive 連線',reconnect));
-        if(!['configuration','oauth_client','database'].includes(driveState))actions.append(button('更換綁定帳號',()=>beginDriveAuthorization('switch')));
-        actions.append(button('解除綁定',removeDriveBinding));
-      }else if(driveState!=='configuration')actions.append(connectionButton());
-      if(actions.childElementCount)settings.append(actions);
-    }
-    const identityLinks=el('nav',null,{className:'account-info-links','aria-label':'公開資訊'});
-    for(const [href,label] of publicInfoLinks)identityLinks.append(el('a',label,{href}));
-    identity.append(el('div',null,{className:'account-info-footer'},identityLinks));
-    if(account.enabled) identity.append(user ? group(el('span',user.email??'已登入'),
+    const overview=el('div',null,{className:'settings-page'});
+    overview.append(el('h1','帳號與設定'),el('p','管理你的帳號、連線服務及創作資料。',{className:'settings-description'}));
+    const section=(title)=>{
+      const content=el('div',null,{className:'settings-surface'});
+      const block=el('section',null,{className:'settings-section'});
+      block.append(el('h2',title),content);overview.append(block);return content;
+    };
+    const row=(title,description,feature,...actions)=>{
+      const item=el('div',null,{className:'settings-row'});
+      const copy=el('div',null,{className:'settings-copy'});
+      copy.append(el('h3',title));
+      if(description)copy.append(el('p',description));
+      if(feature)item.append(icon(el('span',null,{className:'settings-icon'+(feature==='person'?' settings-avatar':'')}),feature));
+      item.append(copy);
+      if(actions.length){const controls=el('div',null,{className:'settings-actions'});controls.append(...actions);item.append(controls);}
+      return item;
+    };
+    const identity=section('帳號');
+    if(account.enabled && user) identity.append(row('ORDO 帳號',user.email??'已登入','person',
       button('登出 ORDO',async()=>{await flush();
         if(hasWrites()&&!confirm('尚有操作待同步。登出後可用原帳號在此裝置接續，確定登出？'))return;
-        await account.signOut();
-        await changeAccount(null);})) : accountLogin());
-    else identity.append(el('p','中央帳號尚未啟用。'));
-    if(config.drivePreview) settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。'));
-    if(drive) settings.append(group(button('匯出創作備份',async()=>{
+        await account.signOut();await changeAccount(null);
+      })));
+    else {
+      identity.append(row('ORDO 帳號',account.enabled?'尚未登入':'中央帳號尚未啟用。','person'));
+      if(account.enabled)identity.append(accountLogin());
+    }
+    const settings=section('連線服務');
+    const google=driveBinding?.profile;
+    const state=el('span',driveState==='connected'?'已連線':driveState==='reauthorize'?'授權失效':driveBinding===null?'未綁定':driveIssues.has(driveState)?'需要處理':'確認中',{className:'settings-connection',role:'status'});
+    state.dataset.state=driveState;
+    const driveRow=row('Google Drive',google?(google.emailAddress??google.displayName??'原 Google Drive 帳號'):'尚未取得綁定帳號','drive',state);
+    settings.append(driveRow);
+    if(user && !['initializing','restoring','syncing'].includes(driveState)){
+      const actions=[];
+      if(driveBinding){
+        if(driveState==='reauthorize')actions.push(button('重新授權 Drive',()=>beginDriveAuthorization('reauthorize'),true));
+        else if(['network','permission','database','oauth_authorization'].includes(driveState))actions.push(button('檢查 Drive 連線',reconnect));
+        if(!['configuration','oauth_client','database'].includes(driveState))actions.push(button('更換綁定帳號',()=>beginDriveAuthorization('switch')));
+        const remove=button('解除綁定',removeDriveBinding);remove.classList.add('settings-danger');actions.push(remove);
+      }else if(driveState!=='configuration')actions.push(connectionButton());
+      const detail=row('管理創作素材與 Drive 存取授權',driveState==='connected'?null:driveMessages[driveState],null,...actions);
+      detail.classList.add('settings-drive-detail');settings.append(detail);
+    }else settings.append(row(user?driveMessages[driveState]:'登入 ORDO 後可管理 Drive 綁定',null,null));
+    if(config.drivePreview)settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。',{className:'settings-environment'}));
+    const data=section('資料管理');
+    const exportButton=button('匯出創作備份',async()=>{
       await flushRemote();download('fictio-backup.json',{schema:1,revisions:await completeBackup()});
-    }),button('從備份還原',()=>restoreDialog())));
-
-    const overview=el('div',null,{className:'settings-grid'});
-    const about=panel(el('h2','關於 FICTIO'));
-    const aboutLinks=el('nav',null,{className:'account-info-links','aria-label':'FICTIO 公開資訊'});
-    for(const [href,label] of publicInfoLinks)aboutLinks.append(el('a',label,{href}));
-    about.append(aboutLinks);
-    overview.append(identity,settings,about);
-    app.append(el('h1','帳號與設定'),overview);
+    });
+    const restoreButton=button('從備份還原',()=>restoreDialog());
+    exportButton.disabled=restoreButton.disabled=!drive;
+    data.append(row('匯出創作備份','建立創作資料的備份','import',exportButton),
+      row('從備份還原','使用既有備份還原創作資料','upload',restoreButton));
+    if(!drive)data.append(el('p','連結 Google Drive 後即可使用備份功能。',{className:'settings-environment'}));
+    const about=section('支援與關於');
+    const aboutLinks=el('nav',null,{className:'settings-links','aria-label':'FICTIO 公開資訊'});
+    for(const index of [3,0,1,2,4,5]){
+      const [href,label]=publicInfoLinks[index];
+      const link=el('a',label,{href});link.append(icon(el('span',null,{className:'settings-chevron'}),'next'));aboutLinks.append(link);
+    }
+    about.append(aboutLinks);app.append(overview);
     return;
   }
   if(workspaceLoading&&['character','world','novel','templates','trash'].includes(page)){
