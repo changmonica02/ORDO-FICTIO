@@ -1054,3 +1054,11 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-field-pair[data-field-selected="true"] .character-content-trigger{cursor:text}
 .character-workspace .character-editor-component:focus-visible{outline:1px solid var(--focus)}
 .character-workspace .character-selection-tools{border:0;box-shadow:none;background:transparent}
+
+.character-workspace .character-inspector-group{border:0;border-top:1px solid var(--line);border-radius:0;padding:.55rem 0;gap:.45rem}
+.character-workspace .character-inspector-group legend{padding:0;font-size:.82rem}
+.character-workspace .character-inspector-back{border:0;background:transparent;color:var(--accent);text-align:start;padding:0}
+.character-workspace .character-inspector-actions{display:grid;gap:.35rem;border-top:1px solid var(--line);padding-top:.5rem}
+.character-multi-field[data-field-font="small"] .character-field-pair{font-size:.8rem}
+.character-multi-field[data-field-font="large"] .character-field-pair{font-size:1.1rem}
+.character-multi-field[data-field-font] .character-field-pair :is(dt,dd,.character-content-trigger,.character-field-label){font-size:inherit}
