@@ -711,24 +711,37 @@ try{
     await field.fill('未儲存別名');
     await field.press('Escape');
     assert.equal(await alias.textContent(),'旅人');
-    const design=page.getByRole('button',{name:'版面工具',exact:true});
-    const enableDesign=async()=>{
-      await design.click();
-      const tools=page.getByRole('complementary',{name:'版面工具',exact:true});
-      await tools.waitFor({state:'visible'});
-      if(width<900)await tools.getByRole('button',{name:'收合工具面板'}).click();
+    const assertEditingGrid=async()=>{
+      const grid=page.locator('.character-placement-grid[data-page-grid]');
+      await grid.waitFor({state:'visible'});
+      await page.waitForFunction(()=>{
+        const grid=document.querySelector('.character-placement-grid[data-page-grid]');
+        return grid?.characterGrid?.columnPitch>0;
+      });
+      const geometry=await grid.evaluate(node=>{
+        const style=getComputedStyle(node),state=node.characterGrid;
+        return {paint:parseFloat(style.getPropertyValue('--character-column-pitch')),
+          actual:(node.getBoundingClientRect().width+parseFloat(style.columnGap))/state.columns,
+          row:parseFloat(style.gridAutoRows),paintRow:parseFloat(style.getPropertyValue('--character-row-pitch')),
+          background:style.backgroundImage};
+      });
+      assert.ok(Math.abs(geometry.paint-geometry.actual)<.1);
+      assert.equal(geometry.row,geometry.paintRow);
+      assert.notEqual(geometry.background,'none');
+      assert.equal(await page.getByRole('button',{name:'版面工具',exact:true}).count(),0);
     };
-    assert.equal(await page.getByRole('button',{name:'選取 簡介',exact:true}).count(),0);
+    await assertEditingGrid();
+    assert.equal(await page.getByRole('button',{name:'選取 簡介',exact:true}).count(),1);
     const selection=page.getByRole('button',{name:'選取 簡介',exact:true});
     const inspector=page.getByRole('complementary',{name:'元件屬性',exact:true});
     await alias.click();
     await field.fill('旅行者');
     await field.press('Enter');
-    await enableDesign();
+    await assertEditingGrid();
     await selection.click();
     assert.equal(await alias.textContent(),'旅行者');
     assert.equal(await selection.getAttribute('aria-pressed'),'true');
-    assert.equal(await inspector.isVisible(),width>=900);
+    assert.equal(await inspector.isVisible(),false);
     await page.getByRole('button',{name:'別名的欄位屬性',exact:true}).click();
     await inspector.getByRole('heading',{name:'欄位屬性',exact:true}).waitFor();
     assert.equal(await inspector.getByRole('textbox',{name:'欄位名稱',exact:true}).inputValue(),'別名');
@@ -802,9 +815,20 @@ try{
       width<1200,workspaceTitle);
     assert.equal(new URL(page.url()).hash,'#character/character-fixture');
     assert.equal(await workspaceHeader.getAttribute('data-mode'),'edit');
-    const layoutTools=page.getByRole('button',{name:'版面工具',exact:true});
-    await layoutTools.click();
-    assert.equal(await page.getByRole('complementary',{name:'版面工具',exact:true}).isVisible(),true);
+    const openLeft=page.getByRole('button',{name:'展開新增元件',exact:true});
+    const openRight=page.getByRole('button',{name:'展開元件屬性',exact:true});
+    const panelEdges=await Promise.all([openLeft.boundingBox(),openRight.boundingBox()]);
+    assert.ok(panelEdges[0].x<panelEdges[1].x);
+    await openLeft.click();
+    const toolsPanel=page.getByRole('complementary',{name:'版面工具',exact:true});
+    assert.equal(await toolsPanel.isVisible(),true);
+    await assertEditingGrid();
+    await openRight.click();
+    assert.equal(await inspector.isVisible(),true);
+    assert.equal(await toolsPanel.isVisible(),width>=900);
+    await inspector.getByRole('button',{name:'收合屬性面板'}).click();
+    if(width>=900)await toolsPanel.getByRole('button',{name:'收合工具面板'}).click();
+    await assertEditingGrid();
     await checkTabs(page);
     await page.getByRole('button',{name:'衣櫃',exact:true}).click();
     await checkTabs(page);
@@ -827,7 +851,7 @@ try{
     const afterModeScroll=await content.evaluate(node=>({top:node.scrollTop,max:node.scrollHeight-node.clientHeight}));
     assert.equal(afterModeScroll.top,Math.min(beforeModeScroll,afterModeScroll.max));
     await page.getByRole('button',{name:'編輯',exact:true}).click();
-    await enableDesign();
+    await assertEditingGrid();
     await selection.click();
     await page.locator('.character-grid-cell[data-component-id="alias"] .character-field-add').click();
     const newField=page.getByRole('textbox',{name:'新欄位',exact:true});
@@ -842,8 +866,11 @@ try{
     await added.press('Enter');
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
     assert.ok(await content.getByText('42',{exact:true}).isVisible());
+    assert.equal(await page.locator('.character-placement-grid[data-page-grid]').evaluate(node=>getComputedStyle(node).backgroundImage),'none');
+    assert.equal(await page.getByRole('button',{name:'展開新增元件',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'展開元件屬性',exact:true}).count(),0);
     await page.getByRole('button',{name:'編輯',exact:true}).click();
-    await enableDesign();
+    await assertEditingGrid();
     await page.getByRole('button',{name:'選取 簡介',exact:true}).click();
     await page.getByRole('button',{name:'元件屬性',exact:true}).click();
     const fieldInspector=page.getByRole('complementary',{name:'元件屬性',exact:true});

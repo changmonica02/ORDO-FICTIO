@@ -33,16 +33,22 @@ export function placeCharacterComponents(items, columns) {
 }
 
 export function mountCharacterGrid(grid, entries, layouts) {
-  if (!entries.length || typeof ResizeObserver === 'undefined') return;
+  if (typeof ResizeObserver === 'undefined') return;
   const state = {sync:()=>sync()};
   const sync = () => {
     if (!grid.isConnected) {observer.disconnect();return;}
-    const width = grid.clientWidth;
+    const width = grid.getBoundingClientRect().width;
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
     const nested=grid.dataset.containerLayout;
     const columns=nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
       ? Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2)
       : device==='desktop'?12:device==='tablet'?6:4;
+    grid.style.setProperty('--character-columns', columns);
+    const gap=Number.parseFloat(getComputedStyle(grid).columnGap)||0;
+    const columnPitch=(width+gap)/columns;
+    grid.style.setProperty('--character-column-pitch',columnPitch+'px');
+    grid.style.setProperty('--character-column-gap',gap+'px');
+    grid.style.setProperty('--character-row-pitch',rowHeight+'px');
     const entriesWithSizes = entries.map(({component, body}) => {
       const position = layouts?.[component.id]?.[device];
       const legacySpan = component.size?.span ?? 4;
@@ -52,14 +58,12 @@ export function mountCharacterGrid(grid, entries, layouts) {
       return {id:component.id, position, span, height:Math.max(body.offsetHeight, position?.height??0) + 8};
     });
     const placed = placeCharacterComponents(entriesWithSizes, columns);
-    grid.style.setProperty('--character-columns', columns);
     for (const {component, card} of entries) {
       const {x, y, w, h} = placed.get(component.id);
       card.style.gridColumn = (x + 1) + ' / span ' + w;
       card.style.gridRow = (y + 1) + ' / span ' + h;
     }
-    const gap=Number.parseFloat(getComputedStyle(grid).columnGap)||0;
-    Object.assign(state, {columns, device, placed, width, columnPitch:(width+gap)/columns});
+    Object.assign(state, {columns, device, placed, width, columnPitch});
   };
   const observer = new ResizeObserver(sync);
   observer.observe(grid);
@@ -127,7 +131,8 @@ export function characterGridDrag(handle, grid, componentId, kind, update) {
     if(!start||event.pointerId!==start.pointerId)return;
     card.style.zIndex='2';
     if(kind==='move'){
-      card.style.transform='translate('+(event.clientX-start.x)+'px,'+(event.clientY-start.y)+'px)';
+      const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event));
+      card.style.transform=patch?'translate('+((patch.x-start.box.x)*start.pitch)+'px,'+((patch.y-start.box.y)*rowHeight)+'px)':'';
       return;
     }
     const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event));
