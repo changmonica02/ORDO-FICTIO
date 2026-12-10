@@ -248,45 +248,29 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   }
   case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
   case "rich_text": {
-   const detail=node("details");
-   const summary=node("summary","展開／收合長文");
    const id=section.richTextFieldId;
    let text=fieldValue(id,section.richText??"");
-   const preview=richTextContent(text);
-   detail.append(summary,preview);
-   if(editable&&id&&onFieldChange){
-    const edit=node("button",text?"編輯長文":"點一下填寫長文","interface-ghost-button character-rich-editor-trigger");
-    edit.type="button";
-    edit.dataset.contentField=id;
-    edit.setAttribute("aria-pressed",String(selectedFieldId===id));
-    edit.beginCharacterFieldEdit=()=>{
-     const input=node("textarea",null,"character-active-input character-inline-long-text");
-     input.setAttribute("aria-label",section.title||"長文");
-     input.value=text;
-     const finish=cancel=>{
-      input.onblur=null;
-      if(!cancel&&input.value!==text){
-       const next=input.value;
-       onFieldChange(id,next);
-       text=next;preview.replaceChildren(...richTextContent(next).childNodes);
-       edit.textContent=next?"編輯長文":"點一下填寫長文";
-      }
-      input.remove();detail.hidden=false;edit.hidden=false;
-     };
-     input.onblur=()=>finish(false);
-     input.onkeydown=event=>{
-      if(event.isComposing)return;
-      if(event.key==="Escape"||event.key==="Enter"&&(event.ctrlKey||event.metaKey)){
-       event.preventDefault();finish(event.key==="Escape");edit.focus({preventScroll:true});
-      }
-     };
-     detail.hidden=true;edit.hidden=true;detail.before(input);input.focus({preventScroll:true});
+   const trigger=node("button",text||"未填寫","character-content-trigger character-long-preview");
+   trigger.type="button";trigger.dataset.contentField=id??"";
+   trigger.setAttribute("aria-label",section.title||"長文");
+   trigger.beginCharacterFieldEdit=()=>{
+    const overlay=node("div",null,"character-long-overlay");
+    const panel=node("section",null,"character-long-panel");
+    panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-label",section.title||"長文");
+    const heading=node("h3",section.title||"長文"),body=node("div",null,"character-long-body");
+    let input=null;
+    const read=()=>{body.replaceChildren(richTextContent(text||"未填寫"));};
+    read();panel.append(heading,body);overlay.append(panel);document.body.append(overlay);
+    body.onclick=()=>{if(input||!editable||!id||!onFieldChange)return;
+      input=node("textarea",null,"character-long-input");input.value=text;input.setAttribute("aria-label",section.title||"長文");body.replaceChildren(input);input.focus({preventScroll:true});
     };
-    edit.onclick=()=>onFieldActivate?onFieldActivate(id,"content"):edit.beginCharacterFieldEdit();
-    article.append(edit);
-   }
-   article.append(detail);
-   break;
+    overlay.onclick=event=>{if(event.target!==overlay)return;event.stopPropagation();
+      if(input){const next=input.value;input=null;text=next;read();trigger.textContent=text||"未填寫";onFieldChange(id,next);return;}
+      overlay.remove();
+    };
+   };
+   trigger.onclick=()=>editable&&onFieldActivate?onFieldActivate(id,"content"):trigger.beginCharacterFieldEdit();
+   article.classList.add("character-long-component");article.append(trigger);break;
   }
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[]){const id=tag.fieldId??tag.id;list.append(node("span",fieldValue(id,typeof tag==="string"?tag:""),"tag"));}article.append(list);if(section.richTextFieldId)article.append(node("p",fieldValue(section.richTextFieldId,""),"preview"));break}
   case "stats": {const list=node("ul",null,section.numericPresentation==="compound"?"character-compound-values":undefined);for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");row.append(node("span",label+(section.numericPresentation==="compound"?"　":": ")+val+(definition.unit?" "+definition.unit:"")+" / "+max));if(section.numericPresentation==="ring"){
