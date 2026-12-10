@@ -76,7 +76,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const span = !square && device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
       if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
-      if(square)card.style.gridColumn=(Math.max(0,Math.min(columns-w,position?.x??0))+1)+' / span '+w;
+      if(square){card.style.position='absolute';card.style.width=w*unit+'px';card.style.left='0px';card.style.top='0px';}
       const image=component.type==='image'&&component.galleryAssetIds?.length?body.querySelector('img.gallery-image'):null;
       const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
       if(image&&!ratio&&!image.dataset.gridLoadBound){image.dataset.gridLoadBound='true';image.addEventListener('load',sync,{once:true});}
@@ -93,8 +93,9 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const {x, y, w, h} = placed.get(component.id);
       card.style.gridColumn = (x + 1) + ' / span ' + w;
       card.style.gridRow = (y + 1) + ' / span ' + h;
-      if(square){card.style.width='100%';card.style.height=h*unit+'px';body.style.height='100%';}
+      if(square){card.style.left=x*unit+'px';card.style.top=y*unit+'px';card.style.width=w*unit+'px';card.style.height=h*unit+'px';body.style.height='100%';}
     }
+    if(square)grid.style.minHeight=Math.max(0,...Array.from(placed.values(),b=>b.y+b.h))*unit+'px';
     Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}
   };
@@ -168,7 +169,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     const state=snapshot();
     if(!state)return;
     const patch=characterGridPatch(state.box,state.columns,kind,...delta,state.unit,state.square);
-    if(patch&&validPatch(state.box,patch,grid.characterGrid?.placed,componentId,kind,state.unit))update(state.device,patch);
+    if(patch&&validPatch(state.box,patch,grid.characterGrid?.placed,componentId,kind,state.unit))update(patch);
   };
   let start,preview,suppressClick=false;
   if(direct)handle.addEventListener('click',event=>{
@@ -228,7 +229,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(direct)suppressClick=true;
     const patch=characterGridPatch(box,columns,kind,...deltaFor(event),start.unit,start.square);
     clear();
-    if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight))update(device,patch);
+    if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight))update(patch);
   };
   if(direct){
     handle.onpointerleave=()=>{if(start&&!start.active&&!handle.hasPointerCapture?.(start.pointerId))clear();};

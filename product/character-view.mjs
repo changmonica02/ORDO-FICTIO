@@ -228,7 +228,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
        const preview=width=>{for(const target of article.querySelectorAll('[data-alignment-group]'))if(target.dataset.alignmentGroup===group.id)target.style.setProperty('--character-name-width',width+'em');};
        let drag;
        handle.onclick=event=>{event.preventDefault();event.stopPropagation();};
-       handle.onpointerdown=event=>{if(!event.isPrimary||event.button!==0)return;event.preventDefault();event.stopPropagation();const em=parseFloat(getComputedStyle(content).fontSize);drag={id:event.pointerId,x:event.clientX,em,width:group.width,next:group.width};handle.setPointerCapture(event.pointerId);};
+       handle.onpointerdown=event=>{if(!event.isPrimary||event.button!==0)return;event.preventDefault();event.stopPropagation();const em=parseFloat(getComputedStyle(pair).fontSize);const rendered=term.getBoundingClientRect().width/em;drag={id:event.pointerId,x:event.clientX,em,width:rendered,next:group.width};handle.setPointerCapture(event.pointerId);};
        handle.onpointermove=event=>{if(!drag||event.pointerId!==drag.id)return;event.stopPropagation();const dx=event.clientX-drag.x;if(Math.abs(dx)<2&&!drag.moved)return;drag.moved=true;drag.next=characterAlignmentWidth(drag.width+dx/drag.em);preview(drag.next);};
        handle.onpointerup=event=>{if(!drag||event.pointerId!==drag.id)return;event.stopPropagation();const result=drag;drag=undefined;if(result.moved&&result.next!==group.width)onAlignmentWidth(group.id,result.next);else preview(group.width);};
        const cancel=()=>{if(drag){drag=undefined;preview(group.width);}};handle.onpointercancel=cancel;handle.onlostpointercapture=cancel;

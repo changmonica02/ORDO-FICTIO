@@ -1412,7 +1412,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               window.getSelection()?.toString())return;
             lastValueClick=undefined;selectComponent(component.id);
           });
-          const updatePosition=(device,patch)=>{
+          const updatePosition=(patch)=>{
             const layout=data.componentLayouts??{},prior=layout[component.id]??{};
             const position={...prior,...patch};
             const focused=document.activeElement?.dataset.gridHandle;
@@ -1516,7 +1516,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   if(index!==0)row.append(componentMenu(name+'的更多操作',[button('刪除對齊組',()=>change({type:'delete',groupId:group.id}))]));
                   const preview=node('div',null,{className:'character-alignment-preview'});preview.style.setProperty('--alignment-preview',Math.min(90,group.width/24*100)+'%');row.append(preview);details.append(row);
                 }
-                details.append(button('恢復系統預設',()=>change({type:'reset'})));individual.append(details);
+                const reset=button('恢復系統預設',()=>change({type:'reset'}));reset.classList.add('character-alignment-reset');details.append(reset);individual.append(details);
               }
               if(selectedField?.type==='palette'){
                 const palette=normalizePaletteValue(data.fieldValues?.[fieldId]);
@@ -1567,7 +1567,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const nameInput=rename.querySelector('input');nameInput.placeholder='命名元件標題';nameInput.setAttribute('aria-label','元件名稱');nameInput.addEventListener('change',()=>render());
               const basic=node('fieldset',null,{className:'character-inspector-group'});basic.setAttribute('aria-label','元件名稱');basic.append(rename);settings.append(basic);
               const arrangement=node('fieldset',null,{className:'character-inspector-group'});arrangement.setAttribute('aria-label','尺寸與排列');
-              const resizeDimension=(axis,value)=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(1,Math.min(axis==='w'?state.columns-box.x:4096,Math.round(Number(value)||box[axis])));const patch={x:box.x,y:box.y,w:box.w,h:box.h,[axis]:n,height:null};if([...state.placed].some(([id,b])=>id!==component.id&&patch.x<b.x+b.w&&b.x<patch.x+patch.w&&patch.y<b.y+b.h&&b.y<patch.y+patch.h))return;updatePosition(state.device,patch);};
+              const resizeDimension=(axis,value)=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(1,Math.min(axis==='w'?state.columns-box.x:4096,Math.round(Number(value)||box[axis])));const patch={x:box.x,y:box.y,w:box.w,h:box.h,[axis]:n,height:null};if([...state.placed].some(([id,b])=>id!==component.id&&patch.x<b.x+b.w&&b.x<patch.x+patch.w&&patch.y<b.y+b.h&&b.y<patch.y+patch.h))return;updatePosition(patch);};
               if(grid.dataset.pageGrid==='true'){const dimensions=node('div',null,{className:'character-inspector-dimensions'});for(const [axis,label] of [['w','寬度（格）'],['h','高度（格）']]){const control=field(label,data.componentLayouts?.[component.id]?.[axis]??'',value=>resizeDimension(axis,value),{type:'number',min:1});dimensions.append(control);const input=control.querySelector('input');queueMicrotask(()=>{const box=grid.characterGrid?.placed?.get(component.id);if(box&&input)input.value=box[axis];});}arrangement.append(dimensions);}
               settings.append(arrangement);const appearance=node('fieldset',null,{className:'character-inspector-group'});appearance.setAttribute('aria-label','外觀');
               const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
@@ -1621,7 +1621,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const label=node('label','圖片縮放 '+(component.imageScale??100)+'%');label.append(scale);
               scale.oninput=()=>{label.firstChild.textContent='圖片縮放 '+scale.value+'%';const image=target.querySelector('img.gallery-image');if(image)image.style.transform=`scale(${Number(scale.value)/100})`;};
               scale.onchange=()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:Number(scale.value)})));render();};
-              settings.append(label,button('恢復預設比例',()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:100})));render();}),button('貼合圖片比例',()=>{const state=grid.characterGrid,box=state?.placed?.get(component.id),image=target.querySelector('img.gallery-image');if(!box||!image?.naturalWidth||!image.naturalHeight)return;const style=getComputedStyle(target);const sum=keys=>keys.reduce((n,k)=>n+(parseFloat(style[k])||0),0);const patch=fitCharacterImageBox(box,state,component.id,image.naturalWidth/image.naturalHeight,sum(['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth']),sum(['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth']));if(patch)updatePosition(state.device,patch);}));right.append(settings);
+              settings.append(label,button('恢復預設比例',()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:100})));render();}),button('貼合圖片比例',()=>{const state=grid.characterGrid,box=state?.placed?.get(component.id),image=target.querySelector('img.gallery-image');if(!box||!image?.naturalWidth||!image.naturalHeight)return;const style=getComputedStyle(target);const sum=keys=>keys.reduce((n,k)=>n+(parseFloat(style[k])||0),0);const patch=fitCharacterImageBox(box,state,component.id,image.naturalWidth/image.naturalHeight,sum(['paddingLeft','paddingRight','borderLeftWidth','borderRightWidth']),sum(['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth']));if(patch)updatePosition(patch);}));right.append(settings);
              }
              if(component.type==='gallery'){
               const presentation=node('div',null,{className:'character-inspector-group',ariaLabel:'圖片呈現'});

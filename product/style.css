@@ -1282,3 +1282,14 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * 1.1)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font] .character-field-pair :is(dt,dd,.character-content-trigger,.character-field-label){font-size:inherit}
 @media(min-width:900px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:20px}}
+
+/* Absolute page cells share the same fractional coordinates as grid paint. */
+.character-workspace .character-placement-grid[data-page-grid]{display:block;position:relative;flex-shrink:0}
+.character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell{position:absolute;box-sizing:border-box;margin:0;padding:0}
+.character-multi-field[data-line-underline="true"] .character-field-content::after{top:1.35em}
+.character-properties-panel .character-alignment-heading{justify-content:space-between}
+.character-properties-panel .character-alignment-heading>button{min-height:28px;width:28px;padding:0}
+.character-properties-panel .character-alignment-reset{border:0;background:transparent;color:var(--muted);padding:0;justify-self:start}
+.character-properties-panel .character-alignment-option{gap:4px;margin:0}
+.character-properties-panel .character-alignment-settings,.character-properties-panel .character-multi-field-settings{gap:6px}
+.character-workspace .character-properties-panel .character-editor-row>*{flex-basis:auto}
