@@ -1157,7 +1157,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         selectedComponent=component.id;inspectorField=fieldId??direct?.dataset.fieldDisplay??surface?.querySelector('[data-field-display]')?.dataset.fieldDisplay;
         render();
         const trigger=findComponent(component.id)?.querySelector('[data-field-display="'+inspectorField+'"]');
-        trigger?.scrollIntoView({block:'nearest'});trigger?.beginCharacterFieldEdit?.();
+        trigger?.scrollIntoView({block:'nearest'});
+        if(trigger?.beginCharacterFieldEdit)trigger.beginCharacterFieldEdit();else trigger?.click();
       }else if(['image','gallery'].includes(type)){
         const trigger=surface?.querySelector('.character-image-trigger');
         trigger?.focus({preventScroll:true});trigger?.click();
@@ -1457,11 +1458,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             characterGridDrag(resize,grid,component.id,'resize',updatePosition);
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
             propertyHeading.textContent=selectedField?'欄位屬性':'元件屬性';
-            const context=node('p',selectedField?(component.title||'未命名元件')+' / '+selectedField.label:
-              component.title||'未命名元件',{className:'character-inspector-context'});
+            const context=node('p',selectedField?selectedField.label:
+              (CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===component.type)?.label??component.type),{className:'character-inspector-context'});
             if(selectedField){
               const back=button('‹ '+(component.title||'未命名元件'),()=>selectComponent(component.id));
-              back.className='character-inspector-back';back.setAttribute('aria-label','返回元件屬性');right.append(back);
+              back.className='character-inspector-back';back.setAttribute('aria-label','返回元件屬性');right.append(back,context);
             }else right.append(context);
              if(component.type==='key_value'){
                const layout=node('fieldset',null,{className:'character-inspector-group'});
@@ -1475,15 +1476,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                if(selectedField){
                  const index=component.keyValues.findIndex(entry=>entry.fieldId===inspectorField);
                  const entry=component.keyValues[index];
-                 const width=node('select',null,{ariaLabel:'欄位跨欄寬度'});
-                 for(let span=1;span<=(component.columnCount??2);span++)width.append(node('option',span+' 格',{value:String(span)}));
-                 width.value=String(Math.min(entry.span??1,component.columnCount??2));
-                 width.onchange=()=>{
-                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(value=>
-                     value.id===entry.id?{...value,span:Number(width.value)}:value)})));
-                   render();
-                 };
-                 const widthLabel=node('label','欄位跨欄寬度');widthLabel.append(width);layout.append(widthLabel);
+                 layout.append(node('span','欄位跨欄寬度'),segmentedControl('欄位跨欄寬度',
+                   Array.from({length:component.columnCount??2},(_,i)=>[String(i+1),String(i+1)]),
+                   String(Math.min(entry.span??1,component.columnCount??2)),value=>{
+                     commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(field=>
+                       field.id===entry.id?{...field,span:Number(value)}:field)})));render();
+                   }));
                  const reorder=delta=>{
                    commit(updateAt(data,activeTab,component.id,current=>{
                      const values=[...current.keyValues];
@@ -1496,12 +1494,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                  if(index>0)order.append(button('欄位前移',()=>reorder(-1)));
                  if(index<component.keyValues.length-1)order.append(button('欄位後移',()=>reorder(1)));
                  layout.append(order);
-                 if(component.keyValues.length>1)layout.append(button('從元件移除欄位',()=>{
+                 if(component.keyValues.length>1){const removeField=button('從元件移除欄位',()=>{
                    const related=characterFieldDependents(data,inspectorField,component.id);
                    if(!confirm(related.length?'此欄位仍被 '+related.join('、')+' 引用；移除顯示後原值會保留。要繼續嗎？':'從元件移除欄位？原始資料會保留。'))return;
                    commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.filter(value=>value.id!==entry.id)})));
                    inspectorField=undefined;render();
-                 }));
+                 });removeField.dataset.danger='true';removeField.dataset.fieldRemove='true';layout.append(removeField);}
                }
                right.append(layout);
              }
@@ -1524,13 +1522,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 commit(next);
               };
               const name=field('欄位名稱',selectedField.label,label=>updateDefinition({label}));
-              name.querySelector('input').onchange=()=>{
+              name.querySelector('input').addEventListener('change',()=>{
                 const input=name.querySelector('input');
                 for(const target of root.querySelectorAll('[data-field-label]')){
                   if(target.dataset.fieldLabel===fieldId)target.textContent=input.value;
                 }
-                context.textContent=(component.title||'未命名元件')+' / '+input.value;
-              };
+                context.textContent=input.value;
+              });
               const kind=node('select',null,{ariaLabel:'欄位類型'});
               for(const [value,label] of fieldKinds)kind.append(node('option',label,{value}));
               kind.value=selectedField.type;
@@ -1561,6 +1559,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 inspectorField=id;render();
               };
               reference.append(linked);right.append(reference);
+              const fieldRemove=right.querySelector('[data-field-remove]');if(fieldRemove)right.append(fieldRemove);
             }
             if(!selectedField){
               const settings=node('div',null,{className:'character-multi-field-settings'});
@@ -1593,8 +1592,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             controls.append(componentMenu(component.title+'的元件操作',[
               ...(index>0?[button('上移元件',()=>reorder(-1))]:[]),
               ...(index<block.contents.length-1?[button('下移元件',()=>reorder(1))]:[]),
-              button('複製元件與資料',()=>copySelected(false)),
-              ...(component.type==='statistics'?[]:[button('複製元件（共用資料）',()=>copySelected(true))]),
               button('在前方插入元件',()=>openPicker(block.id,undefined,component.id)),
               button('在後方插入元件',()=>openPicker(block.id,undefined,block.contents[index+1]?.id)),
               button('固定或解除固定位置',()=>{
@@ -1613,9 +1610,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 delete layouts[component.id][device];commit({...data,componentLayouts:layouts});render();
               }),
               ...(advancedSettings?[advancedSettings]:[]),
-              button('移動到其他區塊',()=>{inspectorField=undefined;showProperties();render();
-                const field=root.querySelector('select[aria-label="移動元件至分頁與區塊"]');
-                if(field){field.closest('details').open=true;field.focus();}}),remove,
+              button('移動至其他分頁或容器',()=>openDestination()),
             ]));
              if(['image','gallery'].includes(component.type)){
               const presentation=node('details');
@@ -1708,14 +1703,21 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               commit(next);
               selectPage(tabId);render();
             };
-            const destinationLabel=node('label','移動元件至其他區塊');destinationLabel.append(destination);const management=node('details',null,{className:'character-management-settings'});
-            management.append(node('summary','移動元件'),destinationLabel);
+            function openDestination(){
+              const dialog=node('dialog',null,{className:'interface-dialog',ariaLabel:'移動元件'});
+              const close=()=>dialog.close();
+              dialog.append(dialogHeader('移動元件',close,{icon}));
+              const destinationLabel=node('label','移動元件至其他區塊');destinationLabel.append(destination);dialog.append(destinationLabel);
+              destination.addEventListener('change',()=>{if(destination.value)close();},{once:true});
+              dialog.addEventListener('close',()=>dialog.remove(),{once:true});showInterfaceDialog(dialog);
+            }
             if(!selectedField){
-              right.append(management);
               const actions=node('div',null,{className:'character-inspector-actions'});
               const duplicate=button('複製元件',()=>copySelected(false));
               const deleteAction=button('刪除元件',()=>remove.click());deleteAction.dataset.danger='true';
-              actions.append(duplicate,deleteAction);right.append(actions);
+              actions.append(duplicate);
+              if(component.type!=='statistics')actions.append(button('複製元件（共用資料）',()=>copySelected(true)));
+              actions.append(deleteAction);right.append(actions);
             }
         }
         if(mode==='layout'&&!supportsDashboard){
