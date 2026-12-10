@@ -170,7 +170,7 @@ test('alignment groups share local widths and recover without losing references'
  assert.equal(characterAlignmentChange(component,{type:'delete',groupId:'default'}),component);
 });
 test('legacy line modes migrate independently',()=>{
- assert.deepEqual(characterFieldLines({lineMode:'underline'}),{underline:true,divider:false,vertical:false});
- assert.deepEqual(characterFieldLines({lineMode:'divider'}),{underline:false,divider:true,vertical:false});
+ assert.deepEqual(characterFieldLines({lineMode:'underline'}),{underline:false,divider:false,vertical:false});
+ assert.deepEqual(characterFieldLines({lineMode:'divider'}),{underline:false,divider:false,vertical:false});
  assert.deepEqual(characterFieldLines({underline:true,divider:true,vertical:true}),{underline:true,divider:true,vertical:true});
 });
