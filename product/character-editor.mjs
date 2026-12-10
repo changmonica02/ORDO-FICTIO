@@ -1299,9 +1299,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const singleImage=component.type==='image'&&supportsDashboard;
         const hasSingleImage=singleImage&&Boolean(component.galleryAssetIds?.length);
         if(singleImage){surface.dataset.singleImage='true';surface.dataset.hasImage=String(hasSingleImage);surface.dataset.imageFrame=String(component.appearance?.border===true);}
-        if(supportsDashboard&&component.appearance){
-          const {background,border}=component.appearance;
-          if(component.appearance.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
+        {
+          const {background,border}=component.appearance??{};
+          surface.style.backgroundColor=component.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??'')?background:'transparent';
           if(border===false){surface.style.borderColor='transparent';surface.dataset.borderless='true';}
         }
         card.dataset.componentId=component.id;
@@ -1442,7 +1442,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const updatePosition=card.updateCharacterPosition;
             const resizeWidth=workspaceButton('調整元件寬度','resize',()=>{}),
               resizeHeight=workspaceButton('調整元件高度','resize',()=>{}),
-              resize=workspaceButton('同時調整寬度與高度','resize',()=>{});
+              resize=workspaceButton('等比例調整元件尺寸','resize',()=>{});
             for(const handle of [resizeWidth,resizeHeight,resize]){handle.classList.add('character-grid-handle');handle.replaceChildren();}
             resizeWidth.dataset.gridHandle='width';resizeHeight.dataset.gridHandle='height';resize.dataset.gridHandle='resize';
             const controls=node('div',null,{className:'character-selection-tools'});
@@ -1455,9 +1455,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             resizeWidth.classList.add('character-edge-handle','character-width-handle');
             resizeHeight.classList.add('character-edge-handle','character-height-handle');
             resize.classList.add('character-edge-handle','character-corner-handle');
-            if(!hasSingleImage){card.append(resizeWidth,resizeHeight);characterGridDrag(resizeWidth,grid,component.id,'resize-width',updatePosition);characterGridDrag(resizeHeight,grid,component.id,'resize-height',updatePosition);}
+            card.append(resizeWidth,resizeHeight);characterGridDrag(resizeWidth,grid,component.id,'resize-width',updatePosition);characterGridDrag(resizeHeight,grid,component.id,'resize-height',updatePosition);
             card.append(resize);
-            characterGridDrag(resize,grid,component.id,hasSingleImage?'resize-image':'resize',updatePosition);
+            characterGridDrag(resize,grid,component.id,'resize-proportional',updatePosition);
             if(hasSingleImage){const replace=target.querySelector('.character-replace-image-action');if(replace)controls.append(replace);}
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
             propertyHeading.textContent='元件屬性';
@@ -1632,6 +1632,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               ...(advancedSettings?[advancedSettings]:[]),
               button('移動至其他分頁或容器',()=>openDestination()),
             ]));
+             if(component.type==='image'){
+              const settings=node('fieldset');settings.append(node('legend','圖片設定'));
+              const scale=node('input',null,{type:'range',min:25,max:200,step:5,value:component.imageScale??100});
+              const label=node('label','圖片縮放 '+(component.imageScale??100)+'%');label.append(scale);
+              scale.oninput=()=>{label.firstChild.textContent='圖片縮放 '+scale.value+'%';const image=target.querySelector('img.gallery-image');if(image)image.style.transform=`scale(${Number(scale.value)/100})`;};
+              scale.onchange=()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:Number(scale.value)})));render();};
+              settings.append(label,button('恢復預設比例',()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,imageScale:100})));render();}),button('貼合圖片比例',()=>{const state=grid.characterGrid,box=state?.placed?.get(component.id),image=target.querySelector('img.gallery-image');if(!box||!image?.naturalWidth||!image.naturalHeight)return;const ratio=image.naturalWidth/image.naturalHeight;const h=Math.max(1,Math.round(box.w*state.columnPitch/ratio/state.unit));const w=box.w;const collision=[...state.placed].some(([id,b])=>id!==component.id&&box.x<b.x+b.w&&b.x<box.x+w&&box.y<b.y+b.h&&b.y<box.y+h);if(!collision)updatePosition(state.device,{x:box.x,y:box.y,w,h,height:null});}));right.append(settings);
+             }
              if(component.type==='gallery'){
               const presentation=node('details');
               presentation.append(node('summary','圖片呈現'));
