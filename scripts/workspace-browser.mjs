@@ -741,6 +741,29 @@ try{
     await field.press('Enter');
     await assertEditingGrid();
     await selection.click();
+    if(width===1366){
+      const assertFrameBounds=async()=>{
+        await page.waitForFunction(()=>{
+          const card=document.querySelector('.character-grid-cell[data-component-id="alias"]');
+          const surface=card?.querySelector(':scope > .character-editor-component');
+          const frame=surface?.querySelector(':scope > .character-multi-field');
+          if(!frame)return false;
+          const a=surface.getBoundingClientRect(),b=frame.getBoundingClientRect(),c=card.getBoundingClientRect();
+          return [a.x-b.x,a.y-b.y,a.width-b.width,a.height-b.height,c.height-a.height].every(delta=>Math.abs(delta)<=1);
+        });
+      };
+      await assertFrameBounds();
+      const heightHandle=aliasCard.locator('[data-grid-handle="height"]');
+      const handleBox=await heightHandle.boundingBox();
+      const beforeHeight=(await aliasSurface.boundingBox()).height;
+      await page.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+handleBox.height/2);
+      await page.mouse.down();await page.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+handleBox.height/2+48,{steps:8});await page.mouse.up();
+      await page.waitForFunction(h=>document.querySelector('.character-grid-cell[data-component-id="alias"] > .character-editor-component').getBoundingClientRect().height>h+16,beforeHeight);
+      await assertFrameBounds();
+      await page.getByRole('button',{name:'復原',exact:true}).click();
+      await selection.click();
+      await assertFrameBounds();
+    }
     assert.equal(await alias.textContent(),'旅行者');
     assert.equal(await aliasSurface.getAttribute('data-component-selected'),'true');
     assert.equal(await aliasCard.locator('.character-field-pair[data-field-selected]').count(),0);
