@@ -3,7 +3,7 @@ import {
   CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, CHARACTER_FORMULA_FUNCTIONS, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent, updateCharacterNode, characterHierarchy,
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
-  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents,
+  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns,
 } from './character-blocks.mjs';
 import {mountCharacterGrid,characterGridDrag} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
@@ -1468,19 +1468,19 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                const layout=node('fieldset',null,{className:'character-inspector-group'});
                layout.append(node('legend','欄位排列'));
                if(!selectedField){
-                 layout.append(node('span','每橫排欄數'),segmentedControl('每橫排欄數',
+                 layout.append(node('span','每排格數'),segmentedControl('每排格數',
                    [1,2,3,4].map(count=>[String(count),String(count)]),String(component.columnCount??2),value=>{
-                     commit(updateAt(data,activeTab,component.id,current=>({...current,columnCount:Number(value)})));render();
+                     commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
                    }));
                }
                if(selectedField){
                  const index=component.keyValues.findIndex(entry=>entry.fieldId===inspectorField);
                  const entry=component.keyValues[index];
-                 layout.append(node('span','欄位跨欄寬度'),segmentedControl('欄位跨欄寬度',
+                 layout.append(node('span','欄位佔格'),segmentedControl('欄位佔格',
                    Array.from({length:component.columnCount??2},(_,i)=>[String(i+1),String(i+1)]),
                    String(Math.min(entry.span??1,component.columnCount??2)),value=>{
                      commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(field=>
-                       field.id===entry.id?{...field,span:Number(value)}:field)})));render();
+                       field.id===entry.id?{...field,span:Number(value),fullRow:Number(value)===(current.columnCount??2)}:field)})));render();
                    }));
                  const reorder=delta=>{
                    commit(updateAt(data,activeTab,component.id,current=>{

@@ -1062,3 +1062,8 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-multi-field[data-field-font="small"] .character-field-pair{font-size:.8rem}
 .character-multi-field[data-field-font="large"] .character-field-pair{font-size:1.1rem}
 .character-multi-field[data-field-font] .character-field-pair :is(dt,dd,.character-content-trigger,.character-field-label){font-size:inherit}
+
+.character-multi-field .character-field-grid,.character-workspace .character-multi-field .character-field-grid,.character-card .character-multi-field .character-field-grid{display:flex;flex-direction:column;gap:.25rem;margin:.15rem 0;align-items:stretch}
+.character-field-row{display:grid;gap:.8rem;min-width:0;align-items:start}
+.character-field-row>.character-field-pair{grid-column:auto;min-width:0}
+.character-workspace[data-design="true"] .character-editor-component,.character-workspace[data-design="true"] .character-component-title{touch-action:none}

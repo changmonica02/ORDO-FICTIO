@@ -1,4 +1,4 @@
-import {evaluateCharacterFormulas, stabilizeCharacterFields} from './character-blocks.mjs';
+import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 function richTextContent(value){
@@ -133,7 +133,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    case "key_value": {
     const list=node("dl",null,"character-field-grid");
     list.dataset.columns=String(Math.max(1,Math.min(4,Number(section.columnCount)||2)));
-   for(const item of section.keyValues??[]){
+   for(const entries of characterFieldRows(section)){
+     const row=node("div",null,"character-field-row");
+     row.style.gridTemplateColumns=entries.map(({span})=>`minmax(0,${span}fr)`).join(" ");
+     for(const {entry:item,span} of entries){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
      const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
     if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
@@ -187,8 +190,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      pair.dataset.fieldPair=id;
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
-     pair.style.setProperty("--field-span",String(Math.max(1,Math.min(4,Number(item.span)||1))));
-     pair.append(term,cell);list.append(pair);
+     pair.style.setProperty("--field-span",String(span));
+     pair.append(term,cell);row.append(pair);
+   }
+   list.append(row);
    }
    article.append(list);
    if(onAddField){

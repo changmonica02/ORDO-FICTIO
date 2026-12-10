@@ -81,7 +81,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   }
   if(section.contents)next.contents=section.contents.map(structure);
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
-   if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{})}));
+   if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{}),...(typeof item.fullRow==='boolean'?{fullRow:item.fullRow}:{})}));
   if(section.type==='formula')next.formula=section.formula??'0';
   if(section.richTextFieldId)next.richTextFieldId=section.richTextFieldId;
   if(section.tags)next.tags=section.tags.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));

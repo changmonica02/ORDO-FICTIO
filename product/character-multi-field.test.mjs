@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBlankCharacterData,characterDataForItem,snapshotCharacterTemplate,instantiateCharacterTemplate} from './character-data.mjs';
-import {newCharacterComponent,stabilizeCharacterFields,validateCharacterBlocks,updateCharacterFieldValue,duplicateCharacterComponent,evaluateCharacterFormulas} from './character-blocks.mjs';
+import {newCharacterComponent,stabilizeCharacterFields,validateCharacterBlocks,updateCharacterFieldValue,duplicateCharacterComponent,evaluateCharacterFormulas,resizeCharacterFieldColumns,characterFieldRows} from './character-blocks.mjs';
 
 test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化還原',()=>{
  const item={id:'card',kind:'character',title:'角色'};
@@ -57,4 +57,17 @@ test('多欄位數目及跨欄值限定為一至四欄',()=>{
  const invalid=wrap(component);
  invalid.sections[0].contents[0].keyValues[0].span=5;
  assert.throws(()=>validateCharacterBlocks(invalid),/跨欄寬度不合法/);
+});
+
+test('格數縮減、擴張、整排與依序比例換排',()=>{
+ const c={columnCount:4,keyValues:[1,2,1,1,2,1,4,1,1,1,1].map((span,id)=>({id,span}))};
+ const rows=x=>characterFieldRows(x).map(row=>row.map(({span})=>span));
+ assert.deepEqual(rows({...c,keyValues:[1,2,3].map((span,id)=>({id,span}))}),[[1,2],[3]]);
+ assert.deepEqual(rows(c),[[1,2,1],[1,2,1],[4],[1,1,1,1]]);
+ const three=resizeCharacterFieldColumns(c,3),two=resizeCharacterFieldColumns(three,2);
+ assert.deepEqual(rows(three),[[1,1,1],[1,1,1],[3],[1,1,1],[1]]);
+ assert.deepEqual(two,resizeCharacterFieldColumns(c,2));
+ assert.deepEqual(rows(two),[[1,1],[1,1],[1,1],[2],[1,1],[1,1]]);
+ assert.deepEqual(rows(resizeCharacterFieldColumns(resizeCharacterFieldColumns(two,1),4)),[[1,1,1,1],[1,1],[4],[1,1,1,1]]);
+ assert.deepEqual(two.keyValues.map(x=>x.id),c.keyValues.map(x=>x.id));
 });

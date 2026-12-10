@@ -79,7 +79,7 @@ export function stabilizeCharacterFields(data){
   const next={...component};
   if(Array.isArray(next.keyValues))next.keyValues=next.keyValues.map((entry,index)=>{
    const id=String(entry.id||component.id+":field:"+index),raw=entry.fieldId?fieldValues[entry.fieldId]:entry.value,type=entry.fieldId?(fieldDefinitions[entry.fieldId]?.type??(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text")):(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text"),fieldId=define(entry.fieldId||id,entry.key,type,entry.fieldId?undefined:entry.value);
-    return {id,fieldId,...(component.type==="key_value"&&entry.span!==undefined?{span:Math.max(1,Math.min(4,Number(entry.span)||1))}:{})};
+    return {id,fieldId,...(component.type==="key_value"&&entry.span!==undefined?{span:Math.max(1,Math.min(4,Number(entry.span)||1))}:{}) ,...(component.type==="key_value"&&typeof entry.fullRow==="boolean"?{fullRow:entry.fullRow}:{})};
   });
   if(Array.isArray(next.stats))next.stats=next.stats.map((entry,index)=>{
    const id=String(entry.id||component.id+":stat:"+index),current=fieldDefinitions[entry.fieldId||id]??{},fieldId=define(entry.fieldId||id,entry.label,"number",entry.fieldId?undefined:(entry.value===""?"":Number(entry.value??0)),{max:current.max??(Number(entry.max)>0?Number(entry.max):100),unit:current.unit??entry.unit??""});
@@ -503,4 +503,15 @@ export function evaluateCharacterFormulas(data){
  };
  for(const id of formulas.keys())try{resolve(id,new Set());}catch(error){results.set(id,{error:error.message});}
  return results;
+}
+
+export function characterFieldIsFull(entry,columns){return entry.fullRow??(columns>1&&entry.span===columns);}
+export function resizeCharacterFieldColumns(component,columns){
+ const old=component.columnCount??2;if(columns===old)return component;
+ return {...component,columnCount:columns,keyValues:(component.keyValues??[]).map(entry=>{const fullRow=characterFieldIsFull(entry,old);return {...entry,fullRow,span:fullRow?columns:columns<old?1:Math.min(columns,entry.span??1)};})};
+}
+export function characterFieldRows(component){
+ const columns=Math.max(1,Math.min(4,component.columnCount??2));const rows=[];let row=[],used=0;
+ for(const entry of component.keyValues??[]){const span=characterFieldIsFull(entry,columns)?columns:Math.max(1,Math.min(columns,entry.span??1));if(used+span>columns){rows.push(row);row=[];used=0;}row.push({entry,span});used+=span;if(used===columns){rows.push(row);row=[];used=0;}}
+ if(row.length)rows.push(row);return rows;
 }
