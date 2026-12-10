@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {placeCharacterComponents,characterGridPatch} from './character-grid.mjs';
+import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch} from './character-grid.mjs';
 
 test('版面保留固定位置並讓不同高度的元件獨立緊密排列', () => {
   const placed=placeCharacterComponents([
@@ -44,4 +44,14 @@ test('方格自由縮放僅調整高度仍回傳有效更新',()=>{
  const box={x:2,y:4,w:5,h:3};
  assert.deepEqual(characterGridPatch(box,24,'resize',0,2,13.25,true),{x:2,y:4,h:5,height:null});
  assert.equal(characterGridPatch(box,24,'resize',0,0,13.25,true),null);
+});
+
+test('固定畫布使用 36 格與 16 邏輯像素',()=>{
+ assert.equal(CHARACTER_GRID_COLUMNS,36);
+ assert.equal(CHARACTER_BASE_FONT_SIZE,16);
+ const layout={x:4,y:2,w:16,h:10};
+ for(const unit of [8,16,24]){
+  const placed=placeCharacterComponents([{id:'a',span:16,height:layout.h*unit,position:layout}],CHARACTER_GRID_COLUMNS,unit);
+  assert.deepEqual(placed.get('a'),layout);
+ }
 });

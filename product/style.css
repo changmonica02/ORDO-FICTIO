@@ -1175,7 +1175,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-side-preview img{display:block;width:100%;height:100%;object-fit:cover}
 .character-side-rail{display:none;overflow:hidden;min-width:0;min-height:0}
 @media(min-width:900px){
- .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:clamp(160px,19vw,280px) minmax(0,1fr) clamp(160px,19vw,280px);grid-template-rows:minmax(0,1fr)}
+ .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:200px minmax(0,1fr) 240px;grid-template-rows:minmax(0,1fr)}
  .character-workspace .character-workbench[data-left][data-right] .character-content-scroll{grid-column:2;grid-row:1;padding-inline:1.25rem}
  .character-workspace .character-tools-panel{grid-column:1;grid-row:1;z-index:2}
  .character-workspace .character-properties-panel{grid-column:3;grid-row:1;z-index:2}
@@ -1273,3 +1273,12 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-properties-panel .character-inspector-group>label>input:not([type=checkbox]),.character-properties-panel .character-inspector-group>label>select{min-width:0;max-width:65%;min-height:32px}
 .character-properties-panel .character-alignment-option>button{display:flex;align-items:center;gap:8px}
 .character-properties-panel .character-alignment-preview{height:6px}
+
+/* Canvas typography follows the page grid, not the application font. */
+.character-workspace .character-placement-grid[data-page-grid] :is(.character-component,.character-field-pair,dt,dd,.character-content-trigger,.character-field-label){font-size:var(--character-row-pitch,16px)}
+.character-workspace .character-placement-grid[data-page-grid] .character-editor-component h3{font-size:calc(var(--character-row-pitch,16px) * 1.2)}
+.character-workspace .character-placement-grid[data-page-grid] .character-grid-cell>.character-editor-component[data-inner-padding="true"]{padding:calc(var(--character-row-pitch,16px) * .5)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * .8)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * 1.1)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font] .character-field-pair :is(dt,dd,.character-content-trigger,.character-field-label){font-size:inherit}
+@media(min-width:900px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:20px}}

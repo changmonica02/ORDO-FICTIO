@@ -75,7 +75,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const legacySpan = component.size?.span ?? 4;
       const span = !square && device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
-      if(square){card.style.height='';body.style.height='';card.style.width='';}
+      if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
       if(square)card.style.gridColumn=(Math.max(0,Math.min(columns-w,position?.x??0))+1)+' / span '+w;
       const image=component.type==='image'&&component.galleryAssetIds?.length?body.querySelector('img.gallery-image'):null;
       const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
