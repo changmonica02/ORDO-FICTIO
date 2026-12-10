@@ -1209,3 +1209,18 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-alignment-option>button[aria-pressed="true"]{color:var(--accent);background:var(--accent-soft)}
 .character-alignment-option small{font-size:.72rem;color:var(--muted)}
 .character-alignment-preview{width:100%;height:12px;background:linear-gradient(to right,var(--accent-soft) 0 var(--alignment-preview),var(--accent) var(--alignment-preview) calc(var(--alignment-preview) + 1px),var(--surface-muted) calc(var(--alignment-preview) + 1px));border-radius:2px}
+
+/* Component appearance is constrained to the reserved grid cell; no external drag hit area. */
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]{box-sizing:border-box;border:1px solid transparent;padding:0;min-width:0;max-width:100%;margin:0;box-shadow:none}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding="true"]{padding:.55rem .65rem}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-explicit-border]{border-color:var(--line)}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-borderless]{border-color:transparent}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-multi-field{box-sizing:border-box;border:0;padding:0;margin:0;background:transparent;min-width:0;min-height:0}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-multi-field>h3{position:static;background:transparent;margin:0 0 .25rem;padding:0}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-component{box-sizing:border-box;max-width:100%;min-width:0}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-grid-fixed-height{overflow:hidden}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-grid-fixed-height>.character-component{overflow:auto;max-height:100%;overscroll-behavior:contain}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-single-image]>.character-component{overflow:hidden}
+.character-workspace[data-design="true"] .character-component :is([data-content-field],[data-field-display],[data-field-label]){cursor:pointer;touch-action:none}
+.character-workspace[data-design="true"] .character-component [data-content-field][aria-pressed="true"]{outline:1px solid var(--accent);outline-offset:-1px;background:var(--accent-soft)}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-selected-component{outline-offset:-1px}
