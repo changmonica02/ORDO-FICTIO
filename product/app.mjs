@@ -3254,7 +3254,15 @@ function render() {
       const copy=el('div',null,{className:'settings-copy'});
       copy.append(el('h3',title));
       if(description)copy.append(el('p',description));
-      if(feature)item.append(icon(el('span',null,{className:'settings-icon'+(feature==='person'?' settings-avatar':'')}),feature));
+      if(feature){
+        const mark=el('span',null,{className:'settings-icon'+(feature==='person'?' settings-avatar':'')});
+        if(feature==='google-drive'){
+          mark.setAttribute('aria-hidden','true');
+          mark.style.width='2.75rem';
+          mark.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 87.3 78" width="32" height="29" focusable="false"><path fill="#0066da" d="M6.6 66.85l3.85 6.65a9 9 0 0 0 3.25 3.3L27.45 53H0a9 9 0 0 0 1.2 4.5z"/><path fill="#00ac47" d="M43.65 25L29.9 1.2a9 9 0 0 0-3.25 3.3L1.2 48.5A9 9 0 0 0 0 53h27.45z"/><path fill="#00832d" d="M43.65 25L57.4 1.2A9 9 0 0 0 52.9 0H34.4a9 9 0 0 0-4.5 1.2z"/><path fill="#2684fc" d="M59.85 53h-32.4L13.7 76.8a9 9 0 0 0 4.5 1.2h50.9a9 9 0 0 0 4.5-1.2z"/><path fill="#ea4335" d="M73.6 76.8a9 9 0 0 0 3.25-3.3l9.25-16a9 9 0 0 0 1.2-4.5H59.85z"/><path fill="#ffba00" d="M86.1 48.5L60.65 4.5A9 9 0 0 0 57.4 1.2L43.65 25l16.2 28H87.3a9 9 0 0 0-1.2-4.5z"/></svg>';
+        }else icon(mark,feature);
+        item.append(mark);
+      }
       item.append(copy);
       if(actions.length){const controls=el('div',null,{className:'settings-actions'});controls.append(...actions);item.append(controls);}
       return item;
@@ -3271,9 +3279,9 @@ function render() {
     }
     const settings=section('連線服務');
     const google=driveBinding?.profile;
-    const state=el('span',driveState==='connected'?'已連線':driveState==='reauthorize'?'授權失效':driveBinding===null?'未綁定':driveIssues.has(driveState)?'需要處理':'確認中',{className:'settings-connection',role:'status'});
+    const state=el('span',!user?'尚未登入':({connected:'已連線',reauthorize:'授權失效',initializing:'確認帳號中',restoring:'恢復連線中',syncing:'同步中',disconnected:driveBinding===null?'未綁定':'尚未連線'}[driveState]??'需要處理'),{className:'settings-connection',role:'status'});
     state.dataset.state=driveState;
-    const driveRow=row('Google Drive',google?(google.emailAddress??google.displayName??'原 Google Drive 帳號'):'尚未取得綁定帳號','drive',state);
+    const driveRow=row('Google Drive',google?(google.emailAddress??google.displayName??'原 Google Drive 帳號'):driveBinding===null?'尚未綁定':!user?'登入後查看綁定帳號':'尚未取得綁定帳號','google-drive',state);
     settings.append(driveRow);
     if(user && !['initializing','restoring','syncing'].includes(driveState)){
       const actions=[];
@@ -3293,10 +3301,10 @@ function render() {
     });
     const restoreButton=button('從備份還原',()=>restoreDialog());
     exportButton.disabled=restoreButton.disabled=!drive;
-    data.append(row('匯出創作備份','建立創作資料的備份','import',exportButton),
-      row('從備份還原','使用既有備份還原創作資料','upload',restoreButton));
+    data.append(row('匯出創作備份','匯出創作資料與圖片引用，不包含私人原圖','import',exportButton),
+      row('從備份還原','從備份新增創作副本，保留原有資料','upload',restoreButton));
     if(!drive)data.append(el('p','連結 Google Drive 後即可使用備份功能。',{className:'settings-environment'}));
-    const about=section('支援與關於');
+    const about=section('關於 FICTIO');
     const aboutLinks=el('nav',null,{className:'settings-links','aria-label':'FICTIO 公開資訊'});
     for(const index of [3,0,1,2,4,5]){
       const [href,label]=publicInfoLinks[index];
