@@ -5,7 +5,7 @@ export function createBlankTemplate() {
 }
 
 const section = (type, title, data = {}) => ({ id: `sec_${crypto.randomUUID()}`, type, title, ...data });
-const fields = (title, labels, columnCount=2) => section("key_value", title, { columnCount, appearance:{border:true,showBackground:false,lineMode:"none"},keyValues: labels.map((key) => ({ key, value: "",span:1 })) });
+const fields = (title, labels, columnCount=2) => section("key_value", title, { columnCount, appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues: labels.map((key) => ({ key, value: "",span:1 })) });
 const group = (title, contents) => section("group", title, { contents });
 const prose = (title) => section("rich_text", title, { richText: "" });
 const inventory = () => section("statistics", "攜帶物品", { statisticHeaders: { label: "物品", description: "介紹", value: "數量", unit: "單位" }, statistics: [] });
@@ -25,7 +25,7 @@ const skillTable=labels=>{
 const portrait=()=>section("image","",{gallery:[],galleryAssetIds:[],appearance:{border:false,showBackground:false}});
 const page=(title,contents)=>({id:crypto.randomUUID(),title,sections:[group("",contents)]});
 export function createOriginalCharacterTemplate(){
- const palette=section("key_value","角色配色",{columnCount:4,appearance:{border:true,showBackground:false,lineMode:"none"},keyValues:["髮色","瞳色","膚色","代表色"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
+ const palette=section("key_value","角色配色",{columnCount:4,appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues:["髮色","瞳色","膚色","代表色"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
  sections:[group("",[portrait(),fields("基本資料",["姓名","別名","性別","年齡","生日","種族","職業","所屬"],2),fields("外貌",["身高","體型","髮型","眼型","辨識特徵"],2),palette,prose("角色簡介"),section("tags","性格標籤",{tags:[]})])],
  tabs:[page("人物設定",[prose("性格與價值觀"),prose("背景故事"),prose("目標與動機"),prose("喜好與厭惡"),section("relations","人際關係",{relations:[]})]),page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
