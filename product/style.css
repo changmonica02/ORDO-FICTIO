@@ -1264,3 +1264,12 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-properties-panel .character-boolean-setting{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.5rem;min-height:32px;width:100%}.character-properties-panel .character-boolean-setting input[type=checkbox]{width:1.2rem;height:1.2rem;min-width:0;margin:0;justify-self:end}.character-properties-panel .character-inspector-lines,.character-properties-panel .character-alignment-settings{display:grid;gap:.45rem}.character-properties-panel .character-inspector-lines{margin-top:.5rem}.character-properties-panel .character-multi-field-settings{gap:.8rem}
 
 .character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell>.character-editor-component{width:100%;min-width:0;max-width:100%;box-sizing:border-box}.character-properties-panel .character-field-order{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}.character-properties-panel .character-inspector-group>label{min-width:0}.character-properties-panel .character-inspector-group select{min-width:0}
+
+/* Shared character canvas geometry and compact inspector controls. */
+.character-workspace .character-placement-grid[data-page-grid]{font-size:var(--character-row-pitch,16px);line-height:1.5}
+.character-workspace .character-properties-panel button{min-height:32px}
+.character-properties-panel .character-inspector-group{gap:6px}
+.character-properties-panel .character-inspector-group>label{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.character-properties-panel .character-inspector-group>label>input:not([type=checkbox]),.character-properties-panel .character-inspector-group>label>select{min-width:0;max-width:65%;min-height:32px}
+.character-properties-panel .character-alignment-option>button{display:flex;align-items:center;gap:8px}
+.character-properties-panel .character-alignment-preview{height:6px}

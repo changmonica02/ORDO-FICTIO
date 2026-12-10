@@ -246,14 +246,12 @@ export function validateCharacterBlocks(data){
    }
   }
  }
- for(const devices of Object.values(data.componentLayouts??{})){
-  for(const [device,position] of Object.entries(devices??{})){
-   const columns={desktop:36,tablet:24,phone:12}[device];
+ for(const position of Object.values(data.componentLayouts??{})){
+   const columns=36;
    if(typeof columns!=="number"||!position||!Number.isInteger(position.x)||position.x<0||
       !Number.isInteger(position.y)||position.y<0||position.y>4096||!Number.isInteger(position.w)||position.w<1||
       position.x+position.w>columns||(position.h!=null&&(!Number.isInteger(position.h)||position.h<1||position.h>4096))||(position.height!=null&&(!Number.isInteger(position.height)||position.height<80||position.height>1600)))
     throw Error("元件網格位置不合法");
-  }
  }
  if(data.basicBlock?.enabled&&typeof data.basic?.name!=="string")throw Error("名字格式不合法");
  if(data.blocks_version!==3)return;

@@ -1,5 +1,6 @@
 const rowHeight = 8;
-export const CHARACTER_GRID_COLUMNS={desktop:36,tablet:24,phone:12};
+export const CHARACTER_GRID_COLUMNS=36;
+export const CHARACTER_BASE_FONT_SIZE=16;
 export const CHARACTER_GRID_STYLE_KEY='fictio-character-grid-style';
 export function readCharacterGridStyle(){try{return localStorage.getItem(CHARACTER_GRID_STYLE_KEY)==='dot'?'dot':'square';}catch{return 'square';}}
 export function writeCharacterGridStyle(style){const value=style==='dot'?'dot':'square';try{localStorage.setItem(CHARACTER_GRID_STYLE_KEY,value);}catch{}return value;}
@@ -49,7 +50,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
     const nested=grid.dataset.containerLayout;
     const square=grid.dataset.pageGrid==='true';
-    const columns=square?CHARACTER_GRID_COLUMNS[device]:nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
+    const columns=square?CHARACTER_GRID_COLUMNS:nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
       ? Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2)
       : device==='desktop'?12:device==='tablet'?6:4;
     if(width<=0)return;
@@ -59,7 +60,8 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const unit=square?columnPitch:rowHeight;
     if(square){
       // One explicit track pitch for layout and paint; avoid repeated fractional bitmap tiles.
-      grid.style.gridTemplateColumns=`repeat(${columns}, ${unit}px)`;
+      grid.style.gridTemplateColumns=`repeat(${columns}, minmax(0,1fr))`;
+      grid.style.fontSize=unit+'px';
       const step=String(unit);
       const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${unit}" viewBox="0 0 ${width} ${unit}"><path d="${Array.from({length:columns+1},(_,i)=>`M${i*unit} 0V${step}`).join(' ')} M0 0H${width}" fill="none" stroke="%23958b7e" stroke-opacity=".18" stroke-width="1"/></svg>`;
       grid.style.setProperty('--character-grid-paint',`url("data:image/svg+xml,${encodeURIComponent(svg.replace('%23','#'))}")`);
@@ -69,9 +71,9 @@ export function mountCharacterGrid(grid, entries, layouts) {
     grid.style.setProperty('--character-row-pitch',unit+'px');
     // Assign width before measuring intrinsic height, even on first render.
     const entriesWithSizes = entries.map(({component, card, body}) => {
-      const position = layouts?.[component.id]?.[device];
+      const position = layouts?.[component.id];
       const legacySpan = component.size?.span ?? 4;
-      const span = device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
+      const span = !square && device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
       if(square){card.style.height='';body.style.height='';card.style.width='';}
       if(square)card.style.gridColumn=(Math.max(0,Math.min(columns-w,position?.x??0))+1)+' / span '+w;
