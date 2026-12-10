@@ -47,33 +47,28 @@ export function mountCharacterGrid(grid, entries, layouts) {
     try {
     const rect=grid.getBoundingClientRect(),style=getComputedStyle(grid);
     const width=rect.width-['borderLeftWidth','borderRightWidth','paddingLeft','paddingRight'].reduce((sum,key)=>sum+(parseFloat(style[key])||0),0);
-    const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
     const nested=grid.dataset.containerLayout;
-    const square=grid.dataset.pageGrid==='true'||Boolean(nested);
-    const columns=square?CHARACTER_GRID_COLUMNS:nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
-      ? Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2)
-      : device==='desktop'?12:device==='tablet'?6:4;
-    if(width<=0)return;
-    grid.style.setProperty('--character-columns', columns);
-    const gap=square?0:Number.parseFloat(getComputedStyle(grid).columnGap)||0;
-    const columnPitch=(width+gap)/columns;
-    const unit=square?columnPitch:rowHeight;
-    if(square){
-      // One explicit track pitch for layout and paint; avoid repeated fractional bitmap tiles.
-      grid.style.gridTemplateColumns=`repeat(${columns}, minmax(0,1fr))`;
-      grid.style.fontSize=unit+'px';
-      const step=String(unit);
-      const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${unit}" viewBox="0 0 ${width} ${unit}"><path d="${Array.from({length:columns+1},(_,i)=>`M${i*unit} 0V${step}`).join(' ')} M0 0H${width}" fill="none" stroke="%23958b7e" stroke-opacity=".18" stroke-width="1"/></svg>`;
-      grid.style.setProperty('--character-grid-paint',`url("data:image/svg+xml,${encodeURIComponent(svg.replace('%23','#'))}")`);
-    }
-    grid.style.setProperty('--character-column-pitch',columnPitch+'px');
-    grid.style.setProperty('--character-column-gap',gap+'px');
+    const parentGrid=grid.parentElement?.closest?.('.character-placement-grid[data-page-grid]');
+    const inherited=parentGrid?.characterGrid?.unit;
+    const unit=nested&&inherited>0?inherited:width/CHARACTER_GRID_COLUMNS;
+    if(width<=0||unit<=0)return;
+    const columns=nested?Math.max(1,Math.min(CHARACTER_GRID_COLUMNS,Math.floor(width/unit+1e-6))):CHARACTER_GRID_COLUMNS;
+    const square=true, gap=0, columnPitch=unit;
+    grid.style.setProperty('--character-columns',columns);
+    grid.style.gridTemplateColumns=`repeat(${columns}, ${unit}px)`;
+    grid.style.fontSize=unit+'px';
+    const step=String(unit);
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${unit}" viewBox="0 0 ${width} ${unit}"><path d="${Array.from({length:columns+1},(_,i)=>`M${i*unit} 0V${step}`).join(' ')} M0 0H${width}" fill="none" stroke="#958b7e" stroke-opacity=".18" stroke-width="1"/></svg>`;
+    grid.style.setProperty('--character-grid-paint',`url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
+    grid.style.setProperty('--character-column-pitch',unit+'px');
+    grid.style.setProperty('--character-column-gap','0px');
     grid.style.setProperty('--character-row-pitch',unit+'px');
+    Object.assign(state,{columns,unit,columnPitch,width,square});
     // Assign width before measuring intrinsic height, even on first render.
     const entriesWithSizes = entries.map(({component, card, body}) => {
-      const position = square ? layouts?.[component.id] : undefined;
-      const legacySpan = component.size?.span ?? 4;
-      const span = nested==='stack'?columns:nested==='grid'?Math.max(1,Math.floor(columns/Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2))):!square && device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
+      const position = layouts?.[component.id];
+      const defaultWidth = component.type==='group'||component.type==='columns'?columns:Math.min(columns,12);
+      const span = position?.w??defaultWidth;
       const w=Math.min(columns,Math.max(1,position?.w??span));
       if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
       if(square){card.style.position='absolute';card.style.width=w*unit+'px';card.style.left='0px';card.style.top='0px';}
@@ -81,12 +76,12 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
       if(image&&!ratio&&!image.dataset.gridLoadBound){image.dataset.gridLoadBound='true';image.addEventListener('load',sync,{once:true});}
       const naturalImageHeight=ratio?(w*columnPitch-gap)/ratio:0;
-      const fixed=Boolean(naturalImageHeight)||(square?position?.h!=null||position?.height!=null:Boolean(position?.height));
-      const requested=(square&&position?.h!=null?position.h*unit:position?.height)??(naturalImageHeight||undefined);
+      const fixed=Boolean(naturalImageHeight)||position?.h!=null;
+      const requested=(position?.h!=null?position.h*unit:undefined)??(naturalImageHeight||undefined);
       body.style.height=fixed?requested+'px':'';
       body.classList.toggle('character-grid-fixed-height',fixed);
       const height=fixed?requested:body.getBoundingClientRect().height;
-      return {id:component.id, position, span, imageHeight:naturalImageHeight,height:square?Math.max(unit,height):Math.max(body.offsetHeight,requested??0)+8};
+      return {id:component.id, position, span, imageHeight:naturalImageHeight,height:Math.max(unit,height)};
     });
     const placed = placeCharacterComponents(entriesWithSizes, columns,unit);
     for (const {component, card,body} of entries) {
@@ -96,7 +91,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       if(square){card.style.left=x*unit+'px';card.style.top=y*unit+'px';card.style.width=w*unit+'px';card.style.height=h*unit+'px';body.style.height='100%';}
     }
     if(square){const height=Math.max(nested?1:0,...Array.from(placed.values(),b=>b.y+b.h))*unit+'px';grid.style.minHeight=nested?height:'max(100%, '+height+')';}
-    Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
+    Object.assign(state, {columns, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}
   };
   const observer = new ResizeObserver(sync);
