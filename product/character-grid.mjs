@@ -170,5 +170,5 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     handle.onpointerleave=()=>{if(start&&!start.active)clear();};
   }
   handle.onpointercancel=clear;
-  handle.onlostpointercapture=clear;
+  handle.onlostpointercapture=event=>{if(event.target===handle&&event.pointerId===start?.pointerId)clear();};
 }

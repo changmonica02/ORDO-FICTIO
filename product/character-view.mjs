@@ -157,7 +157,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       if(input.type==="number")input.step="any";
       if(input.type==="checkbox")input.checked=edit.dataset.value==="true";
       else input.value=edit.dataset.value;
-      input.setAttribute("aria-label",label);
+      input.setAttribute("aria-label",edit.getAttribute("aria-label").slice("編輯欄位 ".length));
       input.className="character-active-input";
       const initial=input.type==="checkbox"?input.checked:input.value;
       const finish=(cancel=false)=>{
@@ -182,7 +182,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     const term=node("dt",label);
     if(onFieldProperties||onFieldSelect){
      const settings=node("button",label||"未命名欄位","character-field-label");
-     settings.type="button";settings.dataset.fieldLabel=id;settings.setAttribute("aria-label",label+"的欄位屬性");
+     settings.type="button";settings.dataset.fieldLabel=id;settings.setAttribute("aria-label",onFieldRename?"編輯欄位名稱 "+label:label+"的欄位屬性");
      settings.setAttribute("aria-pressed",String(selectedFieldId===id));
      const beginName=()=>{
        if(!settings.isConnected||!onFieldRename)return;

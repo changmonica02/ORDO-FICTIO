@@ -33,6 +33,10 @@ test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化�
  const instance=instantiateCharacterTemplate(template,'next-card');
  assert.equal(instance.sections[0].contents[0].columnCount,4);
  assert.equal(instance.sections[0].contents[0].keyValues[0].span,2);
+ const resized=resizeCharacterFieldColumns({...fields,keyValues:[{...fields.keyValues[0],span:4},fields.keyValues[1]]},1);
+ const stable=stabilizeCharacterFields({...restored,sections:[{...restored.sections[0],contents:[resized,formula]}]});
+ const roundtrip=instantiateCharacterTemplate(snapshotCharacterTemplate(stable),'full-row-card');
+ assert.deepEqual(roundtrip.sections[0].contents[0].keyValues.map(x=>x.fullRow),[true,false]);
 });
 
 test('舊基本資料只整合一次，名稱仍可辨識且欄位擁有各自的值',()=>{

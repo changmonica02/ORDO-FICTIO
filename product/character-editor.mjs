@@ -1066,7 +1066,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const id=crypto.randomUUID();
       const next={...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{id,label:'新欄位',type:'text'}},
         fieldValues:{...data.fieldValues,[id]:''}};
-      commit(updateAt(next,activeTab,component.id,current=>({...current,keyValues:[...(current.keyValues??[]),{id,fieldId:id,span:1}]})));
+      commit(updateAt(next,activeTab,component.id,current=>({...current,keyValues:[...(current.keyValues??[]),{id,fieldId:id,span:1,fullRow:false}]})));
       selectedComponent=component.id;inspectorField=id;
       render();
       findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.beginCharacterFieldEdit?.();
@@ -1358,7 +1358,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }:undefined,
               onFieldRename:dashboard&&component.type==='key_value'?(id,label)=>{
                 commit(updateCharacterFieldDefinition(data,id,{label}));
-                for(const target of root.querySelectorAll('[data-field-label]'))if(target.dataset.fieldLabel===id)target.textContent=label;
+                for(const target of root.querySelectorAll('[data-field-label]'))if(target.dataset.fieldLabel===id){target.textContent=label;if(target.tagName==='BUTTON')target.setAttribute('aria-label','編輯欄位名稱 '+label);}
+                for(const target of root.querySelectorAll('[data-field-display]'))if(target.dataset.fieldDisplay===id)target.setAttribute('aria-label','編輯欄位 '+label);
               }:undefined,
               onComponentSelect:dashboard?()=>{lastValueClick=undefined;selectComponent(component.id);}:undefined,
              onRename:undefined,
