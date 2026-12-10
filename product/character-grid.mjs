@@ -73,7 +73,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const legacySpan = component.size?.span ?? 4;
       const span = device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
-      if(square){card.style.height='';body.style.height='';}
+      if(square){card.style.height='';body.style.height='';card.style.width='';}
       if(square)card.style.gridColumn=(Math.max(0,Math.min(columns-w,position?.x??0))+1)+' / span '+w;
       const image=component.type==='image'&&component.galleryAssetIds?.length?body.querySelector('img.gallery-image'):null;
       const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
@@ -91,7 +91,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const {x, y, w, h} = placed.get(component.id);
       card.style.gridColumn = (x + 1) + ' / span ' + w;
       card.style.gridRow = (y + 1) + ' / span ' + h;
-      if(square){card.style.height=h*unit+'px';body.style.height=h*unit+'px';}
+      if(square){card.style.width='100%';card.style.height=h*unit+'px';body.style.height='100%';}
     }
     Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}
@@ -193,7 +193,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(!body)return;
     if(!direct||!event.target.closest('button'))handle.setPointerCapture(event.pointerId);
     start={...state,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
-      width:body.offsetWidth,height:body.offsetHeight,left:body.offsetLeft,top:body.offsetTop,active:!direct};
+      width:state.square?state.box.w*state.pitch:body.getBoundingClientRect().width,height:state.square?state.box.h*state.unit:body.getBoundingClientRect().height,left:state.square?0:body.offsetLeft,top:state.square?0:body.offsetTop,active:!direct};
   };
   handle.onpointermove=event=>{
     if(!start||event.pointerId!==start.pointerId)return;

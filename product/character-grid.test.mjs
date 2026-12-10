@@ -39,3 +39,9 @@ test('圖片等比例縮放只儲存寬度，清除手動高度',()=>{
  assert.deepEqual(characterGridPatch(box,24,'resize-image',4,6,16,true),{x:2,y:4,w:12,h:null,height:null});
  assert.deepEqual(characterGridPatch(box,24,'resize-image',0,6,16,true),{x:2,y:4,w:12,h:null,height:null});
 });
+
+test('方格自由縮放僅調整高度仍回傳有效更新',()=>{
+ const box={x:2,y:4,w:5,h:3};
+ assert.deepEqual(characterGridPatch(box,24,'resize',0,2,13.25,true),{x:2,y:4,h:5,height:null});
+ assert.equal(characterGridPatch(box,24,'resize',0,0,13.25,true),null);
+});
