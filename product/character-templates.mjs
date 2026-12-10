@@ -132,15 +132,21 @@ export function builtInCharacterData(templateId,itemId,name) {
     sections:original.sections,
   },itemId);
   // Templates use the ordinary page-root and grid; no privileged rendering.
+  data.componentLayouts={};
   for(const page of [{sections:data.sections},...(data.tabs??[])]){
     const contents=page.sections.flatMap(block=>block.contents??[]);
     const root={id:crypto.randomUUID(),type:'group',title:'',showTitle:false,pageRoot:true,contents};
     if(page.id)page.sections=[root];else data.sections=[root];
+    let x=0,y=0,rowHeight=0;
     for(const component of contents){
       const wide=component.type==='statistics'||component.type==='gallery'||component.type==='relations';
       const span=wide?12:component.type==='image'?4:component.type==='formula'?4:component.type==='key_value'&&component.keyValues?.length>=8?8:6;
-      component.size={span};
-      if(component.type==='image')component.size.height=240;
+      const w=span*3;
+      const h=component.type==='image'?15:component.type==='key_value'?Math.max(4,Math.ceil((component.keyValues?.length??1)/(component.columnCount??2))*2+3):component.type==='statistics'?Math.max(8,(component.statistics?.length??0)*2+4):8;
+      if(x+w>36){x=0;y+=rowHeight;rowHeight=0;}
+      data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
+      x+=w;rowHeight=Math.max(rowHeight,h);
+      delete component.size;
       if(component.type==='key_value'&&component.title==='角色配色'){
         for(const entry of component.keyValues){
           data.fieldDefinitions[entry.fieldId].type='palette';
