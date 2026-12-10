@@ -1250,3 +1250,11 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]{min-height:0;height:100%;align-self:stretch}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-single-image] .gallery figure{position:relative;overflow:hidden;align-items:center;justify-content:center}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-single-image] .gallery-image{object-position:center center;flex:none}
+
+/* Alignment line and handle share one boundary in the same positioned content box. */
+.character-multi-field .character-field-pair[data-alignment-group] .character-field-content{position:relative;box-sizing:border-box;--character-line-position:calc(var(--character-boundary) + .225rem);align-items:flex-start}
+.character-multi-field .character-field-pair[data-alignment-group] .character-field-content>dt{box-sizing:border-box;min-width:0;flex-shrink:0}
+.character-multi-field .character-field-pair[data-alignment-group] .character-vertical-line{inset-inline-start:var(--character-line-position);inset-block:0}
+.character-multi-field .character-field-content>.character-alignment-handle{inset-inline-start:var(--character-line-position);transform:translateX(-50%)}
+.character-multi-field[data-line-underline="true"] .character-field-content::after{bottom:auto;top:calc(1.5em + 2px)}
+.character-inspector-tabs{display:flex;gap:.25rem;margin-block:.4rem}.character-inspector-tabs>button{flex:1}.character-inspector-tabs>button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}

@@ -1561,7 +1561,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   inspectorField=undefined;render();
                 });removeField.dataset.danger='true';removeField.dataset.fieldRemove='true';individual.append(removeField);
               }
-              right.append(individual);
+              individual.dataset.inspectorSection='field';right.append(individual);
             }
             {
               const settings=node('div',null,{className:'character-multi-field-settings'});
@@ -1594,14 +1594,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const [value,label] of [['underline','底線'],['divider','分隔線'],['vertical','垂直線']])details.append(toggle(label,lines[value],checked=>patchAppearance({[value]:checked})));
                 settings.append(details);
               }
-              right.insertBefore(settings,right.children[1]??null);
+              settings.dataset.inspectorSection='component';right.insertBefore(settings,right.children[1]??null);
+              if(component.type==='key_value'){
+                const tabs=node('div',null,{className:'character-inspector-tabs'});
+                const show=which=>{for(const child of right.children){if(child===tabs||child===propertyHeading)continue;child.hidden=which==='field'?child.dataset.inspectorSection!=='field':child.dataset.inspectorSection==='field';}for(const control of tabs.children)control.setAttribute('aria-pressed',String(control.dataset.section===which));};
+                for(const [key,label] of [['component','元件'],['field','欄位']]){const control=button(label,()=>show(key));control.dataset.section=key;tabs.append(control);}
+                right.insertBefore(tabs,settings);queueMicrotask(()=>show(selectedField?'field':'component'));
+              }
             }
             const advancedSettings=!isContainer(component)&&component.type!=='key_value'&&!singleImage?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
-            const index=block.contents.findIndex(value=>value.id===component.id);
-            const reorder=delta=>{
-              const before=block.contents[index+(delta<0?-1:2)]?.id;
-              commit(moveCharacterComponent(data,component.id,block.id,before,activeTab));render();
-            };
             const remove=button('刪除元件',()=>{
               if(!confirm(isContainer(component)?'刪除容器及其中元件？角色資料會保留。':'刪除元件？角色資料會保留。'))return;
               commit(updateCharacterNode(data,component.id,()=>null,activeTab));
@@ -1609,29 +1610,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             });
             remove.dataset.danger='true';
             controls.append(componentMenu((component.title||'元件')+'的元件操作',[
-              ...(hasSingleImage?[button('放大檢視圖片',()=>target.querySelector('img.gallery-image')?.characterEnlarge?.()),button('移除圖片',()=>{commit(updateAt(data,activeTab,component.id,value=>({...value,galleryAssetIds:[]})));render();}),button('複製元件',()=>copySelected(false)),button('複製元件（共用資料）',()=>copySelected(true)),remove]:[]),
-              ...(index>0?[button('上移元件',()=>reorder(-1))]:[]),
-              ...(index<block.contents.length-1?[button('下移元件',()=>reorder(1))]:[]),
-              button('在前方插入元件',()=>openPicker(block.id,undefined,component.id)),
-              button('在後方插入元件',()=>openPicker(block.id,undefined,block.contents[index+1]?.id)),
-              button('固定或解除固定位置',()=>{
-                const state=grid.characterGrid,box=state?.placed?.get(component.id);
-                if(!box)return;
-                updatePosition(state.device,{x:box.x,y:box.y,w:box.w,fixed:!data.componentLayouts?.[component.id]?.[state.device]?.fixed});
-              }),
-              button('恢復自動高度',()=>{
-                const device=grid.characterGrid?.device;
-                if(device&&data.componentLayouts?.[component.id]?.[device])updatePosition(device,{height:null,h:null});
-              }),
-              button('恢復自動排列',()=>{
-                const device=grid.characterGrid?.device;
-                if(!device||!data.componentLayouts?.[component.id]?.[device])return;
-                const layouts={...data.componentLayouts,[component.id]:{...data.componentLayouts[component.id]}};
-                delete layouts[component.id][device];commit({...data,componentLayouts:layouts});render();
-              }),
-              ...(advancedSettings?[advancedSettings]:[]),
               button('移動至其他分頁或容器',()=>openDestination()),
+              button('複製元件',()=>copySelected(false)),remove
             ]));
+            if(advancedSettings)right.append(advancedSettings);
              if(component.type==='image'){
               const settings=node('fieldset');settings.append(node('legend','圖片設定'));
               const scale=node('input',null,{type:'range',min:25,max:200,step:5,value:component.imageScale??100});
@@ -1688,7 +1670,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             }
             function copySelected(shareValues){
               const {duplicate,data:copy}=duplicateCharacterComponent(data,component,{shareValues});
-              commit(appendTo(copy,activeTab,block.id,duplicate));
+              const layouts={...copy.componentLayouts};const original=data.componentLayouts?.[component.id];if(original)layouts[duplicate.id]=Object.fromEntries(Object.entries(original).map(([device,p])=>[device,{...p,fixed:false}]));
+              commit(appendTo({...copy,componentLayouts:layouts},activeTab,block.id,duplicate));
               selectedComponent=duplicate.id;inspectorField=undefined;render();
             }
             const destination=node('select',null,{ariaLabel:'移動元件至分頁與區塊'});
@@ -1720,15 +1703,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               destination.addEventListener('change',()=>{if(destination.value)close();},{once:true});
               dialog.addEventListener('close',()=>dialog.remove(),{once:true});showInterfaceDialog(dialog);
             }
-            {
-              const actions=node('fieldset',null,{className:'character-inspector-group character-inspector-actions'});
-              
-              const duplicate=button('複製元件',()=>copySelected(false));
-              const deleteAction=button('刪除元件',()=>remove.click());deleteAction.dataset.danger='true';
-              actions.append(duplicate);
-              if(component.type!=='statistics')actions.append(button('複製元件（共用資料）',()=>copySelected(true)));
-              actions.append(deleteAction);right.append(actions);
-            }
+
         }
         if(mode==='layout'&&!supportsDashboard){
           const controls=node('div',null,{className:'character-editor-controls'});
