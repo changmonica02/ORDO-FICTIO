@@ -642,6 +642,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   };
   const root=node('section',null,{className:'character-editor'+(supportsDashboard?' character-workspace':'')});
   let scrollHost;
+  let renderGeneration=0;
+  const scrollPositions=new Map();
+  const scrollRegions=['.character-content-scroll','.character-tools-panel','.character-properties-panel','.character-tabbar'];
   const openLongText=new Set();
   const formDrafts=new Map();
   const viewport=globalThis.visualViewport;
@@ -846,8 +849,35 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         else openLongText.delete(details.dataset.longText);
       }
     }
+    const generation=++renderGeneration;
+    const samePage=renderedPage===activeTab;
+    if(!samePage)scrollPositions.delete('.character-content-scroll');
+    for(const selector of scrollRegions){
+      const region=root.querySelector?.(selector);
+      if(region&&!region.hidden&&(samePage||selector!=='.character-content-scroll'))
+        scrollPositions.set(selector,{top:region.scrollTop,left:region.scrollLeft});
+    }
+    // Build the next view off-DOM: never leave the live workspace empty during an edit.
+    const nextChildren=[];
+    const installView=()=>{
+      root.replaceChildren(...nextChildren);
+      const restored=[];
+      for(const selector of scrollRegions){
+        const region=root.querySelector?.(selector),position=scrollPositions.get(selector);
+        if(!region||region.hidden||!position)continue;
+        region.scrollTop=position.top;region.scrollLeft=position.left;
+        restored.push({region,position,top:region.scrollTop,left:region.scrollLeft});
+      }
+      // A delayed layout may initially clamp scroll offsets. Retry once without overriding a new user scroll.
+      if(restored.length&&typeof requestAnimationFrame==='function')requestAnimationFrame(()=>{
+        if(generation!==renderGeneration||!root.isConnected)return;
+        for(const {region,position,top,left} of restored){
+          if(!region.isConnected||region.scrollTop!==top||region.scrollLeft!==left)continue;
+          region.scrollTop=position.top;region.scrollLeft=position.left;
+        }
+      });
+    };
     scrollHost=undefined;
-    root.replaceChildren();
     root.dataset.mode=mode;
     root.dataset.gridStyle=readCharacterGridStyle();
     toolbar?.querySelector?.('.character-header-design-tools')?.remove();
@@ -865,7 +895,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(mode==='layout'&&!supportsDashboard&&!special){
       header.append(button(data.basicBlock?.enabled===false?'顯示基本資料':'隱藏基本資料',()=>commit({...data,basicBlock:{...data.basicBlock,enabled:data.basicBlock?.enabled===false}})));
     }
-    if(!toolbar&&!supportsDashboard)root.append(header);
+    if(!toolbar&&!supportsDashboard)nextChildren.push(header);
     const pageBar=node('div',null,{className:'character-page-bar'});
     const tabbar=node('nav',null,{className:'character-tabbar',ariaLabel:'角色卡分頁'});
     pageBar.append(tabbar);
@@ -874,7 +904,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(activeTab===tab.id)control.setAttribute('aria-current','page');
       if(tab.special)control.classList.add('character-special-page');
       tabbar.append(control);
-      if(tab.id===activeTab)queueMicrotask(()=>{if(control.isConnected){
+      if(tab.id===activeTab&&(!samePage||!scrollPositions.has('.character-tabbar')))queueMicrotask(()=>{if(control.isConnected){
         const left=control.offsetLeft,right=left+control.offsetWidth;
         if(left<tabbar.scrollLeft)tabbar.scrollLeft=left;
         else if(right>tabbar.scrollLeft+tabbar.clientWidth)tabbar.scrollLeft=right-tabbar.clientWidth;
@@ -972,7 +1002,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
 
     }
     if(special){
-      root.append(onWardrobe?.(mode)??node('p','套用模板後可在這一頁管理套裝。'),pageBar);
+      nextChildren.push(onWardrobe?.(mode)??node('p','套用模板後可在這一頁管理套裝。'),pageBar);
+      installView();
       return root;
     }
     const content=node('div',null,{className:'character-editor-content'});
@@ -1157,8 +1188,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const undoButton=workspaceButton('復原','undo',()=>changeHistory(undo,redo));undoButton.disabled=!undo.length;
       const redoButton=workspaceButton('重做','redo',()=>changeHistory(redo,undo));redoButton.disabled=!redo.length;
       undoButton.dataset.undo='';redoButton.dataset.redo='';
-      const closeLeft=workspaceButton('收合工具面板','leftPanel',()=>{leftOpen=false;render();root.querySelector('[data-workspace-left]')?.focus();});
-      const closeRight=workspaceButton('收合屬性面板','rightPanel',()=>{rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus();});
+      const closeLeft=workspaceButton('收合工具面板','leftPanel',()=>{leftOpen=false;render();root.querySelector('[data-workspace-left]')?.focus({preventScroll:true});});
+      const closeRight=workspaceButton('收合屬性面板','rightPanel',()=>{rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});});
       const leftTitle=node('div',null,{className:'character-panel-heading'});
       leftTitle.append(closeLeft,node('h2',({components:'新增元件',data:'資料管理',appearance:'角色卡外觀'})[panelTab]));
       const rightTitle=node('div',null,{className:'character-panel-heading'});
@@ -1393,7 +1424,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             selectedComponent=component.id;
             commit({...data,componentLayouts:{...layout,[component.id]:{...prior,[device]:position}}});
             render();
-            if(focused)findComponent(component.id)?.querySelector('[data-grid-handle="'+focused+'"]')?.focus();
+            if(focused)findComponent(component.id)?.querySelector('[data-grid-handle="'+focused+'"]')?.focus({preventScroll:true});
           };
           if(selectedComponent===component.id)characterGridDrag(target,grid,component.id,'move',updatePosition,{direct:true});
           card.updateCharacterPosition=updatePosition;
@@ -1940,14 +1971,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           else if(selectedComponent){event.preventDefault();selectComponent(undefined);}
         });
       }
-      root.append(workbench,pageBar);
-      contentScroll.scrollTop=scrollTop;
-      const restore=()=>{
-        if(contentScroll.isConnected&&renderedPage===activeTab&&contentScroll.scrollTop===0&&scrollTop)
-          contentScroll.scrollTop=scrollTop;
-      };
-      if(scrollTop)requestAnimationFrame(restore);
-    }else root.append(content,pageBar);
+      nextChildren.push(workbench,pageBar);
+    }else nextChildren.push(content,pageBar);
+    installView();
     return root;
   };
   return render();
