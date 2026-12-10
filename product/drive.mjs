@@ -211,7 +211,7 @@ export class Drive {
     if(rows.length>1)throw Object.assign(new Error('圖片索引出現多個同版本來源，請重新載入以保護跨裝置資料'),{code:'index_conflict'});
     return rows[0]??null;
   }
-  async #readImageIndex(scope,{requireEtag=false}={}){
+  async #readImageIndex(scope,{requireEtag=false,signal}={}){
     const file=await this.#imageIndexFile(scope);
     if(!file)return {index:null,file:null,etag:null};
     const key=JSON.stringify([scope.ownerId,scope.driveId,scope.rootFolderId??null]);
@@ -219,7 +219,7 @@ export class Drive {
     const cacheScope={...scope,rootFolderId:scope.rootFolderId??cached?.index?.rootFolderId};
     if((!requireEtag||cached?.etag)&&file.version&&cached?.file.id===file.id&&cached.file.version===file.version&&validateImageIndex(cached.index,cacheScope))
       return structuredClone(cached);
-    const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response'});
+    const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response',signal});
     const parsed=await response.json().catch(()=>null);
     const binding={ownerId:scope.ownerId,driveId:scope.driveId,rootFolderId:scope.rootFolderId??parsed?.rootFolderId};
     const index=validateImageIndex(parsed,binding);
@@ -290,13 +290,14 @@ export class Drive {
     if(!created?.id)throw new Error('無法確認 FICTIO 圖片集索引已建立');
     return {state:'ready',root,index};
   }
-  async saveImageLibraryIndex({scope,index,expectedRevision}={}){
+  async saveImageLibraryIndex({scope,index,expectedRevision,signal}={}){
     const binding={ownerId:scope?.ownerId,driveId:scope?.driveId,rootFolderId:scope?.rootFolderId};
-    const current=await this.#readImageIndex(binding,{requireEtag:true});
+    const current=await this.#readImageIndex(binding,{requireEtag:true,signal});
     if(current.index.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入'),{code:'revision_conflict'});
     const valid=validateImageIndex(index,binding);
     if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
     const next={...valid,revision:expectedRevision+1};
+    signal?.throwIfAborted();
     const file=await this.#writeImageIndex(binding,next,{file:current.file,etag:current.etag});
     return {index:next,fileId:file.id,version:file.version};
   }
@@ -315,10 +316,10 @@ export class Drive {
     const verified=[];
     for(let offset=0;offset<files.length;offset+=4){
       verified.push(...await Promise.all(files.slice(offset,offset+4)
-        .map(file=>this.verifyImageSetSelection(file,scope.rootFolderId))));
+        .map(file=>this.verifyImageSetSelection(file,scope.rootFolderId,{signal}))));
     }
     signal?.throwIfAborted();
-    const current=await this.#readImageIndex(scope),nextAssets=[...current.index.assets];
+    const current=await this.#readImageIndex(scope,{signal}),nextAssets=[...current.index.assets];
     const byFile=new Map(nextAssets.filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
     const result=[];
     let indexChanged=false;
@@ -352,7 +353,7 @@ export class Drive {
     if(indexChanged){
       signal?.throwIfAborted();
       await this.saveImageLibraryIndex({scope,index:{...current.index,assets:nextAssets},
-        expectedRevision:current.index.revision});
+        expectedRevision:current.index.revision,signal});
     }
     return result;
   }
@@ -385,29 +386,31 @@ export class Drive {
   }
   async uploadImageLibraryImages(files,scope,{parentFolderId=scope.rootFolderId,signal,onProgress=()=>{}}={}) {
     const check=()=>signal?.throwIfAborted();
-    check();onProgress({stage:'verify'});
+    const started=performance.now();let stageStarted=started,lastStage;
+    const report=event=>{const now=performance.now();if(lastStage!==event.stage){stageStarted=now;lastStage=event.stage;}onProgress({...event,elapsedMs:Math.round(now-started),stageElapsedMs:Math.round(now-stageStarted)});};
+    check();report({stage:'verify'});
     const opened=await this.openImageLibrary(scope);
     check();
     if(opened.state!=='ready')return opened;
     if(opened.root.id!==scope.rootFolderId)throw new Error('圖片集根資料夾已變更');
     if(!Array.isArray(files))throw new TypeError('上傳圖片清單無效');
     await this.verifyImageSetFolder(parentFolderId,opened.root.id);
-    const current=await this.#readImageIndex(scope,{requireEtag:true});
+    const current=await this.#readImageIndex(scope,{requireEtag:true,signal});
     if(current.file&&!current.etag)throw Object.assign(new Error('無法取得圖片索引的安全寫入版本，尚未上傳圖片'),{code:'index_etag_missing'});
     check();
     const uploaded=[];let completed=0;
-    onProgress({stage:'upload',completed,total:files.length});
+    report({stage:'upload',completed,total:files.length});
     for(let offset=0;offset<files.length;offset+=4){
       check();
       uploaded.push(...await Promise.all(files.slice(offset,offset+4).map(async file=>{
         const result=await this.upload(file,parentFolderId,{signal});
-        onProgress({stage:'upload',completed:++completed,total:files.length});return result;
+        report({stage:'upload',completed:++completed,total:files.length});return result;
       })));
     }
-    check();onProgress({stage:'index'});
+    check();report({stage:'index'});
     const referenced=await this.addImageReferences({
       scope:{...scope,rootFolderId:opened.root.id},files:uploaded.map(file=>({id:file.id,resourceKey:file.resourceKey,pickerAuthorized:true})),signal});
-    check();onProgress({stage:'complete'});
+    check();report({stage:'complete'});
     return {state:'ready',root:opened.root,files:referenced};
   }
   async uploadImageLibraryImage(file,scope,options) {
@@ -763,11 +766,12 @@ export class Drive {
       throw error;
     }
   }
-  async verifyImageSetSelection(selected,rootFolderId) {
+  async verifyImageSetSelection(selected,rootFolderId,{signal}={}) {
+    signal?.throwIfAborted();
     if(!rootFolderId||!selected?.id)throw new Error('請先開啟已綁定的 FICTIO 圖片集');
     const file=await this.request('files/'+encodeURIComponent(selected.id),{
       params:{fields:'id,name,mimeType,parents,trashed,resourceKey,sha256Checksum,size,version,webViewLink,thumbnailLink'},
-      resource:selected,
+      resource:selected,signal,
     });
     if(file.trashed)throw Object.assign(new Error('圖片已移至 Google Drive 垃圾桶'),{code:'image_trashed'});
     const ancestorIds=new Set(),visited=new Set();
@@ -782,9 +786,10 @@ export class Drive {
         let parent;
         try{
           parent=await this.request('files/'+encodeURIComponent(parentId),{
-            params:{fields:'id,mimeType,parents,trashed'},resource:selected,
+            params:{fields:'id,mimeType,parents,trashed'},resource:selected,signal,
           });
         }catch{
+          signal?.throwIfAborted();
           throw new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片；無法確認這張圖片的資料夾歸屬');
         }
         if(parent.trashed||parent.mimeType!==folderType)continue;
