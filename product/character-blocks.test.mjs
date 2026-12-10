@@ -52,7 +52,7 @@ test("separates key-value field definitions from character values and preserves 
  assert.equal(changed.fieldDefinitions.hp.label,"體力");
  assert.equal(changed.fieldValues.hp,90);
  assert.equal(evaluateCharacterFormulas(changed).get("formula").value,30);
- assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp"}]);
+ assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp",alignmentGroupId:"default"}]);
 });
 
 
