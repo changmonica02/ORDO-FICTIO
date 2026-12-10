@@ -760,6 +760,30 @@ try{
     assert.equal(await inspector.getByRole('textbox',{name:'元件名稱',exact:true}).inputValue(),'簡介');
     assert.equal(await inspector.getByRole('combobox',{name:'欄位類型',exact:true}).isEnabled(),true);
     assert.equal(await inspector.getByRole('group',{name:'欄位佔格'}).getByRole('button',{name:'1',exact:true}).isEnabled(),true);
+    if(width===1366){
+      const add=aliasCard.locator('.character-field-add');
+      await add.click();
+      const picker=page.getByRole('dialog',{name:'新增欄位',exact:true});
+      await picker.getByRole('button',{name:/^色票/}).click();
+      const palette=aliasCard.locator('.character-palette-swatch');
+      await palette.waitFor({state:'visible'});
+      const pair=aliasCard.locator('[data-field-kind="palette"]');
+      await pair.getByRole('button',{name:'編輯欄位名稱 色票'}).click();
+      await page.getByRole('textbox',{name:'欄位名稱',exact:true}).press('Escape');
+      await inspector.getByRole('button',{name:'分層',exact:true}).click();
+      await inspector.getByRole('button',{name:'3 色',exact:true}).click();
+      await inspector.getByLabel('第三色',{exact:true}).fill('#123456');
+      await inspector.getByRole('button',{name:'漸層',exact:true}).click();
+      assert.equal(await inspector.getByLabel('第三色',{exact:true}).inputValue(),'#123456');
+      await inspector.getByRole('button',{name:'單色',exact:true}).click();
+      assert.equal(await inspector.getByLabel('第三色',{exact:true}).count(),0);
+      await inspector.getByRole('button',{name:'漸層',exact:true}).click();
+      assert.equal(await inspector.getByLabel('第三色',{exact:true}).inputValue(),'#123456');
+      assert.match(await palette.evaluate(el=>el.style.background),/linear-gradient/);
+      await inspector.getByRole('button',{name:'收合屬性面板',exact:true}).click();
+      await page.getByRole('button',{name:'展開元件屬性',exact:true}).click();
+      assert.equal(await inspector.getByLabel('第三色',{exact:true}).inputValue(),'#123456');
+    }
     await selection.click();
     assert.equal(await inspector.getByRole('combobox',{name:'欄位類型',exact:true}).isDisabled(),true);
     assert.equal(await inspector.getByRole('group',{name:'欄位佔格'}).getByRole('button',{name:'1',exact:true}).isDisabled(),true);

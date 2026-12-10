@@ -138,7 +138,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      row.style.gridTemplateColumns=entries.map(({span})=>`minmax(0,${span}fr)`).join(" ");
      for(const {entry:item,span} of entries){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
-     const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="checkbox"?(value===true?"✓":""):value);
+     const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="palette"?null:definition?.type==="checkbox"?(value===true?"✓":""):value);
     if(definition?.type==="palette"){
       const swatch=node(editable&&onFieldChange?"button":"div",null,"character-palette-swatch");
       swatch.style.background=paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";

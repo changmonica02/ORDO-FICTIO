@@ -1528,8 +1528,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const visualSettings=node('div',null,{className:'character-visual-settings'});
               visualSettings.append(toggle('顯示外框',isContainer(component)?component.appearance?.border===true:component.appearance?.border!==false,border=>patchAppearance({border})),
                 ...(component.type==='key_value'?[toggle('欄位分隔線',component.appearance?.fieldDividers===true,fieldDividers=>patchAppearance({fieldDividers}))]:[]));
-              settings.after(visualSettings);
               right.append(visualSettings);
+              const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
+              if(layout){settings.append(...Array.from(layout.children).slice(1));layout.remove();}
               right.insertBefore(settings,right.children[2]??null);
             }
             const advancedSettings=!isContainer(component)&&component.type!=='key_value'?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
@@ -1621,10 +1622,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               render();
             };
             appearance.append(field('背景色',component.appearance?.background??(isContainer(component)?'#ffffff':'#fffdf8'),background=>changeAppearance({background}),{type:'color'}));
-            const borderLabel=node('label','顯示邊框');
-            const border=node('input',null,{type:'checkbox',checked:isContainer(component)?component.appearance?.border===true:component.appearance?.border!==false});
-            border.onchange=()=>changeAppearance({border:border.checked});
-            borderLabel.append(border);
+            
             {
               if(component.type==='key_value'){
                 const font=node('select',null,{ariaLabel:'文字大小'});
@@ -1669,7 +1667,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               dialog.addEventListener('close',()=>dialog.remove(),{once:true});showInterfaceDialog(dialog);
             }
             {
-              const actions=node('div',null,{className:'character-inspector-actions'});
+              const actions=node('fieldset',null,{className:'character-inspector-group character-inspector-actions'});
+              actions.append(node('legend','元件操作'));
               const duplicate=button('複製元件',()=>copySelected(false));
               const deleteAction=button('刪除元件',()=>remove.click());deleteAction.dataset.danger='true';
               actions.append(duplicate);
