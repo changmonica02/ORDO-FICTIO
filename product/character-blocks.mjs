@@ -81,7 +81,7 @@ export function characterAlignmentGroups(component){
  return groups;
 }
 export function characterFieldLines(appearance={}){
- return {underline:appearance.underline??appearance.lineMode==='underline',divider:appearance.divider??appearance.lineMode==='divider',vertical:appearance.vertical===true};
+ return {underline:appearance.underline===true,divider:appearance.divider===true,vertical:appearance.vertical===true};
 }
 export function characterAlignmentChange(component,action){
  const groups=characterAlignmentGroups(component),entries=component.keyValues??[];
