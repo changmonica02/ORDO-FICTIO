@@ -788,6 +788,32 @@ try{
     assert.equal(await inspector.getByRole('combobox',{name:'欄位類型',exact:true}).isEnabled(),true);
     assert.equal(await inspector.getByRole('group',{name:'欄位佔格'}).getByRole('button',{name:'1',exact:true}).isEnabled(),true);
     if(width===1366){
+      // Keep the canvas and inspector at their current offsets while applying a layout edit.
+      // DOM click intentionally avoids Playwright scrolling the target into view before the edit.
+      const offsets=await page.evaluate(()=>{
+        const selectors=['.character-content-scroll','.character-properties-panel','.character-tools-panel','.character-tabbar'];
+        return selectors.map(selector=>{
+          const region=document.querySelector(selector);
+          region.scrollTop=Math.min(300,region.scrollHeight-region.clientHeight);
+          region.scrollLeft=Math.min(120,region.scrollWidth-region.clientWidth);
+          return {selector,top:region.scrollTop,left:region.scrollLeft};
+        });
+      });
+      assert.ok(offsets[0].top>0,'regression fixture must have a scrolled canvas');
+      const columns=inspector.getByRole('group',{name:'每排格數'});
+      const oldColumn=await columns.locator('[aria-pressed="true"]').textContent();
+      const newColumn=oldColumn.trim()==='3'?'2':'3';
+      await columns.getByRole('button',{name:newColumn,exact:true}).evaluate(button=>button.click());
+      await page.waitForFunction(expected=>expected.every(({selector,top,left})=>{
+        const region=document.querySelector(selector);
+        return region&&Math.abs(region.scrollTop-Math.min(top,region.scrollHeight-region.clientHeight))<=1&&
+          Math.abs(region.scrollLeft-Math.min(left,region.scrollWidth-region.clientWidth))<=1;
+      }),offsets);
+      assert.equal(await aliasSurface.getAttribute('data-component-selected'),'true');
+      await columns.getByRole('button',{name:oldColumn.trim(),exact:true}).evaluate(button=>button.click());
+      await page.locator('.character-content-scroll').evaluate(region=>{region.scrollTop=0;region.scrollLeft=0;});
+    }
+    if(width===1366){
       const add=aliasCard.locator('.character-field-add');
       await add.click();
       await page.getByRole('textbox',{name:'新欄位',exact:true}).press('Enter');
