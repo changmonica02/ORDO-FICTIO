@@ -988,3 +988,12 @@ body:has(.character-workspace-shell) #site-navigation{
  .character-workspace .character-workbench[data-left="false"][data-right="true"]{grid-template-columns:minmax(0,1fr) minmax(10rem,20%)}
  .character-workspace .character-workbench-panel{position:static;width:auto;max-height:none;overflow:auto;box-shadow:none}
 }
+
+/* Three trailing-edge resize handles; a small visible square with a larger hit area. */
+.character-workspace .character-edge-handle{position:absolute;display:block;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--accent);z-index:3;touch-action:none}
+.character-workspace .character-edge-handle::before{content:"";position:absolute;inset:50% auto auto 50%;width:8px;height:8px;box-sizing:border-box;transform:translate(-50%,-50%);background:var(--white);border:1px solid var(--accent)}
+.character-workspace .character-width-handle{right:0;top:50%;transform:translate(50%,-50%)}
+.character-workspace .character-height-handle{left:50%;bottom:0;transform:translate(-50%,50%)}
+.character-workspace .character-corner-handle{right:0;bottom:0;transform:translate(50%,50%)}
+.character-workspace .character-resize-preview{position:absolute;box-sizing:border-box;outline:1px solid var(--accent);background:var(--accent-soft);opacity:.55;pointer-events:none;z-index:2}
+.character-workspace .character-placement-grid{row-gap:0}

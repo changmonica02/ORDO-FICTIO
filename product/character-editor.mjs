@@ -1410,6 +1410,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               resizeHeight=workspaceButton('調整元件高度','resize',()=>{}),
               resize=workspaceButton('同時調整寬度與高度','resize',()=>{});
             for(const handle of [move,resizeWidth,resizeHeight,resize])handle.classList.add('character-grid-handle');
+            for(const handle of [resizeWidth,resizeHeight,resize])handle.replaceChildren();
             move.dataset.gridHandle='move';resizeWidth.dataset.gridHandle='width';
             resizeHeight.dataset.gridHandle='height';resize.dataset.gridHandle='resize';
             const controls=node('div',null,{className:'character-selection-tools'});

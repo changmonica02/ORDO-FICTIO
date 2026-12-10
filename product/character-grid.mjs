@@ -58,7 +58,8 @@ export function mountCharacterGrid(grid, entries, layouts) {
       card.style.gridColumn = (x + 1) + ' / span ' + w;
       card.style.gridRow = (y + 1) + ' / span ' + h;
     }
-    Object.assign(state, {columns, device, placed, width});
+    const gap=Number.parseFloat(getComputedStyle(grid).columnGap)||0;
+    Object.assign(state, {columns, device, placed, width, columnPitch:(width+gap)/columns});
   };
   const observer = new ResizeObserver(sync);
   observer.observe(grid);
@@ -67,57 +68,87 @@ export function mountCharacterGrid(grid, entries, layouts) {
   return observer;
 }
 
+// The resize origin is always the existing top-left grid coordinate.
+export function characterGridPatch(box,columns,kind,dx,dy) {
+  const w=Math.max(1,Math.min(columns-box.x,box.w+dx));
+  const height=Math.max(80,Math.min(1600,(box.h-1+dy)*rowHeight));
+  if(kind==='resize-width')return dx&&w!==box.w?{x:box.x,y:box.y,w}:null;
+  if(kind==='resize-height')return dy?{x:box.x,y:box.y,height}:null;
+  if(kind==='resize'){
+    const patch={x:box.x,y:box.y};
+    if(dx&&w!==box.w)patch.w=w;
+    if(dy)patch.height=height;
+    return 'w' in patch||'height' in patch?patch:null;
+  }
+  const x=Math.max(0,Math.min(columns-box.w,box.x+dx));
+  const y=Math.max(0,Math.min(4096,box.y+dy));
+  return x!==box.x||y!==box.y?{x,y,w:box.w}:null;
+}
+
 export function characterGridDrag(handle, grid, componentId, kind, update) {
-  const move = (dx, dy) => {
-    const state = grid.characterGrid;
+  const snapshot=()=>{
+    const state=grid.characterGrid;
     if(!state?.placed)state?.sync();
-    const box = state?.placed?.get(componentId);
-    if (!box) return;
-    const {columns, device} = state;
-    const x = Math.max(0, Math.min(columns - box.w, box.x + dx));
-    const y = Math.max(0, Math.min(4096, box.y + dy));
-    const w = Math.max(1, Math.min(columns - box.x, box.w + dx));
-    const height = Math.max(80, Math.min(1600, (box.h - 1 + dy) * rowHeight));
-    const patch=kind==='resize'?{x:box.x,y:box.y,w,height}
-      :kind==='resize-width'?{x:box.x,y:box.y,w}
-      :kind==='resize-height'?{x:box.x,y:box.y,height}
-      :{x,y,w:box.w};
-    update(device,patch);
+    const box=state?.placed?.get(componentId);
+    return box?{box:{...box},columns:state.columns,device:state.device,
+      pitch:state.columnPitch||state.width/state.columns}:null;
   };
-  handle.onkeydown = event => {
-    const delta = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
-    if (!delta) return;
+  handle.onkeydown=event=>{
+    const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+    if(!delta)return;
     event.preventDefault();
-    move(...delta);
+    const state=snapshot();
+    if(!state)return;
+    const patch=characterGridPatch(state.box,state.columns,kind,...delta);
+    if(patch)update(state.device,patch);
   };
-  let start;
+  let start,preview;
   const card=handle.closest('.character-grid-cell');
-  handle.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    handle.setPointerCapture(event.pointerId);
-    start = {x:event.clientX,y:event.clientY};
-  };
-  handle.onpointermove = event => {
-    if(!start||!card)return;
-    const dx=event.clientX-start.x,dy=event.clientY-start.y;
-    card.style.zIndex='2';
-    if(kind==='resize')card.firstElementChild.style.outlineOffset=Math.max(0,Math.min(18,Math.max(dx,dy)))+'px';
-    else card.style.transform='translate('+dx+'px,'+dy+'px)';
-  };
   const clear=()=>{
     start=undefined;
-    if(card){card.style.transform='';card.style.zIndex='';card.firstElementChild.style.outlineOffset='';}
+    preview?.remove();preview=undefined;
+    if(card){card.style.transform='';card.style.zIndex='';}
   };
-  handle.onpointerup = event => {
-    if (!start) return;
-    const state = grid.characterGrid;
-    if (state?.width) {
-      const dx = Math.round((event.clientX - start.x) / (state.width / state.columns));
-      const dy = Math.round((event.clientY - start.y) / rowHeight);
-      if (dx || dy) move(dx,dy);
+  const deltaFor=event=>[
+    Math.round((event.clientX-start.x)/start.pitch),
+    Math.round((event.clientY-start.y)/rowHeight),
+  ];
+  handle.onpointerdown=event=>{
+    if(!event.isPrimary||event.button!==0||!card)return;
+    const state=snapshot();
+    if(!state||!state.pitch)return;
+    const body=card.firstElementChild;
+    if(!body)return;
+    handle.setPointerCapture(event.pointerId);
+    start={...state,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
+      width:body.offsetWidth,height:body.offsetHeight,left:body.offsetLeft,top:body.offsetTop};
+  };
+  handle.onpointermove=event=>{
+    if(!start||event.pointerId!==start.pointerId)return;
+    card.style.zIndex='2';
+    if(kind==='move'){
+      card.style.transform='translate('+(event.clientX-start.x)+'px,'+(event.clientY-start.y)+'px)';
+      return;
     }
-    clear();
+    const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event));
+    if(!patch){preview?.remove();preview=undefined;return;}
+    if(!preview){
+      preview=document.createElement('div');
+      preview.className='character-resize-preview';
+      preview.setAttribute('aria-hidden','true');
+      card.append(preview);
+    }
+    Object.assign(preview.style,{left:start.left+'px',top:start.top+'px',
+      width:(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)+'px',
+      height:(patch.height??start.height)+'px'});
   };
-  handle.onpointercancel = clear;
-  handle.onlostpointercapture = clear;
+  handle.onpointerup=event=>{
+    if(!start||event.pointerId!==start.pointerId)return;
+    const {box,columns,device}=start;
+    const patch=characterGridPatch(box,columns,kind,...deltaFor(event));
+    clear();
+    if(patch)update(device,patch);
+  };
+  handle.onpointercancel=clear;
+  handle.onlostpointercapture=clear;
 }

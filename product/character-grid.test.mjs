@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {placeCharacterComponents} from './character-grid.mjs';
+import {placeCharacterComponents,characterGridPatch} from './character-grid.mjs';
 
 test('版面保留固定位置並讓不同高度的元件獨立緊密排列', () => {
   const placed=placeCharacterComponents([
@@ -12,4 +12,15 @@ test('版面保留固定位置並讓不同高度的元件獨立緊密排列', ()
   assert.deepEqual(placed.get('fixed'),{x:8,y:0,w:4,h:5});
   assert.deepEqual(placed.get('collision'),{x:8,y:5,w:4,h:1});
   assert.deepEqual(placed.get('following'),{x:0,y:2,w:4,h:2});
+});
+
+test('三個縮放控制點固定左上角且只修改指定方向',()=>{
+ const box={x:2,y:4,w:4,h:21};
+ assert.deepEqual(characterGridPatch(box,12,'resize-width',2,9),{x:2,y:4,w:6});
+ assert.deepEqual(characterGridPatch(box,12,'resize-height',3,-2),{x:2,y:4,height:144});
+ assert.deepEqual(characterGridPatch(box,12,'resize',2,3),{x:2,y:4,w:6,height:184});
+ assert.deepEqual(characterGridPatch(box,12,'resize',2,0),{x:2,y:4,w:6});
+ assert.equal(characterGridPatch(box,12,'resize-width',0,3),null);
+ assert.equal(characterGridPatch(box,12,'resize-height',3,0),null);
+ assert.deepEqual(characterGridPatch(box,12,'resize-width',99,0),{x:2,y:4,w:10});
 });
