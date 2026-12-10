@@ -26,9 +26,8 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   if(section.type==="key_value"){
    article.classList.add("character-multi-field");
    if(section.appearance?.border===false)article.dataset.borderless="true";
-   if(/^#[0-9a-f]{6}$/i.test(section.appearance?.background??""))article.style.backgroundColor=section.appearance.background;
-   if(section.appearance?.fontSize)article.dataset.fieldFont=section.appearance.fontSize;
-   if(section.appearance?.fieldDividers)article.dataset.fieldDividers="true";
+   article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
+   article.dataset.lineMode=section.appearance?.lineMode??"none";
   }
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",null);
@@ -150,13 +149,14 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       cell.replaceChildren(swatch);
     }else if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
      const edit=node("button",definition.type==="checkbox"?(value===true?"已勾選":"未勾選"):
-      value===""||value==null?"點一下填寫":value,"character-content-trigger");
+      value===""||value==null?"未填寫":value,"character-content-trigger");
      edit.dataset.empty=String(value===""||value==null);
      edit.dataset.displayType=definition.type;
      edit.type="button";edit.setAttribute("aria-label","編輯欄位 "+label);
      edit.dataset.fieldDisplay=id;edit.dataset.value=String(value??"");
      const beginEdit=()=>{
       if(!edit.isConnected)return;
+      const bounds=edit.getBoundingClientRect();
       const input=node(definition.type==="long_text"?"textarea":definition.type==="option"?"select":"input");
       if(definition.type==="option"){
        const empty=node("option","未選取");empty.value="";input.append(empty);
@@ -167,7 +167,8 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       if(input.type==="checkbox")input.checked=edit.dataset.value==="true";
       else input.value=edit.dataset.value;
       input.setAttribute("aria-label",edit.getAttribute("aria-label").slice("編輯欄位 ".length));
-      input.className="character-active-input";
+      input.className="character-active-input character-fixed-input";
+      input.style.width=bounds.width+"px";input.style.height=bounds.height+"px";
       const initial=input.type==="checkbox"?input.checked:input.value;
       const finish=(cancel=false)=>{
        input.onblur=null;input.replaceWith(edit);
@@ -195,7 +196,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      settings.setAttribute("aria-pressed",String(selectedFieldId===id));
      const beginName=()=>{
        if(!settings.isConnected||!onFieldRename)return;
-       const input=node("input");input.value=settings.textContent;input.className="character-active-input";
+       const bounds=settings.getBoundingClientRect();const input=node("input");input.value=settings.textContent;input.className="character-active-input character-fixed-input";input.style.width=bounds.width+"px";input.style.height=bounds.height+"px";
        input.setAttribute("aria-label","欄位名稱");
        const finish=cancel=>{input.onblur=null;input.replaceWith(settings);const next=input.value.trim();if(!cancel&&next&&next!==settings.textContent){settings.textContent=next;onFieldRename(id,next);}};
        input.onblur=()=>finish(false);
@@ -212,7 +213,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
      pair.style.setProperty("--field-span",String(span));
-     pair.append(term,cell);row.append(pair);
+     const content=node("div",null,"character-field-content");content.append(term,cell);pair.append(content);row.append(pair);
    }
    list.append(row);
    }

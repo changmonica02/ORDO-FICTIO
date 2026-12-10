@@ -43,7 +43,7 @@ const menuIcons=[
   [/刪除|移除/,'delete'],[/屬性|設定/,'settings'],
 ];
 const dragNewType='application/x-fictio-new-component';
-const fieldKinds=[['text','短文字'],['long_text','長文字'],['number','數值'],['checkbox','核取方塊'],
+const fieldKinds=[['text','短文字'],['number','數值'],['checkbox','核取方塊'],
   ['date','日期'],['palette','色票'],['option','選項']];
 const componentGroups=[
   ['資料與文字','Aa',['key_value','rich_text','tags','relations','statistics','table_view','formula'],[
@@ -628,7 +628,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
-  let selectedComponent, inspectorField, panelTab='components', leftOpen=false, rightOpen=false, observers=[];
+  let selectedComponent, inspectorField, panelTab='components', lineSettingsOpen=false, leftOpen=false, rightOpen=false, observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick;
   const undo=[],redo=[];
@@ -691,7 +691,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const value=String(raw??'');
       control.dataset.value=value;
       control.dataset.empty=String(value==='');
-      control.textContent=control.dataset.displayType==='checkbox'?(value==='true'?'已勾選':'未勾選'):value||'點一下填寫';
+      control.textContent=control.dataset.displayType==='checkbox'?(value==='true'?'已勾選':'未勾選'):value||'未填寫';
     }
     for(const input of root.querySelectorAll('[data-field-id]')){
       if(input===document.activeElement)continue;
@@ -1278,7 +1278,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const target=supportsDashboard?surface:card;
         if(supportsDashboard&&component.appearance){
           const {background,border}=component.appearance;
-          if(/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
+          if(component.type!=='key_value'&&component.appearance.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??''))surface.style.backgroundColor=background;
           if(border===false){surface.style.borderColor='transparent';surface.dataset.borderless='true';}
         }
         card.dataset.componentId=component.id;
@@ -1294,9 +1294,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(isContainer(component)){
           surface.dataset.container='true';
           surface.style.borderColor=component.appearance?.border===true?'var(--line)':'transparent';
-          surface.style.backgroundColor=component.appearance?.background??'transparent';
+          surface.style.backgroundColor=component.appearance?.showBackground===true?component.appearance.background??'#ffffff':'transparent';
           surface.style.padding='.2rem 0';
-          if(component.showTitle!==false)target.append(node('h3',component.title));
+          if(component.title&&component.showTitle!==false)target.append(node('h3',component.title));
           target.append(renderGrid(component,true));
           if(editable&&supportsDashboard)target.append(button('＋ 新增元件',()=>openPicker(component.id)));
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
@@ -1427,7 +1427,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             characterGridDrag(resize,grid,component.id,'resize',updatePosition);
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
             propertyHeading.textContent='元件屬性';
-            right.append(node('p',CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===component.type)?.label??component.type,{className:'character-inspector-context'}));
+            
             if(component.type==='key_value'){
               const layout=node('fieldset',null,{className:'character-inspector-group'});
               layout.append(node('legend','欄位排列'),node('span','每排格數'),segmentedControl('每排格數',
@@ -1513,25 +1513,34 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               right.append(individual);
             }
             {
-              const settings=node('fieldset',null,{className:'character-multi-field-settings character-inspector-group'});
-              settings.append(node('legend','基本設定'));
-              const rename=field('元件名稱',component.title,title=>commit(updateAt(data,activeTab,component.id,current=>({...current,title}))));
-              rename.querySelector('input').addEventListener('change',()=>render());
+              const settings=node('div',null,{className:'character-multi-field-settings'});
+              const rename=field('元件名稱',component.title??'',title=>commit(updateAt(data,activeTab,component.id,current=>({...current,title}))));
+              const nameInput=rename.querySelector('input');nameInput.placeholder='命名元件標題';nameInput.setAttribute('aria-label','元件名稱');nameInput.addEventListener('change',()=>render());
+              settings.append(nameInput);
+              const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
+              if(layout){settings.append(...Array.from(layout.children).slice(1));layout.remove();}
               const toggle=(label,checked,apply)=>{
                 const control=node('input',null,{type:'checkbox',checked});
                 control.onchange=()=>{apply(control.checked);render();};
                 const row=node('label',label,{className:'character-boolean-setting'});row.append(control);return row;
               };
               const patchAppearance=patch=>commit(updateAt(data,activeTab,component.id,current=>({...current,appearance:{...current.appearance,...patch}})));
-              settings.append(rename,
-                toggle('顯示名稱',component.showTitle!==false,showTitle=>commit(updateAt(data,activeTab,component.id,current=>({...current,showTitle})))));
-              const visualSettings=node('div',null,{className:'character-visual-settings'});
-              visualSettings.append(toggle('顯示外框',isContainer(component)?component.appearance?.border===true:component.appearance?.border!==false,border=>patchAppearance({border})),
-                ...(component.type==='key_value'?[toggle('欄位分隔線',component.appearance?.fieldDividers===true,fieldDividers=>patchAppearance({fieldDividers}))]:[]));
-              right.append(visualSettings);
-              const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
-              if(layout){settings.append(...Array.from(layout.children).slice(1));layout.remove();}
-              right.insertBefore(settings,right.children[2]??null);
+              settings.append(toggle('顯示標題',component.showTitle!==false,showTitle=>commit(updateAt(data,activeTab,component.id,current=>({...current,showTitle})))),
+                toggle('顯示外框',isContainer(component)?component.appearance?.border===true:component.appearance?.border!==false,border=>patchAppearance({border})),
+                toggle('顯示背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
+              if(component.appearance?.showBackground===true)settings.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
+              if(component.type==='key_value'){
+                const details=node('details',null,{open:lineSettingsOpen});
+                details.ontoggle=()=>{lineSettingsOpen=details.open;};
+                details.append(node('summary','分線'));
+                for(const [value,label] of [['none','無'],['underline','底線'],['divider','分割線']]){
+                  const radio=node('input',null,{type:'radio',name:'character-line-mode',value,checked:(component.appearance?.lineMode??'none')===value});
+                  radio.onchange=()=>{if(radio.checked){patchAppearance({lineMode:value});render();}};
+                  const option=node('label',label,{className:'character-line-option'});option.prepend(radio);details.append(option);
+                }
+                settings.append(details);
+              }
+              right.insertBefore(settings,right.children[1]??null);
             }
             const advancedSettings=!isContainer(component)&&component.type!=='key_value'?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
             const index=block.contents.findIndex(value=>value.id===component.id);
@@ -1614,24 +1623,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }
               target.append(settings);
             }
-            const appearance=node('fieldset',null,{className:'character-inspector-group'});
-            appearance.append(node('legend','外觀設定'));
-            const visualSettings=right.querySelector('.character-visual-settings');if(visualSettings)appearance.append(visualSettings);
-            const changeAppearance=patch=>{
-              commit(updateAt(data,activeTab,component.id,value=>({...value,appearance:{...value.appearance,...patch}})));
-              render();
-            };
-            appearance.append(field('背景色',component.appearance?.background??(isContainer(component)?'#ffffff':'#fffdf8'),background=>changeAppearance({background}),{type:'color'}));
-            
-            {
-              if(component.type==='key_value'){
-                const font=node('select',null,{ariaLabel:'文字大小'});
-                for(const [value,label] of [['small','小'],['normal','標準'],['large','大']])font.append(node('option',label,{value}));
-                font.value=component.appearance?.fontSize??'normal';font.onchange=()=>changeAppearance({fontSize:font.value});
-                const label=node('label','文字大小');label.append(font);appearance.append(label);
-              }
-              right.insertBefore(appearance,right.querySelector('.character-individual-settings')??null);
-            }
             function copySelected(shareValues){
               const {duplicate,data:copy}=duplicateCharacterComponent(data,component,{shareValues});
               commit(appendTo(copy,activeTab,block.id,duplicate));
@@ -1668,7 +1659,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             }
             {
               const actions=node('fieldset',null,{className:'character-inspector-group character-inspector-actions'});
-              actions.append(node('legend','元件操作'));
+              
               const duplicate=button('複製元件',()=>copySelected(false));
               const deleteAction=button('刪除元件',()=>remove.click());deleteAction.dataset.danger='true';
               actions.append(duplicate);

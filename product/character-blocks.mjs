@@ -52,9 +52,9 @@ export function updateCharacterComponent(data,id,value,tabId="base"){
  if(id!==value.id)throw Error("組件 ID 不可改變");
  return updateCharacterNode(data,id,()=>value,tabId);
 }
-export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:CHARACTER_COMPONENT_TYPES.find(x=>x.type===type)?.label??"組件",size:{span:4}};
+export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:"",size:{span:4}};
  if(type==="group"||type==="columns"){value.contents=[];value.size={span:12};}
-  if(type==="key_value"){value.title="基本資料";value.columnCount=2;value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
+  if(type==="key_value"){value.columnCount=2;value.appearance={border:true,showBackground:false,background:"#fffdf8",lineMode:"none"};value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
  if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
  if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="relations")value.relations=[];if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
