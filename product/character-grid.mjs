@@ -39,8 +39,11 @@ export function placeCharacterComponents(items, columns, unit=rowHeight) {
 export function mountCharacterGrid(grid, entries, layouts) {
   if (typeof ResizeObserver === 'undefined') return;
   const state = {sync:()=>sync()};
+  let syncing=false;
   const sync = () => {
-    if (!grid.isConnected) return;
+    if (!grid.isConnected||syncing) return;
+    syncing=true;
+    try {
     const rect=grid.getBoundingClientRect(),style=getComputedStyle(grid);
     const width=rect.width-['borderLeftWidth','borderRightWidth','paddingLeft','paddingRight'].reduce((sum,key)=>sum+(parseFloat(style[key])||0),0);
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
@@ -70,6 +73,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const legacySpan = component.size?.span ?? 4;
       const span = device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
+      if(square){card.style.height='';body.style.height='';}
       if(square)card.style.gridColumn=(Math.max(0,Math.min(columns-w,position?.x??0))+1)+' / span '+w;
       const image=component.type==='image'&&component.galleryAssetIds?.length?body.querySelector('img.gallery-image'):null;
       const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
@@ -90,6 +94,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       if(square){card.style.height=h*unit+'px';body.style.height=h*unit+'px';}
     }
     Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
+    } finally {syncing=false;}
   };
   const observer = new ResizeObserver(sync);
   observer.observe(grid);
