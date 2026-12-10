@@ -71,7 +71,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
     grid.style.setProperty('--character-row-pitch',unit+'px');
     // Assign width before measuring intrinsic height, even on first render.
     const entriesWithSizes = entries.map(({component, card, body}) => {
-      const position = layouts?.[component.id];
+      const position = square ? layouts?.[component.id] : undefined;
       const legacySpan = component.size?.span ?? 4;
       const span = !square && device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
       const w=Math.min(columns,Math.max(1,position?.w??span));
@@ -95,7 +95,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       card.style.gridRow = (y + 1) + ' / span ' + h;
       if(square){card.style.left=x*unit+'px';card.style.top=y*unit+'px';card.style.width=w*unit+'px';card.style.height=h*unit+'px';body.style.height='100%';}
     }
-    if(square)grid.style.minHeight=Math.max(0,...Array.from(placed.values(),b=>b.y+b.h))*unit+'px';
+    if(square)grid.style.minHeight='max(100%, '+Math.max(0,...Array.from(placed.values(),b=>b.y+b.h))*unit+'px)';
     Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}
   };
@@ -159,7 +159,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     const state=grid.characterGrid;
     if(!state?.placed)state?.sync();
     const box=state?.placed?.get(componentId);
-    return box?{box:{...box},columns:state.columns,device:state.device,
+    return box?{box:{...box},columns:state.columns,
       pitch:state.columnPitch||state.width/state.columns,unit:state.unit??rowHeight,square:state.square??false}:null;
   };
   handle.onkeydown=event=>{
@@ -224,7 +224,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
   };
   handle.onpointerup=event=>{
     if(!start||event.pointerId!==start.pointerId)return;
-    const {box,columns,device,active}=start;
+    const {box,columns,active}=start;
     if(direct&&!active){clear();return;}
     if(direct)suppressClick=true;
     const patch=characterGridPatch(box,columns,kind,...deltaFor(event),start.unit,start.square);

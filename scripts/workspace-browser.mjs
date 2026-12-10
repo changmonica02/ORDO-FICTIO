@@ -726,8 +726,10 @@ try{
         return {paint:parseFloat(style.getPropertyValue('--character-column-pitch')),
           actual:(node.getBoundingClientRect().width+parseFloat(style.columnGap))/state.columns,
           row:parseFloat(style.gridAutoRows),paintRow:parseFloat(style.getPropertyValue('--character-row-pitch')),
-          background:style.backgroundImage};
+          background:style.backgroundImage,columns:state.columns,errors:[...node.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect(),g=node.getBoundingClientRect();return b?Math.max(Math.abs(r.x-g.x-b.x*state.unit),Math.abs(r.y-g.y-b.y*state.unit),Math.abs(r.width-b.w*state.unit),Math.abs(r.height-b.h*state.unit)):Infinity;})};
       });
+      assert.equal(geometry.columns,36);
+      assert.ok(geometry.errors.every(error=>error<=.5),JSON.stringify(geometry.errors));
       assert.ok(Math.abs(geometry.paint-geometry.actual)<.1);
       assert.ok(Math.abs(geometry.row-geometry.paintRow)<.1);
       assert.ok(Math.abs(geometry.paint-geometry.paintRow)<.1);

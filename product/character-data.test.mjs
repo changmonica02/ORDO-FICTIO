@@ -238,7 +238,7 @@ test('私人模板與公開快照保留容器排列、固定畫面位置及單�
  const picture={id:'picture',type:'image',title:'頭像',imageFit:'cover',imageAspectRatio:'4 / 5',galleryAssetIds:['private-image']};
  const container={id:'container',type:'columns',title:'人物資料',layoutMode:'grid',columnCount:3,gap:8,showTitle:false,contents:[picture]};
  const source={blocks_version:3,sections:[{id:'block',type:'group',title:'資料',contents:[container]}],
-  componentLayouts:{container:{desktop:{x:2,y:4,w:8,fixed:true,height:240}}}};
+  componentLayouts:{container:{x:2,y:4,w:8,fixed:true,h:15}}};
  const snapshot=snapshotCharacterTemplate(source);
  const saved=snapshot.sections[0].contents[0];
  assert.equal(saved.columnCount,3);
@@ -249,7 +249,7 @@ test('私人模板與公開快照保留容器排列、固定畫面位置及單�
  const located=copy.sections[0].contents[0];
  assert.equal(located.gap,8);
  assert.equal(located.contents[0].imageFit,'cover');
- assert.deepEqual(copy.componentLayouts[located.id].desktop,source.componentLayouts.container.desktop);
+ assert.deepEqual(copy.componentLayouts[located.id],source.componentLayouts.container);
 });
 
 test('alignment layout survives normalization and template snapshot/instantiation',()=>{

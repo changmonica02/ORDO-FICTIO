@@ -1293,3 +1293,6 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-properties-panel .character-alignment-option{gap:4px;margin:0}
 .character-properties-panel .character-alignment-settings,.character-properties-panel .character-multi-field-settings{gap:6px}
 .character-workspace .character-properties-panel .character-editor-row>*{flex-basis:auto}
+
+@media(min-width:900px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:20px!important}}
+.character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell{grid-column:auto!important;grid-row:auto!important}

@@ -21,9 +21,9 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm test
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main'
+      - if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
         run: npx playwright install --with-deps chromium webkit
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main'
+      - if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
         run: npm run build && node scripts/workspace-browser.mjs
         env:
           FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY: fixture
@@ -31,7 +31,7 @@ jobs:
           FICTIO_DRIVE_PREVIEW: '1'
           FICTIO_BROWSER_MAP: '1'
 
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main'
+      - if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
         run: node scripts/workspace-browser.mjs
         env:
           FICTIO_BROWSER_ENGINE: webkit
