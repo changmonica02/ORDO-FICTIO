@@ -6,6 +6,7 @@ import {evaluateCharacterFormulas,updateCharacterFieldValue,validateCharacterBlo
 
 test('空白卡與三種系統模板建立可獨立儲存、重開的通用角色卡',()=>{
  assert.deepEqual(characterTemplateOptions.map(([id])=>id),['blank','oc','dnd5e','coc7e']);
+ assert.deepEqual(characterTemplateOptions.slice(1).map(([,label])=>label),['OC角卡','D&D 5e','CoC 7e']);
  const tabCounts=[0,2,4,3];
  characterTemplateOptions.forEach(([templateId],index)=>{
   const first=builtInCharacterData(templateId,'first','第一張');

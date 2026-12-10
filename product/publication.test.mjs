@@ -212,3 +212,10 @@ test('Preview writer credentials are isolated from production',()=>{
   for(const scope of ['production','development',undefined])assert.equal(previewWriterHeaders({...env,VERCEL_ENV:scope}),null);
   assert.equal(previewWriterHeaders({...env,FICTIO_SUPABASE_SECRET_KEY:'sb_publishable_fixture'}),null);
 });
+
+ test('側幅圖片與一般圖片共用公開清單，僅收錄本卡有效引用',()=>{
+  const card={id:'card',kind:'character',title:'角色',body:'',fields:[],assets:[{id:'left',fileId:'source-left'},{id:'right',fileId:'source-right'},{id:'unused',fileId:'source-unused'}],character_data:{blocks_version:3,basic:{name:'角色'},basicBlock:{id:'basic',enabled:false},sections:[],tabs:[],sideAppearance:{leftAssetId:'left',rightAssetId:'right',fit:'contain'}}};
+  const published=publicSnapshot(card);assert.deepEqual(published.assets.map(asset=>asset.id),['left','right']);assert.deepEqual(published.character_data.sideAppearance,{fit:'contain',leftAssetId:'left',rightAssetId:'right'});
+  card.character_data.sideAppearance={leftAssetId:'right',rightAssetId:'not-owned',fit:'invalid'};
+  const updated=publicSnapshot(card);assert.deepEqual(updated.assets.map(asset=>asset.id),['right']);assert.deepEqual(updated.character_data.sideAppearance,{fit:'cover',leftAssetId:'right'});
+ });

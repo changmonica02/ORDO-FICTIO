@@ -1145,7 +1145,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const source=event.dataTransfer?.getData('application/x-fictio-component');
       if(type&&Object.hasOwn(typeIcons,type)&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
         const {component,next}=addComponent(type,targetId,beforeId);
-        commit(next);render();continueAfterInsert(component,type);return;
+        commit(next);selectComponent(component.id);return;
       }
       if(source&&source!==beforeId){
         commit(moveCharacterComponent(data,source,targetId,beforeId,activeTab));render();
@@ -1195,11 +1195,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const panel=node('div',null,{className:'character-side-setting'});panel.append(node('span',label));
           const file=assets.find(asset=>asset.id===sideSettings[key]);
           const choose=button(file?'':'＋',async()=>{
-            if(!onAddImages)return;
-            try{const imported=await onAddImages(undefined,{single:true,source:'library'});if(!imported?.length||!root.isConnected)return;assets=[...new Map([...assets,...imported].map(asset=>[asset.id,asset])).values()];patch({[key]:imported[0].id});}catch(error){status.textContent=error.message;}
+            if(!onAddImages||choose.disabled)return;choose.disabled=true;
+            try{const imported=await onAddImages(undefined,{single:true,source:'library'});if(!imported?.length||!root.isConnected)return;assets=[...new Map([...assets,...imported].map(asset=>[asset.id,asset])).values()];patch({[key]:imported[0].id});}catch(error){status.textContent=error.message;}finally{choose.disabled=false;}
           });
           choose.className='character-side-preview';choose.setAttribute('aria-label',(file?'替換':'加入')+label+'側幅圖片');choose.disabled=!onAddImages;
-          if(file){const image=node('img',null,{alt:file.name??label});onAssetPreview(image,file);choose.append(image);}
+          if(file){const image=node('img',null,{alt:file.name??label});onAssetPreview(image,file);image.onclick=null;image.onkeydown=null;image.removeAttribute('role');image.removeAttribute('tabindex');image.removeAttribute('aria-label');image.draggable=false;choose.append(image);}
           const status=node('p','',{role:'status'});panel.append(choose,status);
           if(file)panel.append(button('移除圖片',()=>patch({[key]:null})));
           previews.append(panel);
@@ -1214,7 +1214,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const label=type==='table_view'?'表格引用':CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===type).label;
           const tool=button(label,()=>{
             const {component,next}=addComponent(type,supportsDashboard?pageRoot.id:undefined);
-            commit(next);if(narrowTools())leftOpen=false;render();continueAfterInsert(component,type);
+            commit(next);if(narrowTools())leftOpen=false;selectComponent(component.id);
           });
           icon?.(tool,typeIcons[type]);
           tool.draggable=true;
@@ -1295,16 +1295,16 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           surface.style.padding='.2rem 0';
           if(component.title&&component.showTitle!==false)target.append(node('h3',component.title));
           target.append(renderGrid(component,true));
-          if(editable&&supportsDashboard)target.append(button('＋ 新增元件',()=>openPicker(component.id)));
+          if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&item.kind==='character',
-            onEditRequest:editable&&supportsDashboard&&
+            onEditRequest:dashboard&&selectedComponent===component.id&&
               !['heading','divider','formula','image','statistics','key_value'].includes(component.type)
               ?()=>openComponentForm(component,'use'):undefined,
             onAddField:dashboard&&selectedComponent===component.id&&component.type==='key_value'?()=>addDefaultField(component):undefined,
             selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
-             onAddTableRow:editable&&component.type==='statistics'?()=>{
+             onAddTableRow:dashboard&&selectedComponent===component.id&&component.type==='statistics'?()=>{
                const rowId=crypto.randomUUID(),definitions={...data.fieldDefinitions},values={...data.fieldValues},cells={};
                for(const column of component.tableColumns??[]){
                  const fieldId=crypto.randomUUID();
@@ -1420,7 +1420,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const controls=node('div',null,{className:'character-selection-tools'});
             card.dataset.selected='true';
             card.append(controls);
-            for(const control of target.querySelectorAll('.character-field-add,.character-inline-add,.character-content-edit,.character-rich-editor-trigger')){
+            for(const control of target.querySelectorAll('.character-field-add,.character-inline-add,.character-content-edit,.character-rich-editor-trigger,.character-rich-format,.character-container-add')){
               if(control.closest('.character-grid-cell')===card)controls.append(control);
             }
             if(component.type==='gallery'){const add=target.querySelector('.character-image-actions');if(add)controls.append(add);}

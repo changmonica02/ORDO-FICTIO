@@ -1185,3 +1185,8 @@ body:has(.character-workspace-shell) #site-navigation{
  .character-workspace .character-side-rail img{display:block;width:100%;height:100%}
  .character-workspace .character-workbench[data-left="true"] .character-side-rail-left,.character-workspace .character-workbench[data-right="true"] .character-side-rail-right{visibility:hidden}
 }
+
+/* Preserve the same text line boxes when contextual inputs become read-only. */
+.character-workspace .character-multi-field .character-field-content>dt,.character-workspace .character-multi-field .character-field-content>dd{line-height:1.5;min-height:1.5em}
+.character-workspace .character-selection-tools .character-image-actions{flex-wrap:nowrap}
+.character-workspace .character-selection-tools .character-container-add{margin:0;min-height:36px}
