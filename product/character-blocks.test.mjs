@@ -43,7 +43,7 @@ test('相冊元件以角色素材 ID 建立穩定引用欄位',()=>{
 test("separates key-value field definitions from character values and preserves stable formula references",()=>{
  const source={blocks_version:1,basic:{name:""},sections:[{id:"block",type:"group",contents:[{id:"fields",type:"key_value",keyValues:[{id:"hp",key:"生命",value:"75"}]},{id:"formula",type:"formula",formula:"@hp / 3"}]}]};
  const data=stabilizeCharacterFields(source);
- assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp"}]);
+ assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp",alignmentGroupId:"default"}]);
  assert.deepEqual(data.fieldDefinitions.hp,{id:"hp",label:"生命",type:"number"});
  assert.equal(data.fieldValues.hp,"75");
  assert.equal(evaluateCharacterFormulas(data).get("formula").value,25);
