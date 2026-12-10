@@ -4,8 +4,7 @@ import {normalizeCharacterPages} from "./character-pages.mjs";
 
 export function createBlankCharacterData(item){
  const id=item?.id??crypto.randomUUID();
- return {blocks_version:3,layout:"single",basic:{name:String(item?.title??""),customFields:[]},
-  basicBlock:{id:`basic:${id}`,enabled:true},sections:[],tabs:[]};
+ return {blocks_version:3,pagesVersion:1,basePageTitle:"未命名頁面",wardrobePage:false,basicFieldsConsolidated:true,basic:{name:String(item?.title??"")},basicBlock:{id:`basic:${id}`,enabled:false},sections:[{id:`page-root:${id}`,type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}],tabs:[],componentLayouts:{},fieldDefinitions:{},fieldValues:{},tableCollections:{}};
 }
 
 function consolidateBasicFields(data){
@@ -47,16 +46,7 @@ export function characterDataForItem(item){
   validateCharacterBlocks(data);
    return data;
  }
- const fields=Array.isArray(item.fields)?item.fields:[];
- const entries=fields.map((field,index)=>({id:String(field.id||`legacy-field:${item.id}:${index}`),type:"key_value",
-  title:field.label||"自訂欄位",keyValues:[{key:field.label||"自訂欄位",value:String(field.value??"")}]}));
- if(item.body)entries.push({id:`legacy-body:${item.id}`,type:"rich_text",title:"正文",richText:String(item.body)});
- const sections=entries.length?[{id:`legacy-block:${item.id}`,type:"group",title:"角色資料",contents:entries}]:[];
- const legacy={title:item.title,body:item.body,fields:structuredClone(fields)};
- const data=normalizeCharacterBlocks({basic:{name:String(item.title??""),customFields:[]},
-  sections,tabs:[],legacyCharacterSnapshot:legacy},item.id);
- validateCharacterBlocks(data);
-  return consolidateBasicFields(normalizeCharacterPages(data,item.id));
+ return createBlankCharacterData(item);
 }
 export function withCharacterData(item,data){
  if(item?.kind!=="character"&&item?.kind!=="template")throw new TypeError("此作品不能儲存角色卡資料");
