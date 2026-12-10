@@ -24,3 +24,12 @@ test('三個縮放控制點固定左上角且只修改指定方向',()=>{
  assert.equal(characterGridPatch(box,12,'resize-height',3,0),null);
  assert.deepEqual(characterGridPatch(box,12,'resize-width',99,0),{x:2,y:4,w:10});
 });
+
+test('等距方格的定位、碰撞與縮放採同一單位',()=>{
+ const items=[{id:'a',span:5,height:48,position:{x:2,y:2,w:5}},{id:'b',span:5,height:32,position:{x:2,y:3,w:5}}];
+ const placed=placeCharacterComponents(items,24,16);
+ assert.deepEqual(placed.get('a'),{x:2,y:2,w:5,h:3});
+ assert.deepEqual(placed.get('b'),{x:2,y:5,w:5,h:2});
+ assert.deepEqual(characterGridPatch(placed.get('a'),24,'resize',2,1,16,true),{x:2,y:2,w:7,h:4,height:null});
+ assert.deepEqual(characterGridPatch(placed.get('a'),24,'move',1,1,16,true),{x:3,y:3,w:5});
+});

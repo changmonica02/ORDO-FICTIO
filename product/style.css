@@ -1115,3 +1115,18 @@ body:has(.character-workspace-shell) #site-navigation{
 }
 .character-workspace .character-grid-cell>.character-grid-fixed-height:has(>.character-multi-field){overflow:visible}
 .character-workspace .character-grid-cell>.character-grid-fixed-height>.character-multi-field{overflow:auto;overscroll-behavior:contain}
+
+/* Uniform square grid: the same pitch drives CSS tracks, paint and pointer snapping. */
+.character-workspace .character-placement-grid[data-page-grid]{column-gap:0;row-gap:0;grid-auto-rows:var(--character-row-pitch,16px)}
+.character-workspace[data-design="true"] .character-placement-grid[data-page-grid]{
+ --character-grid-line:color-mix(in srgb,var(--line) 32%,transparent);
+ background-image:linear-gradient(to right,var(--character-grid-line) 1px,transparent 1px),linear-gradient(to bottom,var(--character-grid-line) 1px,transparent 1px);
+ background-size:var(--character-column-pitch,16px) var(--character-row-pitch,16px);
+ background-repeat:repeat;
+}
+.character-workspace[data-design="true"][data-grid-style="dot"] .character-placement-grid[data-page-grid]{
+ background-image:radial-gradient(circle at 0 0,var(--character-grid-line) 1px,transparent 1.5px);
+}
+.character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell>.character-editor-component{box-sizing:border-box;width:100%;margin:0}
+[data-mode="read"] [data-character-grid-choice]{display:none}
+[data-grid-style-selected="true"]::after{content:"✓";margin-inline-start:auto;color:var(--accent)}

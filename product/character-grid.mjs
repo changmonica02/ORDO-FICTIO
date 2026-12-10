@@ -1,6 +1,10 @@
 const rowHeight = 8;
+export const CHARACTER_GRID_COLUMNS={desktop:36,tablet:24,phone:12};
+export const CHARACTER_GRID_STYLE_KEY='fictio-character-grid-style';
+export function readCharacterGridStyle(){try{return localStorage.getItem(CHARACTER_GRID_STYLE_KEY)==='dot'?'dot':'square';}catch{return 'square';}}
+export function writeCharacterGridStyle(style){const value=style==='dot'?'dot':'square';try{localStorage.setItem(CHARACTER_GRID_STYLE_KEY,value);}catch{}return value;}
 
-export function placeCharacterComponents(items, columns) {
+export function placeCharacterComponents(items, columns, unit=rowHeight) {
   const occupied = [];
   const places = new Map();
   const intersects = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w &&
@@ -9,7 +13,7 @@ export function placeCharacterComponents(items, columns) {
     .concat(items.filter(item => !item.position?.fixed));
   for (const {id, span, height, position} of ordered) {
     const w = Math.min(columns, Math.max(1, position?.w ?? span));
-    const h = Math.max(1, Math.ceil(height / rowHeight));
+    const h = Math.max(1, Math.ceil(height / unit - 1e-8));
     const preferredX = Math.max(0, Math.min(columns - w, position?.x ?? 0));
     const rect = {x: preferredX, y: Math.max(0, position?.y ?? 0), w, h};
     if (position) {
@@ -40,30 +44,40 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const width = grid.getBoundingClientRect().width;
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
     const nested=grid.dataset.containerLayout;
-    const columns=nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
+    const square=grid.dataset.pageGrid==='true';
+    const columns=square?CHARACTER_GRID_COLUMNS[device]:nested==='stack'||(nested&&device==='phone')?1:nested==='grid'
       ? Math.max(1,Number(grid.style.getPropertyValue('--container-columns'))||2)
       : device==='desktop'?12:device==='tablet'?6:4;
+    if(width<=0)return;
     grid.style.setProperty('--character-columns', columns);
-    const gap=Number.parseFloat(getComputedStyle(grid).columnGap)||0;
+    const gap=square?0:Number.parseFloat(getComputedStyle(grid).columnGap)||0;
     const columnPitch=(width+gap)/columns;
+    const unit=square?columnPitch:rowHeight;
     grid.style.setProperty('--character-column-pitch',columnPitch+'px');
     grid.style.setProperty('--character-column-gap',gap+'px');
-    grid.style.setProperty('--character-row-pitch',rowHeight+'px');
-    const entriesWithSizes = entries.map(({component, body}) => {
+    grid.style.setProperty('--character-row-pitch',unit+'px');
+    // Assign width before measuring intrinsic height, even on first render.
+    const entriesWithSizes = entries.map(({component, card, body}) => {
       const position = layouts?.[component.id]?.[device];
       const legacySpan = component.size?.span ?? 4;
       const span = device === 'phone' ? columns : Math.max(1, Math.round(legacySpan * columns / 12));
-      body.style.height = position?.height ? position.height + 'px' : '';
-      body.classList.toggle('character-grid-fixed-height', Boolean(position?.height));
-      return {id:component.id, position, span, height:Math.max(body.offsetHeight, position?.height??0) + 8};
+      const w=Math.min(columns,Math.max(1,position?.w??span));
+      if(square)card.style.gridColumn=(Math.max(0,Math.min(columns-w,position?.x??0))+1)+' / span '+w;
+      const fixed=square?position?.h!=null||position?.height!=null:Boolean(position?.height);
+      const requested=square&&position?.h!=null?position.h*unit:position?.height;
+      body.style.height=fixed?requested+'px':'';
+      body.classList.toggle('character-grid-fixed-height',fixed);
+      const height=fixed?requested:body.getBoundingClientRect().height;
+      return {id:component.id, position, span, height:square?Math.max(unit,height):Math.max(body.offsetHeight,position?.height??0)+8};
     });
-    const placed = placeCharacterComponents(entriesWithSizes, columns);
-    for (const {component, card} of entries) {
+    const placed = placeCharacterComponents(entriesWithSizes, columns,unit);
+    for (const {component, card,body} of entries) {
       const {x, y, w, h} = placed.get(component.id);
       card.style.gridColumn = (x + 1) + ' / span ' + w;
       card.style.gridRow = (y + 1) + ' / span ' + h;
+      if(square){card.style.height=h*unit+'px';body.style.height=h*unit+'px';}
     }
-    Object.assign(state, {columns, device, placed, width, columnPitch});
+    Object.assign(state, {columns, device, placed, width, columnPitch,unit,square});
   };
   const observer = new ResizeObserver(sync);
   observer.observe(grid);
@@ -73,15 +87,16 @@ export function mountCharacterGrid(grid, entries, layouts) {
 }
 
 // The resize origin is always the existing top-left grid coordinate.
-export function characterGridPatch(box,columns,kind,dx,dy) {
+export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=false) {
   const w=Math.max(1,Math.min(columns-box.x,box.w+dx));
-  const height=Math.max(80,Math.min(1600,(box.h-1+dy)*rowHeight));
+  const height=Math.max(80,Math.min(1600,(box.h-1+dy)*unit));
+  const heightPatch=square?{h:Math.max(1,Math.min(4096,box.h+dy)),height:null}:{height};
   if(kind==='resize-width')return dx&&w!==box.w?{x:box.x,y:box.y,w}:null;
-  if(kind==='resize-height')return dy?{x:box.x,y:box.y,height}:null;
+  if(kind==='resize-height')return dy?{x:box.x,y:box.y,...heightPatch}:null;
   if(kind==='resize'){
     const patch={x:box.x,y:box.y};
     if(dx&&w!==box.w)patch.w=w;
-    if(dy)patch.height=height;
+    if(dy)Object.assign(patch,heightPatch);
     return 'w' in patch||'height' in patch?patch:null;
   }
   const x=Math.max(0,Math.min(columns-box.w,box.x+dx));
@@ -95,7 +110,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(!state?.placed)state?.sync();
     const box=state?.placed?.get(componentId);
     return box?{box:{...box},columns:state.columns,device:state.device,
-      pitch:state.columnPitch||state.width/state.columns}:null;
+      pitch:state.columnPitch||state.width/state.columns,unit:state.unit??rowHeight,square:state.square??false}:null;
   };
   handle.onkeydown=event=>{
     const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
@@ -103,7 +118,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     event.preventDefault();
     const state=snapshot();
     if(!state)return;
-    const patch=characterGridPatch(state.box,state.columns,kind,...delta);
+    const patch=characterGridPatch(state.box,state.columns,kind,...delta,state.unit,state.square);
     if(patch)update(state.device,patch);
   };
   let start,preview,suppressClick=false;
@@ -119,7 +134,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
   };
   const deltaFor=event=>[
     Math.round((event.clientX-start.x)/start.pitch),
-    Math.round((event.clientY-start.y)/rowHeight),
+    Math.round((event.clientY-start.y)/start.unit),
   ];
   handle.onpointerdown=event=>{
     if(!event.isPrimary||event.button!==0||!card)return;
@@ -141,11 +156,11 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     }
     card.style.zIndex='2';
     if(kind==='move'){
-      const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event));
-      card.style.transform=patch?'translate('+((patch.x-start.box.x)*start.pitch)+'px,'+((patch.y-start.box.y)*rowHeight)+'px)':'';
+      const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event),start.unit,start.square);
+      card.style.transform=patch?'translate('+((patch.x-start.box.x)*start.pitch)+'px,'+((patch.y-start.box.y)*start.unit)+'px)':'';
       return;
     }
-    const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event));
+    const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event),start.unit,start.square);
     if(!patch){preview?.remove();preview=undefined;return;}
     if(!preview){
       preview=document.createElement('div');
@@ -155,14 +170,14 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     }
     Object.assign(preview.style,{left:start.left+'px',top:start.top+'px',
       width:(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)+'px',
-      height:(patch.height??start.height)+'px'});
+      height:(patch.h!=null?patch.h*start.unit:patch.height??start.height)+'px'});
   };
   handle.onpointerup=event=>{
     if(!start||event.pointerId!==start.pointerId)return;
     const {box,columns,device,active}=start;
     if(direct&&!active){clear();return;}
     if(direct)suppressClick=true;
-    const patch=characterGridPatch(box,columns,kind,...deltaFor(event));
+    const patch=characterGridPatch(box,columns,kind,...deltaFor(event),start.unit,start.square);
     clear();
     if(patch)update(device,patch);
   };

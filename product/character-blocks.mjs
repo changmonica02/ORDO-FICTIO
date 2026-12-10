@@ -210,10 +210,10 @@ export function validateCharacterBlocks(data){
  }
  for(const devices of Object.values(data.componentLayouts??{})){
   for(const [device,position] of Object.entries(devices??{})){
-   const columns={desktop:12,tablet:6,phone:4}[device];
+   const columns={desktop:36,tablet:24,phone:12}[device];
    if(typeof columns!=="number"||!position||!Number.isInteger(position.x)||position.x<0||
       !Number.isInteger(position.y)||position.y<0||position.y>4096||!Number.isInteger(position.w)||position.w<1||
-      position.x+position.w>columns||(position.height!=null&&(!Number.isInteger(position.height)||position.height<80||position.height>1600)))
+      position.x+position.w>columns||(position.h!=null&&(!Number.isInteger(position.h)||position.h<1||position.h>4096))||(position.height!=null&&(!Number.isInteger(position.height)||position.height<80||position.height>1600)))
     throw Error("元件網格位置不合法");
   }
  }

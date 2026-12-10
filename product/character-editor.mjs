@@ -5,7 +5,7 @@ import {
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground,
 } from './character-blocks.mjs';
-import {mountCharacterGrid,characterGridDrag} from './character-grid.mjs';
+import {mountCharacterGrid,characterGridDrag,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
 import {dialogHeader,searchField,segmentedControl,showInterfaceDialog,choiceContent} from './interface.mjs';
 import {renderCharacterComponent} from './character-view.mjs';
@@ -660,6 +660,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   });
   const layoutToolbar=node('div',null,{className:'character-editor-toolbar'});
   if(toolbar&&!supportsDashboard)toolbar.append(layoutToolbar);
+  root.setGridStyle=style=>{root.dataset.gridStyle=writeCharacterGridStyle(style);};
   root.setMode=next=>{
     if(next===mode)return;
     const previousScroll=scrollHost?.scrollTop??scrollTop;
@@ -870,6 +871,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     scrollHost=undefined;
     root.replaceChildren();
     root.dataset.mode=mode;
+    root.dataset.gridStyle=readCharacterGridStyle();
     toolbar?.querySelector?.('.character-header-design-tools')?.remove();
     renderedPage=activeTab;
     const isWorld=item.kind==='world'||(item.kind==='template'&&item.templateCategory==='world');
@@ -1566,7 +1568,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }),
               button('恢復自動高度',()=>{
                 const device=grid.characterGrid?.device;
-                if(device&&data.componentLayouts?.[component.id]?.[device])updatePosition(device,{height:null});
+                if(device&&data.componentLayouts?.[component.id]?.[device])updatePosition(device,{height:null,h:null});
               }),
               button('恢復自動排列',()=>{
                 const device=grid.characterGrid?.device;

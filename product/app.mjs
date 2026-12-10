@@ -13,6 +13,7 @@ import {dialogHeader,outlinedField,searchField,segmentedControl,choiceContent,ov
 import {createCreativeDataAccess} from './data-access.mjs';
 import {characterDataForItem,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,remapWorkAssets} from './character-data.mjs';
 import {renderCharacterEditor} from './character-editor.mjs';
+import {readCharacterGridStyle} from './character-grid.mjs';
 import {characterPages} from './character-pages.mjs';
 import {characterHierarchy} from './character-blocks.mjs';
 import {builtInCharacterData,characterTemplateOptions} from './character-templates.mjs';
@@ -2578,6 +2579,13 @@ function editor(k) {
       },
     });
     right.append(characterEditor);
+    if(active.kind==='character'){
+      const gridChoices=[['square','方格網格'],['dot','點陣網格']];
+      const gridControls=[];
+      const refreshGridChoices=()=>{for(const [value,control] of gridControls){const selected=readCharacterGridStyle()===value;control.setAttribute('aria-pressed',String(selected));control.dataset.gridStyleSelected=String(selected);}};
+      for(const [value,label] of gridChoices){const control=actionItem(label,'layout',()=>{characterEditor.setGridStyle(value);refreshGridChoices();});control.dataset.characterGridChoice='true';gridControls.push([value,control]);manage.append(control);}
+      refreshGridChoices();
+    }
     if(active.templateCategory==='world'){
       editorTools.prepend(button('版面設計',async()=>{await flush();mode='layout';render();}));
     }

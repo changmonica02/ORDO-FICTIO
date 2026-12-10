@@ -726,7 +726,8 @@ try{
           background:style.backgroundImage};
       });
       assert.ok(Math.abs(geometry.paint-geometry.actual)<.1);
-      assert.equal(geometry.row,geometry.paintRow);
+      assert.ok(Math.abs(geometry.row-geometry.paintRow)<.1);
+      assert.ok(Math.abs(geometry.paint-geometry.paintRow)<.1);
       assert.notEqual(geometry.background,'none');
       assert.equal(await page.getByRole('button',{name:'版面工具',exact:true}).count(),0);
     };
