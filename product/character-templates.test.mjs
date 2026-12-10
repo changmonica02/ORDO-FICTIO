@@ -4,9 +4,9 @@ import {builtInCharacterData,characterTemplateOptions} from './character-templat
 import {characterDataForItem} from './character-data.mjs';
 import {evaluateCharacterFormulas,updateCharacterFieldValue,validateCharacterBlocks} from './character-blocks.mjs';
 
-test('NEXUS 五種內建模板建立可獨立儲存、重開的通用角色卡',()=>{
- assert.deepEqual(characterTemplateOptions.map(([id])=>id),['blank','fantasy','modern','dnd5e','coc7e']);
- const tabCounts=[0,0,0,4,2];
+test('空白卡與三種系統模板建立可獨立儲存、重開的通用角色卡',()=>{
+ assert.deepEqual(characterTemplateOptions.map(([id])=>id),['blank','oc','dnd5e','coc7e']);
+ const tabCounts=[0,2,4,3];
  characterTemplateOptions.forEach(([templateId],index)=>{
   const first=builtInCharacterData(templateId,'first','第一張');
   const second=builtInCharacterData(templateId,'second','第二張');
@@ -15,6 +15,7 @@ test('NEXUS 五種內建模板建立可獨立儲存、重開的通用角色卡',
   validateCharacterBlocks(reopened);
   assert.equal(reopened.basic.name,'第一張');
   assert.equal(reopened.tabs.length,tabCounts[index]);
+  assert.ok(reopened.sections.every(block=>block.pageRoot));
   assert.ok(Object.keys(first.fieldDefinitions).every(id=>!Object.hasOwn(second.fieldDefinitions,id)));
  });
 });
@@ -31,3 +32,5 @@ test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',()=>{
  assert.equal(evaluateCharacterFormulas(proficient).get(athletics.cells[bonus.id]).value,5);
  assert.ok(data.tabs.some(tab=>tab.title==='團務'));
 });
+
+test('原創角色模板使用通用圖片、色票與長文元件',()=>{const data=builtInCharacterData('oc','oc','');const contents=data.sections[0].contents;assert.ok(contents.some(c=>c.type==='image'));const palette=contents.find(c=>c.title==='角色配色');assert.equal(palette.keyValues.length,4);assert.ok(palette.keyValues.every(e=>data.fieldDefinitions[e.fieldId].type==='palette'));assert.ok(contents.some(c=>c.type==='rich_text'));});
