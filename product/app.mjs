@@ -1241,11 +1241,10 @@ function libraryAsset(file,scope){
 
 async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
   const client=drive;
-  const scope=await openSharedImageLibrary(access,{includeIndex:true});
-  if(!scope||client!==drive)return [];
+  let scope;
   const modal=dialog(single?'選擇一張圖片':'選擇圖片');
   modal.classList.add('image-library-picker');
-  const index=new Map((scope.index?.assets??[]).map(asset=>[asset.fileId,asset]));
+  const index=new Map();
   const selected=new Set();
   const results=el('div',null,{className:'asset-gallery'});
   const status=el('p',null,{role:'status',className:'image-library-status'});
@@ -1303,7 +1302,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
         }
         results.append(choose);
       }
-      if(!results.childNodes.length)results.append(el('p',term?'沒有符合搜尋的項目':'這個資料夾目前沒有可選圖片'));
+      if(scope&&!results.childNodes.length)results.append(el('p',term?'沒有符合搜尋的項目':'這個資料夾目前沒有可選圖片'));
     };
     const up=button('上一層',()=>load(path.slice(0,-1)));
     up.disabled=true;
@@ -1363,7 +1362,24 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       const footer=group(button('取消',()=>modal.close()),submit);
       footer.classList.add('interface-dialog-footer');modal.append(footer);
     }
-    void load([]);
+    const retry=button('重新載入',()=>initialize());
+    retry.hidden=true;content.prepend(retry);
+    async function initialize(){
+      if(busy||!connected())return;
+      busy=true;retry.hidden=true;uploadButton.disabled=picker.disabled=search.disabled=true;
+      status.textContent='正在載入圖片集…';results.replaceChildren();
+      try{
+        scope=await openSharedImageLibrary(access,{includeIndex:true});
+        if(!connected())return;
+        if(!scope){modal.close();return;}
+        index.clear();for(const asset of scope.index?.assets??[])index.set(asset.fileId,asset);
+        busy=false;uploadButton.disabled=picker.disabled=search.disabled=false;
+        await load([]);
+        if(connected()&&status.textContent&&!selected.size)retry.hidden=false;
+      }catch(error){if(connected()){status.textContent=error.message;retry.hidden=false;}}
+      finally{busy=false;}
+    }
+    void initialize();
   });
 }
 
