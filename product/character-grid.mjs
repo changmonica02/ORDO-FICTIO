@@ -41,7 +41,8 @@ export function mountCharacterGrid(grid, entries, layouts) {
   const state = {sync:()=>sync()};
   const sync = () => {
     if (!grid.isConnected) {observer.disconnect();return;}
-    const width = grid.getBoundingClientRect().width;
+    const rect=grid.getBoundingClientRect(),style=getComputedStyle(grid);
+    const width=rect.width-['borderLeftWidth','borderRightWidth','paddingLeft','paddingRight'].reduce((sum,key)=>sum+(parseFloat(style[key])||0),0);
     const device = matchMedia('(min-width: 960px)').matches ? 'desktop' : matchMedia('(min-width: 650px)').matches ? 'tablet' : 'phone';
     const nested=grid.dataset.containerLayout;
     const square=grid.dataset.pageGrid==='true';
@@ -53,6 +54,13 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const gap=square?0:Number.parseFloat(getComputedStyle(grid).columnGap)||0;
     const columnPitch=(width+gap)/columns;
     const unit=square?columnPitch:rowHeight;
+    if(square){
+      // One explicit track pitch for layout and paint; avoid repeated fractional bitmap tiles.
+      grid.style.gridTemplateColumns=`repeat(${columns}, ${unit}px)`;
+      const step=String(unit);
+      const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${unit}" viewBox="0 0 ${width} ${unit}"><path d="${Array.from({length:columns+1},(_,i)=>`M${i*unit} 0V${step}`).join(' ')} M0 0H${width}" fill="none" stroke="%23958b7e" stroke-opacity=".18" stroke-width="1"/></svg>`;
+      grid.style.setProperty('--character-grid-paint',`url("data:image/svg+xml,${encodeURIComponent(svg.replace('%23','#'))}")`);
+    }
     grid.style.setProperty('--character-column-pitch',columnPitch+'px');
     grid.style.setProperty('--character-column-gap',gap+'px');
     grid.style.setProperty('--character-row-pitch',unit+'px');
