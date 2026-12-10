@@ -642,14 +642,14 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-page-dialog [hidden]{display:none}
 .character-hidden-pages{margin-block:.5rem}
 
-@media(min-width:1240px){
+@media(min-width:900px){
  .character-workspace .character-workbench[data-left="true"][data-right="true"]{grid-template-columns:minmax(10.5rem,14vw) minmax(0,1fr) minmax(12rem,16vw)}
  .character-workspace .character-workbench[data-left="true"][data-right="false"]{grid-template-columns:minmax(10.5rem,14vw) minmax(0,1fr)}
  .character-workspace .character-workbench[data-left="false"][data-right="true"]{grid-template-columns:minmax(0,1fr) minmax(12rem,16vw)}
  .character-workspace .character-workbench[data-left="true"] .character-workspace-rail{display:none}
  .character-workspace .character-workbench[data-left="true"] .character-content-scroll{padding-inline-start:clamp(.65rem,2.5vw,2rem)}
 }
-@media(max-width:1239px){
+@media(max-width:899px){
  .character-workspace .character-workbench-panel{
   position:absolute;z-index:3;width:min(22rem,85%);top:0;max-height:100%;
   box-shadow:0 .4rem 1.3rem #36221930
@@ -685,12 +685,12 @@ body:has(.character-workspace-shell) #site-navigation{
 }
 .character-workspace .character-content-scroll{overflow-anchor:none}
 .public-reader .shell #site-navigation{display:none}
-@media(max-width:1239px){
+@media(max-width:899px){
  .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:minmax(0,1fr)}
 }
 
 .character-panel-backdrop{display:none}
-@media(max-width:1239px){
+@media(max-width:899px){
  .character-panel-backdrop:not([hidden]){
   display:block;position:absolute;inset:0;z-index:2;border:0;border-radius:0;background:#31211922
  }
@@ -835,7 +835,7 @@ body:has(.character-workspace-shell) #site-navigation{
  .character-selection-toggle:not([aria-pressed="true"]){opacity:0}
  .character-editor-component:is(:hover,:focus-within)>.character-selection-toggle{opacity:1}
 }
-@media(max-width:1239px){
+@media(max-width:899px){
  .character-workspace .character-workbench-panel{box-shadow:var(--floating-shadow)}
 }
 @media(max-width:650px){
@@ -973,4 +973,18 @@ body:has(.character-workspace-shell) #site-navigation{
  .settings-row .settings-copy{flex:1 1 65%}
  .settings-actions{flex:1 1 100%;justify-content:flex-end}
  .settings-drive-detail .settings-actions{justify-content:flex-start}
+}
+
+/* Character design workspace: separate structure tools from everyday filling. */
+.character-header-design-tools{display:flex;align-items:center;gap:.2rem;flex:0 0 auto}
+.character-header-design-tools button{min-width:40px;min-height:40px}
+.character-workspace[data-design="true"] .character-content-scroll{background-image:linear-gradient(to right,var(--line) 1px,transparent 1px),linear-gradient(to bottom,var(--line) 1px,transparent 1px);background-size:24px 24px;background-attachment:local}
+.character-workspace[data-design="true"] .character-editor-content{max-width:none;padding:1rem 0}
+.character-workspace .character-tool-category{font-size:.75rem;color:var(--muted);margin:.65rem 0 .1rem;font-weight:500}
+.character-workspace .character-quick-tools>button{min-height:36px;padding:.25rem .45rem}
+@media(min-width:900px){
+ .character-workspace .character-workbench[data-left="true"][data-right="true"]{grid-template-columns:minmax(9rem,18%) minmax(0,1fr) minmax(10rem,20%)}
+ .character-workspace .character-workbench[data-left="true"][data-right="false"]{grid-template-columns:minmax(9rem,18%) minmax(0,1fr)}
+ .character-workspace .character-workbench[data-left="false"][data-right="true"]{grid-template-columns:minmax(0,1fr) minmax(10rem,20%)}
+ .character-workspace .character-workbench-panel{position:static;width:auto;max-height:none;overflow:auto;box-shadow:none}
 }
