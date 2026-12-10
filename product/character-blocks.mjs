@@ -111,7 +111,7 @@ export function stabilizeCharacterFields(data){
  };
  const stabilizeComponent=component=>{
   const next={...component};
-  if(component.appearance){next.appearance={...component.appearance,textScale:Math.max(50,Math.min(200,Number(component.appearance.textScale)||100))};delete next.appearance.lineMode;}
+  if(component.appearance){next.appearance={...component.appearance,};delete next.appearance.lineMode;delete next.appearance.textScale;}
   if(component.type==='key_value'){
    next.alignmentGroups=characterAlignmentGroups(component);
    next.appearance={...next.appearance,...characterFieldLines(component.appearance)};delete next.appearance.lineMode;
