@@ -1296,3 +1296,15 @@ body:has(.character-workspace-shell) #site-navigation{
 
 @media(min-width:900px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:20px!important}}
 .character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell{grid-column:auto!important;grid-row:auto!important}
+
+/* Shared inspector row treatment, scoped away from the card canvas. */
+.character-workspace .character-properties-panel :is(.character-inspector-group,.character-multi-field-settings,.character-individual-settings){gap:6px;min-width:0}
+.character-workspace .character-properties-panel .character-inspector-inline{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.character-workspace .character-properties-panel .character-inspector-inline>span{flex-shrink:0}
+.character-workspace .character-properties-panel .character-inspector-inline>div{min-width:0}
+.character-workspace .character-properties-panel .character-editor-field{display:flex;align-items:center;justify-content:space-between;gap:6px;border:0;padding:0;margin:0;min-height:32px}
+.character-workspace .character-properties-panel .character-editor-field-legend{position:static;transform:none;background:none;padding:0;flex-shrink:0;max-width:50%;white-space:normal}
+.character-workspace .character-properties-panel .character-editor-field>input:not([type=checkbox]){width:60%;min-width:0;min-height:32px}
+.character-workspace .character-properties-panel [data-field-remove]{border:0;background:transparent;justify-self:start;color:var(--danger,#a32626);padding-inline:0}
+.character-workspace .character-properties-panel .character-inspector-dimensions .character-editor-field{flex-direction:column;align-items:stretch}
+.character-workspace .character-properties-panel .character-inspector-dimensions .character-editor-field>input{width:100%;max-width:100%}

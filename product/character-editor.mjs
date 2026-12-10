@@ -1497,12 +1497,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const typeLabel=node('label','欄位類型');typeLabel.append(kind);
               individual.append(typeLabel,feedback);
               if(selectedField?.type==='option')individual.append(field('選項（以頓號分隔）',(selectedField.choices??[]).join('、'),value=>updateDefinition({choices:value.split('、').map(x=>x.trim()).filter(Boolean)})));
-              individual.append(node('span','欄位佔格'),segmentedControl('欄位佔格',
+              const spanRow=node('div',null,{className:'character-inspector-inline'});spanRow.append(node('span','欄位佔格'),segmentedControl('欄位佔格',
                 Array.from({length:component.columnCount??2},(_,i)=>[String(i+1),String(i+1)]),
                 selectedField?String(Math.min(entry.span??1,component.columnCount??2)):'',value=>{
                   if(!entry)return;
                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(item=>item.id===entry.id?{...item,span:Number(value),fullRow:(current.columnCount??2)>1?Number(value)===(current.columnCount??2):Boolean(item.fullRow)}:item)})));render();
                 }));
+              individual.append(spanRow);
               if(entry&&selectedField?.type!=='palette'){
                 const groups=characterAlignmentGroups(component),active=entry.alignmentGroupId??'default';
                 const change=action=>{commit(updateAt(data,activeTab,component.id,current=>characterAlignmentChange(current,{entryId:entry.id,...action})));render();};
@@ -1639,14 +1640,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             }
             if(isContainer(component)){
               const settings=node('div',null,{className:'character-inspector-group',ariaLabel:'容器排列'});
-              settings.append(node('span','容器排列方式'));
+              const layoutRow=node('div',null,{className:'character-inspector-inline'});layoutRow.append(node('span','排列方式'));
               const layout=component.layoutMode??(component.type==='columns'?'grid':'stack');
-              settings.append(segmentedControl('容器排列方式',[
+              layoutRow.append(segmentedControl('容器排列方式',[
                 ['stack','垂直排列','list'],['grid','多欄網格','columns'],
               ],layout,layoutMode=>{
                 commit(updateAt(data,activeTab,component.id,current=>({...current,layoutMode})));
                 render();
               },{icon}));
+              settings.append(layoutRow);
               if(layout==='grid'){
                 const count=node('select',null,{ariaLabel:'容器欄數'});
                 for(const value of [1,2,3,4])count.append(node('option',String(value)+' 欄',{value:String(value)}));
