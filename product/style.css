@@ -1224,3 +1224,8 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace[data-design="true"] .character-component :is([data-content-field],[data-field-display],[data-field-label]){cursor:pointer;touch-action:none}
 .character-workspace[data-design="true"] .character-component [data-content-field][aria-pressed="true"]{outline:1px solid var(--accent);outline-offset:-1px;background:var(--accent-soft)}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-selected-component{outline-offset:-1px}
+
+/* Paint from the same content-box origin as explicit placement tracks. */
+.character-workspace .character-placement-grid[data-page-grid]{padding:0;border:0;box-sizing:border-box;justify-content:start}
+.character-workspace[data-design="true"]:not([data-grid-style="dot"]) .character-placement-grid[data-page-grid]{background-image:var(--character-grid-paint,none);background-size:100% var(--character-row-pitch);background-repeat:repeat-y;background-origin:content-box;background-position:0 0}
+.character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell{margin:0;padding:0;border:0;box-sizing:border-box;min-height:0;align-self:start}
