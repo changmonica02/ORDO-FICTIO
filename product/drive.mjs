@@ -209,13 +209,13 @@ export class Drive {
     if(rows.length>1)throw Object.assign(new Error('圖片索引出現多個同版本來源，請重新載入以保護跨裝置資料'),{code:'index_conflict'});
     return rows[0]??null;
   }
-  async #readImageIndex(scope){
+  async #readImageIndex(scope,{requireEtag=false}={}){
     const file=await this.#imageIndexFile(scope);
     if(!file)return {index:null,file:null,etag:null};
     const key=JSON.stringify([scope.ownerId,scope.driveId,scope.rootFolderId??null]);
     const cached=this.#imageIndexCache.get(key)??await this.#workspaceCache?.read('image-index');
     const cacheScope={...scope,rootFolderId:scope.rootFolderId??cached?.index?.rootFolderId};
-    if(file.version&&cached?.file.id===file.id&&cached.file.version===file.version&&validateImageIndex(cached.index,cacheScope))
+    if((!requireEtag||cached?.etag)&&file.version&&cached?.file.id===file.id&&cached.file.version===file.version&&validateImageIndex(cached.index,cacheScope))
       return structuredClone(cached);
     const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response'});
     const parsed=await response.json().catch(()=>null);
@@ -235,7 +235,7 @@ export class Drive {
     const meta={name:'FICTIO 圖片集索引.json',parents:['appDataFolder'],
       appProperties:{fictioImageIndex:'1',fictioOwner:scope.ownerId,fictioDrive:scope.driveId}};
     if(file){
-      if(!etag)throw new Error('無法確認圖片索引版本，請重新載入後重試');
+      if(!etag)throw Object.assign(new Error('無法取得圖片索引的安全寫入版本，已保留原索引；請稍後重試'),{code:'index_etag_missing'});
       return this.request('files/'+encodeURIComponent(file.id),{base:upload,method:'PATCH',
         params:{uploadType:'media',fields:'id,version'},headers:{'If-Match':etag},body:content});
     }
@@ -290,7 +290,7 @@ export class Drive {
   }
   async saveImageLibraryIndex({scope,index,expectedRevision}={}){
     const binding={ownerId:scope?.ownerId,driveId:scope?.driveId,rootFolderId:scope?.rootFolderId};
-    const current=await this.#readImageIndex(binding);
+    const current=await this.#readImageIndex(binding,{requireEtag:true});
     if(current.index.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入'),{code:'revision_conflict'});
     const valid=validateImageIndex(index,binding);
     if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
@@ -730,7 +730,12 @@ export class Drive {
             ancestorIds:file.ancestorIds,pickerAuthorized:true}):row
         )}:updateImageFingerprint(current.index,{scope,assetId,sha256:checksum,driveVersion:file.version,
           expectedRevision:current.index.revision});
-        if(next!==current.index)await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});
+        if(next!==current.index){
+          try{await this.saveImageLibraryIndex({scope,index:next,expectedRevision:current.index.revision});}
+          catch(error){if(error.code!=='index_etag_missing')throw error;
+            // A verified image can still be read; never overwrite an index without its validator.
+            return {state:'ready',asset,file:{...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId},indexMaintenancePending:true};}
+        }
         currentAsset=next.assets.find(row=>row.assetId===assetId)??asset;
       }
       return {state:'ready',asset:currentAsset,file:{...file,id:asset.assetId,fileId:file.id,assetId:asset.assetId}};
