@@ -1538,7 +1538,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             });
             remove.dataset.danger='true';
             controls.append(componentMenu((component.title||'元件')+'的元件操作',[
-              ...(hasSingleImage?[button('放大檢視圖片,()=>target.querySelector('img.gallery-image')?.characterEnlarge?.()),button('移除圖片',()=>{commit(updateAt(data,activeTab,component.id,value=>({...value,galleryAssetIds:[]})));render();}),button('複製元件',()=>copySelected(false)),button('複製元件（共用資料）',()=>copySelected(true)),remove]:[]),
+              ...(hasSingleImage?[button('放大檢視圖片',()=>target.querySelector('img.gallery-image')?.characterEnlarge?.()),button('移除圖片',()=>{commit(updateAt(data,activeTab,component.id,value=>({...value,galleryAssetIds:[]})));render();}),button('複製元件',()=>copySelected(false)),button('複製元件（共用資料）',()=>copySelected(true)),remove]:[]),
               ...(index>0?[button('上移元件',()=>reorder(-1))]:[]),
               ...(index<block.contents.length-1?[button('下移元件',()=>reorder(1))]:[]),
               button('在前方插入元件',()=>openPicker(block.id,undefined,component.id)),
