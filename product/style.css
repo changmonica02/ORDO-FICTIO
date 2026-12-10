@@ -1043,3 +1043,14 @@ body:has(.character-workspace-shell) #site-navigation{
  .character-workspace .character-content-scroll{padding-inline:2.1rem}
  .character-workspace .character-panel-edge-toggle{top:.35rem}
 }
+
+/* Direct canvas selection and movement; field boundaries appear on selection only. */
+.character-workspace[data-design="true"] .character-editor-component{cursor:grab;user-select:none;-webkit-user-select:none}
+.character-workspace[data-design="true"] .character-editor-component :is(input,textarea,[contenteditable]){cursor:text;user-select:text;-webkit-user-select:text}
+.character-workspace[data-design="true"] .character-grid-cell[data-direct-dragging]>.character-editor-component{cursor:grabbing}
+.character-workspace .character-selected-component>.character-multi-field .character-field-pair{outline:1px dashed color-mix(in srgb,var(--accent) 40%,transparent);outline-offset:1px;cursor:pointer}
+.character-workspace .character-selected-component>.character-multi-field .character-field-pair[data-field-selected="true"]{outline:1px solid var(--accent);background:var(--accent-soft)}
+.character-workspace .character-selected-component>.character-multi-field .character-field-pair:not([data-field-selected]) .character-content-trigger{cursor:pointer}
+.character-workspace .character-field-pair[data-field-selected="true"] .character-content-trigger{cursor:text}
+.character-workspace .character-editor-component:focus-visible{outline:1px solid var(--focus)}
+.character-workspace .character-selection-tools{border:0;box-shadow:none;background:transparent}

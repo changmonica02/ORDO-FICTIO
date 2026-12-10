@@ -89,7 +89,7 @@ export function characterGridPatch(box,columns,kind,dx,dy) {
   return x!==box.x||y!==box.y?{x,y,w:box.w}:null;
 }
 
-export function characterGridDrag(handle, grid, componentId, kind, update) {
+export function characterGridDrag(handle, grid, componentId, kind, update, {direct=false}={}) {
   const snapshot=()=>{
     const state=grid.characterGrid;
     if(!state?.placed)state?.sync();
@@ -99,19 +99,23 @@ export function characterGridDrag(handle, grid, componentId, kind, update) {
   };
   handle.onkeydown=event=>{
     const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
-    if(!delta)return;
+    if(!delta||(direct&&event.target!==handle))return;
     event.preventDefault();
     const state=snapshot();
     if(!state)return;
     const patch=characterGridPatch(state.box,state.columns,kind,...delta);
     if(patch)update(state.device,patch);
   };
-  let start,preview;
+  let start,preview,suppressClick=false;
+  if(direct)handle.addEventListener('click',event=>{
+    if(!suppressClick)return;
+    suppressClick=false;event.preventDefault();event.stopImmediatePropagation();
+  },true);
   const card=handle.closest('.character-grid-cell');
   const clear=()=>{
     start=undefined;
     preview?.remove();preview=undefined;
-    if(card){card.style.transform='';card.style.zIndex='';}
+    if(card){card.style.transform='';card.style.zIndex='';delete card.dataset.directDragging;}
   };
   const deltaFor=event=>[
     Math.round((event.clientX-start.x)/start.pitch),
@@ -119,16 +123,22 @@ export function characterGridDrag(handle, grid, componentId, kind, update) {
   ];
   handle.onpointerdown=event=>{
     if(!event.isPrimary||event.button!==0||!card)return;
+    if(direct&&(event.pointerType==='touch'||event.target.closest('.character-grid-cell')!==card||event.target.closest('button,input,textarea,select,a,summary,[contenteditable],.work-actions-menu,.character-image-actions')))return;
+    suppressClick=false;
     const state=snapshot();
     if(!state||!state.pitch)return;
     const body=card.firstElementChild;
     if(!body)return;
-    handle.setPointerCapture(event.pointerId);
+    if(!direct)handle.setPointerCapture(event.pointerId);
     start={...state,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
-      width:body.offsetWidth,height:body.offsetHeight,left:body.offsetLeft,top:body.offsetTop};
+      width:body.offsetWidth,height:body.offsetHeight,left:body.offsetLeft,top:body.offsetTop,active:!direct};
   };
   handle.onpointermove=event=>{
     if(!start||event.pointerId!==start.pointerId)return;
+    if(direct&&!start.active){
+      if(Math.hypot(event.clientX-start.x,event.clientY-start.y)<5)return;
+      start.active=true;handle.setPointerCapture(event.pointerId);card.dataset.directDragging='true';
+    }
     card.style.zIndex='2';
     if(kind==='move'){
       const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event));
@@ -149,11 +159,48 @@ export function characterGridDrag(handle, grid, componentId, kind, update) {
   };
   handle.onpointerup=event=>{
     if(!start||event.pointerId!==start.pointerId)return;
-    const {box,columns,device}=start;
+    const {box,columns,device,active}=start;
+    if(direct&&!active){clear();return;}
+    if(direct)suppressClick=true;
     const patch=characterGridPatch(box,columns,kind,...deltaFor(event));
     clear();
     if(patch)update(device,patch);
   };
+  if(direct){
+    handle.onpointerleave=()=>{if(start&&!start.active)clear();};
+    let touch;
+    const stopTouch=()=>{touch=undefined;clear();};
+    handle.addEventListener('touchstart',event=>{
+      if(event.touches.length!==1||event.target.closest('.character-grid-cell')!==card||event.target.closest('button,input,textarea,select,a,summary,[contenteditable],.work-actions-menu,.character-image-actions'))return;
+      const t=event.changedTouches[0],state=snapshot();if(!state?.pitch)return;
+      suppressClick=false;
+      touch={...state,id:t.identifier,x:t.clientX,y:t.clientY,time:performance.now(),active:false};
+    },{passive:true});
+    handle.addEventListener('touchmove',event=>{
+      if(!touch)return;
+      if(event.touches.length!==1){stopTouch();return;}
+      const t=[...event.changedTouches].find(t=>t.identifier===touch.id);if(!t)return;
+      const dx=t.clientX-touch.x,dy=t.clientY-touch.y;
+      if(!touch.active){
+        if(performance.now()-touch.time<280){if(Math.hypot(dx,dy)>8)stopTouch();return;}
+        if(Math.hypot(dx,dy)<5)return;
+        touch.active=true;card.dataset.directDragging='true';
+      }
+      if(!event.cancelable){stopTouch();return;}
+      event.preventDefault();event.stopPropagation();card.style.zIndex='2';
+      const patch=characterGridPatch(touch.box,touch.columns,'move',Math.round(dx/touch.pitch),Math.round(dy/rowHeight));
+      card.style.transform=patch?'translate('+((patch.x-touch.box.x)*touch.pitch)+'px,'+((patch.y-touch.box.y)*rowHeight)+'px)':'';
+    },{passive:false});
+    handle.addEventListener('touchend',event=>{
+      if(!touch)return;
+      const t=[...event.changedTouches].find(t=>t.identifier===touch.id);if(!t)return;
+      const {box,columns,device,pitch,x,y,active}=touch;stopTouch();
+      if(!active)return;
+      if(event.cancelable)event.preventDefault();event.stopPropagation();suppressClick=true;
+      const patch=characterGridPatch(box,columns,'move',Math.round((t.clientX-x)/pitch),Math.round((t.clientY-y)/rowHeight));if(patch)update(device,patch);
+    },{passive:false});
+    handle.addEventListener('touchcancel',stopTouch);
+  }
   handle.onpointercancel=clear;
   handle.onlostpointercapture=clear;
 }

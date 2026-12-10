@@ -640,6 +640,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
   let selectedComponent, inspectorField, panelTab='components', leftOpen=false, rightOpen=false, observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
+  let lastValueClick;
   const undo=[],redo=[];
   const changeHistory=(from,to)=>{
     if(!from.length)return;
@@ -1030,17 +1031,17 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       commit(withBlocks(data,[{...pageRoot,contents:[...pageRoot.contents,block]}],activeTab));render();
     };
     const focusSelection=()=>{
-      const selection=findComponent(selectedComponent)?.querySelector('.character-selection-toggle');
+      const selection=findComponent(selectedComponent)?.firstElementChild;
       if(selection){selection.focus({preventScroll:true});return;}
       const block=[...root.querySelectorAll('[data-block-id]')].find(node=>node.dataset.blockId===selectedComponent);
       block?.querySelector('.work-actions-trigger')?.focus({preventScroll:true});
     };
     const selectComponent=(id,{properties=false,fieldId}={})=>{
       selectedComponent=id;inspectorField=fieldId;
+      if(!id)lastValueClick=undefined;
       if(properties)showProperties();
       render();
       if(properties)root.querySelector('.character-properties-heading')?.focus({preventScroll:true});
-      else if(id)focusSelection();
     };
     const addComponent=(type,targetId,beforeId)=>{
       const component=newCharacterComponent(type);
@@ -1068,7 +1069,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       commit(updateAt(next,activeTab,component.id,current=>({...current,keyValues:[...(current.keyValues??[]),{id,fieldId:id,span:1}]})));
       selectedComponent=component.id;inspectorField=id;
       render();
-      findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.click();
+      findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.beginCharacterFieldEdit?.();
     };
     const openPicker=(containerId,fieldComponent,beforeId,initialType)=>{
       const title=fieldComponent?'新增欄位':'新增元件';
@@ -1153,8 +1154,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(type==='option'){
         selectComponent(component.id,{properties:true,fieldId});
       }else if(direct||type==='key_value'){
-        const trigger=direct??surface?.querySelector('[data-field-display]');
-        trigger?.scrollIntoView({block:'nearest'});trigger?.click();
+        selectedComponent=component.id;inspectorField=fieldId??direct?.dataset.fieldDisplay??surface?.querySelector('[data-field-display]')?.dataset.fieldDisplay;
+        render();
+        const trigger=findComponent(component.id)?.querySelector('[data-field-display="'+inspectorField+'"]');
+        trigger?.scrollIntoView({block:'nearest'});trigger?.beginCharacterFieldEdit?.();
       }else if(['image','gallery'].includes(type)){
         const trigger=surface?.querySelector('.character-image-trigger');
         trigger?.focus({preventScroll:true});trigger?.click();
@@ -1345,9 +1348,23 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                }));
                commit(next);render();
              }:undefined,
-             onFieldProperties:dashboard&&selectedComponent===component.id?
-              (id)=>selectComponent(component.id,{properties:true,fieldId:id}):undefined,
-            onRename:dashboard?title=>commit(updateAt(data,activeTab,component.id,value=>({...value,title}))):undefined,
+             onFieldSelect:dashboard&&component.type==='key_value'?id=>{
+               lastValueClick=undefined;
+               if(selectedComponent!==component.id)selectComponent(component.id);
+               else selectComponent(component.id,{fieldId:id});
+             }:undefined,
+             onFieldActivate:dashboard&&component.type==='key_value'?(id,begin)=>{
+               const now=performance.now(),key=component.id+':'+id;
+               const double=lastValueClick?.key===key&&now-lastValueClick.time<450;
+               lastValueClick={key,time:now};
+               if(double){selectedComponent=component.id;inspectorField=id;lastValueClick=undefined;render();
+                 findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.beginCharacterFieldEdit?.();return;}
+               if(selectedComponent!==component.id){selectComponent(component.id);return;}
+               if(inspectorField!==id){selectComponent(component.id,{fieldId:id});return;}
+               lastValueClick=undefined;begin();
+             }:undefined,
+             onComponentSelect:dashboard?()=>{lastValueClick=undefined;selectComponent(component.id);}:undefined,
+             onRename:undefined,
             onFieldChange:(id,value,column)=>{
               const previous=data.fieldValues?.[id];
               if(previous===value||column?.type==='number'&&value!==''&&previous===Number(value))return;
@@ -1382,17 +1399,30 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           }));
         }
         if(dashboard){
-          const select=workspaceButton('選取 '+(component.title||'元件'),'select',()=>
-            selectComponent(selectedComponent===component.id?undefined:component.id));
-          select.classList.add('character-selection-toggle');
-          select.setAttribute('aria-pressed',String(selectedComponent===component.id));
-          target.append(select);
+          target.tabIndex=0;
+          target.setAttribute('aria-label','元件 '+(component.title||'元件'));
+          target.dataset.componentSelected=String(selectedComponent===component.id);
+          target.addEventListener('keydown',event=>{
+            if(event.target!==target||!['Enter',' '].includes(event.key))return;
+            event.preventDefault();selectComponent(component.id);
+          });
           target.addEventListener('click',event=>{
             if(event.target.closest('[data-component-id]')!==card||
-              event.target.closest('button, input, textarea, select, summary, a, [contenteditable], .work-actions-menu')||
+              event.target.closest('button,input,textarea,select,summary,a,[contenteditable],.work-actions-menu,.character-field-pair')||
               window.getSelection()?.toString())return;
-            if(selectedComponent!==component.id)selectComponent(component.id);
+            lastValueClick=undefined;selectComponent(component.id);
           });
+          const updatePosition=(device,patch)=>{
+            const layout=data.componentLayouts??{},prior=layout[component.id]??{};
+            const position={...prior[device],...patch};
+            const focused=document.activeElement?.dataset.gridHandle;
+            selectedComponent=component.id;inspectorField=undefined;
+            commit({...data,componentLayouts:{...layout,[component.id]:{...prior,[device]:position}}});
+            render();
+            if(focused)findComponent(component.id)?.querySelector('[data-grid-handle="'+focused+'"]')?.focus();
+          };
+          characterGridDrag(target,grid,component.id,'move',updatePosition,{direct:true});
+          card.updateCharacterPosition=updatePosition;
           card.ondragover=event=>{
             if(!acceptsDrop(event))return;
             event.preventDefault();event.stopPropagation();markDropTarget(card,event);
@@ -1408,33 +1438,19 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         if(dashboard&&selectedComponent===component.id){
             target.classList.add('character-selected-component');
-            const updatePosition=(device,patch)=>{
-              const layout=data.componentLayouts??{}, prior=layout[component.id]??{};
-              const position={...prior[device],...patch};
-              const focused=document.activeElement?.dataset.gridHandle;
-              commit({...data,componentLayouts:{...layout,[component.id]:{...prior,[device]:position}}});
-              render();
-              if(focused)root.querySelector('[data-grid-handle="'+focused+'"]')?.focus();
-            };
-            const move=workspaceButton('移動元件','move',()=>{}),
-              resizeWidth=workspaceButton('調整元件寬度','resize',()=>{}),
+            const updatePosition=card.updateCharacterPosition;
+            const resizeWidth=workspaceButton('調整元件寬度','resize',()=>{}),
               resizeHeight=workspaceButton('調整元件高度','resize',()=>{}),
               resize=workspaceButton('同時調整寬度與高度','resize',()=>{});
-            for(const handle of [move,resizeWidth,resizeHeight,resize])handle.classList.add('character-grid-handle');
-            for(const handle of [resizeWidth,resizeHeight,resize])handle.replaceChildren();
-            move.dataset.gridHandle='move';resizeWidth.dataset.gridHandle='width';
-            resizeHeight.dataset.gridHandle='height';resize.dataset.gridHandle='resize';
+            for(const handle of [resizeWidth,resizeHeight,resize]){handle.classList.add('character-grid-handle');handle.replaceChildren();}
+            resizeWidth.dataset.gridHandle='width';resizeHeight.dataset.gridHandle='height';resize.dataset.gridHandle='resize';
             const controls=node('div',null,{className:'character-selection-tools'});
-            const properties=workspaceButton('元件屬性','rightPanel',()=>selectComponent(component.id,{properties:true}));
-            properties.setAttribute('aria-expanded',String(rightOpen));
-            controls.append(properties,move);
             card.dataset.selected='true';
             card.append(controls);
             resizeWidth.classList.add('character-edge-handle','character-width-handle');
             resizeHeight.classList.add('character-edge-handle','character-height-handle');
             resize.classList.add('character-edge-handle','character-corner-handle');
             card.append(resizeWidth,resizeHeight,resize);
-            characterGridDrag(move,grid,component.id,'move',updatePosition);
             characterGridDrag(resizeWidth,grid,component.id,'resize-width',updatePosition);
             characterGridDrag(resizeHeight,grid,component.id,'resize-height',updatePosition);
             characterGridDrag(resize,grid,component.id,'resize',updatePosition);
