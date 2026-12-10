@@ -647,20 +647,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const scrollRegions=['.character-content-scroll','.character-tools-panel','.character-properties-panel','.character-tabbar'];
   const openLongText=new Set();
   const formDrafts=new Map();
-  const viewport=globalThis.visualViewport;
-  const revealFocused=()=>{
-    const focused=document.activeElement;
-    if(!root.isConnected){
-      viewport?.removeEventListener('resize',revealFocused);return;
-    }
-    if(!viewport||viewport.scale!==1||!root.contains(focused)||
-      !focused?.matches('textarea,input:not([type="file"]),[contenteditable="true"]'))return;
-    const bottom=viewport.offsetTop+viewport.height;
-    if(focused.getBoundingClientRect().bottom>bottom-16)focused.scrollIntoView({block:'center',inline:'nearest'});
-  };
-  if(viewport)root.addEventListener('focusin',()=>{
-    viewport.addEventListener('resize',revealFocused);
-  });
   const layoutToolbar=node('div',null,{className:'character-editor-toolbar'});
   if(toolbar&&!supportsDashboard)toolbar.append(layoutToolbar);
   root.setGridStyle=style=>{root.dataset.gridStyle=writeCharacterGridStyle(style);};
@@ -860,7 +846,16 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     // Build the next view off-DOM: never leave the live workspace empty during an edit.
     const nextChildren=[];
     const installView=()=>{
+      const oldScroll=root.querySelector('.character-content-scroll');
+      const newScroll=nextChildren.map(child=>child.querySelector?.('.character-content-scroll')).find(Boolean);
+      if(samePage&&oldScroll&&newScroll){
+        // Keep the scroll container connected while replacing its contents.
+        oldScroll.replaceChildren(...newScroll.childNodes);
+        newScroll.replaceWith(oldScroll);
+        scrollHost=oldScroll;
+      }
       root.replaceChildren(...nextChildren);
+      root.querySelector('.character-placement-grid[data-page-grid]')?.characterGrid?.sync();
       const restored=[];
       for(const selector of scrollRegions){
         const region=root.querySelector?.(selector),position=scrollPositions.get(selector);
@@ -1160,7 +1155,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         selectedComponent=component.id;inspectorField=fieldId??direct?.dataset.fieldDisplay??surface?.querySelector('[data-field-display]')?.dataset.fieldDisplay;
         render();
         const trigger=findComponent(component.id)?.querySelector('[data-field-display="'+inspectorField+'"]');
-        trigger?.scrollIntoView({block:'nearest'});
+        
         if(trigger?.beginCharacterFieldEdit)trigger.beginCharacterFieldEdit();else trigger?.click();
       }else if(['image','gallery'].includes(type)){
         selectComponent(component.id);
