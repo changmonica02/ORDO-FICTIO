@@ -114,9 +114,9 @@ export function createCoc7eTemplate() {
 
 const templates = [
   ['blank','空白角色卡',createBlankTemplate],
-  ['oc','原創角色設定（Original Character）',createOriginalCharacterTemplate],
-  ['dnd5e','Dungeons & Dragons（第 5 版）',createDnd5eTemplate],
-  ['coc7e','Call of Cthulhu（第 7 版）',createCoc7eTemplate],
+  ['oc','OC角卡',createOriginalCharacterTemplate],
+  ['dnd5e','D&D 5e',createDnd5eTemplate],
+  ['coc7e','CoC 7e',createCoc7eTemplate],
 ];
 export const characterTemplateOptions = templates.map(([id,label])=>[id,label]);
 export function builtInCharacterData(templateId,itemId,name) {

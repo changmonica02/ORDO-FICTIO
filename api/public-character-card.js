@@ -37,6 +37,7 @@ export function publicSnapshot(card) {
   const visibleAssets=new Set(),visibleFields=new Set(),visibleTables=new Set();
   const basic=data.basic??{};
   snapshot.isTemplate=false;
+  if(data.sideAppearance){snapshot.sideAppearance={fit:data.sideAppearance.fit==='contain'?'contain':'cover'};for(const key of ['leftAssetId','rightAssetId']){const id=data.sideAppearance[key];if(assets.has(id)){snapshot.sideAppearance[key]=id;visibleAssets.add(id);}}}
   const avatarAssetId=snapshot.basicBlock?.enabled!==false&&assets.has(basic.avatarAssetId)?basic.avatarAssetId:null;
   if(avatarAssetId)visibleAssets.add(avatarAssetId);
   if(assets.has(card.coverAssetId))visibleAssets.add(card.coverAssetId);

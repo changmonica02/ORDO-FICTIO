@@ -628,7 +628,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
-  let selectedComponent, inspectorField, panelTab='components', lineSettingsOpen=false, leftOpen=false, rightOpen=false, observers=[];
+  let selectedComponent, inspectorField, panelTab='components', lineSettingsOpen=false, leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick;
   const undo=[],redo=[];
@@ -667,7 +667,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(mode!=='read')editingMode=mode;
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
-    if(!editable){leftOpen=false;rightOpen=false;selectedComponent=undefined;inspectorField=undefined;}
+    if(!editable){selectedComponent=undefined;inspectorField=undefined;}
     scrollTop=previousScroll;
     render();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -1160,7 +1160,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const closeLeft=workspaceButton('收合工具面板','leftPanel',()=>{leftOpen=false;render();root.querySelector('[data-workspace-left]')?.focus();});
       const closeRight=workspaceButton('收合屬性面板','rightPanel',()=>{rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus();});
       const leftTitle=node('div',null,{className:'character-panel-heading'});
-      leftTitle.append(closeLeft,node('h2','新增元件'));
+      leftTitle.append(closeLeft,node('h2',({components:'新增元件',data:'資料管理',appearance:'角色卡外觀'})[panelTab]));
       const rightTitle=node('div',null,{className:'character-panel-heading'});
       rightTitle.append(propertyHeading,closeRight);
       closeLeft.setAttribute('aria-expanded','true');closeRight.setAttribute('aria-expanded','true');
@@ -1170,7 +1170,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       right.id='character-properties-'+item.id;
       closeLeft.setAttribute('aria-controls',left.id);closeRight.setAttribute('aria-controls',right.id);
       left.append(leftTitle);right.append(rightTitle);
-      const tools=segmentedControl('創作工具',[['components','元件'],['data','資料']],
+      const tools=segmentedControl('創作工具',[['components','元件'],['data','資料'],['appearance','外觀']],
         panelTab,key=>{panelTab=key;render();});
       tools.classList.add('character-tool-tabs');
       left.append(tools);
@@ -1187,12 +1187,31 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         if(!Object.keys(data.fieldDefinitions??{}).length)left.append(node('p','此角色卡尚無資料欄位'));
       }
+      if(panelTab==='appearance'){
+        const sideSettings=data.sideAppearance??{};
+        const patch=values=>{commit({...data,sideAppearance:{...data.sideAppearance,...values}});render();};
+        const previews=node('div',null,{className:'character-side-settings'});
+        for(const [key,label] of [['leftAssetId','左側'],['rightAssetId','右側']]){
+          const panel=node('div',null,{className:'character-side-setting'});panel.append(node('span',label));
+          const file=assets.find(asset=>asset.id===sideSettings[key]);
+          const choose=button(file?'':'＋',async()=>{
+            if(!onAddImages)return;
+            try{const imported=await onAddImages(undefined,{single:true,source:'library'});if(!imported?.length||!root.isConnected)return;assets=[...new Map([...assets,...imported].map(asset=>[asset.id,asset])).values()];patch({[key]:imported[0].id});}catch(error){status.textContent=error.message;}
+          });
+          choose.className='character-side-preview';choose.setAttribute('aria-label',(file?'替換':'加入')+label+'側幅圖片');choose.disabled=!onAddImages;
+          if(file){const image=node('img',null,{alt:file.name??label});onAssetPreview(image,file);choose.append(image);}
+          const status=node('p','',{role:'status'});panel.append(choose,status);
+          if(file)panel.append(button('移除圖片',()=>patch({[key]:null})));
+          previews.append(panel);
+        }
+        left.append(node('h3','側幅圖片'),previews,segmentedControl('圖片呈現方式',[['cover','填滿側幅'],['contain','完整顯示']],sideSettings.fit==='contain'?'contain':'cover',fit=>patch({fit})),node('p','僅於寬版檢視模式顯示。',{className:'character-inspector-context'}));
+      }
       if(panelTab==='components'){
         const quick=node('div',null,{className:'character-quick-tools'});
         for(const [category,,types] of componentGroups){
         quick.append(node('h3',category,{className:'character-tool-category'}));
         for(const type of types){
-          const label=CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===type).label;
+          const label=type==='table_view'?'表格引用':CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===type).label;
           const tool=button(label,()=>{
             const {component,next}=addComponent(type,supportsDashboard?pageRoot.id:undefined);
             commit(next);if(narrowTools())leftOpen=false;render();continueAfterInsert(component,type);
@@ -1336,7 +1355,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           editButton.setAttribute('aria-label','編輯元件 '+component.title);
           target.append(editButton);
         }
-        if(editable&&onAddImages&&['image','gallery'].includes(component.type)){
+        if(editable&&onAddImages&&['image','gallery'].includes(component.type)&&(component.type!=='gallery'||!dashboard||selectedComponent===component.id)){
           const single=component.type==='image';
           const hasImage=Boolean(component.galleryAssetIds?.length);
           const setImages=(ids,tab=activeTab)=>commit(updateAt(data,tab,component.id,value=>({
@@ -1375,7 +1394,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             render();
             if(focused)findComponent(component.id)?.querySelector('[data-grid-handle="'+focused+'"]')?.focus();
           };
-          characterGridDrag(target,grid,component.id,'move',updatePosition,{direct:true});
+          if(selectedComponent===component.id)characterGridDrag(target,grid,component.id,'move',updatePosition,{direct:true});
           card.updateCharacterPosition=updatePosition;
           card.ondragover=event=>{
             if(!acceptsDrop(event))return;
@@ -1401,6 +1420,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const controls=node('div',null,{className:'character-selection-tools'});
             card.dataset.selected='true';
             card.append(controls);
+            for(const control of target.querySelectorAll('.character-field-add,.character-inline-add,.character-content-edit,.character-rich-editor-trigger')){
+              if(control.closest('.character-grid-cell')===card)controls.append(control);
+            }
+            if(component.type==='gallery'){const add=target.querySelector('.character-image-actions');if(add)controls.append(add);}
             resizeWidth.classList.add('character-edge-handle','character-width-handle');
             resizeHeight.classList.add('character-edge-handle','character-height-handle');
             resize.classList.add('character-edge-handle','character-corner-handle');
@@ -1850,6 +1873,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       right.hidden=!dashboard||!rightOpen;
       workbench.dataset.left=String(!left.hidden);workbench.dataset.right=String(!right.hidden);
       workbench.append(left,contentScroll,right);
+      for(const [side,key] of [['left','leftAssetId'],['right','rightAssetId']]){
+        const rail=node('div',null,{className:'character-side-rail character-side-rail-'+side});
+        const file=assets.find(asset=>asset.id===data.sideAppearance?.[key]);
+        if(!editable&&file){const image=node('img',null,{alt:''});image.style.objectFit=data.sideAppearance?.fit==='contain'?'contain':'cover';onAssetPreview(image,file);rail.append(image);}
+        workbench.append(rail);
+      }
       if(dashboard){
         const edge=(side,label,glyph,panel,action)=>{
           const toggle=workspaceButton(label,glyph,action);

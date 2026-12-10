@@ -1152,3 +1152,36 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-editor-component[data-single-image]>.character-component>h3{flex:none;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .character-workspace .character-editor-component[data-single-image][data-has-image="true"]>.character-component>h3{position:absolute;left:6px;top:6px;z-index:1;background:var(--white);padding:2px 4px;max-width:calc(100% - 12px)}
 .character-workspace .character-editor-component[data-single-image].character-grid-fixed-height{overflow:visible}
+
+/* Stable central canvas and contextual tools. Side rails never affect grid geometry. */
+.character-workspace .character-content-scroll{grid-column:1;grid-row:1;padding-inline:2.1rem;scrollbar-gutter:stable both-edges}
+.character-workspace .character-editor-content{padding-block-start:3.75rem;padding-block-end:1rem}
+.character-workspace .character-grid-cell[data-selected]{z-index:10;overflow:visible}
+.character-workspace .character-selection-tools{z-index:12;inset-block-end:calc(100% + 4px);max-width:none;white-space:nowrap;background:var(--white);border:1px solid var(--line);border-radius:5px;box-shadow:var(--floating-shadow)}
+.character-workspace .character-selection-tools .character-field-add{min-width:36px;min-height:36px;margin:0;padding:0}
+.character-workspace .character-selection-tools .character-inline-add{margin:0;min-height:36px}
+.character-workspace[data-design="true"] .character-editor-component,.character-workspace[data-design="true"] .character-component-title{touch-action:pan-y;cursor:default}
+.character-workspace[data-design="true"] .character-grid-cell[data-selected]>.character-editor-component{touch-action:none;cursor:grab}
+.character-workspace[data-design="true"] .character-grid-cell[data-selected]>.character-editor-component :is(input,textarea,select,button){cursor:pointer}
+.character-workspace .character-tools-panel .character-quick-tools{gap:2px 4px}
+.character-workspace .character-tools-panel .character-quick-tools>button{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:5px;min-height:42px;min-width:0;padding:3px 4px;background:transparent;border:0;font-size:.78rem;white-space:nowrap}
+.character-workspace .character-tools-panel .character-quick-tools>button:hover,.character-workspace .character-tools-panel .character-quick-tools>button:active{background:var(--surface-muted)}
+.character-workspace .character-tools-panel .character-quick-tools svg{flex:0 0 16px;width:16px;height:16px}
+.character-workspace .character-tool-category{grid-column:1/-1;margin:.35rem 0 0}
+.character-side-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.character-side-setting{display:grid;align-content:start;gap:4px;min-width:0;font-size:.8rem}
+.character-side-setting p:empty{display:none}
+.character-side-preview{display:grid;place-items:center;width:100%;aspect-ratio:1/2.4;overflow:hidden;padding:0;border:1px dashed var(--line);background:var(--paper)}
+.character-side-preview img{display:block;width:100%;height:100%;object-fit:cover}
+.character-side-rail{display:none;overflow:hidden;min-width:0;min-height:0}
+@media(min-width:900px){
+ .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:clamp(160px,19vw,280px) minmax(0,1fr) clamp(160px,19vw,280px);grid-template-rows:minmax(0,1fr)}
+ .character-workspace .character-workbench[data-left][data-right] .character-content-scroll{grid-column:2;grid-row:1;padding-inline:1.25rem}
+ .character-workspace .character-tools-panel{grid-column:1;grid-row:1;z-index:2}
+ .character-workspace .character-properties-panel{grid-column:3;grid-row:1;z-index:2}
+ .character-workspace .character-side-rail{display:block;grid-row:1}
+ .character-workspace .character-side-rail-left{grid-column:1}
+ .character-workspace .character-side-rail-right{grid-column:3}
+ .character-workspace .character-side-rail img{display:block;width:100%;height:100%}
+ .character-workspace .character-workbench[data-left="true"] .character-side-rail-left,.character-workspace .character-workbench[data-right="true"] .character-side-rail-right{visibility:hidden}
+}

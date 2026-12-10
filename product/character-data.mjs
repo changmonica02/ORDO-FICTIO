@@ -72,7 +72,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);
   if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;
   if(section.appearance)next.appearance=structuredClone(section.appearance);
-  for(const key of ['layoutMode','columnCount','gap','showTitle','imageFit','imageAspectRatio'])
+  for(const key of ['layoutMode','columnCount','gap','showTitle','imageFit','imageAspectRatio','pageRoot'])
    if(Object.hasOwn(section,key))next[key]=section[key];
   if(section.tableId)next.tableId=section.tableId;
   if(section.type==="table_view"){
@@ -195,6 +195,7 @@ export function remapWorkAssets(item,{files,outfits}){
    category,(data.media[category]??[]).flatMap(id=>files.has(id)?[files.get(id).id]:[]),
   ]));
  }
+ if(data.sideAppearance)copy[key].sideAppearance={fit:data.sideAppearance.fit==='contain'?'contain':'cover',leftAssetId:files.get(data.sideAppearance.leftAssetId)?.id??null,rightAssetId:files.get(data.sideAppearance.rightAssetId)?.id??null};
  copy[key].fieldValues={...data.fieldValues};
  for(const [id,definition] of Object.entries(data.fieldDefinitions??{})){
   if(definition.type==='image')copy[key].fieldValues[id]=files.get(data.fieldValues[id])?.id??'';
