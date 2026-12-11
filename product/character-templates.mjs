@@ -24,10 +24,24 @@ const skillTable=labels=>{
 
 const portrait=()=>section("image","",{gallery:[],galleryAssetIds:[],appearance:{border:false,showBackground:false}});
 const page=(title,contents)=>({id:crypto.randomUUID(),title,sections:[group("",contents)]});
+// OC layout follows the reference sheet on the 36-column logical grid.
+const OC_BASE_LAYOUT=[
+ {x:3,y:2,w:12,h:15},
+ {x:17,y:2,w:16,h:7},
+ {x:17,y:10,w:16,h:7},
+ {x:1,y:18,w:18,h:7},
+ {x:20,y:18,w:14,h:7},
+];
 export function createOriginalCharacterTemplate(){
- const palette=section("palette","角色配色",{columnCount:4,appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues:["髮色","瞳色","膚色","代表色"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
+ const image=portrait();image.appearance={...image.appearance,border:true};
+ const basic=fields("基本資料",["姓名","性別","年齡","身高","職業"],2);
+ basic.keyValues[4].fullRow=true;
+ const appearance=fields("外貌",["髮型","髮色","虹膜","體型"],2);
+ appearance.keyValues[2].fullRow=true;appearance.keyValues[3].fullRow=true;
+ const reference=prose("角色參考");
+ const palette=section("palette","配色參考",{columnCount:2,appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
- sections:[group("",[portrait(),fields("基本資料",["姓名","別名","性別","年齡","生日","種族","職業","所屬"],2),fields("外貌",["身高","體型","髮型","眼型","辨識特徵"],2),palette,prose("角色簡介")])],
+ sections:[group("",[image,basic,appearance,reference,palette])],
  tabs:[page("人物設定",[prose("性格與價值觀"),prose("背景故事"),prose("目標與動機"),prose("喜好與厭惡"),prose("人際關係")]),page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
 
@@ -145,6 +159,7 @@ export function builtInCharacterData(templateId,itemId,name) {
       const h=component.type==='image'?15:component.type==='key_value'?Math.max(4,Math.ceil((component.keyValues?.length??1)/(component.columnCount??2))*2+3):component.type==='statistics'?Math.max(8,(component.statistics?.length??0)*2+4):8;
       if(x+w>36){x=0;y+=rowHeight;rowHeight=0;}
       data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
+      if(templateId==='oc'&&!page.id){const layout=OC_BASE_LAYOUT[contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
       x+=w;rowHeight=Math.max(rowHeight,h);
       delete component.size;
       if(component.type==='palette'){

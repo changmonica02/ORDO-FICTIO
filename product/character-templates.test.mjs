@@ -34,4 +34,19 @@ test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',()=>{
  assert.ok(data.tabs.some(tab=>tab.title==='團務'));
 });
 
-test('原創角色模板使用通用圖片、色票與長文元件',()=>{const data=builtInCharacterData('oc','oc','');const contents=data.sections[0].contents;assert.ok(contents.some(c=>c.type==='image'));const palette=contents.find(c=>c.title==='角色配色');assert.equal(palette.type,'palette');assert.equal(palette.keyValues.length,4);assert.ok(palette.keyValues.every(e=>data.fieldDefinitions[e.fieldId].type==='palette'));assert.ok(contents.some(c=>c.type==='rich_text'));});
+test('OC 模板依照參考版面配置五個元件並保留空白資料',()=>{
+ const data=builtInCharacterData('oc','oc','');
+ const contents=data.sections[0].contents;
+ assert.deepEqual(contents.map(c=>[c.type,c.title]),[['image',''],['key_value','基本資料'],['key_value','外貌'],['rich_text','角色參考'],['palette','配色參考']]);
+ const labels=c=>c.keyValues.map(e=>data.fieldDefinitions[e.fieldId].label);
+ assert.deepEqual(labels(contents[1]),['姓名','性別','年齡','身高','職業']);
+ assert.deepEqual(labels(contents[2]),['髮型','髮色','虹膜','體型']);
+ assert.deepEqual(labels(contents[4]),['髮色','虹膜']);
+ assert.ok(contents[4].keyValues.every(e=>data.fieldDefinitions[e.fieldId].type==='palette'));
+ assert.deepEqual(contents.map(c=>data.componentLayouts[c.id]),[{x:3,y:2,w:12,h:15},{x:17,y:2,w:16,h:7},{x:17,y:10,w:16,h:7},{x:1,y:18,w:18,h:7},{x:20,y:18,w:14,h:7}]);
+ assert.ok(contents.slice(1,3).every(c=>c.keyValues.every(e=>data.fieldValues[e.fieldId]==='')));
+ assert.equal(data.fieldValues[contents[3].richTextFieldId],'');
+ assert.equal(data.wardrobePage,true);
+ assert.deepEqual(data.tabs.map(tab=>tab.title),['人物設定','繪師參考']);
+ validateCharacterBlocks(data);
+});
