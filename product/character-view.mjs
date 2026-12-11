@@ -24,7 +24,7 @@ function richTextContent(value){
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename}={}){
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
-   article.classList.add("character-multi-field");
+   article.classList.add("character-multi-field");if(section.type==="palette")article.classList.add("character-palette-component");
    if(section.appearance?.border===false)article.dataset.borderless="true";
    article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
    const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
@@ -139,7 +139,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     list.dataset.columns=String(Math.max(1,Math.min(section.type==="palette"?12:4,Number(section.columnCount)||2)));
    for(const entries of characterFieldRows(section)){
      const row=node("div",null,"character-field-row");
-     row.style.gridTemplateColumns=entries.map(({span})=>`minmax(0,${span}fr)`).join(" ");
+     row.style.gridTemplateColumns=entries.map(({span})=>`minmax(0,${span}fr)`).concat(section.type==="palette"&&entries.reduce((sum,item)=>sum+item.span,0)<Number(list.dataset.columns)?[`minmax(0,${Number(list.dataset.columns)-entries.reduce((sum,item)=>sum+item.span,0)}fr)`]:[]).join(" ");
      for(const {entry:item,span} of entries){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
      const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="palette"?null:definition?.type==="checkbox"?(value===true?"已勾選":"未勾選"):(value===""||value==null?"未填寫":value));
@@ -149,7 +149,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       if(editable&&onFieldChange){
         swatch.type="button";swatch.dataset.fieldDisplay=id;swatch.dataset.displayType="palette";swatch.setAttribute("aria-label","編輯欄位 "+label);
         swatch.beginCharacterFieldEdit=()=>{const input=node("input");input.type="color";input.value=normalizePaletteValue(value).colors[0];input.setAttribute("aria-label",label+" 主色");input.className="character-palette-picker";cell.append(input);input.onchange=()=>{const palette=normalizePaletteValue(value);palette.colors[0]=input.value;input.remove();onFieldChange(id,palette,definition);};input.onblur=()=>input.remove();input.focus({preventScroll:true});if(typeof input.showPicker==="function"){try{input.showPicker();}catch{input.click();}}else input.click();};
-        swatch.onclick=event=>{if(event.target!==swatch)return;if(onFieldActivate)onFieldActivate(id,"value");else swatch.beginCharacterFieldEdit();};
+        swatch.onclick=event=>{if(event.target!==swatch)return;if(section.type==="palette"&&onFieldSelect)onFieldSelect(id);else if(onFieldActivate)onFieldActivate(id,"value");else swatch.beginCharacterFieldEdit();};
       }
       cell.replaceChildren(swatch);
     }else if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
@@ -324,7 +324,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
    break;
   }
-  case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0));const row=node("p"),caption=node(onFieldSelect?"button":"span",(definition.label??rating.label??"評分")+"　"+"●".repeat(value)+"○".repeat(5-value),onFieldSelect?"character-content-trigger":undefined);if(onFieldSelect){caption.type="button";caption.setAttribute("aria-pressed",String(selectedFieldId===id));caption.onclick=()=>onFieldSelect(id);}row.append(caption);article.append(row);}break}
+  case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.round(Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0)));const row=node("p"),caption=node(onFieldSelect?"button":"span",(definition.label??rating.label??"評分")+"　"+"●".repeat(value)+"○".repeat(5-value),onFieldSelect?"character-content-trigger":undefined);if(onFieldSelect){caption.type="button";caption.setAttribute("aria-pressed",String(selectedFieldId===id));caption.onclick=()=>onFieldSelect(id);}row.append(caption);article.append(row);}break}
   case "quadrant": {
    for(const item of section.quadrants??[]){
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 320");svg.classList.add("character-quadrant-chart");

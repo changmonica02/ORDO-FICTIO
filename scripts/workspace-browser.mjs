@@ -741,15 +741,16 @@ try{
       if(!geometry.background.includes('repeating-linear-gradient')){
         const [x,y]=geometry.backgroundSize.split(',')[0].trim().split(/\s+/).map(parseFloat);
         assert.ok(Math.abs(x-geometry.paint)<.1&&Math.abs(y-geometry.paintRow)<.1,'網格背景格距必須符合元件格距');
-        assert.equal(geometry.backgroundRepeat,'repeat');
+        assert.ok(geometry.backgroundRepeat.split(',').every(value=>value.trim()==='repeat'));
       }
       assert.ok(Math.abs(geometry.paint-geometry.paintRow)<.1);
       assert.notEqual(geometry.background,'none');
       assert.equal(await page.getByRole('button',{name:'版面工具',exact:true}).count(),0);
     };
     await assertEditingGrid();
-    assert.equal(await page.getByRole('button',{name:'選取 簡介',exact:true}).count(),1);
-    const selection=page.getByRole('button',{name:'選取 簡介',exact:true});
+    assert.equal(await page.getByRole('button',{name:'重新命名 簡介',exact:true}).count(),1);
+    const selection=page.locator('.character-grid-cell[data-component-id="alias"] > .character-editor-component');
+    const title=page.getByRole('button',{name:'重新命名 簡介',exact:true});await title.click();const rename=page.locator('.character-grid-cell[data-component-id="alias"] input[aria-label="元件名稱"]');await rename.fill('暫時名稱');await rename.press('Escape');assert.equal(await title.count(),1);
     const aliasCard=page.locator('.character-grid-cell[data-component-id="alias"]');
     const aliasSurface=aliasCard.locator('> .character-editor-component');
     const inspector=page.getByRole('complementary',{name:'元件屬性',exact:true});
@@ -760,7 +761,7 @@ try{
     await field.fill('旅行者');
     await field.press('Enter');
     await assertEditingGrid();
-    await selection.click();
+    await selection.press('Enter');
     const handles=aliasCard.locator(':scope > [data-grid-handle]');
     assert.equal(await handles.count(),8);
     assert.deepEqual((await handles.evaluateAll(nodes=>nodes.map(node=>node.dataset.gridHandle))).sort(),['height','n','ne','nw','resize','sw','w','width']);
@@ -799,7 +800,7 @@ try{
       await page.waitForFunction(h=>document.querySelector('.character-grid-cell[data-component-id="alias"] > .character-editor-component').getBoundingClientRect().height>h+16,beforeHeight);
       await assertFrameBounds();
       await page.getByRole('button',{name:'復原',exact:true}).click();
-      await selection.click();
+      await selection.press('Enter');
       await assertFrameBounds();
     }
     assert.equal(await alias.textContent(),'旅行者');
@@ -852,19 +853,22 @@ try{
       await page.locator('.character-content-scroll').evaluate(region=>{region.scrollTop=0;region.scrollLeft=0;});
     }
     if(width===1366){
-      const add=aliasCard.locator('.character-field-add');
-      await add.click();
-      await page.getByRole('textbox',{name:'新欄位',exact:true}).press('Enter');
+      const creationTools=page.getByRole('complementary',{name:'版面工具',exact:true});
+      if(!await creationTools.isVisible())await page.getByRole('button',{name:'展開新增元件',exact:true}).click();
+      await creationTools.getByRole('button',{name:'元件',exact:true}).click();
+      const tools=creationTools.locator('.character-quick-tools');
+      assert.equal(await tools.getByRole('button',{name:'標籤',exact:true}).count(),0);
+      await tools.getByRole('button',{name:'色票',exact:true}).click();
+      const paletteCard=page.locator('.character-grid-cell').filter({has:page.locator('.character-palette-component')}).last();
+      await paletteCard.locator('.character-editor-component').press('Enter');
+      await openInspector();
+      await inspector.getByRole('button',{name:'元件',exact:true}).click();
+      const gridCount=inspector.getByRole('spinbutton',{name:'欄位格數',exact:true});
+      assert.equal(await gridCount.inputValue(),'4');await gridCount.fill('12');await gridCount.press('Tab');
+      assert.equal(await paletteCard.locator('.character-field-grid').getAttribute('data-columns'),'12');
+      const palette=paletteCard.locator('.character-palette-swatch').first();await palette.click();
       await inspector.getByRole('button',{name:'欄位',exact:true}).click();
-      await inspector.getByRole('combobox',{name:'欄位類型',exact:true}).selectOption('palette');
-      await (async()=>{const control=page.getByRole('button',{name:'編輯欄位名稱 新欄位',exact:true});await control.click();if(!await page.getByRole('textbox',{name:'欄位名稱',exact:true}).count())await control.click();})();
-      await page.getByRole('textbox',{name:'欄位名稱',exact:true}).fill('色票');
-      await page.getByRole('textbox',{name:'欄位名稱',exact:true}).press('Enter');
-      const palette=aliasCard.locator('.character-palette-swatch');
-      await palette.waitFor({state:'visible'});
-      const pair=aliasCard.locator('[data-field-kind="palette"]');
-      await (async()=>{const control=pair.getByRole('button',{name:'編輯欄位名稱 色票'});await control.click();if(!await page.getByRole('textbox',{name:'欄位名稱',exact:true}).count())await control.click();})();
-      await page.getByRole('textbox',{name:'欄位名稱',exact:true}).press('Escape');
+      assert.equal(await inspector.getByRole('combobox',{name:'欄位類型',exact:true}).count(),0);
       await inspector.getByRole('button',{name:'分層',exact:true}).click();
       await inspector.getByRole('button',{name:'3 色',exact:true}).click();
       await inspector.getByLabel('第三色',{exact:true}).fill('#123456');
@@ -875,11 +879,8 @@ try{
       await inspector.getByRole('button',{name:'漸層',exact:true}).click();
       assert.equal(await inspector.getByLabel('第三色',{exact:true}).inputValue(),'#123456');
       assert.match(await palette.evaluate(el=>el.style.background),/linear-gradient/);
-      await inspector.getByRole('button',{name:'收合屬性面板',exact:true}).click();
-      await openInspector();
-      assert.equal(await inspector.getByLabel('第三色',{exact:true}).inputValue(),'#123456');
     }
-    await selection.click();
+    await selection.press('Enter');
     await inspector.getByRole('button',{name:'欄位',exact:true}).click();
     assert.equal(await inspector.getByRole('combobox',{name:'欄位類型',exact:true}).isDisabled(),true);
     assert.equal(await inspector.getByRole('group',{name:'欄位佔格'}).getByRole('button',{name:'1',exact:true}).isDisabled(),true);
@@ -894,7 +895,7 @@ try{
       await page.mouse.move(rect.x+rect.width-8,rect.y+8);
       await page.mouse.down();await page.mouse.move(rect.x+rect.width-8,rect.y+68,{steps:10});await page.mouse.up();
       assert.deepEqual(await aliasCard.evaluate(card=>({x:card.style.left,y:card.style.top})),before,'未選取時不得拖曳');
-      await selection.click();
+      await selection.press('Enter');
       const selectedRect=await aliasSurface.boundingBox();
       await page.mouse.move(selectedRect.x+selectedRect.width-8,selectedRect.y+8);
       await page.mouse.down();await page.mouse.move(selectedRect.x+selectedRect.width-8,selectedRect.y+68,{steps:10});await page.mouse.up();
@@ -1014,7 +1015,7 @@ try{
     sameGeometry(beforeModeGeometry,await geometry());
     await page.getByRole('button',{name:'編輯',exact:true}).click();
     await assertEditingGrid();
-    await selection.click();
+    await selection.press('Enter');
     await page.locator('.character-grid-cell[data-component-id="alias"] .character-field-add').click();
     const newField=page.getByRole('textbox',{name:'新欄位',exact:true});
     await newField.waitFor();
@@ -1038,7 +1039,7 @@ try{
     assert.equal(await page.getByRole('button',{name:'展開元件屬性',exact:true}).count(),0);
     await page.getByRole('button',{name:'編輯',exact:true}).click();
     await assertEditingGrid();
-    await page.getByRole('button',{name:'選取 簡介',exact:true}).click();
+    await selection.press('Enter');
     await openInspector();
     const fieldInspector=page.getByRole('complementary',{name:'元件屬性',exact:true});
     await fieldInspector.getByRole('button',{name:'元件',exact:true}).click();

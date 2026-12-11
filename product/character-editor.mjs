@@ -1036,7 +1036,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       block?.querySelector('.work-actions-trigger')?.focus({preventScroll:true});
     };
     const selectComponent=(id,{properties=false,fieldId}={})=>{
-      selectedComponent=id;inspectorField=fieldId;
+      if(selectedComponent!==id||!fieldId)inspectorSection='component';selectedComponent=id;inspectorField=fieldId;if(fieldId&&['radar','stats','rating','tendency','quadrant','palette'].includes(characterHierarchy(blocks).find(item=>item.id===id)?.type))inspectorSection='field';
       if(!id)lastValueClick=undefined;
       if(properties)showProperties();
       render();
@@ -1068,7 +1068,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       commit(updateAt(next,activeTab,component.id,current=>({...current,keyValues:[...(current.keyValues??[]),{id,fieldId:id,span:1,fullRow:false}]})));
       selectedComponent=component.id;inspectorField=id;
       render();
-      findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.beginCharacterFieldEdit?.();
+      if(component.type==='palette'){inspectorSection='field';render();}else findComponent(component.id)?.querySelector('[data-field-display="'+id+'"]')?.beginCharacterFieldEdit?.();
     };
     const openPicker=(containerId,fieldComponent,beforeId,initialType)=>{
       const title=fieldComponent?'新增欄位':'新增元件';
@@ -1475,6 +1475,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             if(['key_value','palette'].includes(component.type)){
               const layout=node('fieldset',null,{className:'character-inspector-group'});
               if(component.type==='palette'){
+                layout.append(node('legend','欄位排列'));
                 const step=node('div',null,{className:'character-inspector-inline'}),count=component.columnCount??4;
                 const change=value=>{commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Math.max(1,Math.min(12,Math.round(Number(value)||count))))));render();};
                 const minus=button('−',()=>change(count-1)),plus=button('＋',()=>change(count+1));minus.disabled=count<=1;plus.disabled=count>=12;
@@ -1519,7 +1520,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   if(!entry)return;
                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(item=>item.id===entry.id?{...item,span:Number(value),fullRow:(current.columnCount??2)>1?Number(value)===(current.columnCount??2):Boolean(item.fullRow)}:item)})));render();
                 }));
-              individual.append(spanRow);
+              if(component.type!=='palette')individual.append(spanRow);
               if(entry&&selectedField?.type!=='palette'){
                 const groups=characterAlignmentGroups(component),active=entry.alignmentGroupId??'default';
                 const change=action=>{commit(updateAt(data,activeTab,component.id,current=>characterAlignmentChange(current,{entryId:entry.id,...action})));render();};
@@ -1591,7 +1592,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const [axis,id] of [['X',entry.xFieldId],['Y',entry.yFieldId]]){
                   const norm=value=>Math.round(Math.max(-100,Math.min(100,Number(value)||0))),initial=norm(data.fieldValues[id]);
                   const slider=node('input',null,{type:'range',min:-100,max:100,step:1,value:initial,ariaLabel:axis+' 軸滑桿'}),numeric=node('input',null,{type:'number',min:-100,max:100,step:1,value:initial,ariaLabel:axis+' 軸數值'});
-                  const preview=value=>{const fresh=renderCharacterComponent(component,formulaResults,{fieldDefinitions:data.fieldDefinitions,fieldValues:{...data.fieldValues,[id]:value},selectedFieldId:entry.id,onFieldSelect:fieldId=>{inspectorSection='field';selectComponent(component.id,{fieldId});}});const old=target.querySelectorAll('.character-quadrant-chart')[index],next=fresh.querySelectorAll('.character-quadrant-chart')[index];if(old&&next)old.replaceWith(next);};
+                  const preview=value=>{const fresh=renderCharacterComponent(component,formulaResults,{fieldDefinitions:data.fieldDefinitions,fieldValues:{...data.fieldValues,[id]:value},selectedFieldId:entry.id,onQuadrantRename:(itemId,side,label)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,quadrants:current.quadrants.map(item=>item.id===itemId?{...item,[side]:label}:item)})));render();},onFieldSelect:fieldId=>{inspectorSection='field';selectComponent(component.id,{fieldId});}});const old=target.querySelectorAll('.character-quadrant-chart')[index],next=fresh.querySelectorAll('.character-quadrant-chart')[index];if(old&&next)old.replaceWith(next);};
                   const save=value=>{if(value!==''&&Number.isFinite(Number(value)))commit(updateCharacterFieldValue(data,id,norm(value)));render();};
                   slider.oninput=()=>{numeric.value=slider.value;preview(norm(slider.value));};slider.onchange=()=>save(slider.value);numeric.oninput=()=>{if(numeric.value!==''){slider.value=String(norm(numeric.value));preview(norm(numeric.value));}};numeric.onchange=()=>save(numeric.value);
                   const score=node('div',null,{className:'character-radar-score'});score.append(slider,numeric);panel.append(node('span',axis+' 軸'),score);
@@ -1616,7 +1617,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 if(type==='tendency'){for(const side of ['left','right'])edit(side==='left'?'左側名稱':'右側名稱',definition[side]??(side==='left'?'左':'右'),value=>{if(value.trim())patch({[side]:value.trim(),label:side==='left'?value.trim()+'／'+(definition.right??'右'):(definition.left??'左')+'／'+value.trim()});});}
                 else edit('欄位名稱',definition.label,value=>{if(value.trim())patch({label:value.trim()});});
                 const max=type==='rating'?5:type==='tendency'?100:Number(definition.max)||100,step=type==='rating'||type==='tendency'?1:.1;
-                const norm=value=>Math.round(Math.max(0,Math.min(max,Number(value)||0))/step)*step;
+                const norm=value=>Number((Math.round(Math.max(0,Math.min(max,Number(value)||0))/step)*step).toFixed(1));
                 const slider=node('input',null,{type:'range',min:0,max,step,value:norm(data.fieldValues[id]),ariaLabel:'數值滑桿'}),numeric=node('input',null,{type:'number',min:0,max,step,value:norm(data.fieldValues[id]),ariaLabel:'數值'});
                 const save=value=>{if(value!==''&&Number.isFinite(Number(value)))commit(updateCharacterFieldValue(data,id,norm(value)));render();};
                 slider.oninput=()=>{numeric.value=String(norm(slider.value));};slider.onchange=()=>save(slider.value);numeric.oninput=()=>{if(numeric.value!=='')slider.value=String(norm(numeric.value));};numeric.onchange=()=>save(numeric.value);
