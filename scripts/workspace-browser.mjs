@@ -20,10 +20,10 @@ const card={
     // Keep the resize target's column clear: the editor rejects overlapping resize patches.
     componentLayouts:{alias:{x:0,y:0,w:12,fixed:true},
       ...Object.fromEntries(Array.from({length:24},(_,i)=>['text-'+i,{x:12,y:0,w:24,fixed:true}]))},
-    sections:[{id:'basic-fixture',type:'group',title:'角色欄位',contents:[
+    sections:[{id:'basic-fixture',type:'group',title:'',showTitle:false,pageRoot:true,contents:[
       {id:'alias',type:'key_value',title:'簡介',keyValues:[{id:'alias-field',key:'別名',value:'旅人'}]},
-    ]},...Array.from({length:24},(_,i)=>({id:'group-'+i,type:'group',title:'正文 '+i,
-      contents:[{id:'text-'+i,type:'rich_text',title:'內容 '+i,richText:'角色背景。'.repeat(600)}]}))],
+      ...Array.from({length:24},(_,i)=>({id:'text-'+i,type:'rich_text',title:'內容 '+i,richText:'角色背景。'.repeat(600)})),
+    ]}],
     tabs:Array.from({length:17},(_,i)=>({id:'page-'+i,title:tabName(i),sections:[]})),
     wardrobe:{outfits:[{id:'outfit',name:'測試套裝',assetIds:[]}],selectedOutfitId:'outfit'}},
 };
@@ -767,7 +767,18 @@ try{
       };
       await assertFrameBounds();
       const heightHandle=aliasCard.locator('[data-grid-handle="height"]');
+      await heightHandle.scrollIntoViewIfNeeded();
       const handleBox=await heightHandle.boundingBox();
+      const resizeProbe=await heightHandle.evaluate(handle=>{
+        const card=handle.closest('.character-grid-cell'),grid=card.parentElement,state=grid.characterGrid;
+        const box=state.placed.get(card.dataset.componentId),r=handle.getBoundingClientRect();
+        const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        const h=box.h+Math.round(48/state.unit);
+        const collisions=[...state.placed].filter(([id,b])=>id!==card.dataset.componentId&&box.x<b.x+b.w&&b.x<box.x+box.w&&box.y<b.y+b.h&&b.y<box.y+h);
+        return {box,unit:state.unit,hit:hit?.outerHTML.slice(0,300),hitHandle:handle.contains(hit),collisions};
+      });
+      assert.equal(resizeProbe.collisions.length,0,JSON.stringify(resizeProbe));
+      assert.equal(resizeProbe.hitHandle,true,JSON.stringify(resizeProbe));
       const beforeHeight=(await aliasSurface.boundingBox()).height;
       await page.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+handleBox.height/2);
       await page.mouse.down();await page.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+handleBox.height/2+48,{steps:8});await page.mouse.up();
