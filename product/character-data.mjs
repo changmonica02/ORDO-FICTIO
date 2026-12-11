@@ -4,7 +4,7 @@ import {normalizeCharacterPages} from "./character-pages.mjs";
 
 export function createBlankCharacterData(item){
  const id=item?.id??crypto.randomUUID();
- return {blocks_version:3,pagesVersion:1,basePageTitle:"未命名頁面",wardrobePage:false,basicFieldsConsolidated:true,basic:{name:String(item?.title??"")},basicBlock:{id:`basic:${id}`,enabled:false},sections:[{id:`page-root:${id}`,type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}],tabs:[],componentLayouts:{},fieldDefinitions:{},fieldValues:{},tableCollections:{}};
+ return {blocks_version:3,pagesVersion:1,basePageTitle:"未命名頁面",wardrobePage:true,basicFieldsConsolidated:true,basic:{name:String(item?.title??"")},basicBlock:{id:`basic:${id}`,enabled:false},sections:[{id:`page-root:${id}`,type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}],tabs:[],componentLayouts:{},fieldDefinitions:{},fieldValues:{},tableCollections:{}};
 }
 
 function profilePayload(item, key) {
