@@ -361,7 +361,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      const value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value??50))||0));
      const axis=node("div",null,"character-tendency-axis"),indicator=node("span",null,"character-tendency-indicator");
      indicator.style.left=value+"%";axis.append(indicator);
-     if(editable&&onFieldChange){
+     if(editable&&onFieldChange&&(!onFieldSelect||selectedFieldId===id)){
       const control=node("input",null,"character-tendency-input");
       control.type="range";control.min="0";control.max="100";control.step="1";control.value=String(value);
       control.setAttribute("aria-label",left+"／"+right);
