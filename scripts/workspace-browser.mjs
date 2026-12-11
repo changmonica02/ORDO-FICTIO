@@ -729,7 +729,7 @@ try{
         return {paint:parseFloat(style.getPropertyValue('--character-column-pitch')),
           actual:(node.getBoundingClientRect().width+parseFloat(style.columnGap))/state.columns,
           row:state.unit,paintRow:parseFloat(style.getPropertyValue('--character-row-pitch')),
-          background:style.backgroundImage,columns:state.columns,gridHeight:node.getBoundingClientRect().height,viewportHeight:node.closest('.character-content-scroll').clientHeight,requiredHeight:Math.max(0,...Array.from(state.placed.values(),b=>(b.y+b.h)*state.unit)),errors:[...node.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect(),g=node.getBoundingClientRect();return b?Math.max(Math.abs(r.x-g.x-b.x*state.unit),Math.abs(r.y-g.y-b.y*state.unit),Math.abs(r.width-b.w*state.unit),Math.abs(r.height-b.h*state.unit)):Infinity;})};
+          background:style.backgroundImage,backgroundSize:style.backgroundSize,backgroundRepeat:style.backgroundRepeat,columns:state.columns,gridHeight:node.getBoundingClientRect().height,viewportHeight:node.closest('.character-content-scroll').clientHeight,requiredHeight:Math.max(0,...Array.from(state.placed.values(),b=>(b.y+b.h)*state.unit)),errors:[...node.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect(),g=node.getBoundingClientRect();return b?Math.max(Math.abs(r.x-g.x-b.x*state.unit),Math.abs(r.y-g.y-b.y*state.unit),Math.abs(r.width-b.w*state.unit),Math.abs(r.height-b.h*state.unit)):Infinity;})};
       });
       assert.equal(geometry.columns,36);
       assert.ok(geometry.gridHeight+.5>=geometry.requiredHeight,JSON.stringify({grid:geometry.gridHeight,required:geometry.requiredHeight}));
@@ -737,7 +737,12 @@ try{
       assert.ok(geometry.errors.every(error=>error<=.5),JSON.stringify(geometry.errors));
       assert.ok(Math.abs(geometry.paint-geometry.actual)<.1);
       assert.ok(Math.abs(geometry.row-geometry.paintRow)<.1);
-      assert.match(geometry.background,/repeating-linear-gradient|radial-gradient/);
+      assert.match(geometry.background,/(?:repeating-)?linear-gradient|radial-gradient/);
+      if(!geometry.background.includes('repeating-linear-gradient')){
+        const [x,y]=geometry.backgroundSize.split(',')[0].trim().split(/\s+/).map(parseFloat);
+        assert.ok(Math.abs(x-geometry.paint)<.1&&Math.abs(y-geometry.paintRow)<.1,'網格背景格距必須符合元件格距');
+        assert.equal(geometry.backgroundRepeat,'repeat');
+      }
       assert.ok(Math.abs(geometry.paint-geometry.paintRow)<.1);
       assert.notEqual(geometry.background,'none');
       assert.equal(await page.getByRole('button',{name:'版面工具',exact:true}).count(),0);
