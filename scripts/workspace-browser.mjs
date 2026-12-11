@@ -1075,6 +1075,8 @@ try{
     state.publicationOutage=true;
     await page.reload();
     await settled(page);
+    // Cached lists may render before the remote Drive change has been applied.
+    await work(page,'角色副卡 0').waitFor({state:'detached'});
     assert.equal(await work(page,'角色副卡 0').count(),0);
     assert.equal(await page.getByRole('button',{name:'重新授權 Drive',exact:true}).count(),0);
     assert.deepEqual(errors,[]);
