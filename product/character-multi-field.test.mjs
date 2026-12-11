@@ -11,7 +11,7 @@ test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化�
  assert.equal(empty.sections[0].showTitle,false);
  assert.deepEqual(empty.sections[0].contents,[]);
  assert.equal(empty.basePageTitle,'未命名頁面');
- assert.equal(empty.wardrobePage,false);
+ assert.equal(empty.wardrobePage,true);
  const group=newCharacterComponent('key_value','profile');
  group.columnCount=4;
  const name=group.keyValues[0];
