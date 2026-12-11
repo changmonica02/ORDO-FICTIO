@@ -221,7 +221,7 @@ body:has(.workspace[data-editing="true"]) #app{padding-block:0;overflow:hidden}
 .character-page-bar button{min-height:44px;white-space:nowrap}
 .character-tabbar button{flex:0 0 auto;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent}
 .character-tabbar button[aria-current="page"]{background:var(--white);border-bottom-color:var(--accent);font-weight:650;color:var(--accent)}
-.character-tabbar button.character-special-page{font-style:italic}
+.character-tabbar button.character-special-page{font-style:normal}
 .character-page-bar>button{border:0;background:transparent;padding-inline:.5rem}
 .character-page-bar>button:focus-visible,.character-page-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 .character-page-dialog{padding:1rem;max-height:85dvh;overflow:auto}
@@ -637,6 +637,11 @@ body:has(.character-workspace-shell) #site-navigation{
  display:flex;align-items:center;gap:.5rem;padding:.45rem;border:1px solid var(--line);border-radius:.4rem;min-height:44px
 }
 .character-page-choices label:has(:checked){background:#f4e7de;border-color:var(--accent)}
+.character-page-choices label>input[type="radio"]{flex:none}
+.character-page-choice-content{display:grid;grid-template-columns:2.5em minmax(0,1fr);align-items:center;column-gap:.65em;flex:1;min-width:0}
+.character-page-choice-content>strong{font:inherit;font-weight:600;white-space:nowrap}
+.character-page-choice-content>small{display:block;border-inline-start:1px solid var(--line);padding-inline-start:.65em;font-size:inherit;line-height:1.4;overflow-wrap:anywhere}
+
 .character-page-dialog .character-dialog-footer{position:sticky;bottom:0;justify-content:end;background:var(--white);border:0}
 .character-dialog-footer button{flex:0 1 auto}
 .character-page-dialog [hidden]{display:none}
