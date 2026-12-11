@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch} from './character-grid.mjs';
+import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch,characterLayoutSize,characterPointerDelta} from './character-grid.mjs';
 
 test('版面保留固定位置並讓不同高度的元件獨立緊密排列', () => {
   const placed=placeCharacterComponents([
@@ -53,5 +53,19 @@ test('固定畫布使用 36 格與 16 邏輯像素',()=>{
  for(const unit of [8,16,24]){
   const placed=placeCharacterComponents([{id:'a',span:16,height:layout.h*unit,position:layout}],CHARACTER_GRID_COLUMNS,unit);
   assert.deepEqual(placed.get('a'),layout);
+ }
+});
+
+test('版面尺寸以未縮放的小數 CSS 像素量測，排除邊框與內距',()=>{
+ const style={width:'575.5px',height:'47.75px',boxSizing:'border-box',paddingLeft:'3.25px',paddingRight:'3.25px',borderLeftWidth:'1px',borderRightWidth:'1px'};
+ assert.deepEqual(characterLayoutSize(style,'width'),{content:567,border:575.5});
+ assert.deepEqual(characterLayoutSize(style,'height'),{content:47.75,border:47.75});
+ assert.deepEqual(characterLayoutSize({...style,boxSizing:'content-box'},'width'),{content:575.5,border:584});
+});
+test('縮放後的指標位移仍吸附至原始邏輯網格',()=>{
+ for(const scale of [.5,1,1.5,2,3]){
+  assert.equal(characterPointerDelta(3*15.75*scale,15.75,scale),3);
+  assert.equal(characterPointerDelta(-2*15.75*scale,15.75,scale),-2);
+  assert.equal(characterPointerDelta(.49*15.75*scale,15.75,scale),0);
  }
 });
