@@ -141,7 +141,7 @@ export function builtInCharacterData(templateId,itemId,name) {
   const data=normalizeCharacterBlocks({
     ...original,blocks_version:3,pagesVersion:1,basicFieldsConsolidated:true,
     basePageTitle:templateId==='blank'?'未命名頁面':'基本資料',
-    wardrobePage:original.wardrobePage??false,
+    wardrobePage:true,
     basicBlock:{id:'basic:'+itemId,enabled:false},
     sections:original.sections,
   },itemId);
