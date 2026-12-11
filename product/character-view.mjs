@@ -277,10 +277,8 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "radar": {
    const stats=(section.stats??[]).map(item=>{const id=item.fieldId??item.id,definition=fieldDefinitions[id]??item;return {...item,id,label:definition.label??item.label??"",value:fieldValue(id,item.value??0),max:5};}).filter(item=>item&&String(item.label??"").trim());
    if(!stats.length){article.append(node("p","尚無雷達圖項目"));break;}
-   const namespace="http://www.w3.org/2000/svg",size=280,center=size/2;
-   const labelWidths=stats.map(stat=>Array.from(String(stat.label)).reduce((width,char)=>width+(/[^\x00-\x7F]/.test(char)?20:12),0));
-   const padding=12,labelGap=18;
-   const radius=Math.max(20,Math.min(92,...stats.map((_,index)=>{const angle=-Math.PI/2+2*Math.PI*index/stats.length,c=Math.abs(Math.cos(angle)),v=Math.abs(Math.sin(angle));return Math.min(c>.04?(center-padding-Math.min(labelWidths[index],size-2*padding)*(c>.1?1:.5))/c-labelGap:Infinity,v>.04?(center-padding-12)/v-labelGap:Infinity);})));
+   const namespace="http://www.w3.org/2000/svg",size=360,center=size/2,radius=100,padding=12,labelGap=18;
+   article.classList.add("character-chart-component");
    const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
    const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
    const title=make("title");title.textContent=section.title||"角色能力雷達圖";svg.append(title);
@@ -296,11 +294,19 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     const value=Math.round(Math.max(0,Math.min(max,Number(stat.value)||0))*10)/10,distance=radius*value/max;
     const x=center+Math.cos(angle)*distance,y=center+Math.sin(angle)*distance;
     svg.append(make("line",{x1:center,y1:center,x2:center+Math.cos(angle)*radius,y2:center+Math.sin(angle)*radius,class:"radar-axis"}));
-    const labelX=center+Math.cos(angle)*(radius+18),labelY=center+Math.sin(angle)*(radius+18);
+    const labelX=center+Math.cos(angle)*(radius+labelGap),labelY=center+Math.sin(angle)*(radius+labelGap);
     const anchor=labelX<center-5?"end":labelX>center+5?"start":"middle";
-    const label=make("text",{x:labelX,y:labelY,"text-anchor":anchor,class:"radar-label"});label.textContent=stat.label;
+    const label=make("text",{x:labelX,y:labelY,"text-anchor":anchor,class:"radar-label"});
     const available=anchor==="start"?size-padding-labelX:anchor==="end"?labelX-padding:2*Math.min(labelX-padding,size-padding-labelX);
-    if(labelWidths[index]>available){label.setAttribute("textLength",Math.max(12,available));label.setAttribute("lengthAdjust","spacingAndGlyphs");}
+    const lines=[];let line="",width=0;
+    for(const char of String(stat.label)){const charWidth=/[^\x00-\x7F]/.test(char)?18:11;if(line&&width+charWidth>available){lines.push(line);line="";width=0;}line+=char;width+=charWidth;}
+    if(line)lines.push(line);
+    const maxLines=Math.max(1,Math.floor((size-padding-labelY)/20)+1);
+    const visible=lines.slice(0,maxLines);
+    if(lines.length>visible.length)visible[visible.length-1]=Array.from(visible.at(-1)).slice(0,-1).join("")+"…";
+    const top=Math.max(padding+9,Math.min(size-padding-9-(visible.length-1)*20,labelY-(visible.length-1)*10));
+    visible.forEach((line,i)=>{const span=make("tspan",{x:labelX,y:top+i*20});span.textContent=line;label.append(span);});
+    const labelTitle=make("title");labelTitle.textContent=stat.label;label.append(labelTitle);
     if(onFieldSelect){
      label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-label","編輯欄位 "+stat.label);label.setAttribute("aria-pressed",String(selectedFieldId===stat.id));label.dataset.fieldLabel=stat.id;
      label.beginCharacterFieldEdit=()=>{
@@ -344,10 +350,11 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     article.append(list);break;
    }
    case "quadrant": {
+   article.classList.add("character-chart-component");
    for(const item of section.quadrants??[]){
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 320");svg.classList.add("character-quadrant-chart");
     const make=(tag,attrs)=>{const el=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,String(value));return el;};
-    for(let i=0;i<=8;i++){const p=50+i*(220/8);svg.append(make("path",{d:"M"+p+" 50V270 M50 "+p+"H270",class:"quadrant-grid",fill:"none"}));}
+    for(let i=-4;i<=4;i++){const p=160+i*27.5;svg.append(make("path",{d:"M"+p+" 50V270 M50 "+p+"H270",class:"quadrant-grid",fill:"none"}));}
     svg.append(make("path",{d:"M50 160H270 M160 50V270",class:"quadrant-axis",fill:"none"}));
     const norm=v=>Math.max(-100,Math.min(100,Number(v)||0));
     svg.append(make("circle",{cx:160+norm(fieldValue(item.xFieldId,0))*1.1,cy:160-norm(fieldValue(item.yFieldId,0))*1.1,r:5,class:"quadrant-point"}));
@@ -356,7 +363,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(onFieldSelect){label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-pressed",String(selectedFieldId===item.id));const activate=event=>{event.stopPropagation();if(selectedFieldId!==item.id||!onQuadrantRename){onFieldSelect(item.id);return;}const bounds=label.getBoundingClientRect(),input=node("input",null,"character-active-input");input.value=item[side];input.setAttribute("aria-label","方向名稱");Object.assign(input.style,{position:"fixed",left:Math.max(4,Math.min(bounds.left,window.innerWidth-148))+"px",top:Math.max(4,bounds.top-6)+"px",width:"140px",zIndex:"1000",fontSize:"16px"});let done=false;const finish=cancel=>{if(done)return;done=true;const value=input.value.trim();input.remove();if(!cancel&&value&&value!==item[side])onQuadrantRename(item.id,side,value);};input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&["Enter","Escape"].includes(e.key)){e.preventDefault();e.stopPropagation();finish(e.key==="Escape");}};article.append(input);input.focus({preventScroll:true});input.select();};label.onclick=activate;label.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();activate(e);}};}
      svg.append(label);
     }
-    if(onFieldSelect)svg.onclick=()=>onFieldSelect(item.id);article.append(svg);
+    if(onFieldSelect)svg.onclick=event=>{event.stopPropagation();onFieldSelect(item.id);};article.append(svg);
    }break;
   }
   case "tendency": {
