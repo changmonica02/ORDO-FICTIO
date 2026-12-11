@@ -984,9 +984,15 @@ body:has(.character-workspace-shell) #site-navigation{
 /* Three trailing-edge resize handles; a small visible square with a larger hit area. */
 .character-workspace .character-edge-handle{position:absolute;display:block;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--accent);z-index:3;touch-action:none}
 .character-workspace .character-edge-handle::before{content:"";position:absolute;inset:50% auto auto 50%;width:8px;height:8px;box-sizing:border-box;transform:translate(-50%,-50%);background:var(--white);border:1px solid var(--accent)}
-.character-workspace .character-width-handle{right:0;top:50%;transform:translate(100%,-50%)}
-.character-workspace .character-height-handle{left:50%;bottom:0;transform:translate(-50%,100%)}
-.character-workspace .character-corner-handle{right:0;bottom:0;transform:translate(100%,100%)}
+.character-workspace .character-edge-handle{width:20px;height:20px;min-width:20px;min-height:20px}
+.character-workspace .character-handle-n{left:50%;top:0;transform:translate(-50%,-100%);cursor:ns-resize}
+.character-workspace .character-handle-s{left:50%;bottom:0;transform:translate(-50%,100%);cursor:ns-resize}
+.character-workspace .character-handle-w{left:0;top:50%;transform:translate(-100%,-50%);cursor:ew-resize}
+.character-workspace .character-handle-e{right:0;top:50%;transform:translate(100%,-50%);cursor:ew-resize}
+.character-workspace .character-handle-nw{left:0;top:0;transform:translate(-100%,-100%);cursor:nwse-resize}
+.character-workspace .character-handle-ne{right:0;top:0;transform:translate(100%,-100%);cursor:nesw-resize}
+.character-workspace .character-handle-sw{left:0;bottom:0;transform:translate(-100%,100%);cursor:nesw-resize}
+.character-workspace .character-handle-se{right:0;bottom:0;transform:translate(100%,100%);cursor:nwse-resize}
 .character-workspace .character-resize-preview{position:absolute;box-sizing:border-box;outline:1px solid var(--accent);background:var(--accent-soft);opacity:.55;pointer-events:none;z-index:2}
 .character-workspace .character-placement-grid{row-gap:0}
 
@@ -1151,9 +1157,9 @@ body:has(.character-workspace-shell) #site-navigation{
 
 /* Stable central canvas and contextual tools. Side rails never affect grid geometry. */
 .character-workspace .character-content-scroll{grid-column:1;grid-row:1;padding-inline:2.1rem;scrollbar-gutter:stable both-edges}
-.character-workspace .character-editor-content{padding-block-start:3.75rem;padding-block-end:1rem}
+.character-workspace .character-editor-content{padding-block-start:4.75rem;padding-block-end:1.5rem}
 .character-workspace .character-grid-cell[data-selected]{z-index:10;overflow:visible}
-.character-workspace .character-selection-tools{z-index:12;inset-block-end:calc(100% + 4px);max-width:none;white-space:nowrap;background:var(--white);border:1px solid var(--line);border-radius:5px;box-shadow:var(--floating-shadow)}
+.character-workspace .character-selection-tools{z-index:12;inset-block-end:calc(100% + 24px);max-width:none;white-space:nowrap;background:var(--white);border:1px solid var(--line);border-radius:5px;box-shadow:var(--floating-shadow)}
 .character-workspace .character-selection-tools .character-field-add{min-width:36px;min-height:36px;margin:0;padding:0}
 .character-workspace .character-selection-tools .character-inline-add{margin:0;min-height:36px}
 .character-workspace[data-design="true"] .character-editor-component,.character-workspace[data-design="true"] .character-component-title{touch-action:pan-y;cursor:default}
@@ -1278,11 +1284,11 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-properties-panel .character-alignment-preview{height:6px}
 
 /* Canvas typography follows the page grid, not the application font. */
-.character-workspace .character-placement-grid[data-page-grid] :is(.character-component,.character-field-pair,dt,dd,.character-content-trigger,.character-field-label){font-size:calc(var(--character-row-pitch,16px))}
+.character-workspace .character-placement-grid[data-page-grid] :is(.character-component,.character-field-pair,dt,dd,.character-content-trigger,.character-field-label){font-size:calc(var(--character-row-pitch,16px) * .75)}
 .character-workspace .character-placement-grid[data-page-grid] .character-editor-component h3{font-size:calc(var(--character-row-pitch,16px) * 1.2)}
 .character-workspace .character-placement-grid[data-page-grid] .character-grid-cell>.character-editor-component[data-inner-padding="true"]{padding:calc(var(--character-row-pitch,16px) * .5)}
-.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * .8)}
-.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * 1.1)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * .6)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{font-size:calc(var(--character-row-pitch,16px) * .825)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font] .character-field-pair :is(dt,dd,.character-content-trigger,.character-field-label){font-size:inherit}
 
 /* Absolute page cells share the same fractional coordinates as grid paint. */

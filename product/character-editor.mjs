@@ -1440,11 +1440,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(dashboard&&selectedComponent===component.id){
             target.classList.add('character-selected-component');
             const updatePosition=card.updateCharacterPosition;
-            const resizeWidth=workspaceButton('調整元件寬度','resize',()=>{}),
-              resizeHeight=workspaceButton('調整元件高度','resize',()=>{}),
-              resize=workspaceButton('等比例調整元件尺寸','resize',()=>{});
-            for(const handle of [resizeWidth,resizeHeight,resize]){handle.classList.add('character-grid-handle');handle.replaceChildren();}
-            resizeWidth.dataset.gridHandle='width';resizeHeight.dataset.gridHandle='height';resize.dataset.gridHandle='resize';
             const controls=node('div',null,{className:'character-selection-tools'});
             card.dataset.selected='true';
             card.append(controls);
@@ -1452,12 +1447,17 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               if(control.closest('.character-grid-cell')===card)controls.append(control);
             }
             if(component.type==='gallery'){const add=target.querySelector('.character-image-actions');if(add)controls.append(add);}
-            resizeWidth.classList.add('character-edge-handle','character-width-handle');
-            resizeHeight.classList.add('character-edge-handle','character-height-handle');
-            resize.classList.add('character-edge-handle','character-corner-handle');
-            card.append(resizeWidth,resizeHeight);characterGridDrag(resizeWidth,grid,component.id,'resize-width',updatePosition);characterGridDrag(resizeHeight,grid,component.id,'resize-height',updatePosition);
-            card.append(resize);
-            characterGridDrag(resize,grid,component.id,'resize-proportional',updatePosition);
+            for(const [direction,label,key] of [
+              ['nw','左上角等比例調整元件尺寸','nw'],['n','從上方調整元件高度','n'],
+              ['ne','右上角等比例調整元件尺寸','ne'],['e','調整元件寬度','width'],
+              ['se','等比例調整元件尺寸','resize'],['s','調整元件高度','height'],
+              ['sw','左下角等比例調整元件尺寸','sw'],['w','從左方調整元件寬度','w'],
+            ]){
+              const handle=workspaceButton(label,'resize',()=>{});
+              handle.classList.add('character-grid-handle','character-edge-handle','character-handle-'+direction);
+              handle.dataset.gridHandle=key;handle.replaceChildren();card.append(handle);
+              characterGridDrag(handle,grid,component.id,'resize-'+direction,updatePosition);
+            }
             if(hasSingleImage){const replace=target.querySelector('.character-replace-image-action');if(replace)controls.append(replace);}
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
             propertyHeading.textContent='屬性';

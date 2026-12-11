@@ -106,8 +106,30 @@ export function mountCharacterGrid(grid, entries, layouts) {
   return observer;
 }
 
-// The resize origin is always the existing top-left grid coordinate.
+// Directional handles anchor the opposite edge/corner; legacy resize callers anchor top-left.
 export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=false) {
+  const direction=kind.match(/^resize-(n|ne|e|se|s|sw|w|nw)$/)?.[1];
+  if(direction){
+    const west=direction.includes('w'),east=direction.includes('e'),north=direction.includes('n'),south=direction.includes('s');
+    const horizontal=west||east,vertical=north||south;
+    const maxW=west?box.x+box.w:columns-box.x;
+    const maxH=north?box.y+box.h:4096;
+    let w=box.w,h=box.h;
+    const dw=west?-dx:dx,dh=north?-dy:dy;
+    if(horizontal&&vertical){
+      if(!dx&&!dy)return null;
+      const change=Math.abs(dw/box.w)>=Math.abs(dh/box.h)?dw/box.w:dh/box.h;
+      const factor=Math.max(Math.max(1/box.w,1/box.h),Math.min(maxW/box.w,maxH/box.h,1+change));
+      w=Math.max(1,Math.min(maxW,Math.round(box.w*factor)));
+      h=Math.max(1,Math.min(maxH,Math.round(box.h*factor)));
+    }else if(horizontal)w=Math.max(1,Math.min(maxW,box.w+dw));
+    else if(vertical)h=Math.max(1,Math.min(maxH,box.h+dh));
+    if(w===box.w&&h===box.h)return null;
+    const patch={x:west?box.x+box.w-w:box.x,y:north?box.y+box.h-h:box.y};
+    if(w!==box.w)patch.w=w;
+    if(h!==box.h)Object.assign(patch,square?{h,height:null}:{height:h*unit});
+    return patch;
+  }
   const w=Math.max(1,Math.min(columns-box.x,box.w+dx));
   const height=Math.max(80,Math.min(1600,(box.h-1+dy)*unit));
   const heightPatch=square?{h:Math.max(1,Math.min(4096,box.h+dy)),height:null}:{height};
@@ -217,7 +239,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
       preview.setAttribute('aria-hidden','true');
       card.append(preview);
     }
-    Object.assign(preview.style,{left:start.left+'px',top:start.top+'px',
+    Object.assign(preview.style,{left:(start.left+((patch.x??start.box.x)-start.box.x)*start.pitch)+'px',top:(start.top+((patch.y??start.box.y)-start.box.y)*start.unit)+'px',
       width:(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)+'px',
       height:(kind==='resize-image'?start.height*(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)/start.width:patch.h!=null?patch.h*start.unit:patch.height??start.height)+'px'});
   };

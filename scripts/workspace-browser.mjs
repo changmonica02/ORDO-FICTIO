@@ -754,6 +754,13 @@ try{
     await field.press('Enter');
     await assertEditingGrid();
     await selection.click();
+    const handles=aliasCard.locator(':scope > [data-grid-handle]');
+    assert.equal(await handles.count(),8);
+    assert.deepEqual((await handles.evaluateAll(nodes=>nodes.map(node=>node.dataset.gridHandle))).sort(),['height','n','ne','nw','resize','sw','w','width']);
+    assert.ok(await handles.evaluateAll(nodes=>nodes.every(node=>{
+      const r=node.getBoundingClientRect(),c=node.parentElement.getBoundingClientRect();
+      return r.right<=c.left+.5||r.left>=c.right-.5||r.bottom<=c.top+.5||r.top>=c.bottom-.5;
+    })),'縮放控制點不得覆蓋元件內容');
     if(width===1366){
       const assertFrameBounds=async()=>{
         await page.waitForFunction(()=>{

@@ -69,3 +69,19 @@ test('縮放後的指標位移仍吸附至原始邏輯網格',()=>{
   assert.equal(characterPointerDelta(.49*15.75*scale,15.75,scale),0);
  }
 });
+
+test('八方向縮放以相反邊或角為錨點，保持網格邊界',()=>{
+ const b={x:8,y:8,w:8,h:4},p=(dir,dx,dy)=>characterGridPatch(b,36,'resize-'+dir,dx,dy,16,true);
+ assert.deepEqual(p('w',-2,0),{x:6,y:8,w:10});
+ assert.deepEqual(p('e',2,0),{x:8,y:8,w:10});
+ assert.deepEqual(p('n',0,-2),{x:8,y:6,h:6,height:null});
+ assert.deepEqual(p('s',0,2),{x:8,y:8,h:6,height:null});
+ assert.deepEqual(p('nw',-4,-2),{x:4,y:6,w:12,h:6,height:null});
+ assert.deepEqual(p('ne',4,-2),{x:8,y:6,w:12,h:6,height:null});
+ assert.deepEqual(p('sw',-4,2),{x:4,y:8,w:12,h:6,height:null});
+ assert.deepEqual(p('se',4,2),{x:8,y:8,w:12,h:6,height:null});
+ assert.deepEqual(p('w',-99,0),{x:0,y:8,w:16});
+ assert.deepEqual(p('n',0,-99),{x:8,y:0,h:12,height:null});
+ assert.deepEqual(p('nw',99,99),{x:14,y:11,w:2,h:1,height:null});
+ assert.equal(p('n',5,0),null);
+});
