@@ -753,6 +753,8 @@ try{
       const grid=document.querySelector('.character-placement-grid[data-page-grid]'),stage=document.querySelector('.character-canvas-stage'),state=grid.characterGrid,r=grid.getBoundingClientRect();
       return {unit:state.unit,width:r.width,stage:stage.getBoundingClientRect().width,boxes:[...state.placed],header:document.querySelector('.work-editor-bar').getBoundingClientRect().height,tab:document.querySelector('.character-tabbar').getBoundingClientRect().height,errors:[...grid.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),p=card.getBoundingClientRect(),scale=r.width/state.width;return Math.max(Math.abs(p.x-r.x-b.x*state.unit*scale),Math.abs(p.y-r.y-b.y*state.unit*scale),Math.abs(p.width-b.w*state.unit*scale),Math.abs(p.height-b.h*state.unit*scale));})};
     });
+    assert.equal(await page.locator('.shared-workspace-header .character-canvas-zoom-controls').count(),0);
+    assert.equal(await page.locator('.character-workbench > .character-canvas-zoom-controls').count(),1);
     const initialZoom=await zoomGeometry();
     await page.getByRole('button',{name:'放大畫布',exact:true}).click();
     await page.waitForFunction(width=>document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width>width*1.15,initialZoom.width);

@@ -2083,7 +2083,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const minus=button('−',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1/1.2));minus.setAttribute('aria-label','縮小畫布');
           const reset=button(Math.round(canvasZoom*100)+'%',()=>root.querySelector('.character-content-scroll')?.canvasZoomReset?.());reset.dataset.canvasZoomValue='';reset.title='恢復畫布 100%';
           const plus=button('＋',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1.2));plus.setAttribute('aria-label','放大畫布');
-          zoom.append(minus,reset,plus);controls.append(back,forward,zoom);
+          zoom.append(minus,reset,plus);controls.append(back,forward);workbench.append(zoom);
           toolbar.prepend(controls);
         }
       }

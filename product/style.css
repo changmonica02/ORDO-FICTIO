@@ -1468,3 +1468,7 @@ body:has(.workspace[data-editing="true"])>.site-header{display:none!important;he
 
 .character-workspace .character-workbench>.character-page-add{display:grid}
 .character-canvas-stage{min-height:0}.character-workspace .character-canvas-stage>.character-editor-content{min-height:0}
+
+/* Canvas controls belong to the canvas workbench, not the shared title/action row. */
+.character-workspace .character-workbench>.character-canvas-zoom-controls{position:absolute;top:.35rem;left:50%;transform:translateX(-50%);z-index:2;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-control);padding:2px;max-width:calc(100% - 5rem);pointer-events:auto}
+.character-workspace .character-workbench>.character-canvas-zoom-controls>button{min-width:28px;min-height:28px}
