@@ -1360,6 +1360,17 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-palette-component .character-field-pair[data-field-kind="palette"] dt{text-align:center;width:100%;max-width:100%;flex:none}
 .character-palette-component .character-field-pair[data-field-kind="palette"] .character-field-label{width:100%;text-align:center}
 .character-palette-component .character-palette-swatch{width:100%;max-width:none;height:4rem;aspect-ratio:auto!important;box-sizing:border-box}
+/* Fixed-height palette cards share the available space between swatch rows. */
+.character-workspace .character-grid-cell>.character-editor-component.character-grid-fixed-height>.character-palette-component{display:flex;flex-direction:column;height:100%;min-height:0;overflow:auto}
+.character-workspace .character-grid-fixed-height>.character-palette-component>h3{flex:none}
+.character-workspace .character-grid-fixed-height>.character-palette-component>.character-field-grid{flex:1 1 0;min-height:0;margin:0;gap:.25rem}
+.character-workspace .character-grid-fixed-height>.character-palette-component .character-field-row{flex:1 1 0;min-height:1.65em;align-items:stretch}
+.character-workspace .character-grid-fixed-height>.character-palette-component .character-field-pair[data-field-kind="palette"]{min-height:0;height:100%}
+.character-workspace .character-grid-fixed-height>.character-palette-component .character-field-pair[data-field-kind="palette"] .character-field-content{height:100%;min-height:0;box-sizing:border-box}
+.character-workspace .character-grid-fixed-height>.character-palette-component .character-field-pair[data-field-kind="palette"] dd{flex:1 1 0;min-height:0;margin:0}
+.character-workspace .character-grid-fixed-height>.character-palette-component .character-palette-swatch{height:100%;min-height:0}
+.character-workspace .character-grid-fixed-height>.character-palette-component .character-field-add{flex:none}
+
 
 /* Keep tendency endpoints adjacent to the value bar and selection actions consistent. */
 .character-component .tendency{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) minmax(0,auto);align-items:center;gap:.35rem;width:100%;min-width:0}
