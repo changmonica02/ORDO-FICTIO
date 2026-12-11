@@ -454,7 +454,7 @@ function connectDrive(prefetched){
   if(driveAttempt)return driveAttempt;
   const owner=user.id;
   const changedAccount=()=>user?.id!==owner || driveAttempt!==task;
-  if(!drive)setDriveState('restoring');
+  if(!drive){setDriveState('restoring');if(route()==='settings')render();}
   const task=(async()=>{
     try{
       let session;
@@ -3331,7 +3331,7 @@ function render() {
       }else if(driveState!=='configuration')actions.push(connectionButton());
       const detail=row('管理創作素材與 Drive 存取授權',driveState==='connected'?null:driveMessages[driveState],null,...actions);
       detail.classList.add('settings-drive-detail');settings.append(detail);
-    }else settings.append(row(user?driveMessages[driveState]:'登入 ORDO 後可管理 Drive 綁定',null,null));
+    }else settings.append(row(user?driveMessages[driveState]:driveState==='network'?'ORDO 帳號確認失敗，請重試':'登入 ORDO 後可管理 Drive 綁定',null,null,...(!user&&driveState==='network'?[button('重新確認帳號',()=>retryAccountCheck?.(),true)]:[])));
     if(config.drivePreview)settings.append(el('p','此開發預覽使用獨立的 Drive 測試授權。',{className:'settings-environment'}));
     const data=section('資料管理');
     const exportButton=button('匯出創作備份',async()=>{
@@ -3464,20 +3464,20 @@ function handleDriveError(error){
   }
   else say(error.message);
 }
-let returnedAt=-Infinity;
+let returnedAt=-Infinity,returnCheck;
 function refreshOnReturn(){
-  if(document.visibilityState!=='visible'||performance.now()-returnedAt<250)return;
+  if(document.visibilityState!=='visible'||performance.now()-returnedAt<3000||returnCheck)return;
   if(performance.now()-lastRefresh<3000)return;
   returnedAt=performance.now();
   if(!user||route()==='share'||driveAttempt)return;
   const owner=user.id;
-  void account.drive('status',owner).then(({binding})=>{
+  returnCheck=account.drive('status',owner).then(({binding})=>{
     if(user?.id!==owner)return;
     if(!drive || binding?.id!==driveBinding?.id || driveState!=='connected')return connectDrive();
     return refresh();
   }).then(changed=>{
     if(changed&&refreshCanRender())render();
-  }).catch(handleDriveError);
+  }).catch(error=>{if(user?.id===owner)handleDriveError(error);}).finally(()=>{returnCheck=undefined;});
 }
 window.addEventListener('focus',refreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') refreshOnReturn();});
@@ -3488,6 +3488,7 @@ window.addEventListener('offline',()=>{
 });
 window.addEventListener('online',()=>{void connectDrive();void activeResourceDraft?.flush().catch(error=>say(error.message));});
 window.addEventListener('beforeunload',event=>{if(draft||staging||activeResourceDraft?.hasChanges()){event.preventDefault();event.returnValue='';}});
+let retryAccountCheck;
 render();
 if (account.enabled) {
   let accountCheck, observedId, authEpoch=0;
@@ -3514,11 +3515,12 @@ if (account.enabled) {
         if(initial.error)throw initial.error;
         return initial.value;
       }:undefined);
-    })().catch(error=>{if(epoch===authEpoch)say(error.message);})
+    })().catch(error=>{if(epoch===authEpoch){setDriveState('network');say(error.message,'drive');render();}})
       .finally(()=>{if(accountCheck?.task===task)accountCheck=undefined;});
     accountCheck={epoch,task};
     return task;
   };
+  retryAccountCheck=syncAccount;
   account.watch(id=>{
     const previous=observedId;
     observedId=id;

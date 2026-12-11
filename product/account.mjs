@@ -9,16 +9,23 @@ const client = config.centralAuthKey ? createClient(centralAuthOrigin, config.ce
 }) : null;
 
 const resourceRequests=new Map();
+const connectionTimeout=15000;
+function bounded(promise,message){
+  let timer;
+  return Promise.race([promise,new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(new DriveConnectionError('network',message)),connectionTimeout);
+  })]).finally(()=>clearTimeout(timer));
+}
 
 export const account = {
   enabled:Boolean(client),
   async sessionUser() {
-    const {data,error}=await client.auth.getSession();
+    const {data,error}=await bounded(client.auth.getSession(),'ORDO 登入狀態確認逾時，請重試');
     return error?null:data.session?.user??null;
   },
   async user() {
     if (!client) return null;
-    const {data,error} = await client.auth.getUser();
+    const {data,error} = await bounded(client.auth.getUser(),'ORDO 帳號確認逾時，請重試');
     if (error?.name === 'AuthSessionMissingError') return null;
     if (error) throw error;
     return data.user;
@@ -47,17 +54,20 @@ export const account = {
     if (error) throw error;
   },
   async drive(operation,expectedOwner,details={}) {
-    const {data,error}=await client.auth.getSession();
+    const {data,error}=await bounded(client.auth.getSession(),'ORDO 登入狀態確認逾時，請重試');
     if(error || !data.session || data.session.user.id!==expectedOwner)
       throw new DriveConnectionError('session','請重新登入 ORDO');
-    let response;
+    let response,result;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),connectionTimeout);
     try {
       response=await fetch('/api/drive-connection',{
-        method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',
+        method:'POST',cache:'no-store',signal:controller.signal,headers:{'Content-Type':'application/json',
           Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({operation,...details}),
       });
-    } catch { throw new DriveConnectionError('network','目前無法連到 Drive 服務，已保留原有設定'); }
-    const result=await response.json().catch(()=>null);
+      result=await response.json().catch(error=>{if(controller.signal.aborted)throw error;return null;});
+    } catch { throw new DriveConnectionError('network',controller.signal.aborted?'Drive 連線確認逾時，請重試；已保留原有設定':'目前無法連到 Drive 服務，已保留原有設定'); }
+    finally{clearTimeout(timeout);}
     if(response.ok && result)return result;
     const messages={
       session:'請重新登入 ORDO',
