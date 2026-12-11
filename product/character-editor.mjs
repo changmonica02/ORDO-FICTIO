@@ -12,6 +12,11 @@ import {renderCharacterComponent,fitCharacterInlineInput} from './character-view
 
 const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
 const selectedTabs=new Map();
+// The visual viewport also shrinks on tablets whose layout is too wide for the mobile sheet.
+export function characterKeyboardOpen({baseline,height,typing,wasOpen=false,scale=1}){
+ if(Math.abs(scale-1)>.02)return wasOpen;
+ return (typing||wasOpen)&&baseline-height>(wasOpen?60:120);
+}
 const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=false,fieldId,choices=[]}={})=>{
   const wrap=node('label',null,{className:'character-editor-field'+(type==='checkbox'?'':' character-outlined-field interface-outlined-field')});
   const input=node(tag,null,tag==='input'?{type,disabled}:{disabled});
@@ -608,6 +613,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   };
   const root=node('section',null,{className:'character-editor'+(supportsDashboard?' character-workspace':'')});
   let scrollHost;
+  let keyboardBaseline=0,keyboardOpen=false;
   let canvasZoom=1;
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
@@ -871,6 +877,31 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         scrollHost=oldScroll;
       }
       root.replaceChildren(...nextChildren);
+      if(editable&&supportsDashboard&&typeof window!=='undefined'&&window.addEventListener){
+        const viewport=window.visualViewport;
+        const listeners=new AbortController(),options={signal:listeners.signal};
+        const updateKeyboard=()=>{
+          if(!root.isConnected)return;
+          const focused=document.activeElement;
+          const typing=!!focused?.closest?.('textarea,[contenteditable="true"],input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=color]):not([type=file]):not([type=submit]):not([type=reset])');
+          const scale=viewport?.scale??1,height=viewport?.height??window.innerHeight;
+          if(!keyboardBaseline)keyboardBaseline=Math.max(window.innerHeight,height);
+          keyboardOpen=characterKeyboardOpen({baseline:keyboardBaseline,height,typing,wasOpen:keyboardOpen,scale});
+          if(!typing&&!keyboardOpen&&Math.abs(scale-1)<=.02)keyboardBaseline=height;
+          root.toggleAttribute('data-keyboard-open',keyboardOpen);
+          const workbench=root.querySelector('.character-workbench[data-mobile-sheet]');
+          workbench?.toggleAttribute('data-sheet-keyboard',keyboardOpen);
+          workbench?.querySelector('.character-sheet-handle')?.setAttribute('aria-expanded',String(rightOpen&&!keyboardOpen));
+        };
+        viewport?.addEventListener('resize',updateKeyboard,options);
+        viewport?.addEventListener('scroll',updateKeyboard,options);
+        window.addEventListener('resize',updateKeyboard,options);
+        root.addEventListener('focusin',updateKeyboard,options);
+        root.addEventListener('focusout',()=>queueMicrotask(updateKeyboard),options);
+        observers.push({disconnect:()=>listeners.abort()});
+        updateKeyboard();
+        queueMicrotask(updateKeyboard);
+      }
       scrollHost?.updateCanvasZoom?.();
       for(const grid of root.querySelectorAll?.('.character-placement-grid')??[])grid.characterGrid?.sync?.();
       scrollHost?.updateCanvasZoom?.();
@@ -2098,25 +2129,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         handle.onpointerup=event=>{if(startY===undefined)return;const dy=event.clientY-startY;startY=undefined;if(Math.abs(dy)<24)return;swiped=true;const next=dy<0;if(next!==rightOpen){if(next)showProperties();else rightOpen=false;render();}};
         handle.onpointercancel=()=>{startY=undefined;swiped=false;};
         workbench.append(handle);
-        const viewport=window.visualViewport;
-        let baseline=Math.max(window.innerHeight,viewport?.height??0);
-        const keyboard=()=>{
-          const focused=document.activeElement;
-          const typing=!!focused?.closest?.('textarea,[contenteditable="true"],input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=color]):not([type=file])');
-          const height=viewport?.height??window.innerHeight;
-          if(!typing)baseline=Math.max(window.innerHeight,height);
-          const open=typing&&baseline-height>120;
-          workbench.toggleAttribute('data-sheet-keyboard',open);
-          handle.setAttribute('aria-expanded',String(rightOpen&&!open));
-        };
-        const listeners=new AbortController();
-        const options={signal:listeners.signal};
-        viewport?.addEventListener('resize',keyboard,options);
-        window.addEventListener('resize',keyboard,options);
-        workbench.addEventListener('focusin',keyboard,options);
-        workbench.addEventListener('focusout',()=>queueMicrotask(keyboard),options);
-        observers.push({disconnect:()=>listeners.abort()});
-        queueMicrotask(keyboard);
+
       }
       if(editable&&pageContents.length){
         const add=button('＋',()=>openPicker());add.className='character-inline-add character-page-add';add.setAttribute('aria-label','快捷新增元件');add.title='新增元件';workbench.append(add);

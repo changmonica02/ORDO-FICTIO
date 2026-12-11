@@ -1697,3 +1697,6 @@ body:has(.workspace[data-editing="true"])>.site-header{display:none!important;he
 .character-long-body>.character-long-input{min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:inset 0 -1px var(--accent);line-height:inherit;resize:none}
 /* Keep the layout viewport stable while the keyboard covers the lower screen. */
 body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
+
+/* A virtual keyboard must never lift the page strip above itself. Keep its layout space. */
+.character-workspace[data-keyboard-open]>.character-page-bar{visibility:hidden;pointer-events:none}

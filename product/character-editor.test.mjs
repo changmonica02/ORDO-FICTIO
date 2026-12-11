@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {renderCharacterEditor} from './character-editor.mjs';
+import {renderCharacterEditor,characterKeyboardOpen} from './character-editor.mjs';
 test('角色工作區模組可在無瀏覽器全域環境載入',()=>assert.equal(typeof renderCharacterEditor,'function'));
 
 test('private and public read routes can render an existing component with project assets',()=>{
@@ -21,4 +21,13 @@ test('private and public read routes can render an existing component with proje
   assert.deepEqual(calls,['image-1']);
   assert.equal(view.children.at(-1).children[0].className,'character-tabbar');
  }finally{globalThis.document=previous;}
+});
+
+test('平板與手機鍵盤遮住分頁欄，收合後恢復；硬體鍵盤與縮放不誤觸',()=>{
+ assert.equal(characterKeyboardOpen({baseline:1024,height:700,typing:true}),true);
+ assert.equal(characterKeyboardOpen({baseline:1024,height:800,typing:false,wasOpen:true}),true);
+ assert.equal(characterKeyboardOpen({baseline:1024,height:1010,typing:false,wasOpen:true}),false);
+ assert.equal(characterKeyboardOpen({baseline:1024,height:1024,typing:true}),false);
+ assert.equal(characterKeyboardOpen({baseline:1024,height:600,typing:true,scale:1.5}),false);
+ assert.equal(characterKeyboardOpen({baseline:800,height:490,typing:true}),true);
 });
