@@ -1714,3 +1714,16 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 }
 .character-chart-component:has(>.character-radar-chart){padding-block:0}
 .character-radar-chart .radar-value{pointer-events:none}
+
+/* Preserve canvas text-to-grid proportions independently of the browser's mobile text inflation. */
+.character-workspace .character-placement-grid[data-page-grid]{-webkit-text-size-adjust:none;text-size-adjust:none;--character-canvas-text:calc(var(--character-row-pitch,16px) * .75);--character-canvas-title:calc(var(--character-row-pitch,16px) * 1.2)}
+.character-workspace .character-placement-grid[data-page-grid] :is(.character-component,.character-field-pair,dt,dd,.character-content-trigger,.character-field-label){font-size:var(--character-canvas-text);line-height:1.5}
+.character-workspace .character-placement-grid[data-page-grid] .character-editor-component h3{font-size:var(--character-canvas-title);line-height:1.25}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{--character-canvas-text:calc(var(--character-row-pitch,16px) * .6);font-size:var(--character-canvas-text)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{--character-canvas-text:calc(var(--character-row-pitch,16px) * .825);font-size:var(--character-canvas-text)}
+.character-workspace .character-placement-grid[data-page-grid] .character-field-content :is(.character-field-label,.character-content-trigger){min-height:0;height:1.5em;line-height:1.5}
+.character-workspace .character-placement-grid[data-page-grid] .character-field-content{gap:.6em}
+.character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-field-content{gap:.6em;--character-boundary:clamp(0px,var(--character-name-width,2em),calc(100% - 2.6em))}
+.character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] :is(.character-vertical-line,.character-alignment-handle){--character-line-position:calc(var(--character-boundary) + .3em)}
+.character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-vertical-line{inset-inline-start:var(--character-line-position)}
+.character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-alignment-handle{inset-inline-start:calc(var(--character-line-position) - 8px)}
