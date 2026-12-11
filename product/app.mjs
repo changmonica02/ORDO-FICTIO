@@ -3257,6 +3257,8 @@ function render() {
     const homeViews=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],homeBrowse.view,value=>{homeBrowse.view=value;recentGrid.dataset.view=value;},{icon});
     const homeSort=el('select',null,{ariaLabel:'排列依據'});
     homeSort.append(el('option','最近編輯',{value:'updated'}),el('option','名稱',{value:'title'}));homeSort.value=homeBrowse.sort;
+    const compactSort=el('select',null,{className:'home-compact-sort',ariaLabel:'作品排序'});
+    compactSort.append(el('option','最近編輯',{value:'updated'}),el('option','名稱排序',{value:'title'}));compactSort.value=homeBrowse.sort;
     const homeSortLabel=el('label','排列依據');homeSortLabel.append(homeSort);
     const homeDirection=button(homeBrowse.direction==='asc'?'由舊到新':'由新到舊',()=>{
       homeBrowse.direction=homeBrowse.direction==='asc'?'desc':'asc';homeDirection.textContent=homeBrowse.direction==='asc'?'由舊到新':'由新到舊';renderRecent();
@@ -3279,7 +3281,8 @@ function render() {
       }));
       if(!recent.length)recentGrid.replaceChildren(createOverviewStatus('empty','尚無最近編輯的作品'));
     };
-    homeSort.onchange=()=>{homeBrowse.sort=homeSort.value;renderRecent();};
+    homeSort.onchange=()=>{homeBrowse.sort=homeSort.value;compactSort.value=homeBrowse.sort;renderRecent();};
+    compactSort.onchange=()=>{homeBrowse.sort=compactSort.value;homeBrowse.direction=homeBrowse.sort==='title'?'asc':'desc';homeSort.value=homeBrowse.sort;homeDirection.textContent=homeBrowse.direction==='asc'?'由舊到新':'由新到舊';renderRecent();};
     let homePage;
     if(drive){renderRecent();homePage=createOverviewPage('最近編輯',{toolbar,content:recentGrid,className:'home-overview'});}
     else{homePage=createOverviewPage('最近編輯',{toolbar,content:group(el('p','連結 Google Drive 後即可在此管理角色卡、世界觀與小說。'),connectionButton()),className:'home-overview'});}
@@ -3289,6 +3292,10 @@ function render() {
       const addFab=addMenu.querySelector('.work-actions-trigger');addFab.textContent='+';addFab.setAttribute('aria-label','新增作品');addFab.title='新增作品';
       homePage.append(addMenu);
     }
+    const homeHeading=homePage.querySelector('.shared-overview-heading');
+    homeHeading.append(compactSort);
+    const compactViews=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],homeBrowse.view,value=>{homeBrowse.view=value;recentGrid.dataset.view=value;homeViews.querySelectorAll('button').forEach((button,index)=>button.setAttribute('aria-pressed',String(index===(value==='grid'?0:1))));},{icon});
+    compactViews.classList.add('home-compact-views');homeHeading.append(compactViews);
     app.append(homePage);
     return;
   }

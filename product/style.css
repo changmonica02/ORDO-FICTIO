@@ -1679,3 +1679,12 @@ body:has(.workspace[data-editing="true"])>.site-header{display:none!important;he
  .public-reader .shell>.site-nav-backdrop,
  body:has(.workspace[data-editing="true"]) .shell>.site-nav-backdrop{display:none}
 }
+
+/* Mobile home: sorting doubles as the heading; view controls share the row. */
+.home-compact-sort,.home-compact-views{display:none}
+@media(max-width:850px){
+ .home-overview>.shared-overview-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap}
+ .home-overview>.shared-overview-heading>h1,.home-overview>.shared-overview-toolbar{display:none}
+ .home-overview .home-compact-sort{display:block;flex:0 1 auto;width:auto;min-width:0;max-width:65%;min-height:44px;font-size:1.35rem;font-weight:700;color:var(--ink);border:0;background-color:transparent;box-shadow:none;padding:0 6px 0 0}
+ .home-overview .home-compact-views{display:flex;flex:0 0 auto;margin-inline-start:auto}
+}
