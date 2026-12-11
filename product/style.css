@@ -1462,7 +1462,10 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-music-main{display:grid;grid-template-columns:minmax(0,1fr);gap:.65em;min-width:0;align-items:center}
 .character-music-cover{display:grid;place-items:center;width:100%;aspect-ratio:1;border-radius:.4em;overflow:hidden;background:var(--surface-muted);color:var(--accent)}
 .character-music-cover img{display:block;width:100%;height:100%;object-fit:cover}
-.character-music-placeholder{font-size:clamp(18px,10cqw,40px);line-height:1}
+.character-music-placeholder{display:grid;place-items:center;font-size:clamp(18px,10cqw,40px);line-height:1}
+.character-music-placeholder svg{width:1em;height:1em}
+.character-music-player .character-music-control svg{width:1em;height:1em;display:block}
+.character-music-player[data-style=vinyl] .character-music-placeholder{font-size:clamp(12px,5cqw,24px)}
 .character-music-body,.character-music-info{display:grid;gap:.2em;min-width:0;align-content:center}
 .character-music-body{gap:.45em}
 .character-music-name{font-size:1em;font-weight:650;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}

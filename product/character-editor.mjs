@@ -1337,7 +1337,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
-          {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
+          {assets,onAssetPreview,icon,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&item.kind==='character',
             onEditRequest:dashboard&&selectedComponent===component.id&&
               !['heading','divider','formula','image','statistics','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text','music'].includes(component.type)

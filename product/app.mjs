@@ -1157,7 +1157,7 @@ function characterPhotoPreview(image,file,item,publicReader=false,canEdit=false)
 function readCharacter(card,publicReader=false,toolbar) {
   const item={...card,kind:card.kind??'character'};
   const profile=characterDataForItem(item);
-  const view=renderCharacterEditor(item,profile,{mode:'read',toolbar,
+  const view=renderCharacterEditor(item,profile,{mode:'read',toolbar,icon,
     onWardrobe:item.kind==='character'?(publicReader?()=>publicWardrobe(card):()=>privateWardrobe(item,'read')):undefined,
     onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader,!publicReader&&mode!=='read')});
   if(toolbar)return view;
