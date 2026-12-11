@@ -1386,3 +1386,8 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-component .character-stat-caption>:is(.character-content-trigger,span){width:auto;min-width:0;max-width:100%;padding:0;margin:0;line-height:1.35;white-space:normal;text-align:start}
 .character-component .character-stats-list progress{display:block;width:100%;min-width:0;margin:0}
 .character-component .character-stats-list>.character-numeric-row:has(progress){align-self:stretch}
+
+/* Match long-text heading spacing to multi-field and palette components. */
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component{padding:0;margin:0;border:0;gap:0;justify-content:flex-start}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component>h3{flex:none;margin:0 0 .25rem;padding:0;line-height:1.4}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component>.character-long-preview{flex:0 1 auto;align-self:stretch;padding:0;margin:0;min-height:0}
