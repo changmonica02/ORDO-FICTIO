@@ -49,6 +49,7 @@ export class Drive {
   #recordCache=new Map();
   #recordsInFlight;
   #indexInFlight;
+  #indexDeadline;
   #legacyIndex;
   #recordRequests=new Map();
   #thumbnailRequests=new Map();
@@ -113,7 +114,8 @@ export class Drive {
     return this.#accessRequest;
   }
   async request(path,{params,body,method='GET',base=drive,resource,format='json',headers:extraHeaders={},signal,[verifiedDelete]:bindingChecked=false}={}) {
-    signal?.throwIfAborted();
+    if(method==='GET'&&this.#indexDeadline){signal=signal?AbortSignal.any([signal,this.#indexDeadline]):this.#indexDeadline;}
+    if(signal?.aborted)throw new DriveConnectionError('network','Drive 作品索引讀取逾時，請重試');
     const url = new URL(path,base);
     url.search = new URLSearchParams(params ?? {});
     const headers = {...extraHeaders};
@@ -128,7 +130,7 @@ export class Drive {
       try {
         response = await fetch(url,{method,headers,body,cache:'no-store',signal:AbortSignal.any([this.#recordReads.signal,AbortSignal.timeout(30_000),...(signal?[signal]:[])])});
       } catch {
-        signal?.throwIfAborted();
+        if(signal?.aborted){if(this.#indexDeadline?.aborted)throw new DriveConnectionError('network','Drive 作品索引讀取逾時，請重試');signal.throwIfAborted();}
         if(!this.#active)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
         if (method === 'GET' && attempt < 2 && globalThis.navigator?.onLine !== false) {
           await this.waitBeforeRetry(attempt);
@@ -515,6 +517,7 @@ export class Drive {
   recordIndex(){
     if(this.#indexInFlight)return this.#indexInFlight;
     this.#indexWrites.clear();
+    this.#indexDeadline=AbortSignal.timeout(45_000);
     const task=this.readRecordIndex().then(rows=>{
       if(!this.#indexWrites.size)return rows;
       for(const [file,row] of this.#indexWrites){
@@ -522,7 +525,7 @@ export class Drive {
         else this.#indexedRows.delete(file);
       }
       return [...this.#indexedRows.values()];
-    }).finally(()=>{this.#indexInFlight=undefined;});
+    }).finally(()=>{this.#indexInFlight=undefined;this.#indexDeadline=undefined;});
     this.#indexInFlight=task;
     return task;
   }

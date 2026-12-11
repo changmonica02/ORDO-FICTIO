@@ -3,10 +3,15 @@ const schema=2;
 const cacheLifetime=3600_000;
 const maxCacheBytes=12_000_000;
 let opening;
+const storageTimeout=5000;
+const storageError=()=>new Error('瀏覽器儲存空間回應逾時，未同步資料仍保留');
 function database(){
   return opening??=new Promise((resolve,reject)=>{
     const request=globalThis.indexedDB.open(databaseName,schema);
+    let expired=false;
+    const timer=setTimeout(()=>{expired=true;reject(storageError());},storageTimeout);
     request.onupgradeneeded=()=>{
+      if(expired){request.transaction.abort();return;}
       const db=request.result;
       if(!db.objectStoreNames.contains('cache'))db.createObjectStore('cache');
       for(const name of ['operations','purges']){
@@ -16,11 +21,13 @@ function database(){
     };
     request.onsuccess=()=>{
       const db=request.result;
+      clearTimeout(timer);
+      if(expired){db.close();return;}
       db.onversionchange=()=>{db.close();opening=undefined;};
       resolve(db);
     };
-    request.onerror=()=>reject(request.error);
-    request.onblocked=()=>reject(new Error('請關閉舊版 FICTIO 分頁以更新瀏覽器儲存空間'));
+    request.onerror=()=>{clearTimeout(timer);reject(request.error);};
+    request.onblocked=()=>{clearTimeout(timer);expired=true;reject(new Error('請關閉舊版 FICTIO 分頁以更新瀏覽器儲存空間'));};
   }).catch(error=>{opening=undefined;throw error;});
 }
 async function transact(name,mode,action){
@@ -28,8 +35,9 @@ async function transact(name,mode,action){
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(name,mode);
     const request=action(tx.objectStore(name));
-    tx.oncomplete=()=>resolve(request.result);
-    tx.onabort=()=>reject(tx.error??new Error('瀏覽器無法保存創作資料'));
+    const timer=setTimeout(()=>{try{tx.abort();}catch{}reject(storageError());},storageTimeout);
+    tx.oncomplete=()=>{clearTimeout(timer);resolve(request.result);};
+    tx.onabort=()=>{clearTimeout(timer);reject(tx.error??new Error('瀏覽器無法保存創作資料'));};
   });
 }
 
@@ -44,8 +52,9 @@ async function changeOperation(scope,id,change,name='operations'){
       result=change(read.result);
       if(result)table.put(result);
     };
-    tx.oncomplete=()=>resolve(result);
-    tx.onabort=()=>reject(tx.error??new Error('瀏覽器無法更新待同步操作'));
+    const timer=setTimeout(()=>{try{tx.abort();}catch{}reject(storageError());},storageTimeout);
+    tx.oncomplete=()=>{clearTimeout(timer);resolve(result);};
+    tx.onabort=()=>{clearTimeout(timer);reject(tx.error??new Error('瀏覽器無法更新待同步操作'));};
   });
 }
 

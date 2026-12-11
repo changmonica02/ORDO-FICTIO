@@ -104,7 +104,7 @@ const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:
 let drive, dataAccess, profile, records = [], selected, draft, timer, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let user, workspaceLoading, refreshInFlight, lastRefresh=-Infinity;
 let store, syncChannel, queue=[], syncing, retryTimer, cacheTimer;
-let staging, queueStorageError=false, workspaceVerified=false;
+let staging, queueStorageError=false, workspaceVerified=false, pendingRecovery=false;
 const workspaceTab=crypto.randomUUID();
 const activePurges=new Map();
 const purgeFailures=new Map();
@@ -112,7 +112,7 @@ const remoteChanges=new Map();
 const hasWrites=()=>Boolean(queue.length||draft||syncing||activePurges.size||purgeFailures.size);
 let driveBinding, driveState=account.enabled?'initializing':'disconnected', driveAttempt;
 const driveMessages={
-  initializing:'正在確認 ORDO 帳號', restoring:'正在恢復 Google Drive 連線…', syncing:'正在讀取 Drive 作品索引…',
+  localcache:'正在讀取此裝置的快取與待同步資料…', initializing:'正在確認 ORDO 帳號', restoring:'正在恢復 Google Drive 連線…', syncing:'正在讀取 Drive 作品索引…',
   connected:'Google Drive 連線正常', disconnected:'Google Drive 尚未綁定',
   reauthorize:'原 Google Drive 的授權已失效', network:'Google Drive 暫時無法連線，已保留原有設定',
   permission:'Google Drive 權限不足', configuration:'Google Drive 部署設定不完整',
@@ -394,6 +394,7 @@ function clearDriveWorkspace(){
   syncChannel=store=staging=syncing=undefined;
   queue=[];
   queueStorageError=false;
+  pendingRecovery=false;
   workspaceVerified=false;
   activePurges.clear();
   purgeFailures.clear();
@@ -477,6 +478,7 @@ function connectDrive(prefetched){
       applyBinding(binding);
       if(!binding){setDriveState('disconnected');render();return;}
       if(drive){
+        if(pendingRecovery){const recovered=await store.pending();if(changedAccount())return;await reloadQueue(store,recovered);pendingRecovery=false;queueStorageError=false;}
         drive.resumeAccess(credentials);
         const changed=await refresh();
         if(changedAccount())return;
@@ -495,7 +497,7 @@ function connectDrive(prefetched){
       const access=createCreativeDataAccess(next);
       const scope=workspaceStore(owner,binding.id,binding.profile.permissionId);
       workspaceLoading=true;
-      setDriveState('syncing');
+      setDriveState('localcache');if(route()==='settings')render();
       const [cached,operations]=await Promise.all([
         scope.read('records'),scope.pending().catch(()=>null),
       ]);
@@ -506,7 +508,7 @@ function connectDrive(prefetched){
       dataAccess=access;
       store=scope;
       queue=(operations??[]).filter(entry=>validRevision(entry.row));
-      queueStorageError=operations===null;
+      queueStorageError=operations===null;pendingRecovery=operations===null;
       syncChannel=scope.channel();
       if(syncChannel)syncChannel.onmessage=event=>void onWorkspaceChange(scope,event.data);
       if(warm){
@@ -518,18 +520,20 @@ function connectDrive(prefetched){
         render();
       }else{
         next.useWorkspaceCache(scope,[]);
-        setDriveState('connected');
+        setDriveState('syncing');
         render();
       }
       const changed=await refresh();
       if(changedAccount())return;
       workspaceVerified=true;
       workspaceLoading=false;
+      setDriveState(pendingRecovery?'network':'connected');
+      if(pendingRecovery)say('尚無法讀取此裝置的待同步資料，請檢查連線後重試；原資料未清除','drive');
       if(!warm){
         recoverDraft();
         render();
       }else if(changed&&refreshCanRender())render();
-      if(draft)await flush();
+      if(draft&&!pendingRecovery)await flush();
       scheduleSync();
       void resumePurges(scope);
     }catch(error){
@@ -537,7 +541,8 @@ function connectDrive(prefetched){
       workspaceLoading=false;
       if(Object.hasOwn(error,'binding'))applyBinding(error.binding);
       if(error.code==='waiting'){setDriveState('network');say(error.message,'drive');}
-      else driveFailure(error);
+      else if(error instanceof DriveConnectionError)driveFailure(error);
+      else{setDriveState('network');say(error.message,'drive');}
       if(!workspaceVerified||route()==='settings')render();
     }
   })();
@@ -547,7 +552,7 @@ function connectDrive(prefetched){
 }
 function connectionButton(){
   const message=driveMessages[driveState];
-  if(['initializing','restoring','syncing','configuration','oauth_client'].includes(driveState))return el('p',message,{role:'status'});
+  if(['initializing','restoring','localcache','syncing','configuration','oauth_client'].includes(driveState))return el('p',message,{role:'status'});
   const label={network:'檢查 Drive 連線',database:'檢查 Drive 連線',oauth_authorization:'檢查 Drive 連線',
     reauthorize:'重新授權 Drive',permission:'檢查 Drive 權限'};
   return button(user?(label[driveState]??'綁定 Google Drive'):'登入 ORDO',reconnect,true);
@@ -713,6 +718,7 @@ async function flush(){
   clearTimeout(timer);
   if(staging)await staging;
   if(!draft)return;
+  if(pendingRecovery){preserveDraft();throw new Error('尚未讀取待同步資料，請先重新檢查連線');}
   const scope=store;
   const snapshot=draft;
   const attempt=pending??{snapshot,row:{
@@ -810,7 +816,7 @@ async function writeQueued(entry,access){
 function drainQueue({retry=false}={}){
   if(syncing)return syncing;
   const scope=store,access=dataAccess;
-  if(!scope||!workspaceVerified||navigator.onLine===false)return Promise.resolve();
+  if(!scope||pendingRecovery||!workspaceVerified||navigator.onLine===false)return Promise.resolve();
   const task=scope.lock(async()=>{
     if(scope!==store)return;
     const loaded=await scope.pending().catch(()=>null);
@@ -3324,11 +3330,11 @@ function render() {
     }
     const settings=section('連線服務');
     const google=driveBinding?.profile;
-    const state=el('span',!user?'尚未登入':({connected:'已連線',reauthorize:'授權失效',initializing:'確認帳號中',restoring:'恢復連線中',syncing:'同步中',disconnected:driveBinding===null?'未綁定':'尚未連線'}[driveState]??'需要處理'),{className:'settings-connection',role:'status'});
+    const state=el('span',!user?'尚未登入':({connected:'已連線',reauthorize:'授權失效',initializing:'確認帳號中',restoring:'恢復連線中',localcache:'讀取本機資料中',syncing:'同步中',disconnected:driveBinding===null?'未綁定':'尚未連線'}[driveState]??'需要處理'),{className:'settings-connection',role:'status'});
     state.dataset.state=driveState;
     const driveRow=row('Google Drive',google?(google.emailAddress??google.displayName??'原 Google Drive 帳號'):driveBinding===null?'尚未綁定':!user?'登入後查看綁定帳號':'尚未取得綁定帳號','google-drive',state);
     settings.append(driveRow);
-    if(user && !['initializing','restoring','syncing'].includes(driveState)){
+    if(user && !['initializing','restoring','localcache','syncing'].includes(driveState)){
       const actions=[];
       if(driveBinding){
         if(driveState==='reauthorize')actions.push(button('重新授權 Drive',()=>beginDriveAuthorization('reauthorize'),true));
