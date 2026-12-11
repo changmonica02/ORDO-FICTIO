@@ -1506,19 +1506,27 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-music-player[data-style=album] .character-music-timeline{grid-area:timeline}
 .character-music-player[data-style=album] .character-music-transport{grid-area:controls}
 .character-music-player[data-style=album] .character-music-main[data-cover=false]{grid-template-columns:minmax(0,1fr);grid-template-areas:"info" "timeline" "controls"}
-/* Compact: small cover, metadata and controls in one row; full-width timeline. */
-.character-music-player[data-style=compact] .character-music-main{grid-template-columns:2.7em minmax(0,1fr) auto;grid-template-areas:"cover info controls" "timeline timeline timeline";gap:.4em .55em}
+/* Compact: one horizontal control row; never stack transport below metadata. */
+.character-music-player[data-style=compact]{gap:.2em;align-content:start}
+.character-component:has(>.character-music-player[data-style=compact])>h3{margin:0 0 .3em}
+.character-music-player[data-style=compact] .character-music-main{grid-template-columns:clamp(1.5em,15cqw,2.7em) minmax(0,1fr) auto;grid-template-areas:"cover info controls" "timeline timeline timeline";gap:.2em .35em;align-content:start}
 .character-music-player[data-style=compact] .character-music-body{display:contents}
 .character-music-player[data-style=compact] .character-music-cover{grid-area:cover}
-.character-music-player[data-style=compact] .character-music-info{grid-area:info}
-.character-music-player[data-style=compact] .character-music-transport{grid-area:controls;gap:.2em}
+.character-music-player[data-style=compact] .character-music-placeholder{font-size:clamp(12px,9cqw,1.5em)}
+.character-music-player[data-style=compact] .character-music-info{grid-area:info;gap:0}
+.character-music-player[data-style=compact] .character-music-transport{grid-area:controls;gap:.1em;flex-wrap:nowrap}
 .character-music-player[data-style=compact] .character-music-timeline{grid-area:timeline}
-.character-music-player[data-style=compact] .character-music-control{width:1.35em;height:1.35em}
-.character-music-player[data-style=compact] .character-music-control.character-music-primary{width:1.9em;height:1.9em}
+.character-music-player[data-style=compact] .character-music-progress{margin:.15em 0}
+.character-music-player[data-style=compact] .character-music-control{width:1.15em;height:1.15em}
+.character-music-player[data-style=compact] .character-music-control.character-music-primary{width:1.8em;height:1.8em}
 .character-music-player[data-style=compact] .character-music-main[data-cover=false]{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"info controls" "timeline timeline"}
-@container(max-width:210px){
- .character-music-player[data-style=compact] .character-music-main{grid-template-columns:2.7em minmax(0,1fr);grid-template-areas:"cover info" "controls controls" "timeline timeline"}
- .character-music-player[data-style=compact] .character-music-main[data-cover=false]{grid-template-columns:minmax(0,1fr);grid-template-areas:"info" "controls" "timeline"}
+.character-music-player[data-style=compact] .character-music-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.character-music-player[data-style=compact] .character-music-details:not(:has(.character-music-link:not([hidden]))){display:none}
+@container(max-width:130px){
+ .character-music-player[data-style=compact] .character-music-main{column-gap:.15em;grid-template-columns:1.2em minmax(0,1fr) auto}
+ .character-music-player[data-style=compact] .character-music-main[data-cover=false]{grid-template-columns:minmax(0,1fr) auto}
+ .character-music-player[data-style=compact] .character-music-control{width:.95em;height:.95em}
+ .character-music-player[data-style=compact] .character-music-control.character-music-primary{width:1.4em;height:1.4em}
 }
 @container(max-width:130px){
  .character-music-player[data-style=album] .character-music-main{grid-template-columns:minmax(0,1fr);grid-template-areas:"cover" "info" "timeline" "controls"}
