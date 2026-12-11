@@ -798,7 +798,7 @@ try{
     assert.equal(await alias.textContent(),'旅行者');
     assert.equal(await aliasSurface.getAttribute('data-component-selected'),'true');
     assert.equal(await aliasCard.locator('.character-field-pair[data-field-selected]').count(),0);
-    assert.equal(await aliasCard.locator('.character-edge-handle').count(),3);
+    assert.equal(await aliasCard.locator('.character-edge-handle').count(),8);
     assert.equal(await page.getByRole('button',{name:'移動元件',exact:true}).count(),0);
     assert.equal(await inspector.isVisible(),width>=900);
     await (async()=>{const control=page.getByRole('button',{name:'編輯欄位名稱 別名',exact:true});await control.click();if(!await page.getByRole('textbox',{name:'欄位名稱',exact:true}).count())await control.click();})();
