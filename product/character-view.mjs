@@ -21,7 +21,7 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename}={}){
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");
@@ -325,6 +325,22 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    break;
   }
   case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0));const row=node("p"),caption=node(onFieldSelect?"button":"span",(definition.label??rating.label??"評分")+"　"+"●".repeat(value)+"○".repeat(5-value),onFieldSelect?"character-content-trigger":undefined);if(onFieldSelect){caption.type="button";caption.setAttribute("aria-pressed",String(selectedFieldId===id));caption.onclick=()=>onFieldSelect(id);}row.append(caption);article.append(row);}break}
+  case "quadrant": {
+   for(const item of section.quadrants??[]){
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 320");svg.classList.add("character-quadrant-chart");
+    const make=(tag,attrs)=>{const el=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,String(value));return el;};
+    for(let i=0;i<=10;i++){const p=50+i*22;svg.append(make("path",{d:"M"+p+" 50V270 M50 "+p+"H270",class:"quadrant-grid",fill:"none"}));}
+    svg.append(make("path",{d:"M50 160H270 M160 50V270",class:"quadrant-axis",fill:"none"}));
+    const norm=v=>Math.max(-100,Math.min(100,Number(v)||0));
+    svg.append(make("circle",{cx:160+norm(fieldValue(item.xFieldId,0))*1.1,cy:160-norm(fieldValue(item.yFieldId,0))*1.1,r:5,class:"quadrant-point"}));
+    for(const [side,x,y,anchor] of [["top",160,35,"middle"],["bottom",160,289,"middle"],["left",45,160,"end"],["right",275,160,"start"]]){
+     const label=make("text",{x,y,"text-anchor":anchor,class:"quadrant-label"});label.textContent=item[side];
+     if(onFieldSelect){label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-pressed",String(selectedFieldId===item.id));const activate=event=>{event.stopPropagation();if(selectedFieldId!==item.id||!onQuadrantRename){onFieldSelect(item.id);return;}const bounds=label.getBoundingClientRect(),input=node("input",null,"character-active-input");input.value=item[side];input.setAttribute("aria-label","方向名稱");Object.assign(input.style,{position:"fixed",left:Math.max(4,Math.min(bounds.left,window.innerWidth-148))+"px",top:Math.max(4,bounds.top-6)+"px",width:"140px",zIndex:"1000",fontSize:"16px"});let done=false;const finish=cancel=>{if(done)return;done=true;const value=input.value.trim();input.remove();if(!cancel&&value&&value!==item[side])onQuadrantRename(item.id,side,value);};input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&["Enter","Escape"].includes(e.key)){e.preventDefault();e.stopPropagation();finish(e.key==="Escape");}};article.append(input);input.focus({preventScroll:true});input.select();};label.onclick=activate;label.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();activate(e);}};}
+     svg.append(label);
+    }
+    if(onFieldSelect)svg.onclick=()=>onFieldSelect(item.id);article.append(svg);
+   }break;
+  }
   case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");const side=text=>{const label=node(onFieldSelect?"button":"span",text,onFieldSelect?"character-content-trigger":undefined);if(onFieldSelect){label.type="button";label.setAttribute("aria-pressed",String(selectedFieldId===id));label.onclick=()=>onFieldSelect(id);}return label;};wrap.append(side(definition.left??tendency.left),node("progress"),side(definition.right??tendency.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));article.append(wrap)}break}
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
