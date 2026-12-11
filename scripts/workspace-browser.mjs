@@ -17,6 +17,9 @@ const card={
   id:'character-fixture',kind:'character',title:'測試角色',parent:null,body:'',fields:[],assets:[],links:[],
   character_data:{pagesVersion:1,basePageTitle:'主要資料',wardrobePage:true,
     basic:{name:'測試角色'},basicBlock:{enabled:false},
+    // Keep the resize target's column clear: the editor rejects overlapping resize patches.
+    componentLayouts:{alias:{x:0,y:0,w:12,fixed:true},
+      ...Object.fromEntries(Array.from({length:24},(_,i)=>['text-'+i,{x:12,y:0,w:24,fixed:true}]))},
     sections:[{id:'basic-fixture',type:'group',title:'角色欄位',contents:[
       {id:'alias',type:'key_value',title:'簡介',keyValues:[{id:'alias-field',key:'別名',value:'旅人'}]},
     ]},...Array.from({length:24},(_,i)=>({id:'group-'+i,type:'group',title:'正文 '+i,
