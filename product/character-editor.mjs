@@ -1316,11 +1316,19 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const viewComponent=materializeCharacterTable(data,component);
         if(component.appearance?.border===true||component.type==='key_value'&&component.appearance?.border!==false)surface.dataset.explicitBorder='true';
         if(supportsDashboard)surface.dataset.innerPadding=String(component.appearance?.padding??!singleImage);
-        if(isContainer(component)){
-          surface.dataset.container='true';
+        const renameTitle=dashboard?title=>{
+           commit(updateAt(data,activeTab,component.id,current=>({...current,title})));
+           target.setAttribute('aria-label','元件 '+title);
+           if(selectedComponent===component.id){const input=right.querySelector('input[aria-label="元件名稱"]');if(input)input.value=title;}
+         }:undefined;
+         if(isContainer(component)){
+           surface.dataset.container='true';
           surface.style.borderColor=component.appearance?.border===true?'var(--line)':'transparent';
           if(!supportsDashboard)surface.style.padding='.2rem 0';
-          if(component.title&&component.showTitle!==false)target.append(node('h3',component.title));
+          if(component.title&&component.showTitle!==false){
+             if(renameTitle){const heading=renderCharacterComponent({...component,type:'heading'},formulaResults,{onRename:renameTitle}).querySelector('h3');if(heading)target.append(heading);}
+             else target.append(node('h3',component.title));
+           }
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
@@ -1358,8 +1366,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const target of root.querySelectorAll('[data-field-label]'))if(target.dataset.fieldLabel===id){target.textContent=label;if(target.tagName==='BUTTON')target.setAttribute('aria-label','編輯欄位名稱 '+label);}
                 for(const target of root.querySelectorAll('[data-field-display]'))if(target.dataset.fieldDisplay===id)target.setAttribute('aria-label','編輯欄位 '+label);
               }:undefined,
-              onComponentSelect:dashboard?()=>{lastValueClick=undefined;selectComponent(component.id);}:undefined,
-             onRename:undefined,
+              onRename:renameTitle,
             onFieldChange:(id,value,column)=>{
               const previous=data.fieldValues?.[id];
               if(previous===value||column?.type==='number'&&value!==''&&previous===Number(value))return;
