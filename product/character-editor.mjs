@@ -970,7 +970,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(activeTab===tab.id){
         control.setAttribute('aria-current','page');
         if(canManage){
-          const arrow=node('span','▾',{className:'character-page-arrow'});arrow.setAttribute('aria-hidden','true');control.append(arrow);
+          const arrow=node('span','▾',{className:'character-page-arrow'});arrow.setAttribute('aria-hidden','true');control.append(arrow);control.setAttribute('aria-label',tab.title);
           menu=panelFor(control,tab.title+'的更多操作');
           if(!tab.special){
             menu.append(button('重新命名',()=>{
@@ -995,7 +995,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         control.onpointerdown=e=>{
           if(!e.isPrimary||e.button!==0)return;suppressClick=false;
           const state={id:e.pointerId,x:e.clientX,y:e.clientY,armed:false,target:tab.id};
-          drag=state;state.timer=setTimeout(()=>{if(drag!==state)return;state.armed=true;control.dataset.pageDragging='true';control.setPointerCapture?.(state.id);},350);
+          drag=state;state.timer=setTimeout(()=>{if(drag!==state)return;state.armed=true;control.dataset.pageDragging='true';try{control.setPointerCapture?.(state.id);}catch{}},350);
         };
         control.onpointermove=e=>{
           const state=drag;if(!state||state.id!==e.pointerId)return;
