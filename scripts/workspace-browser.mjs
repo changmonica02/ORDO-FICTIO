@@ -755,18 +755,46 @@ try{
     });
     assert.equal(await page.locator('.shared-workspace-header .character-canvas-zoom-controls').count(),0);
     assert.equal(await page.locator('.character-workbench > .character-canvas-zoom-controls').count(),1);
-    const initialZoom=await zoomGeometry();
-    await page.getByRole('button',{name:'放大畫布',exact:true}).click();
-    await page.waitForFunction(width=>document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width>width*1.15,initialZoom.width);
-    const enlargedZoom=await zoomGeometry();
-    assert.ok(Math.abs(enlargedZoom.width/initialZoom.width-1.2)<.02);
-    assert.equal(enlargedZoom.unit,initialZoom.unit);assert.deepEqual(enlargedZoom.boxes,initialZoom.boxes);
-    assert.equal(enlargedZoom.header,initialZoom.header);assert.equal(enlargedZoom.tab,initialZoom.tab);
-    assert.ok(enlargedZoom.errors.every(error=>error<=1),JSON.stringify(enlargedZoom.errors));
-    await page.locator('[data-canvas-zoom-value]').click();
-    await page.waitForFunction(width=>Math.abs(document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width-width)<1,initialZoom.width);
-    await page.locator('.character-content-scroll').evaluate(region=>{region.scrollTop=0;region.scrollLeft=0;});
-    await assertEditingGrid();
+    const zoomControls=page.locator('.character-workbench > .character-canvas-zoom-controls');
+    const touchZoom=await page.evaluate(()=>matchMedia('(pointer:coarse), (hover:none), (max-width:650px)').matches);
+    assert.equal(await zoomControls.isVisible(),!touchZoom);
+    if(touchZoom){
+      const initialZoom=await zoomGeometry();
+      // Dispatch the same two-touch input used by the canvas handler; no desktop buttons.
+      const pinch=async(scale)=>page.locator('.character-content-scroll').evaluate((host,scale)=>{
+        const r=host.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+        const emit=(type,distance)=>{
+          const event=new Event(type,{bubbles:true,cancelable:true});
+          Object.defineProperty(event,'touches',{value:type==='touchend'?[]:[{clientX:x-distance/2,clientY:y},{clientX:x+distance/2,clientY:y}]});
+          host.dispatchEvent(event);
+        };
+        emit('touchstart',100);emit('touchmove',100*scale);emit('touchend',0);
+      },scale);
+      await pinch(1.2);
+      await page.waitForFunction(width=>document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width>width*1.15,initialZoom.width);
+      const enlargedZoom=await zoomGeometry();
+      assert.ok(Math.abs(enlargedZoom.width/initialZoom.width-1.2)<.02);
+      assert.equal(enlargedZoom.unit,initialZoom.unit);assert.deepEqual(enlargedZoom.boxes,initialZoom.boxes);
+      assert.equal(enlargedZoom.header,initialZoom.header);assert.equal(enlargedZoom.tab,initialZoom.tab);
+      assert.ok(enlargedZoom.errors.every(error=>error<=1),JSON.stringify(enlargedZoom.errors));
+      await pinch(1/1.2);
+      await page.waitForFunction(width=>Math.abs(document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width-width)<1,initialZoom.width);
+      await page.locator('.character-content-scroll').evaluate(region=>{region.scrollTop=0;region.scrollLeft=0;});
+      await assertEditingGrid();
+    }else{
+      const initialZoom=await zoomGeometry();
+      await page.getByRole('button',{name:'放大畫布',exact:true}).click();
+      await page.waitForFunction(width=>document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width>width*1.15,initialZoom.width);
+      const enlargedZoom=await zoomGeometry();
+      assert.ok(Math.abs(enlargedZoom.width/initialZoom.width-1.2)<.02);
+      assert.equal(enlargedZoom.unit,initialZoom.unit);assert.deepEqual(enlargedZoom.boxes,initialZoom.boxes);
+      assert.equal(enlargedZoom.header,initialZoom.header);assert.equal(enlargedZoom.tab,initialZoom.tab);
+      assert.ok(enlargedZoom.errors.every(error=>error<=1),JSON.stringify(enlargedZoom.errors));
+      await page.locator('[data-canvas-zoom-value]').click();
+      await page.waitForFunction(width=>Math.abs(document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width-width)<1,initialZoom.width);
+      await page.locator('.character-content-scroll').evaluate(region=>{region.scrollTop=0;region.scrollLeft=0;});
+      await assertEditingGrid();
+    }
     assert.equal(await page.getByRole('button',{name:'重新命名 簡介',exact:true}).count(),1);
     const selection=page.locator('.character-grid-cell[data-component-id="alias"] > .character-editor-component');
     const title=page.getByRole('button',{name:'重新命名 簡介',exact:true});await title.click();const rename=page.locator('.character-grid-cell[data-component-id="alias"] input[aria-label="元件名稱"]');await rename.fill('暫時名稱');await rename.press('Escape');assert.equal(await title.count(),1);
