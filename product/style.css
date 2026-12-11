@@ -1362,7 +1362,16 @@ body:has(.character-workspace-shell) #site-navigation{
 
 /* Keep tendency endpoints adjacent to the value bar and selection actions consistent. */
 .character-component .tendency{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) minmax(0,auto);align-items:center;gap:.35rem;width:100%;min-width:0}
-.character-component .tendency>progress{width:100%;min-width:0;margin:0;display:block}
+/* Bipolar scale: neutral tick and independent position marker, never a filled progress bar. */
+.character-tendency-axis{position:relative;min-width:0;width:100%;height:1.8em;box-sizing:border-box}
+.character-tendency-axis::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--ink);transform:translateY(-50%);pointer-events:none}
+.character-tendency-axis::after{content:"";position:absolute;left:50%;top:50%;width:1px;height:1em;background:#d0ceca;transform:translate(-50%,-50%);pointer-events:none}
+.character-tendency-indicator{position:absolute;top:50%;width:2px;height:1.4em;background:var(--ink);transform:translate(-50%,-50%);z-index:1;pointer-events:none}
+.character-component .character-tendency-input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent;appearance:none;-webkit-appearance:none;opacity:0;cursor:ew-resize;touch-action:none;z-index:2}
+.character-tendency-input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:1px;height:1.8em}
+.character-tendency-input::-moz-range-thumb{width:1px;height:1.8em;border:0}
+.character-tendency-axis:focus-within{outline:1px solid var(--accent);outline-offset:3px}
+.character-workspace .character-component .tendency>.character-content-trigger{min-height:0;height:auto;line-height:1.4}
 .character-component .tendency>:is(button,span){width:auto;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline:0;text-align:center}
 .character-workspace .character-selection-tools>.character-field-add,.character-workspace .character-selection-tools>.work-actions-trigger,.character-workspace .character-selection-tools>.work-actions-menu>.work-actions-trigger{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;min-width:36px;height:36px;min-height:36px;margin:0;padding:0;border:0;box-shadow:none;background:transparent;color:var(--muted);font-size:1rem;line-height:1}
 .character-workspace .character-selection-tools>.character-field-add:hover{background:var(--surface-muted)}

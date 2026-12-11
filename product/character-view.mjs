@@ -333,7 +333,30 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     if(onFieldSelect)svg.onclick=()=>onFieldSelect(item.id);article.append(svg);
    }break;
   }
-  case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");const side=key=>numericLabel(id,definition[key]??tendency[key]??(key==="left"?"左":"右"),onTendencyRename?(_,label)=>onTendencyRename(id,key,label):null);const meter=node("progress");meter.max=100;meter.value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));wrap.append(side("left"),meter,side("right"));if(onFieldSelect){wrap.dataset.fieldSelected=String(selectedFieldId===id);wrap.onclick=()=>onFieldSelect(id);}article.append(wrap);}break}
+  case "tendency": {
+    for(const tendency of section.tendency??[]){
+     const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");
+     const left=definition.left??tendency.left??"左",right=definition.right??tendency.right??"右";
+     const side=key=>numericLabel(id,key==="left"?left:right,onTendencyRename?(_,label)=>onTendencyRename(id,key,label):null);
+     const value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value??50))||0));
+     const axis=node("div",null,"character-tendency-axis"),indicator=node("span",null,"character-tendency-indicator");
+     indicator.style.left=value+"%";axis.append(indicator);
+     if(editable&&onFieldChange){
+      const control=node("input",null,"character-tendency-input");
+      control.type="range";control.min="0";control.max="100";control.step="1";control.value=String(value);
+      control.setAttribute("aria-label",left+"／"+right);
+      control.onpointerdown=event=>event.stopPropagation();
+      control.onclick=event=>event.stopPropagation();
+      control.oninput=()=>{indicator.style.left=control.value+"%";};
+      control.onchange=()=>{onFieldChange(id,Number(control.value));if(onFieldSelect)onFieldSelect(id);};
+      axis.append(control);
+     }
+     wrap.append(side("left"),axis,side("right"));
+     if(onFieldSelect){wrap.dataset.fieldSelected=String(selectedFieldId===id);wrap.onclick=()=>onFieldSelect(id);}
+     article.append(wrap);
+    }
+    break;
+   }
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
    if(editable)table.classList.add("character-table-editing");

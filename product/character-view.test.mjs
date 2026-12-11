@@ -96,3 +96,14 @@ test('音樂三種外觀共用曲目資料，音訊未接入時不提供假播�
  assert.equal(find(hidden,x=>x.className==='character-music-playlist').hidden,true);
  }}finally{globalThis.document=previous;}
 });
+
+test('偏向以獨立指示線顯示，編輯才提供可調整範圍',()=>{
+ const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attrs={};this.style={};this.classList={add(){}};}append(...items){this.children.push(...items);}setAttribute(k,v){this.attrs[k]=String(v);}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ const find=(el,fn)=>fn(el)?el:el.children.map(x=>find(x,fn)).find(Boolean);
+ try{const section={type:'tendency',tendency:[{id:'t',left:'左',right:'右',value:21}]};const changes=[];
+ const read=renderCharacterComponent(section);assert.equal(find(read,x=>x.tagName==='progress'),undefined);assert.equal(find(read,x=>x.className==='character-tendency-indicator').style.left,'21%');assert.equal(find(read,x=>x.tagName==='input'),undefined);
+ const edit=renderCharacterComponent(section,new Map(),{editable:true,onFieldChange:(id,value)=>changes.push([id,value])});const input=find(edit,x=>x.className==='character-tendency-input');input.value='85';input.oninput();assert.equal(find(edit,x=>x.className==='character-tendency-indicator').style.left,'85%');assert.deepEqual(changes,[]);input.onchange();assert.deepEqual(changes,[['t',85]]);
+ }finally{globalThis.document=previous;}
+});
