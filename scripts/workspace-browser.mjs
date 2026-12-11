@@ -896,11 +896,10 @@ try{
       await page.locator('.character-content-scroll').click({position:{x:2,y:2}});
     }
     if(width===1366||width===820){
-      await selection.click();
-      await page.getByRole('button',{name:'簡介的元件操作',exact:true}).click();
-      await page.getByRole('button',{name:'在前方插入元件',exact:true}).click();
+      // Fixed canvas inserts new components on the page; ordering is no longer an insertion menu action.
+      await page.locator('.character-page-add').click();
       const componentPicker=page.getByRole('dialog',{name:'新增元件',exact:true});
-      await componentPicker.getByText('插入「簡介」之前',{exact:true}).waitFor();
+      await componentPicker.waitFor({state:'visible'});
       if(width===820){
         const focused=await componentPicker.evaluate(dialog=>dialog.querySelector('input[type=search]')===document.activeElement);
         assert.equal(focused,false);
@@ -914,11 +913,11 @@ try{
       assert.ok(previous.includes('alias'));
       assert.equal(order.length,previous.length+1);
       const inserted=order.findIndex(id=>!previous.includes(id));
-      assert.equal(inserted,order.indexOf('alias')-1);
+      assert.equal(inserted,previous.length,'新增元件應加入目前頁面');
       assert.deepEqual(order.filter(id=>previous.includes(id)),previous);
       await componentPicker.waitFor({state:'hidden'});
       if(width===820){
-        const addComponentButton=page.getByRole('button',{name:'＋ 新增元件',exact:true}).first();
+        const addComponentButton=page.locator('.character-page-add');
         await addComponentButton.waitFor({state:'visible'});
         await addComponentButton.click();
         await componentPicker.waitFor({state:'visible'});
