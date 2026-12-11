@@ -1587,11 +1587,21 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               choose.onchange=()=>{inspectorField=choose.value||undefined;render();};
               const label=node('label','欄位');label.append(choose);panel.append(label);
               if(index>=0){
-                const stat=stats[index],id=stat.fieldId,definition=data.fieldDefinitions[id],max=Number(definition.max)||100;
+                const stat=stats[index],id=stat.fieldId,definition=data.fieldDefinitions[id],max=5;
                 const edit=(label,value,apply,options={})=>{const control=field(label,value,()=>{},options),input=control.querySelector('input');input.onchange=()=>apply(input.value);panel.append(control);};
                 edit('欄位名稱',definition.label,value=>{if(value.trim()){commit(updateCharacterFieldDefinition(data,id,{label:value.trim()}));render();}});
-                edit('數值',data.fieldValues[id]??0,value=>{if(value!==''&&Number.isFinite(Number(value))){commit(updateCharacterFieldValue(data,id,Math.max(0,Math.min(max,Number(value)))));render();}},{type:'number',min:0,max});
-                edit('上限',max,value=>{if(Number(value)>0&&Number.isFinite(Number(value))){commit(updateCharacterFieldDefinition(data,id,{max:Number(value)}));render();}},{type:'number',min:1});
+                const normalize=value=>Math.round(Math.max(0,Math.min(max,Number(value)||0))*10)/10;
+                const initial=normalize(data.fieldValues[id]);
+                const score=node('div',null,{className:'character-radar-score'});
+                const slider=node('input',null,{type:'range',min:0,max,step:.1,value:initial,ariaLabel:'數值滑桿'});
+                const numeric=node('input',null,{type:'number',min:0,max,step:.1,value:initial.toFixed(1),ariaLabel:'數值'});
+                const preview=value=>{const values={...data.fieldValues,[id]:value};const fresh=renderCharacterComponent(component,formulaResults,{fieldDefinitions:data.fieldDefinitions,fieldValues:values,onFieldSelect:fieldId=>{inspectorSection='field';selectComponent(component.id,{fieldId});},selectedFieldId:id});const chart=target.querySelector('.character-radar-chart'),list=target.querySelector('.character-radar-values');if(chart)chart.replaceWith(fresh.querySelector('.character-radar-chart'));if(list)list.replaceWith(fresh.querySelector('.character-radar-values'));};
+                const save=value=>{const n=normalize(value);if(data.fieldValues[id]!==n)commit(updateCharacterFieldValue(data,id,n));render();};
+                slider.oninput=()=>{numeric.value=normalize(slider.value).toFixed(1);preview(normalize(slider.value));};
+                slider.onchange=()=>save(slider.value);
+                numeric.oninput=()=>{if(numeric.value!==''&&Number.isFinite(Number(numeric.value))){slider.value=String(normalize(numeric.value));preview(normalize(numeric.value));}};
+                numeric.onchange=()=>{if(numeric.value===''||!Number.isFinite(Number(numeric.value))){numeric.value=initial.toFixed(1);slider.value=String(initial);preview(initial);return;}save(numeric.value);};
+                score.append(slider,numeric,node('span','/ 5'));panel.append(node('span','數值'),score);
                 const reorder=delta=>{const to=index+delta;if(to<0||to>=stats.length)return;commit(updateAt(data,activeTab,component.id,current=>{const list=[...current.stats];[list[index],list[to]]=[list[to],list[index]];return {...current,stats:list};}));render();};
                 const previous=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));previous.disabled=index===0;next.disabled=index===stats.length-1;panel.append(group(previous,next));
                 const linked=node('select',null,{ariaLabel:'資料引用'});linked.append(node('option','目前資料：'+definition.label,{value:''}));

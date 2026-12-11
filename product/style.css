@@ -1347,3 +1347,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-radar-chart .radar-label{fill:var(--ink);font-size:11px;dominant-baseline:middle}
 .character-radar-values{margin:0;padding:0;list-style:none}
 .character-radar-values button[aria-pressed="true"]{outline:1px solid var(--accent)}
+
+.character-radar-score{display:grid;grid-template-columns:minmax(0,1fr) 4.4rem auto;align-items:center;gap:.4rem}
+.character-radar-score input{width:100%;min-width:0;box-sizing:border-box}
+.character-radar-score input[type=range]{accent-color:var(--accent)}

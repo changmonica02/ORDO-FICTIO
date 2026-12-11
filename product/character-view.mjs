@@ -283,22 +283,22 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    }
    list.append(row)}article.append(list);break}
   case "radar": {
-   const stats=(section.stats??[]).map(item=>{const id=item.fieldId??item.id,definition=fieldDefinitions[id]??item;return {...item,id,label:definition.label??item.label??"",value:fieldValue(id,item.value??0),max:definition.max??item.max};}).filter(item=>item&&String(item.label??"").trim());
+   const stats=(section.stats??[]).map(item=>{const id=item.fieldId??item.id,definition=fieldDefinitions[id]??item;return {...item,id,label:definition.label??item.label??"",value:fieldValue(id,item.value??0),max:5};}).filter(item=>item&&String(item.label??"").trim());
    if(!stats.length){article.append(node("p","尚無雷達圖項目"));break;}
    const namespace="http://www.w3.org/2000/svg",size=280,center=size/2,radius=92;
    const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
    const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
    const title=make("title");title.textContent=section.title||"角色能力雷達圖";svg.append(title);
    const angular=section.appearance?.radarShape==="polygon"&&stats.length>=3;
-   for(const fraction of [.25,.5,.75,1]){
+   for(const fraction of [.2,.4,.6,.8,1]){
     if(angular){
      const vertices=stats.map((_,index)=>{const angle=-Math.PI/2+2*Math.PI*index/stats.length;return `${center+Math.cos(angle)*radius*fraction},${center+Math.sin(angle)*radius*fraction}`;});
      svg.append(make("polygon",{points:vertices.join(" "),class:"radar-grid",fill:"none"}));
     }else svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid",fill:"none"}));
    }
    const points=stats.map((stat,index)=>{
-    const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=Number(stat.max)>0?Number(stat.max):100;
-    const value=Math.max(0,Math.min(max,Number(stat.value)||0)),distance=radius*value/max;
+    const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=5;
+    const value=Math.round(Math.max(0,Math.min(max,Number(stat.value)||0))*10)/10,distance=radius*value/max;
     const x=center+Math.cos(angle)*distance,y=center+Math.sin(angle)*distance;
     svg.append(make("line",{x1:center,y1:center,x2:center+Math.cos(angle)*radius,y2:center+Math.sin(angle)*radius,class:"radar-axis"}));
     const labelX=center+Math.cos(angle)*(radius+18),labelY=center+Math.sin(angle)*(radius+18);
@@ -306,7 +306,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     return `${x.toFixed(2)},${y.toFixed(2)}`;
    });
    svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
-   const values=node("ul",null,"character-radar-values");for(const stat of stats){const max=Number(stat.max)>0?Number(stat.max):100;const li=node("li");const label=stat.label+": "+Math.max(0,Math.min(max,Number(stat.value)||0))+" / "+max;if(onFieldSelect){const control=node("button",label,"character-content-trigger");control.type="button";control.setAttribute("aria-pressed",String(selectedFieldId===stat.id));control.onclick=()=>onFieldSelect(stat.id);li.append(control);}else li.textContent=label;values.append(li);}article.append(values);break;
+   const values=node("ul",null,"character-radar-values");for(const stat of stats){const max=5;const li=node("li");const label=stat.label+": "+(Math.round(Math.max(0,Math.min(max,Number(stat.value)||0))*10)/10).toFixed(1)+" / "+max;if(onFieldSelect){const control=node("button",label,"character-content-trigger");control.type="button";control.setAttribute("aria-pressed",String(selectedFieldId===stat.id));control.onclick=()=>onFieldSelect(stat.id);li.append(control);}else li.textContent=label;values.append(li);}article.append(values);break;
   }
   case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0));article.append(node("p",(definition.label??rating.label??"評分")+"　"+"●".repeat(value)+"○".repeat(5-value)));}break}
   case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");wrap.append(node("span",definition.left??tendency.left),node("progress"),node("span",definition.right??tendency.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));article.append(wrap)}break}
