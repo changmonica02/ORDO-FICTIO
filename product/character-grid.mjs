@@ -50,7 +50,7 @@ export function characterPointerDelta(delta, pitch, scale=1) {
 export function mountCharacterGrid(grid, entries, layouts) {
   if (typeof ResizeObserver === 'undefined') return;
   const state = {sync:()=>sync()};
-  let syncing=false;
+  let syncing=false,observedHost;
   const sync = () => {
     if (!grid.isConnected||syncing) return;
     syncing=true;
@@ -58,6 +58,8 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const style=getComputedStyle(grid);
     const width=characterLayoutSize(style,'width').content;
     const nested=grid.dataset.containerLayout;
+    const scrollHost=grid.closest('.character-content-scroll');
+    if(!nested&&scrollHost&&observedHost!==scrollHost){if(observedHost)observer.unobserve(observedHost);observer.observe(scrollHost);observedHost=scrollHost;}
     const parentGrid=grid.parentElement?.closest?.('.character-placement-grid[data-page-grid]');
     const inherited=parentGrid?.characterGrid?.unit;
     const unit=nested&&inherited>0?inherited:width/CHARACTER_GRID_COLUMNS;
@@ -94,7 +96,16 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const {x, y, w, h} = placed.get(component.id);
       if(square){card.style.left=x*unit+'px';card.style.top=y*unit+'px';card.style.width=w*unit+'px';card.style.height=h*unit+'px';body.style.height='100%';}
     }
-    if(square){const height=Math.max(nested?1:0,...Array.from(placed.values(),b=>b.y+b.h))*unit+'px';grid.style.minHeight=nested?height:'max(100%, '+height+')';}
+    if(square){
+      // An explicit pixel minimum avoids cyclic percentage resolution in the flex content host.
+      // Keep the page grid at least as tall as its absolute-positioned cells and the visible scrollport.
+      const rows=Math.max(nested?1:0,...Array.from(placed.values(),b=>b.y+b.h));
+      const host=grid.closest('.character-content-scroll');
+      const visibleRows=nested?0:Math.ceil((host?.clientHeight??0)/unit);
+      const height=Math.max(rows,visibleRows)*unit;
+      grid.style.minHeight=height+'px';
+      grid.style.height=height+'px';
+    }
     Object.assign(state, {columns, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}
   };

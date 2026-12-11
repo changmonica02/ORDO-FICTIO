@@ -729,9 +729,11 @@ try{
         return {paint:parseFloat(style.getPropertyValue('--character-column-pitch')),
           actual:(node.getBoundingClientRect().width+parseFloat(style.columnGap))/state.columns,
           row:state.unit,paintRow:parseFloat(style.getPropertyValue('--character-row-pitch')),
-          background:style.backgroundImage,columns:state.columns,errors:[...node.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect(),g=node.getBoundingClientRect();return b?Math.max(Math.abs(r.x-g.x-b.x*state.unit),Math.abs(r.y-g.y-b.y*state.unit),Math.abs(r.width-b.w*state.unit),Math.abs(r.height-b.h*state.unit)):Infinity;})};
+          background:style.backgroundImage,columns:state.columns,gridHeight:node.getBoundingClientRect().height,viewportHeight:node.closest('.character-content-scroll').clientHeight,requiredHeight:Math.max(0,...Array.from(state.placed.values(),b=>(b.y+b.h)*state.unit)),errors:[...node.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect(),g=node.getBoundingClientRect();return b?Math.max(Math.abs(r.x-g.x-b.x*state.unit),Math.abs(r.y-g.y-b.y*state.unit),Math.abs(r.width-b.w*state.unit),Math.abs(r.height-b.h*state.unit)):Infinity;})};
       });
       assert.equal(geometry.columns,36);
+      assert.ok(geometry.gridHeight+.5>=geometry.requiredHeight,JSON.stringify({grid:geometry.gridHeight,required:geometry.requiredHeight}));
+      assert.ok(geometry.gridHeight+.5>=geometry.viewportHeight,JSON.stringify({grid:geometry.gridHeight,viewport:geometry.viewportHeight}));
       assert.ok(geometry.errors.every(error=>error<=.5),JSON.stringify(geometry.errors));
       assert.ok(Math.abs(geometry.paint-geometry.actual)<.1);
       assert.ok(Math.abs(geometry.row-geometry.paintRow)<.1);
