@@ -628,7 +628,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
-  let selectedComponent, inspectorField, panelTab='components', leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
+  let selectedComponent, inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick;
   const undo=[],redo=[];
@@ -1302,7 +1302,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(singleImage){surface.dataset.singleImage='true';surface.dataset.hasImage=String(hasSingleImage);surface.dataset.imageFrame=String(component.appearance?.border===true);}
         {
           const {background,border}=component.appearance??{};
-          surface.style.backgroundColor=component.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(background??'')?background:'transparent';
+          surface.style.backgroundColor=component.appearance?.showBackground===true?(/^#[0-9a-f]{6}$/i.test(background??'')?background:'#fffdf8'):'transparent';
           if(border===false){surface.style.borderColor='transparent';surface.dataset.borderless='true';}
         }
         card.dataset.componentId=component.id;
@@ -1319,7 +1319,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(isContainer(component)){
           surface.dataset.container='true';
           surface.style.borderColor=component.appearance?.border===true?'var(--line)':'transparent';
-          surface.style.backgroundColor=component.appearance?.showBackground===true?component.appearance.background??'#ffffff':'transparent';
           if(!supportsDashboard)surface.style.padding='.2rem 0';
           if(component.title&&component.showTitle!==false)target.append(node('h3',component.title));
           target.append(renderGrid(component,true));
@@ -1602,8 +1601,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const tabs=node('div',null,{className:'character-inspector-tabs',ariaLabel:'屬性分類'});
                 tabs.setAttribute('role','group');
                 const show=which=>{for(const child of right.children){if(child===tabs||child.contains(propertyHeading))continue;child.hidden=which==='field'?child.dataset.inspectorSection!=='field':child.dataset.inspectorSection==='field';}for(const control of tabs.children)control.setAttribute('aria-pressed',String(control.dataset.section===which));};
-                for(const [key,label] of [['component','元件'],['field','欄位']]){const control=button(label,()=>show(key));control.dataset.section=key;tabs.append(control);}
-                propertyHeading.after(tabs);queueMicrotask(()=>show(selectedField?'field':'component'));
+                for(const [key,label] of [['component','元件'],['field','欄位']]){const control=button(label,()=>{inspectorSection=key;show(key);});control.dataset.section=key;tabs.append(control);}
+                propertyHeading.after(tabs);queueMicrotask(()=>show(inspectorSection));
               }
             }
             const advancedSettings=!isContainer(component)&&component.type!=='key_value'&&!singleImage?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
