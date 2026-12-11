@@ -1602,7 +1602,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const remove=button('從元件移除欄位',()=>{if(items.length<=1||!confirm('移除欄位？原始資料會保留。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,quadrants:current.quadrants.filter(item=>item.id!==entry.id)})));inspectorField=undefined;render();});remove.disabled=items.length<=1;remove.dataset.danger='true';panel.append(remove);
               }
               const add=()=>{const id=crypto.randomUUID(),xFieldId=crypto.randomUUID(),yFieldId=crypto.randomUUID(),next={...data,fieldDefinitions:{...data.fieldDefinitions,[xFieldId]:{id:xFieldId,label:'X 軸',type:'number'},[yFieldId]:{id:yFieldId,label:'Y 軸',type:'number'}},fieldValues:{...data.fieldValues,[xFieldId]:0,[yFieldId]:0}};commit(updateAt(next,activeTab,component.id,current=>({...current,quadrants:[...(current.quadrants??[]),{id,xFieldId,yFieldId,left:'左',right:'右',top:'上',bottom:'下'}]})));inspectorField=id;inspectorSection='field';render();};
-              panel.append(button('＋ 新增欄位',add));right.append(panel);const addControl=button('＋',add);addControl.setAttribute('aria-label','新增四維圖欄位');controls.append(addControl);
+              panel.append(button('＋ 新增欄位',add));right.append(panel);const addControl=button('＋',add);addControl.className='character-inline-add character-field-add';addControl.setAttribute('aria-label','新增四維圖欄位');addControl.title='新增四維圖欄位';controls.append(addControl);
             }
             if(['stats','rating','tendency'].includes(component.type)){
               const type=component.type,key=type==='stats'?'stats':type==='rating'?'ratings':'tendency',items=component[key]??[];
@@ -1629,7 +1629,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const remove=button('從元件移除欄位',()=>{if(items.length<=1||!confirm('移除欄位？原始資料會保留。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,[key]:current[key].filter(item=>item.id!==entry.id)})));inspectorField=undefined;render();});remove.disabled=items.length<=1;remove.dataset.danger='true';panel.append(remove);
               }
               const add=()=>{const id=crypto.randomUUID(),definition={id,type:'number',label:type==='tendency'?'左／右':type==='rating'?'新評分':'新分數',max:type==='rating'?5:100,...(type==='tendency'?{left:'左',right:'右'}:{})};const next={...data,fieldDefinitions:{...data.fieldDefinitions,[id]:definition},fieldValues:{...data.fieldValues,[id]:type==='tendency'?50:0}};commit(updateAt(next,activeTab,component.id,current=>({...current,[key]:[...(current[key]??[]),{id,fieldId:id}]})));inspectorField=id;inspectorSection='field';render();};
-              panel.append(button('＋ 新增欄位',add));right.append(panel);const addControl=button('＋',add);addControl.setAttribute('aria-label','新增欄位');controls.append(addControl);
+              panel.append(button('＋ 新增欄位',add));right.append(panel);const addControl=button('＋',add);addControl.className='character-inline-add character-field-add';addControl.setAttribute('aria-label','新增欄位');addControl.title='新增欄位';controls.append(addControl);
             }
             if(component.type==='radar'){
               const panel=node('fieldset',null,{className:'character-inspector-group'});
@@ -1667,7 +1667,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }
               const add=()=>{const id=crypto.randomUUID(),next={...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{id,label:'維度 '+(stats.length+1),type:'number',max:5,unit:''}},fieldValues:{...data.fieldValues,[id]:0}};commit(updateAt(next,activeTab,component.id,current=>({...current,stats:[...(current.stats??[]),{id,fieldId:id}]})));inspectorField=id;inspectorSection='field';render();};
               panel.append(button('＋ 新增欄位',add));right.append(panel);
-              const addControl=button('＋',add);addControl.setAttribute('aria-label','新增雷達圖欄位');controls.append(addControl);
+              const addControl=button('＋',add);addControl.className='character-inline-add character-field-add';addControl.setAttribute('aria-label','新增雷達圖欄位');addControl.title='新增雷達圖欄位';controls.append(addControl);
             }
             {
               const settings=node('div',null,{className:'character-multi-field-settings'});
