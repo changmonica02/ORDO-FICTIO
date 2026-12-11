@@ -1641,3 +1641,18 @@ body:has(.workspace[data-editing="true"])>.site-header{display:none!important;he
  .character-workspace .character-workbench[data-right="true"]>.character-page-add{display:none}
  .character-workspace .character-workbench[data-left="false"]>.character-panel-backdrop{display:none;pointer-events:none}
 }
+
+/* Phone properties drawer: a dedicated row directly above the page strip. */
+@media(max-width:899px){
+ .character-workspace .character-workbench[data-mobile-sheet]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 20px auto;gap:0;align-items:stretch}
+ .character-workspace .character-workbench[data-mobile-sheet]>.character-content-scroll{grid-column:1;grid-row:1;min-height:0}
+ .character-workspace .character-workbench[data-mobile-sheet]>.character-properties-panel{position:relative;inset:auto;grid-column:1;grid-row:3;box-sizing:border-box;width:100%;min-height:0;height:min(33dvh,100%);max-height:33dvh;overflow:auto;overscroll-behavior:contain;border:0;box-shadow:none;padding:8px 12px}
+ .character-workspace .character-workbench[data-mobile-sheet][data-right="false"]>.character-properties-panel,
+ .character-workspace .character-workbench[data-mobile-sheet][data-sheet-keyboard]>.character-properties-panel{height:0;max-height:0;padding:0;overflow:clip;border:0}
+ .character-workspace .character-workbench[data-mobile-sheet]>.character-sheet-handle{grid-column:1;grid-row:2;position:relative;z-index:3;display:grid;place-items:center;width:100%;height:20px;min-height:20px;margin:0;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--white);box-shadow:none;touch-action:none}
+ .character-sheet-handle::after{content:"";width:36px;height:4px;border-radius:4px;background:var(--muted);opacity:.65}
+ .character-workspace .character-workbench[data-mobile-sheet]>.character-page-add{bottom:calc(20px + 1rem)}
+ .character-workspace .character-workbench[data-mobile-sheet][data-right="true"]>.character-page-add{display:none}
+ .character-workspace .character-workbench[data-mobile-sheet]>.character-properties-panel .character-properties-header>button{display:none}
+ .character-workspace .character-workbench[data-mobile-sheet]>.character-properties-panel .character-properties-header{justify-content:flex-start}
+}

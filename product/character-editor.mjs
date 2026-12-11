@@ -1061,9 +1061,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const selectComponent=(id,{properties=false,fieldId}={})=>{
       if(selectedComponent!==id||!fieldId)inspectorSection='component';selectedComponent=id;inspectorField=fieldId;if(fieldId&&['radar','stats','rating','tendency','quadrant','palette'].includes(characterHierarchy(blocks).find(item=>item.id===id)?.type))inspectorSection='field';
       if(!id)lastValueClick=undefined;
-      if(properties)showProperties();
+      if(properties||(id&&narrowTools()))showProperties();
       render();
-      if(properties)root.querySelector('.character-properties-heading')?.focus({preventScroll:true});
+      if(properties&&!narrowTools())root.querySelector('.character-properties-heading')?.focus({preventScroll:true});
     };
     const addComponent=(type,targetId,beforeId)=>{
       const component=newCharacterComponent(type);
@@ -2079,9 +2079,43 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       scrollHost=contentScroll;
       left.hidden=!dashboard||!leftOpen;
       if(dashboard&&!selectedComponent)right.append(node('p','選取元件以調整屬性',{className:'character-inspector-context'}));
-      right.hidden=!dashboard||!rightOpen;
-      workbench.dataset.left=String(!left.hidden);workbench.dataset.right=String(!right.hidden);
+      const mobileSheet=dashboard&&narrowTools();
+      right.hidden=!dashboard||(!rightOpen&&!mobileSheet);
+      workbench.dataset.left=String(!left.hidden);workbench.dataset.right=String(dashboard&&rightOpen);
       workbench.append(left,contentScroll,right);
+      if(mobileSheet){
+        workbench.dataset.mobileSheet='';
+        right.inert=!rightOpen;
+        const handle=button('',()=>{if(!swiped){rightOpen?rightOpen=false:showProperties();render();}});
+        handle.className='character-sheet-handle';
+        handle.setAttribute('aria-label',rightOpen?'收合屬性面板':'展開屬性面板');
+        handle.setAttribute('aria-expanded',String(rightOpen));handle.setAttribute('aria-controls',right.id);
+        handle.dataset.workspaceRight='';
+        let startY,swiped=false;
+        handle.onpointerdown=event=>{startY=event.clientY;swiped=false;handle.setPointerCapture?.(event.pointerId);};
+        handle.onpointerup=event=>{if(startY===undefined)return;const dy=event.clientY-startY;startY=undefined;if(Math.abs(dy)<24)return;swiped=true;const next=dy<0;if(next!==rightOpen){if(next)showProperties();else rightOpen=false;render();}};
+        handle.onpointercancel=()=>{startY=undefined;swiped=false;};
+        workbench.append(handle);
+        const viewport=window.visualViewport;
+        let baseline=Math.max(window.innerHeight,viewport?.height??0);
+        const keyboard=()=>{
+          const focused=document.activeElement;
+          const typing=!!focused?.closest?.('textarea,[contenteditable="true"],input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=color]):not([type=file])');
+          const height=viewport?.height??window.innerHeight;
+          if(!typing)baseline=Math.max(window.innerHeight,height);
+          const open=typing&&baseline-height>120;
+          workbench.toggleAttribute('data-sheet-keyboard',open);
+          handle.setAttribute('aria-expanded',String(rightOpen&&!open));
+        };
+        const listeners=new AbortController();
+        const options={signal:listeners.signal};
+        viewport?.addEventListener('resize',keyboard,options);
+        window.addEventListener('resize',keyboard,options);
+        workbench.addEventListener('focusin',keyboard,options);
+        workbench.addEventListener('focusout',()=>queueMicrotask(keyboard),options);
+        observers.push({disconnect:()=>listeners.abort()});
+        queueMicrotask(keyboard);
+      }
       if(editable&&pageContents.length){
         const add=button('＋',()=>openPicker());add.className='character-inline-add character-page-add';add.setAttribute('aria-label','快捷新增元件');add.title='新增元件';workbench.append(add);
       }
@@ -2105,7 +2139,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           leftOpen=true;if(narrowTools())rightOpen=false;render();
           root.querySelector('.character-tools-panel .character-panel-heading button')?.focus({preventScroll:true});
         });
-        if(!rightOpen)edge('right','展開元件屬性','rightPanel',right,()=>{
+        if(!rightOpen&&!mobileSheet)edge('right','展開元件屬性','rightPanel',right,()=>{
           showProperties();render();
           root.querySelector('.character-properties-panel .character-panel-heading button')?.focus({preventScroll:true});
         });
