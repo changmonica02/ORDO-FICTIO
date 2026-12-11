@@ -935,23 +935,21 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     };
     if(editable&&(supportsDashboard||mode==='layout')){
       const addPage=()=>pageDialog('新增頁面',(dialog,close)=>{
-        const title=node('input',null,{value:'未命名頁面',ariaLabel:'頁面名稱',maxLength:80});
-        const name=node('label','頁面名稱');name.append(title);
         const wardrobeAvailable=canShowWardrobe&&!tabs.some(tab=>tab.id==='wardrobe');
         const choices=node('fieldset',null,{className:'character-page-choices'});
         choices.append(node('legend','頁面類型'));
         let wardrobe=false;
         const create=button('建立頁面',()=>{
-          if(wardrobe){appendPage({...data,wardrobePage:true},'wardrobe',close);return;}
+          if(wardrobe){if(wardrobeAvailable)appendPage({...data,wardrobePage:true},'wardrobe',close);return;}
           const id=crypto.randomUUID();
-          appendPage({...data,tabs:[...(data.tabs??[]),{id,title:title.value.trim()||'未命名頁面',sections:[]}]},id,close);
+          appendPage({...data,tabs:[...(data.tabs??[]),{id,title:'未命名頁面',sections:[]}]},id,close);
         });
         create.className='primary';
-        for(const [special,label,description] of [[false,'一般頁面','加入文字、欄位、圖片和其他元件。'],
+        for(const [special,label,description] of [[false,'一般','加入文字、欄位、圖片和其他元件。'],
           ...(canShowWardrobe?[[true,'衣櫃','管理服裝及參考圖片。每張角色卡最多一頁。']]:[])]){
           const control=node('input',null,{type:'radio',name:'new-character-page',checked:!special,disabled:special&&!wardrobeAvailable});
-          control.onchange=()=>{wardrobe=special;name.hidden=special;};
-          const text=node('span');text.append(node('strong',(special?'♧':'▤')+'  '+label),node('small',description));
+          control.onchange=()=>{if(control.checked)wardrobe=special;};
+          const text=node('span',null,{className:'character-page-choice-content'});text.append(node('strong',label),node('small',description));
           const choice=node('label');choice.append(control,text);choices.append(choice);
         }
         const restore=node('details',null,{className:'character-hidden-pages'});
@@ -971,8 +969,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         const footer=group(button('取消',close),create);
         footer.className='character-dialog-footer';
-        dialog.append(choices,name,...(restore.children.length>1?[restore]:[]),footer);
-        title.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();create.click();}};
+        dialog.append(choices,...(restore.children.length>1?[restore]:[]),footer);
       });
       const managePage=()=>pageDialog('管理頁面',(dialog,close)=>{
         const pageTitle=node('input',null,{value:page?.title??'',ariaLabel:'頁面名稱',maxLength:80});
