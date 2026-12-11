@@ -486,7 +486,12 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    info.append(name,artist);details.append(status,link);transport.append(prev,play,next,animation);
    if(options.showProgress!==false)timeline.append(progress);else timeline.hidden=true;
    body.append(info,transport);main.append(cover,body,timeline);player.append(main,details,playlist);
-   refresh();article.append(player);break;
+   refresh();
+   if(player.dataset.style==="compact"&&options.showPlaylist!==false&&tracks.length){
+    const disclosure=node("details",null,"character-music-compact-playlist"),summary=node("summary","曲目清單");
+    disclosure.append(summary,playlist);player.append(disclosure);
+   }
+   article.append(player);break;
   }
   case "links": {const items=section.externalLinks;const list=node("ul");for(const item of items??[]){const label=item.labelFieldId?fieldValue(item.labelFieldId,""):item.label,urlValue=item.urlFieldId?fieldValue(item.urlFieldId,""):item.url,url=safeCharacterLink(urlValue);const row=node("li");if(url){const link=node("a",label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",label||"無效連結"));list.append(row)}article.append(list);break}
   default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
