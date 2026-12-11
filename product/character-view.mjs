@@ -277,7 +277,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "radar": {
    const stats=(section.stats??[]).map(item=>{const id=item.fieldId??item.id,definition=fieldDefinitions[id]??item;return {...item,id,label:definition.label??item.label??"",value:fieldValue(id,item.value??0),max:5};}).filter(item=>item&&String(item.label??"").trim());
    if(!stats.length){article.append(node("p","尚無雷達圖項目"));break;}
-   const namespace="http://www.w3.org/2000/svg",size=280,center=size/2,radius=92;
+   const namespace="http://www.w3.org/2000/svg",size=280,center=size/2;
+   const labelWidths=stats.map(stat=>Array.from(String(stat.label)).reduce((width,char)=>width+(/[^\x00-\x7F]/.test(char)?20:12),0));
+   const padding=12,labelGap=18;
+   const radius=Math.max(20,Math.min(92,...stats.map((_,index)=>{const angle=-Math.PI/2+2*Math.PI*index/stats.length,c=Math.abs(Math.cos(angle)),v=Math.abs(Math.sin(angle));return Math.min(c>.04?(center-padding-Math.min(labelWidths[index],size-2*padding)*(c>.1?1:.5))/c-labelGap:Infinity,v>.04?(center-padding-12)/v-labelGap:Infinity);})));
    const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
    const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
    const title=make("title");title.textContent=section.title||"角色能力雷達圖";svg.append(title);
@@ -294,7 +297,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     const x=center+Math.cos(angle)*distance,y=center+Math.sin(angle)*distance;
     svg.append(make("line",{x1:center,y1:center,x2:center+Math.cos(angle)*radius,y2:center+Math.sin(angle)*radius,class:"radar-axis"}));
     const labelX=center+Math.cos(angle)*(radius+18),labelY=center+Math.sin(angle)*(radius+18);
-    const label=make("text",{x:labelX,y:labelY,"text-anchor":labelX<center-5?"end":labelX>center+5?"start":"middle",class:"radar-label"});label.textContent=stat.label;
+    const anchor=labelX<center-5?"end":labelX>center+5?"start":"middle";
+    const label=make("text",{x:labelX,y:labelY,"text-anchor":anchor,class:"radar-label"});label.textContent=stat.label;
+    const available=anchor==="start"?size-padding-labelX:anchor==="end"?labelX-padding:2*Math.min(labelX-padding,size-padding-labelX);
+    if(labelWidths[index]>available){label.setAttribute("textLength",Math.max(12,available));label.setAttribute("lengthAdjust","spacingAndGlyphs");}
     if(onFieldSelect){
      label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-label","編輯欄位 "+stat.label);label.setAttribute("aria-pressed",String(selectedFieldId===stat.id));label.dataset.fieldLabel=stat.id;
      label.beginCharacterFieldEdit=()=>{
@@ -372,7 +378,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       axis.append(control);
      }
      wrap.append(side("left"),axis,side("right"));
-     if(onFieldSelect){wrap.dataset.fieldSelected=String(selectedFieldId===id);wrap.onclick=()=>onFieldSelect(id);}
+     if(onFieldSelect){wrap.dataset.fieldSelected=String(selectedFieldId===id);wrap.onclick=event=>{event.stopPropagation();onFieldSelect(id);};}
      article.append(wrap);
     }
     break;
