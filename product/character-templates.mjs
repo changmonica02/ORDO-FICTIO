@@ -27,7 +27,7 @@ const page=(title,contents)=>({id:crypto.randomUUID(),title,sections:[group("",c
 export function createOriginalCharacterTemplate(){
  const palette=section("key_value","角色配色",{columnCount:4,appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues:["髮色","瞳色","膚色","代表色"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
- sections:[group("",[portrait(),fields("基本資料",["姓名","別名","性別","年齡","生日","種族","職業","所屬"],2),fields("外貌",["身高","體型","髮型","眼型","辨識特徵"],2),palette,prose("角色簡介"),section("tags","性格標籤",{tags:[]})])],
+ sections:[group("",[portrait(),fields("基本資料",["姓名","別名","性別","年齡","生日","種族","職業","所屬"],2),fields("外貌",["身高","體型","髮型","眼型","辨識特徵"],2),palette,prose("角色簡介")])],
  tabs:[page("人物設定",[prose("性格與價值觀"),prose("背景故事"),prose("目標與動機"),prose("喜好與厭惡"),section("relations","人際關係",{relations:[]})]),page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
 

@@ -46,7 +46,7 @@ const dragNewType='application/x-fictio-new-component';
 const fieldKinds=[['text','短文字'],['number','數值'],['checkbox','核取方塊'],
   ['date','日期'],['palette','色票'],['option','選項']];
 const componentGroups=[
-  ['資料與文字','Aa',['key_value','rich_text','tags','relations','statistics','table_view','formula'],[
+  ['資料與文字','Aa',['key_value','rich_text','relations','statistics','table_view','formula'],[
     '在同一元件編排姓名、年齡等欄位','人物簡介或背景故事','描述角色特徵','記錄角色之間的關係','可直接編輯的資料列與欄位','顯示既有表格的資料','根據欄位資料計算']],
   ['數值與樣式','∑',['stats','rating','tendency','radar'],[
     '顯示能力值或進度','記錄評價等級','呈現兩種特質的傾向','比較多項能力','整理角色配色']],
@@ -1887,7 +1887,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const grid=renderGrid(block);
       if(mode==='layout'&&!supportsDashboard){
         const add=node('select',null,{ariaLabel:'元件類型'});add.append(node('option','選擇元件類型',{value:''}));
-        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>isWorld||type.type!=='map'))add.append(node('option',type.label,{value:type.type}));
+        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>type.type!=='tags'&&(isWorld||type.type!=='map')))add.append(node('option',type.label,{value:type.type}));
         section.append(group(add,button('新增元件',()=>{if(!add.value)return;const component=newCharacterComponent(add.value);const target=blocks.find(value=>value.id===block.id);const next=withBlocks(data,blocks.map(value=>value.id===block.id?{...value,contents:[...(value.contents??[]),component]}:value),activeTab);commit(next);render();})));
       }
       section.append(grid);
