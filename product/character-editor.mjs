@@ -32,7 +32,7 @@ const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=fals
 const button=(label,onClick)=>{const value=node('button',label,{type:'button'});value.onclick=onClick;return value};
 const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
 const typeIcons={
-  key_value:'text',rich_text:'longText',tags:'tag',relations:'share',statistics:'overview',
+  key_value:'text',rich_text:'longText',tags:'tag',statistics:'overview',
   table_view:'list',formula:'counter',stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
   radar:'overview',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
   heading:'document',divider:'divider',group:'folder',columns:'columns',
@@ -46,8 +46,8 @@ const dragNewType='application/x-fictio-new-component';
 const fieldKinds=[['text','短文字'],['number','數值'],['checkbox','核取方塊'],
   ['date','日期'],['option','選項']];
 const componentGroups=[
-  ['資料與文字','Aa',['key_value','rich_text','relations','statistics','table_view','formula'],[
-    '在同一元件編排姓名、年齡等欄位','人物簡介或背景故事','描述角色特徵','記錄角色之間的關係','可直接編輯的資料列與欄位','顯示既有表格的資料','根據欄位資料計算']],
+  ['資料與文字','Aa',['key_value','rich_text','statistics','table_view','formula'],[
+    '在同一元件編排姓名、年齡等欄位','人物簡介或背景故事','可直接編輯的資料列與欄位','顯示既有表格的資料','根據欄位資料計算']],
   ['數值與樣式','∑',['stats','rating','tendency','quadrant','radar','palette'],[
     '顯示能力值或進度','記錄評價等級','呈現兩種特質的傾向','雙軸四象限座標圖','比較多項能力','整理角色配色']],
   ['圖片與連結','▧',['image','gallery','links','music'],[
@@ -448,23 +448,6 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       }));
       break;
     }
-    case 'relations':
-      (section.relations??[]).forEach((entry,index)=>{
-        row([
-          field('對象',data.fieldValues?.[entry.targetNameFieldId]??'',value=>fieldActions.onValueChange?.(entry.targetNameFieldId,value),{disabled:structural}),
-          field('關係',data.fieldValues?.[entry.relationTypeFieldId]??'',value=>fieldActions.onValueChange?.(entry.relationTypeFieldId,value),{disabled:structural}),
-          field('描述',data.fieldValues?.[entry.descriptionFieldId]??'',value=>fieldActions.onValueChange?.(entry.descriptionFieldId,value),{tag:'textarea',disabled:structural})
-        ],()=>{
-          fieldActions.onArchiveFields?.([entry.targetNameFieldId,entry.relationTypeFieldId,entry.descriptionFieldId]);
-          remove('relations',index);
-        });
-      });
-      if(structural)host.append(button('新增關係',()=>{
-        const id=crypto.randomUUID(),target=id+':target',kind=id+':type',description=id+':description';
-        fieldActions.onCreateField?.(target,'對象','text','');fieldActions.onCreateField?.(kind,'關係','text','');fieldActions.onCreateField?.(description,'描述','long_text','');
-        add('relations',{id,targetNameFieldId:target,relationTypeFieldId:kind,descriptionFieldId:description});
-      }));
-      break;
     case 'gallery':{
       (section.gallery??[]).forEach((entry,index)=>{
         row([
@@ -742,7 +725,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(!current)return;
       const change=next=>{
         stage(updateAt(working,tab,current.id,value=>mergeFormChanges(current,next,value)));
-        const lists=['keyValues','tags','stats','ratings','tendency','relations','gallery','galleryAssetIds','externalLinks','music','statistics','tableColumns'];
+        const lists=['keyValues','tags','stats','ratings','tendency','gallery','galleryAssetIds','externalLinks','music','statistics','tableColumns'];
         if(next.richTextFieldId!==current.richTextFieldId||lists.some(key=>
           (next[key]?.length??0)!==(current[key]?.length??0)||
           next[key]?.some((entry,index)=>entry?.fieldId!==current[key]?.[index]?.fieldId||entry?.id!==current[key]?.[index]?.id)))drawForm();
