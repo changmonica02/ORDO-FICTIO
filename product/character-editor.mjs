@@ -8,7 +8,7 @@ import {
 import {mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu,bindActionMenu} from './action-menu.mjs';
 import {dialogHeader,searchField,segmentedControl,showInterfaceDialog,choiceContent} from './interface.mjs';
-import {renderCharacterComponent} from './character-view.mjs';
+import {renderCharacterComponent,fitCharacterInlineInput} from './character-view.mjs';
 
 const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
 const selectedTabs=new Map();
@@ -536,11 +536,13 @@ function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=(
           showValue();
         },{once:true});
         editor.onkeydown=event=>{
+          if(event.isComposing)return;
           if(event.key==='Escape')editor.value=value;
-          if(event.key==='Escape'||event.key==='Enter'){event.preventDefault();editor.blur();display.querySelector('button')?.focus();}
+          if(event.key==='Escape'||event.key==='Enter'){event.preventDefault();editor.blur();display.querySelector('button')?.focus({preventScroll:true});}
         };
+        fitCharacterInlineInput(editor,display.querySelector('button'));
         display.replaceChildren(node('span',label),editor);
-        editor.focus();
+        editor.focus({preventScroll:true});
         editor.select();
       }));
     };
@@ -984,7 +986,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const input=node('input',null,{value:tab.title,maxLength:80,ariaLabel:'頁面名稱',className:'character-page-rename'});
               let done=false;const finish=cancel=>{if(done)return;done=true;const title=input.value.trim();if(!cancel&&title&&title!==tab.title)commit(tab.id==='base'?{...data,basePageTitle:title}:{...data,tabs:data.tabs.map(t=>t.id===tab.id?{...t,title}:t)});render();};
               input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&['Enter','Escape'].includes(e.key)){e.preventDefault();finish(e.key==='Escape');}};
-              control.replaceWith(input);input.focus();input.select();
+              fitCharacterInlineInput(input,control);control.replaceWith(input);input.focus({preventScroll:true});input.select();
             }),button('複製頁面',()=>{
               const id=crypto.randomUUID();let next=data;
               const sections=tabSections(data,tab.id).map(block=>{const result=duplicateCharacterComponent(next,block,{shareValues:true});next=result.data;return result.duplicate;});
@@ -1995,12 +1997,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             input.replaceWith(name);
           };
           input.onkeydown=event=>{
-            if(!['Escape','Enter'].includes(event.key))return;
+            if(event.isComposing||!['Escape','Enter'].includes(event.key))return;
             event.preventDefault();
             if(event.key==='Escape')input.value=currentTitle;
-            input.blur();name.focus();
+            input.blur();name.focus({preventScroll:true});
           };
-          name.replaceWith(input);input.focus();input.select();
+          fitCharacterInlineInput(input,name);name.replaceWith(input);input.focus({preventScroll:true});input.select();
         });
         name.className='character-block-name';
         const collapsed=collapsedBlocks.has(block.id);

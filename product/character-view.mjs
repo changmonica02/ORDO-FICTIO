@@ -1,6 +1,23 @@
 import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldLines} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
+// Preserve the unscaled display geometry when switching to an inline control.
+export function fitCharacterInlineInput(input,source){
+ if(!source?.getBoundingClientRect||typeof getComputedStyle!=="function")return input;
+ const bounds=source.getBoundingClientRect(),style=getComputedStyle(source);
+ input.classList.add("character-stable-input");
+ Object.assign(input.style,{width:(source.offsetWidth||bounds.width)+"px",height:(source.offsetHeight||bounds.height)+"px",minWidth:"0",minHeight:"0",maxWidth:"100%",font:style.font,lineHeight:style.lineHeight,textAlign:style.textAlign,padding:style.padding,margin:style.margin,flex:style.flex,alignSelf:style.alignSelf,letterSpacing:style.letterSpacing});
+ return input;
+}
+function mountChartLabelInput(input,label,article){
+ const bounds=label.getBoundingClientRect(),parent=article.getBoundingClientRect(),style=getComputedStyle(label);
+ const ratio=(article.offsetWidth?parent.width/article.offsetWidth:1)||1;
+ input.classList.add("character-stable-input","character-chart-label-input");
+ Object.assign(input.style,{position:"absolute",left:(bounds.left-parent.left)/ratio-article.clientLeft+article.scrollLeft+"px",top:(bounds.top-parent.top)/ratio-article.clientTop+article.scrollTop+"px",width:Math.max(1,bounds.width/ratio)+"px",height:Math.max(1,bounds.height/ratio)+"px",fontSize:bounds.height/ratio+"px",fontFamily:style.fontFamily,textAlign:label.getAttribute("text-anchor")==="middle"?"center":label.getAttribute("text-anchor")==="end"?"right":"left",zIndex:"10"});
+ article.classList.add("character-chart-label-editing");
+ label.style.visibility="hidden";article.append(input);
+ return ()=>{label.style.visibility="";article.classList.remove("character-chart-label-editing");};
+}
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,icon}={}){
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
@@ -33,7 +50,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(event.isComposing||!["Escape","Enter"].includes(event.key))return;
      event.preventDefault();finish(event.key==="Escape");title.focus({preventScroll:true});
     };
-    title.replaceWith(input);input.focus({preventScroll:true});input.select();
+    fitCharacterInlineInput(input,title);title.replaceWith(input);input.focus({preventScroll:true});input.select();
    };
    heading.append(title);
   }else if(onEditRequest){
@@ -53,7 +70,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    const input=node("input",null,"character-active-input character-numeric-name-input");input.value=text;input.setAttribute("aria-label","欄位名稱");input.onclick=event=>event.stopPropagation();
    let done=false;const finish=cancel=>{if(done)return;done=true;input.onblur=null;input.replaceWith(label);const next=input.value.trim();if(!cancel&&next&&next!==text)rename(id,next);};
    input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};
-   label.replaceWith(input);input.focus({preventScroll:true});input.select();
+   fitCharacterInlineInput(input,label);label.replaceWith(input);input.focus({preventScroll:true});input.select();
   };}
   return label;
  };
@@ -116,7 +133,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      event.preventDefault();finish(event.key==="Escape");trigger.focus({preventScroll:true});
     }
    };
-   trigger.replaceWith(control);control.focus({preventScroll:true});
+   if(!["checkbox","color"].includes(control.type))fitCharacterInlineInput(control,trigger);trigger.replaceWith(control);control.focus({preventScroll:true});
   };
   trigger.onclick=()=>onFieldActivate?onFieldActivate(id,"content"):trigger.beginCharacterFieldEdit();
   return true;
@@ -166,7 +183,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       else input.value=edit.dataset.value;
       input.setAttribute("aria-label",edit.getAttribute("aria-label").slice("編輯欄位 ".length));
       input.className="character-active-input character-fixed-input";
-      input.style.width=bounds.width+"px";input.style.height=bounds.height+"px";
+      fitCharacterInlineInput(input,edit);
       const initial=input.type==="checkbox"?input.checked:input.value;
       const finish=(cancel=false)=>{
        input.onblur=null;input.replaceWith(edit);
@@ -194,7 +211,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      settings.setAttribute("aria-pressed",String(selectedFieldId===id));
      const beginName=()=>{
        if(!settings.isConnected||!onFieldRename)return;
-       const bounds=settings.getBoundingClientRect();const input=node("input");input.value=settings.textContent;input.className="character-active-input character-fixed-input";input.style.width=bounds.width+"px";input.style.height=bounds.height+"px";
+       const input=node("input");input.value=settings.textContent;input.className="character-active-input character-fixed-input";fitCharacterInlineInput(input,settings);
        input.setAttribute("aria-label","欄位名稱");
        const finish=cancel=>{input.onblur=null;input.replaceWith(settings);const next=input.value.trim();if(!cancel&&next&&next!==settings.textContent){settings.textContent=next;onFieldRename(id,next);}};
        input.onblur=()=>finish(false);
@@ -311,13 +328,13 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-label","編輯欄位 "+stat.label);label.setAttribute("aria-pressed",String(selectedFieldId===stat.id));label.dataset.fieldLabel=stat.id;
      label.beginCharacterFieldEdit=()=>{
       if(!onFieldRename||!label.isConnected)return;
-      const bounds=label.getBoundingClientRect(),input=node("input",null,"character-active-input");
+      const input=node("input",null,"character-active-input");
       input.type="text";input.value=stat.label;input.setAttribute("aria-label","欄位名稱");
-      Object.assign(input.style,{position:"fixed",left:Math.max(4,Math.min(bounds.left,window.innerWidth-148))+"px",top:Math.max(4,bounds.top-6)+"px",width:Math.max(100,Math.min(140,bounds.width+24))+"px",zIndex:"1000",fontSize:"16px"});
+      const restore=mountChartLabelInput(input,label,article);
       let finished=false;
-      const finish=cancel=>{if(finished)return;finished=true;const next=input.value.trim();input.remove();if(!cancel&&next&&next!==stat.label)onFieldRename(stat.id,next);};
+      const finish=cancel=>{if(finished)return;finished=true;const next=input.value.trim();restore();input.remove();if(!cancel&&next&&next!==stat.label)onFieldRename(stat.id,next);};
       input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};
-      article.append(input);input.focus({preventScroll:true});input.select();
+      input.focus({preventScroll:true});input.select();
      };
      const activate=event=>{event.stopPropagation();if(selectedFieldId===stat.id&&onFieldRename)label.beginCharacterFieldEdit();else onFieldSelect(stat.id);};
      label.onclick=activate;label.onkeydown=event=>{if(["Enter"," "].includes(event.key)){event.preventDefault();activate(event);}};
@@ -360,7 +377,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     svg.append(make("circle",{cx:160+norm(fieldValue(item.xFieldId,0))*1.1,cy:160-norm(fieldValue(item.yFieldId,0))*1.1,r:5,class:"quadrant-point"}));
     for(const [side,x,y,anchor] of [["top",160,30,"middle"],["bottom",160,290,"middle"],["left",30,160,"middle"],["right",290,160,"middle"]]){
      const label=make("text",{x,y,"text-anchor":anchor,class:"quadrant-label"});label.textContent=item[side];
-     if(onFieldSelect){label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-pressed",String(selectedFieldId===item.id));const activate=event=>{event.stopPropagation();if(selectedFieldId!==item.id||!onQuadrantRename){onFieldSelect(item.id);return;}const bounds=label.getBoundingClientRect(),input=node("input",null,"character-active-input");input.value=item[side];input.setAttribute("aria-label","方向名稱");Object.assign(input.style,{position:"fixed",left:Math.max(4,Math.min(bounds.left,window.innerWidth-148))+"px",top:Math.max(4,bounds.top-6)+"px",width:"140px",zIndex:"1000",fontSize:"16px"});let done=false;const finish=cancel=>{if(done)return;done=true;const value=input.value.trim();input.remove();if(!cancel&&value&&value!==item[side])onQuadrantRename(item.id,side,value);};input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&["Enter","Escape"].includes(e.key)){e.preventDefault();e.stopPropagation();finish(e.key==="Escape");}};article.append(input);input.focus({preventScroll:true});input.select();};label.onclick=activate;label.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();activate(e);}};}
+     if(onFieldSelect){label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-pressed",String(selectedFieldId===item.id));const activate=event=>{event.stopPropagation();if(selectedFieldId!==item.id||!onQuadrantRename){onFieldSelect(item.id);return;}const input=node("input",null,"character-active-input");input.value=item[side];input.setAttribute("aria-label","方向名稱");const restore=mountChartLabelInput(input,label,article);let done=false;const finish=cancel=>{if(done)return;done=true;const value=input.value.trim();restore();input.remove();if(!cancel&&value&&value!==item[side])onQuadrantRename(item.id,side,value);};input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&["Enter","Escape"].includes(e.key)){e.preventDefault();e.stopPropagation();finish(e.key==="Escape");}};input.focus({preventScroll:true});input.select();};label.onclick=activate;label.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();activate(e);}};}
      svg.append(label);
     }
     if(onFieldSelect)svg.onclick=event=>{event.stopPropagation();onFieldSelect(item.id);};article.append(svg);
