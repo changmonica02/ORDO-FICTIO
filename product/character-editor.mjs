@@ -216,18 +216,6 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       const id=section.richTextFieldId;
       const change=value=>id?fieldActions.onValueChange?.(id,value):onChange({...section,richText:value});
       const editor=field('文字內容',id?data.fieldValues?.[id]??'':section.richText??'',change,{tag:'textarea',disabled:structural,fieldId:id});
-      if(!structural){
-        const input=editor.querySelector('textarea');
-        const format=(before,after=before,wholeLine=false)=>{
-          const from=wholeLine?input.value.lastIndexOf('\n',input.selectionStart-1)+1:input.selectionStart;
-          const to=input.selectionEnd;
-          input.setRangeText(before+input.value.slice(from,to)+after,from,to,'select');
-          change(input.value);
-          input.focus();
-        };
-        host.append(group(button('粗體',()=>format('**')),button('斜體',()=>format('*')),
-          button('標題',()=>format('## ','',true)),button('清單項目',()=>format('- ','',true))));
-      }
       host.append(editor);
       if(structural)host.append(binding(id,'long_text',richTextFieldId=>onChange({...section,richTextFieldId})));
       break;
@@ -1161,9 +1149,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }else if(['image','gallery'].includes(type)){
         selectComponent(component.id);
       }else if(type==='rich_text'){
-        const trigger=surface?.querySelector('.character-rich-editor-trigger');
-        if(trigger)trigger.click();
-        else openComponentForm(component,'use');
+        selectComponent(component.id);
+        const trigger=findComponent(component.id)?.querySelector('.character-long-preview');
+        trigger?.beginCharacterFieldEdit?.();
       }else selectComponent(component.id,{properties:['formula','table_view'].includes(type)});
     };
     const acceptDrop=(event,targetId,beforeId)=>{
@@ -1336,7 +1324,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&item.kind==='character',
             onEditRequest:dashboard&&selectedComponent===component.id&&
-              !['heading','divider','formula','image','statistics','key_value','palette','radar','stats','rating','tendency','quadrant'].includes(component.type)
+              !['heading','divider','formula','image','statistics','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text'].includes(component.type)
               ?()=>openComponentForm(component,'use'):undefined,
             onAddField:dashboard&&selectedComponent===component.id&&['key_value','palette'].includes(component.type)?()=>addDefaultField(component):undefined,
             selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
@@ -1454,7 +1442,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const controls=node('div',null,{className:'character-selection-tools'});
             card.dataset.selected='true';
             card.append(controls);
-            for(const control of target.querySelectorAll('.character-field-add,.character-inline-add,.character-content-edit,.character-rich-editor-trigger,.character-rich-format,.character-container-add')){
+            for(const control of target.querySelectorAll('.character-field-add,.character-inline-add,.character-content-edit,.character-container-add')){
               if(control.closest('.character-grid-cell')===card)controls.append(control);
             }
             if(component.type==='gallery'){const add=target.querySelector('.character-image-actions');if(add)controls.append(add);}

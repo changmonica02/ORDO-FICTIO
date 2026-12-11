@@ -1,26 +1,6 @@
 import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldLines} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
-function richTextContent(value){
- const content=node("div",null,"preview");
- let list;
- for(const line of String(value??"").split("\n")){
-  const heading=line.match(/^(#{1,2})\s+(.+)$/);
-  const item=line.match(/^[-*]\s+(.+)$/);
-  if(item&&!list){list=node("ul");content.append(list);}
-  if(!item)list=null;
-  const text=heading?.[2]??item?.[1]??line;
-  const row=node(heading?(heading[1].length===1?"h4":"h5"):item?"li":"div");
-  for(const token of text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)){
-   if(token.startsWith("**")&&token.endsWith("**")&&token.length>4)row.append(node("strong",token.slice(2,-2)));
-   else if(token.startsWith("*")&&token.endsWith("*")&&token.length>2)row.append(node("em",token.slice(1,-1)));
-   else row.append(document.createTextNode(token));
-  }
-  if(!text)row.append(node("br"));
-  (list??content).append(row);
- }
- return content;
-}
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename}={}){
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
@@ -273,7 +253,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-label",section.title||"長文");
     const heading=node("h3",section.title||"長文"),body=node("div",null,"character-long-body");
     let input=null;
-    const read=()=>{body.replaceChildren(richTextContent(text||"未填寫"));};
+    const read=()=>{body.textContent=text||"未填寫";body.style.whiteSpace="pre-wrap";};
     read();panel.append(heading,body);overlay.append(panel);document.body.append(overlay);
     body.onclick=()=>{if(input||!editable||!id||!onFieldChange)return;
       input=node("textarea",null,"character-long-input");input.value=text;input.setAttribute("aria-label",section.title||"長文");body.replaceChildren(input);input.focus({preventScroll:true});
@@ -441,10 +421,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "links": case "music": {const items=section.type==="music"?section.music:section.externalLinks;const list=node("ul");for(const item of items??[]){const label=item.labelFieldId?fieldValue(item.labelFieldId,""):item.label,urlValue=item.urlFieldId?fieldValue(item.urlFieldId,""):item.url,url=safeCharacterLink(urlValue);const row=node("li");if(url){const link=node("a",label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",label||"無效連結"));list.append(row)}article.append(list);break}
   default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
  }
- if(section.type==="rich_text"&&onEditRequest){
-  const options=node("button","文字格式","interface-ghost-button character-rich-format");
-  options.type="button";options.onclick=onEditRequest;article.append(options);
- }else contentEditor(article);
+ contentEditor(article);
  return article;
 }
 export function renderCharacterCard(item,data){
