@@ -1562,7 +1562,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 if(palette.mode!=='solid')individual.append(node('span','色彩數量'),segmentedControl('色彩數量',[['2','2 色'],['3','3 色']],String(palette.count),count=>apply({count:Number(count)})));
                 for(let i=0;i<(palette.mode==='solid'?1:palette.count);i++){
                   const input=node('input',null,{type:'color',value:palette.colors[i],ariaLabel:['主色','第二色','第三色'][i]});
-                  input.onchange=()=>{const colors=[...normalizePaletteValue(data.fieldValues?.[fieldId]).colors];colors[i]=input.value;apply({colors});};
+                  const colorValue=()=>{const current=normalizePaletteValue(data.fieldValues?.[fieldId]);const colors=[...current.colors];colors[i]=input.value;return {...current,colors};};
+                  input.onpointerdown=event=>event.stopPropagation();
+                  input.onclick=event=>event.stopPropagation();
+                  input.oninput=()=>{const value=colorValue();for(const swatch of root.querySelectorAll('[data-display-type="palette"]'))if(swatch.dataset.fieldDisplay===fieldId)swatch.style.background=paletteBackground(value);};
+                  input.onchange=()=>{const value=colorValue();if(normalizePaletteValue(data.fieldValues?.[fieldId]).colors[i]!==input.value)commit(updateCharacterFieldValue(data,fieldId,value));};
                   const label=node('label',['主色','第二色','第三色'][i]);label.append(input);individual.append(label);
                 }
                 individual.append(button('清空色票',()=>{if(confirm('清空色票設定？')){commit({...data,fieldValues:{...data.fieldValues,[fieldId]:''}});render();}}));
