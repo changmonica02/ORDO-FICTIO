@@ -133,7 +133,9 @@ test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',
  assert.equal(data.fieldValues[components[1].tags[0].fieldId],'秘密標籤');
  assert.equal(data.fieldValues[components[2].ratings[0].fieldId],4);
  assert.equal(data.fieldValues[components[3].tendency[0].fieldId],65);
- assert.equal(data.fieldValues[components[4].relations[0].targetNameFieldId],'Rin');
+ assert.equal(components[4].type,'key_value');
+ assert.equal(components[4].relations,undefined);
+ assert.deepEqual(components[4].keyValues.map(entry=>data.fieldValues[entry.fieldId]),['Rin','朋友','舊友']);
  const paletteId=components[5].keyValues[0].fieldId;
  data.fieldDefinitions[paletteId].type='palette';
  data.fieldValues[paletteId]={mode:'gradient',count:3,colors:['#123456','#abcdef','#fedcba']};
