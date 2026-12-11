@@ -1583,3 +1583,15 @@ body:has(.workspace[data-editing="true"])>.site-header{display:none!important;he
 @media (pointer:coarse), (hover:none), (max-width:650px){
  .character-workspace .character-workbench>.character-canvas-zoom-controls{display:none}
 }
+
+/* Spreadsheet-style page strip: fixed edge actions, horizontally scrollable tabs. */
+.character-page-bar>.character-page-manage,.character-page-bar>.character-page-add-tab{flex:0 0 auto;min-width:44px;padding-inline:.6rem}
+.character-page-bar>.character-page-manage{border-left:0;border-right:1px solid var(--line)}
+.character-page-bar>.character-tabbar{flex:1;min-width:0;overflow-x:auto;flex-wrap:nowrap;gap:0;position:relative}
+.character-tabbar button[data-page-id]{touch-action:pan-x;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.character-page-arrow{display:inline-block;margin-inline-start:.4em;font-size:.8em;vertical-align:middle}
+.character-tabbar button[data-page-dragging]{background:var(--accent-soft);opacity:.7;cursor:grabbing}
+.character-tabbar button[data-page-drop]{box-shadow:inset 3px 0 var(--accent)}
+.character-page-popover .character-page-manager-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem;align-items:center}
+.character-page-popover .character-page-manager-row>button:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
+.character-page-rename{width:9em;max-width:100%;flex:none;min-height:38px}
