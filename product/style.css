@@ -1323,3 +1323,11 @@ body:has(.character-workspace-shell) #site-navigation{
 
 /* Keep the empty-image action reachable in short grid cells. */
 .character-workspace .character-editor-component[data-single-image][data-has-image="false"] .character-empty-image-action{z-index:1}
+
+/* Touch keyboards may float without resizing the viewport. Keep extra scroll room outside the page grid, in edit mode only. */
+@media (any-pointer: coarse), (max-width: 899px){
+ .character-workspace[data-design="true"] .character-editor-content::after{
+  content:"";display:block;flex:0 0 auto;block-size:max(16rem,50vh);block-size:max(16rem,50lvh);pointer-events:none;
+ }
+ .character-workspace[data-design="true"] .character-content-scroll{scroll-padding-block-end:50vh;scroll-padding-block-end:50lvh}
+}
