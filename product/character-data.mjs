@@ -37,7 +37,7 @@ function profilePayload(item, key) {
  return payload;
 }
 
-/** Read the NEXUS block format, converting legacy FICTIO fields without mutating the source. */
+/** Read structured character data or initialize the current blank page model. */
 export function characterDataForItem(item){
  if(!item||item.kind!=="character"&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
  if(item.character_data){
