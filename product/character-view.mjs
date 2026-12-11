@@ -23,7 +23,7 @@ function richTextContent(value){
 }
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth}={}){
   const article=node("section",null,"character-component");
-  if(section.type==="key_value"){
+  if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");
    if(section.appearance?.border===false)article.dataset.borderless="true";
    article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
@@ -66,7 +66,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
  const contentEditor=container=>{
-  if(!onEditRequest||["rich_text","key_value","heading","divider","formula"].includes(section.type))return;
+  if(!onEditRequest||["rich_text","key_value","palette","heading","divider","formula"].includes(section.type))return;
   const edit=node("button","編輯內容","interface-ghost-button character-content-edit");
   edit.type="button";
   edit.setAttribute("aria-label","編輯 "+section.title);
@@ -132,10 +132,11 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "heading": break;
   case "divider": article.append(node("hr"));break;
   case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate}));break;
+   case "palette":
    case "key_value": {
     const list=node("dl",null,"character-field-grid");
     const alignmentGroups=characterAlignmentGroups(section);
-    list.dataset.columns=String(Math.max(1,Math.min(4,Number(section.columnCount)||2)));
+    list.dataset.columns=String(Math.max(1,Math.min(section.type==="palette"?12:4,Number(section.columnCount)||2)));
    for(const entries of characterFieldRows(section)){
      const row=node("div",null,"character-field-row");
      row.style.gridTemplateColumns=entries.map(({span})=>`minmax(0,${span}fr)`).join(" ");
