@@ -306,7 +306,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      svg.append(make("polygon",{points:vertices.join(" "),class:"radar-grid",fill:"none"}));
     }else svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid",fill:"none"}));
    }
-   let chartTop=center-radius,chartBottom=center+radius;
+   let chartTop=center-radius,chartBottom=center+radius,chartLeft=center-radius,chartRight=center+radius;
    const points=stats.map((stat,index)=>{
     const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=5;
     const value=Math.round(Math.max(0,Math.min(max,Number(stat.value)||0))*10)/10,distance=radius*value/max;
@@ -324,6 +324,9 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     if(lines.length>visible.length)visible[visible.length-1]=Array.from(visible.at(-1)).slice(0,-1).join("")+"…";
     const top=Math.max(padding+9,Math.min(size-padding-9-(visible.length-1)*20,labelY-(visible.length-1)*10));
     chartTop=Math.min(chartTop,top-11);chartBottom=Math.max(chartBottom,top+(visible.length-1)*20+11);
+    const textWidth=Math.max(0,...visible.map(line=>Array.from(line).reduce((sum,char)=>sum+(/[^\x00-\x7F]/.test(char)?18:11),0)));
+    chartLeft=Math.min(chartLeft,labelX-(anchor==="end"?textWidth:anchor==="middle"?textWidth/2:0));
+    chartRight=Math.max(chartRight,labelX+(anchor==="start"?textWidth:anchor==="middle"?textWidth/2:0));
     visible.forEach((line,i)=>{const span=make("tspan",{x:labelX,y:top+i*20});span.textContent=line;label.append(span);});
     const labelTitle=make("title");labelTitle.textContent=stat.label;label.append(labelTitle);
     if(onFieldSelect){
@@ -346,7 +349,8 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    });
    svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));
    const cropTop=Math.max(0,Math.floor(chartTop-6)),cropBottom=Math.min(size,Math.ceil(chartBottom+6));
-   svg.setAttribute("viewBox",`0 ${cropTop} ${size} ${cropBottom-cropTop}`);
+   const cropLeft=Math.floor(chartLeft-6),cropRight=Math.ceil(chartRight+6);
+   svg.setAttribute("viewBox",`${cropLeft} ${cropTop} ${cropRight-cropLeft} ${cropBottom-cropTop}`);
    article.append(svg);
    break;
   }
