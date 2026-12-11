@@ -1403,3 +1403,38 @@ body:has(.character-workspace-shell) #site-navigation{
 @media(max-width:650px){
  .character-workspace .character-workbench[data-right="true"]>.character-page-add{bottom:calc(70% + .5rem)}
 }
+
+/* Shared compact inspector: consistent control sizes and contextual field actions. */
+.character-workspace .character-properties-panel{align-content:start;gap:8px;font-size:13px}
+.character-workspace .character-properties-panel :is(.character-inspector-group,.character-multi-field-settings,.character-individual-settings){gap:6px;min-width:0}
+.character-workspace .character-properties-panel .character-inspector-group{border:0;padding:0;margin:0}
+.character-workspace .character-properties-panel :is(.character-inspector-group,.character-multi-field-settings) :is(input:not([type=checkbox]):not([type=range]),select){box-sizing:border-box;height:28px;min-height:28px;max-width:100%;padding:2px 6px;font-size:13px;border:1px solid var(--line);border-radius:4px;background:var(--surface-muted)}
+.character-workspace .character-properties-panel :is(.character-inspector-group,.character-multi-field-settings) button:not(.work-actions-trigger){min-height:28px;height:auto;padding:3px 6px;font-size:13px;line-height:1.25}
+.character-workspace .character-properties-panel .character-boolean-setting{min-height:28px;line-height:1.3;cursor:pointer}
+.character-workspace .character-properties-panel .character-boolean-setting input[type=checkbox]{width:16px;height:16px;min-height:0;accent-color:var(--accent)}
+.character-workspace .character-properties-panel .character-editor-field{min-height:28px}
+.character-workspace .character-properties-panel .character-inspector-dimensions{gap:6px}
+.character-workspace .character-properties-panel .character-inspector-dimensions .character-editor-field{gap:3px}
+.character-workspace .character-properties-panel .character-inspector-value-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px;min-width:0;min-height:28px}
+.character-workspace .character-properties-panel .character-inspector-value-row>span{white-space:nowrap}
+.character-workspace .character-properties-panel .character-radar-score{grid-template-columns:minmax(0,1fr) 3.2rem auto;gap:4px;min-width:0}
+.character-workspace .character-properties-panel .character-radar-score:has(>input:last-child){grid-template-columns:minmax(0,1fr) 3.2rem}
+.character-workspace .character-properties-panel .character-radar-score>input[type=range]{width:100%;min-width:0;min-height:24px;height:24px;margin:0;padding:0;accent-color:var(--accent)}
+.character-workspace .character-properties-panel .character-radar-score>input[type=number]{width:100%;min-width:0;text-align:center;padding:2px}
+.character-workspace .character-properties-panel .character-radar-score>span{font-size:11px;white-space:nowrap;color:var(--muted)}
+.character-workspace .character-properties-panel .character-inspector-field-header{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:30px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.character-workspace .character-properties-panel .character-inspector-field-caption{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.character-workspace .character-properties-panel .character-inspector-field-actions{display:flex;align-items:center;gap:2px;flex:none}
+.character-workspace .character-properties-panel .character-inspector-field-actions :is(.character-inspector-icon-action,.work-actions-trigger){box-sizing:border-box;display:grid;place-items:center;width:28px;min-width:28px;height:28px;min-height:28px;border:0;padding:0;background:transparent;box-shadow:none;font-size:15px;color:var(--muted)}
+.character-workspace .character-properties-panel .character-inspector-field-actions :is(.character-inspector-icon-action,.work-actions-trigger):hover{background:var(--surface-muted)}
+.character-workspace .character-properties-panel .character-inspector-field-actions button:disabled{opacity:.35}
+.character-workspace .character-properties-panel .character-inspector-field-actions .work-actions-menu button:not(.work-actions-trigger){width:auto;white-space:normal;text-align:start}
+.character-workspace .character-properties-panel .character-inspector-segments{display:flex;gap:2px;padding:2px;background:var(--surface-muted);border-radius:4px}
+.character-workspace .character-properties-panel .character-inspector-segments>button{width:30px;min-width:30px;min-height:26px;border:0;background:transparent;box-shadow:none;font-size:17px}
+.character-workspace .character-properties-panel .character-inspector-segments>button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+.character-workspace .character-properties-panel .character-inspector-stepper{display:grid;grid-template-columns:28px minmax(0,48px) 28px;gap:2px;align-items:center;min-width:0}
+.character-workspace .character-properties-panel .character-inspector-stepper>input{text-align:center;width:100%;min-width:0}
+.character-workspace .character-properties-panel .character-inspector-stepper>button{width:28px;min-width:28px;padding:0}
+.character-workspace .character-properties-panel .character-inspector-group .interface-error:empty{display:none}
+.character-workspace .character-properties-panel[data-component-type]:not([data-component-type=key_value])>button:not(.interface-icon-button){min-height:28px;padding:4px 6px;font-size:13px}
+@media(max-width:360px){.character-workspace .character-properties-panel .character-inspector-value-row{grid-template-columns:minmax(0,1fr)}}
