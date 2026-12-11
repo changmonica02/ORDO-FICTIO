@@ -316,7 +316,27 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
    break;
   }
-  case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.round(Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0)));const row=node("p",null,"character-numeric-row");row.append(numericLabel(id,definition.label??rating.label??"評分"),numericValue(id,"●".repeat(value)+"○".repeat(5-value)));if(onFieldSelect){row.dataset.fieldSelected=String(selectedFieldId===id);row.onclick=()=>onFieldSelect(id);}article.append(row);}break}
+   case "rating": {
+    article.classList.add("character-multi-field");
+    article.dataset.lineVertical="true";
+    const list=node("dl",null,"character-field-grid");
+    list.dataset.columns="1";
+    const ratings=(section.ratings??[]).map(rating=>{
+     const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating;
+     return {id,label:String(definition.label??rating.label??"評分"),value:Math.round(Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0)))};
+    });
+    const width=characterAlignmentWidth(Math.max(2,...ratings.map(({label})=>Array.from(label).reduce((size,char)=>size+(/^[\x00-\x7f]$/.test(char)?.65:1),0))));
+    for(const {id,label,value} of ratings){
+     const row=node("div",null,"character-field-row");row.style.gridTemplateColumns="minmax(0,1fr)";
+     const pair=node("div",null,"character-field-pair");pair.dataset.fieldPair=id;pair.dataset.alignmentGroup="default";pair.style.setProperty("--character-name-width",width+"em");
+     const content=node("div",null,"character-field-content"),term=node("dt"),cell=node("dd");
+     term.append(numericLabel(id,label));cell.append(numericValue(id,"●".repeat(value)+"○".repeat(5-value)));
+     const line=node("span",null,"character-vertical-line");line.setAttribute("aria-hidden","true");
+     content.append(term,cell,line);pair.append(content);row.append(pair);list.append(row);
+     if(onFieldSelect){pair.dataset.fieldSelected=String(selectedFieldId===id);pair.onclick=()=>onFieldSelect(id);}
+    }
+    article.append(list);break;
+   }
    case "quadrant": {
    for(const item of section.quadrants??[]){
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 320");svg.classList.add("character-quadrant-chart");
