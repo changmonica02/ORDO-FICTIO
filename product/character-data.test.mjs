@@ -2,11 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {characterDataForItem,createBlankCharacterData,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from "./character-data.mjs";
 import {validateCharacterBlocks,evaluateCharacterFormulas,updateCharacterFieldValue} from "./character-blocks.mjs";
-test("lazily adapts old character fields into the NEXUS block format",()=>{
- const old={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
- const data=characterDataForItem(old);
- assert.equal(data.blocks_version,3);assert.equal(data.basic.name,"Rin");assert.deepEqual(data.basic.customFields,[]);assert.equal(data.fieldValues[data.sections[0].contents[0].keyValues[0].fieldId],"170");
- assert.equal(data.fieldValues[data.sections[0].contents[1].richTextFieldId],"Story");assert.equal(old.character_data,undefined);
+test("角色卡缺少新版資料時直接建立空白頁，不再轉換已淘汰的作品欄位",()=>{
+ const item={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
+ const data=characterDataForItem(item);
+ assert.deepEqual(data,createBlankCharacterData(item));
+ assert.equal(data.basePageTitle,"未命名頁面");assert.equal(data.wardrobePage,false);
+ assert.deepEqual(data.sections,[{id:"page-root:c1",type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}]);
+ assert.deepEqual(data.fieldValues,{});assert.deepEqual(data.fieldDefinitions,{});
+ assert.equal(item.character_data,undefined);
 });
 test("new character profiles use stable IDs and retain unknown profile fields",()=>{
  const item={id:"c2",kind:"character",title:"A"},blank=createBlankCharacterData(item);
