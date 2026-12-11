@@ -748,6 +748,23 @@ try{
       assert.equal(await page.getByRole('button',{name:'版面工具',exact:true}).count(),0);
     };
     await assertEditingGrid();
+    // Zoom must change only rendered canvas geometry, not logical grid coordinates or editor chrome.
+    const zoomGeometry=()=>page.evaluate(()=>{
+      const grid=document.querySelector('.character-placement-grid[data-page-grid]'),stage=document.querySelector('.character-canvas-stage'),state=grid.characterGrid,r=grid.getBoundingClientRect();
+      return {unit:state.unit,width:r.width,stage:stage.getBoundingClientRect().width,boxes:[...state.placed],header:document.querySelector('.work-editor-bar').getBoundingClientRect().height,tab:document.querySelector('.character-tabbar').getBoundingClientRect().height,errors:[...grid.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),p=card.getBoundingClientRect(),scale=r.width/state.width;return Math.max(Math.abs(p.x-r.x-b.x*state.unit*scale),Math.abs(p.y-r.y-b.y*state.unit*scale),Math.abs(p.width-b.w*state.unit*scale),Math.abs(p.height-b.h*state.unit*scale));})};
+    });
+    const initialZoom=await zoomGeometry();
+    await page.getByRole('button',{name:'放大畫布',exact:true}).click();
+    await page.waitForFunction(width=>document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width>width*1.15,initialZoom.width);
+    const enlargedZoom=await zoomGeometry();
+    assert.ok(Math.abs(enlargedZoom.width/initialZoom.width-1.2)<.02);
+    assert.equal(enlargedZoom.unit,initialZoom.unit);assert.deepEqual(enlargedZoom.boxes,initialZoom.boxes);
+    assert.equal(enlargedZoom.header,initialZoom.header);assert.equal(enlargedZoom.tab,initialZoom.tab);
+    assert.ok(enlargedZoom.errors.every(error=>error<=1),JSON.stringify(enlargedZoom.errors));
+    await page.locator('[data-canvas-zoom-value]').click();
+    await page.waitForFunction(width=>Math.abs(document.querySelector('.character-placement-grid[data-page-grid]').getBoundingClientRect().width-width)<1,initialZoom.width);
+    await page.locator('.character-content-scroll').evaluate(region=>{region.scrollTop=0;region.scrollLeft=0;});
+    await assertEditingGrid();
     assert.equal(await page.getByRole('button',{name:'重新命名 簡介',exact:true}).count(),1);
     const selection=page.locator('.character-grid-cell[data-component-id="alias"] > .character-editor-component');
     const title=page.getByRole('button',{name:'重新命名 簡介',exact:true});await title.click();const rename=page.locator('.character-grid-cell[data-component-id="alias"] input[aria-label="元件名稱"]');await rename.fill('暫時名稱');await rename.press('Escape');assert.equal(await title.count(),1);
@@ -807,6 +824,8 @@ try{
     assert.equal(await aliasSurface.getAttribute('data-component-selected'),'true');
     assert.equal(await aliasCard.locator('.character-field-pair[data-field-selected]').count(),0);
     assert.equal(await aliasCard.locator('.character-edge-handle').count(),8);
+    assert.equal(await aliasSurface.evaluate(el=>getComputedStyle(el).touchAction),'none');
+    assert.ok(await handles.evaluateAll(nodes=>nodes.every(el=>getComputedStyle(el).touchAction==='none')));
     assert.equal(await page.getByRole('button',{name:'移動元件',exact:true}).count(),0);
     assert.equal(await inspector.isVisible(),width>=900);
     await (async()=>{const control=page.getByRole('button',{name:'編輯欄位名稱 別名',exact:true});await control.click();if(!await page.getByRole('textbox',{name:'欄位名稱',exact:true}).count())await control.click();})();
@@ -858,6 +877,9 @@ try{
       await creationTools.getByRole('button',{name:'元件',exact:true}).click();
       const tools=creationTools.locator('.character-quick-tools');
       assert.equal(await tools.getByRole('button',{name:'標籤',exact:true}).count(),0);
+      assert.equal(await tools.getByRole('button',{name:'關係',exact:true}).count(),0);
+      assert.equal(await tools.getByRole('button',{name:'公式',exact:true}).count(),1);
+      assert.equal(await tools.getByRole('button',{name:'表格引用',exact:true}).count(),1);
       await tools.getByRole('button',{name:'色票',exact:true}).click();
       const paletteCard=page.locator('.character-grid-cell').filter({has:page.locator('.character-palette-component')}).last();
       await paletteCard.locator('.character-editor-component').press('Enter');

@@ -1465,3 +1465,6 @@ body:not(:has(.workspace[data-editing="true"])):not(:has(.character-workspace-sh
 body:has(.workspace[data-editing="true"])>.site-header{display:none!important;height:0;min-height:0;margin:0;padding:0;border:0}
 .character-workspace[data-design="true"] .character-editor-content{padding-block-start:4.75rem;padding-block-end:1.5rem}
 .character-workspace[data-design="true"] .character-canvas-stage>.character-editor-content{padding-block-start:4.75rem}
+
+.character-workspace .character-workbench>.character-page-add{display:grid}
+.character-canvas-stage{min-height:0}.character-workspace .character-canvas-stage>.character-editor-content{min-height:0}

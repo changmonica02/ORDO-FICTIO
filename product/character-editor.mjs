@@ -650,6 +650,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     host.addEventListener('gesturestart',event=>{event.preventDefault();safariStart=canvasZoom;},{passive:false});
     host.addEventListener('gesturechange',event=>{event.preventDefault();if(!gesture){const rect=host.getBoundingClientRect();apply(safariStart*event.scale,event.clientX??rect.left+rect.width/2,event.clientY??rect.top+rect.height/2);}},{passive:false});
     host.addEventListener('gestureend',event=>event.preventDefault(),{passive:false});
+    host.updateCanvasZoom=update;
     return update;
   };
   let renderGeneration=0;
@@ -865,7 +866,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         scrollHost=oldScroll;
       }
       root.replaceChildren(...nextChildren);
+      scrollHost?.updateCanvasZoom?.();
       for(const grid of root.querySelectorAll?.('.character-placement-grid')??[])grid.characterGrid?.sync?.();
+      scrollHost?.updateCanvasZoom?.();
       const restored=[];
       for(const selector of scrollRegions){
         const region=root.querySelector?.(selector),position=scrollPositions.get(selector);

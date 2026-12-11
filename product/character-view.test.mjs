@@ -76,3 +76,15 @@ test('色票依每列占格比例延展，不補空白欄',()=>{
  const grid=view.children.find(x=>x.tagName==='dl');assert.deepEqual(grid.children.map(x=>x.style.gridTemplateColumns),expected);
  }}finally{globalThis.document=previous;}
 });
+
+
+test('音樂三種外觀共用曲目資料，音訊未接入時不提供假播放',()=>{
+ const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attrs={};this.style={};this.classList={add(){}};}append(...items){this.children.push(...items);}replaceChildren(...items){this.children=items;}setAttribute(k,value){this.attrs[k]=String(value);}removeAttribute(k){delete this.attrs[k];}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ const find=(el,fn)=>fn(el)?el:el.children.map(x=>find(x,fn)).find(Boolean);
+ try{for(const style of ['vinyl','album','compact']){
+ const view=renderCharacterComponent({type:'music',musicAppearance:{style},music:[{id:'one',labelFieldId:'label',urlFieldId:'url',artist:'演出者'}]},new Map(),{fieldValues:{label:'主題曲',url:'https://example.org/music'}});
+ const player=find(view,x=>x.className==='character-music-player');assert.equal(player.dataset.style,style);assert.equal(find(player,x=>x.className==='character-music-name').textContent,'主題曲');assert.equal(find(player,x=>x.attrs['aria-label']==='播放（尚未啟用）').disabled,true);assert.equal(find(player,x=>x.className==='character-music-link').href,'https://example.org/music');assert.equal(find(player,x=>x.className==='character-music-progress').disabled,true);
+ }}finally{globalThis.document=previous;}
+});

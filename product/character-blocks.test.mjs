@@ -183,3 +183,12 @@ test("retires relationship components while preserving existing relationship fie
  const source={blocks_version:3,sections:[{id:"g",type:"group",contents:[{id:"r",type:"relations",title:"關係",relations:[{id:"entry",targetNameFieldId:"target",relationTypeFieldId:"kind",descriptionFieldId:"desc"}]}]}],fieldDefinitions:{target:{id:"target",type:"text",label:"對象"},kind:{id:"kind",type:"text",label:"關係"},desc:{id:"desc",type:"long_text",label:"描述"}},fieldValues:{target:"A",kind:"朋友",desc:"備註"}};
  const data=stabilizeCharacterFields(source),component=data.sections[0].contents[0];assert.equal(component.type,"key_value");assert.equal(component.id,"r");assert.deepEqual(component.keyValues.map(x=>x.fieldId),["target","kind","desc"]);assert.deepEqual(data.fieldValues,source.fieldValues);assert.deepEqual(stabilizeCharacterFields(data),data);assert.equal(source.sections[0].contents[0].type,"relations");assert.throws(()=>newCharacterComponent("relations","new"),/未知/);validateCharacterBlocks(data);
 });
+
+
+test('音樂曲目保留原始連結、演出者、封面及播放器設定',async()=>{
+ const {duplicateCharacterComponent}=await import('./character-blocks.mjs');
+ const music={...newCharacterComponent('music','music'),music:[{id:'song',label:'主題曲',url:'https://example.org/song',artist:'演出者',coverAssetId:'cover'}],musicAppearance:{style:'vinyl',rotate:true,volume:30}};
+ const data=stabilizeCharacterFields({blocks_version:3,sections:[{id:'g',type:'group',contents:[music]}]});
+ const component=data.sections[0].contents[0],track=component.music[0];assert.equal(data.fieldValues[track.labelFieldId],'主題曲');assert.equal(data.fieldValues[track.urlFieldId],'https://example.org/song');assert.equal(track.artist,'演出者');assert.equal(track.coverAssetId,'cover');assert.equal(component.musicAppearance.style,'vinyl');validateCharacterBlocks(data);assert.deepEqual(stabilizeCharacterFields(data),data);
+ const {duplicate,data:copy}=duplicateCharacterComponent(data,component);assert.equal(duplicate.music[0].coverAssetId,'cover');assert.equal(copy.fieldValues[duplicate.music[0].labelFieldId],'主題曲');assert.notEqual(duplicate.music[0].labelFieldId,track.labelFieldId);
+});
