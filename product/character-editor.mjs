@@ -610,38 +610,49 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
     const stage=node('div',null,{className:'character-canvas-stage'});
-    stage.append(content);host.append(stage);
+    const pan=node('div',null,{className:'character-canvas-pan'});
+    Object.assign(pan.style,{boxSizing:'content-box',width:'max-content',display:'block'});
+    stage.append(content);pan.append(stage);host.append(pan);
+    let gutterX=0,gutterY=0;
+    host.canvasPanOrigin={x:0,y:0};
     const update=()=>{
+      if(!host.isConnected||!host.clientWidth||!host.clientHeight)return;
       const style=getComputedStyle(host),width=Math.max(1,host.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0));
+      const x=host.clientWidth,y=host.clientHeight;
+      const left=host.scrollLeft+ x-gutterX,top=host.scrollTop+y-gutterY;
+      // Extra pan space prevents native scroll clamping from pinning zoom to the top-left.
+      pan.style.padding=x+'px';pan.style.paddingBlock=y+'px';
+      gutterX=x;gutterY=y;host.canvasPanOrigin={x,y};
       content.style.width=width+'px';
       content.style.maxWidth='none';
       content.style.transform='scale('+canvasZoom+')';
       stage.style.width=width*canvasZoom+'px';
       stage.style.height=content.offsetHeight*canvasZoom+'px';
+      if(host.scrollLeft!==left)host.scrollLeft=left;
+      if(host.scrollTop!==top)host.scrollTop=top;
     };
-    const apply=(value,x,y)=>{
-      const previous=canvasZoom,next=Math.max(.5,Math.min(3,value));
-      if(previous===next)return;
-      const bounds=stage.getBoundingClientRect(),localX=(x-bounds.left)/previous,localY=(y-bounds.top)/previous;
-      canvasZoom=next;update();
+    const anchor=(x,y)=>{const bounds=stage.getBoundingClientRect();return {x:(x-bounds.left)/canvasZoom,y:(y-bounds.top)/canvasZoom};};
+    const apply=(value,x,y,local=anchor(x,y))=>{
+      canvasZoom=Math.max(.5,Math.min(3,value));update();
       const after=stage.getBoundingClientRect();
-      host.scrollLeft+=after.left+localX*next-x;host.scrollTop+=after.top+localY*next-y;
+      host.scrollLeft+=after.left+local.x*canvasZoom-x;host.scrollTop+=after.top+local.y*canvasZoom-y;
       root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent=Math.round(canvasZoom*100)+'%';});
     };
-    host.canvasZoomBy=(factor)=>{const rect=host.getBoundingClientRect();apply(canvasZoom*factor,rect.left+rect.width/2,rect.top+rect.height/2);};
-    host.canvasZoomReset=()=>{const rect=host.getBoundingClientRect();apply(1,rect.left+rect.width/2,rect.top+rect.height/2);};
+    const center=()=>{const rect=host.getBoundingClientRect();return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};};
+    host.canvasZoomBy=(factor)=>{const {x,y}=center();apply(canvasZoom*factor,x,y);};
+    host.canvasZoomReset=()=>{const {x,y}=center();apply(1,x,y);};
     const observer=new ResizeObserver(update);observer.observe(host);observer.observe(content);observers.push(observer);
-    let gesture;
+    let gesture,safariGesture;
     const measure=touches=>({distance:Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY),x:(touches[0].clientX+touches[1].clientX)/2,y:(touches[0].clientY+touches[1].clientY)/2});
-    host.addEventListener('touchstart',event=>{if(event.touches.length!==2)return;if(event.cancelable)event.preventDefault();gesture={...measure(event.touches),zoom:canvasZoom};},{passive:false});
-    host.addEventListener('touchmove',event=>{if(event.touches.length!==2||!gesture)return;if(event.cancelable)event.preventDefault();const m=measure(event.touches);if(gesture.distance>0)apply(gesture.zoom*m.distance/gesture.distance,m.x,m.y);},{passive:false});
+    host.addEventListener('touchstart',event=>{if(event.touches.length!==2)return;if(event.cancelable)event.preventDefault();const m=measure(event.touches);gesture={...m,zoom:canvasZoom,local:anchor(m.x,m.y)};},{passive:false});
+    host.addEventListener('touchmove',event=>{if(event.touches.length!==2||!gesture)return;if(event.cancelable)event.preventDefault();const m=measure(event.touches);if(gesture.distance>0)apply(gesture.zoom*m.distance/gesture.distance,m.x,m.y,gesture.local);},{passive:false});
     const finish=()=>{gesture=undefined;};host.addEventListener('touchend',finish);host.addEventListener('touchcancel',finish);
     host.addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();apply(canvasZoom*Math.exp(-event.deltaY*.002),event.clientX,event.clientY);},{passive:false});
     // Safari's proprietary gesture events must not scale the full page.
-    let safariStart=1;
-    host.addEventListener('gesturestart',event=>{event.preventDefault();safariStart=canvasZoom;},{passive:false});
-    host.addEventListener('gesturechange',event=>{event.preventDefault();if(!gesture){const rect=host.getBoundingClientRect();apply(safariStart*event.scale,event.clientX??rect.left+rect.width/2,event.clientY??rect.top+rect.height/2);}},{passive:false});
-    host.addEventListener('gestureend',event=>event.preventDefault(),{passive:false});
+    const safariPoint=event=>{const fallback=center();return {x:Number.isFinite(event.clientX)?event.clientX:fallback.x,y:Number.isFinite(event.clientY)?event.clientY:fallback.y};};
+    host.addEventListener('gesturestart',event=>{event.preventDefault();const {x,y}=safariPoint(event);safariGesture={zoom:canvasZoom,local:anchor(x,y)};},{passive:false});
+    host.addEventListener('gesturechange',event=>{event.preventDefault();if(!gesture&&safariGesture){const {x,y}=safariPoint(event);apply(safariGesture.zoom*event.scale,x,y,safariGesture.local);}},{passive:false});
+    host.addEventListener('gestureend',event=>{event.preventDefault();safariGesture=undefined;},{passive:false});
     host.updateCanvasZoom=update;
     return update;
   };
@@ -655,7 +666,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   root.setGridStyle=style=>{root.dataset.gridStyle=writeCharacterGridStyle(style);};
   root.setMode=next=>{
     if(next===mode)return;
-    const previousScroll=scrollHost?.scrollTop??scrollTop;
+    const previousScroll=scrollHost?scrollHost.scrollTop-(scrollHost.canvasPanOrigin?.y??0):scrollTop;
     if(mode!=='read')editingMode=mode;
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
@@ -664,7 +675,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     render();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       const currentScroll=root.querySelector('.character-workbench .character-content-scroll');
-      if(currentScroll)currentScroll.scrollTop=previousScroll;
+      if(currentScroll)currentScroll.scrollTop=previousScroll+(currentScroll.canvasPanOrigin?.y??0);
     }));
   };
   const refreshValues=()=>{
@@ -832,7 +843,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     for(const observer of observers)observer.disconnect();
     observers=[];
     if(scrollHost&&renderedPage===activeTab){
-      scrollTop=scrollHost.scrollTop;
+      scrollTop=scrollHost.scrollTop-(scrollHost.canvasPanOrigin?.y??0);
       for(const details of scrollHost.querySelectorAll?.('[data-long-text]')??[]){
         if(details.open)openLongText.add(details.dataset.longText);
         else openLongText.delete(details.dataset.longText);
@@ -844,7 +855,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     for(const selector of scrollRegions){
       const region=root.querySelector?.(selector);
       if(region&&!region.hidden&&(samePage||selector!=='.character-content-scroll'))
-        scrollPositions.set(selector,{top:region.scrollTop,left:region.scrollLeft});
+        scrollPositions.set(selector,{top:region.scrollTop-(region.canvasPanOrigin?.y??0),left:region.scrollLeft-(region.canvasPanOrigin?.x??0)});
     }
     // Build the next view off-DOM: never leave the live workspace empty during an edit.
     const nextChildren=[];
@@ -865,7 +876,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       for(const selector of scrollRegions){
         const region=root.querySelector?.(selector),position=scrollPositions.get(selector);
         if(!region||region.hidden||!position)continue;
-        region.scrollTop=position.top;region.scrollLeft=position.left;
+        region.scrollTop=position.top+(region.canvasPanOrigin?.y??0);region.scrollLeft=position.left+(region.canvasPanOrigin?.x??0);
         restored.push({region,position,top:region.scrollTop,left:region.scrollLeft});
       }
       // A delayed layout may initially clamp scroll offsets. Retry once without overriding a new user scroll.
@@ -873,7 +884,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(generation!==renderGeneration||!root.isConnected)return;
         for(const {region,position,top,left} of restored){
           if(!region.isConnected||region.scrollTop!==top||region.scrollLeft!==left)continue;
-          region.scrollTop=position.top;region.scrollLeft=position.left;
+          region.scrollTop=position.top+(region.canvasPanOrigin?.y??0);region.scrollLeft=position.left+(region.canvasPanOrigin?.x??0);
         }
       });
     };
