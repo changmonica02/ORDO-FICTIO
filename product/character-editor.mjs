@@ -1631,6 +1631,17 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 }),
                 toggle('背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)appearance.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
+              if(component.type==='radar'){
+                const pattern=node('div',null,{className:'character-inspector-group'});
+                const label=node('span','圖樣');
+                const choices=node('div',null,{className:'character-inspector-tabs',ariaLabel:'圖樣'});
+                choices.setAttribute('role','group');
+                for(const [key,name] of [['circle','圓形'],['polygon','角型']]){
+                  const control=button(name,()=>{patchAppearance({radarShape:key});render();});
+                  control.setAttribute('aria-pressed',String((component.appearance?.radarShape==='polygon'?'polygon':'circle')===key));choices.append(control);
+                }
+                pattern.append(label,choices);appearance.append(pattern);
+              }
               settings.append(appearance);
               if(['key_value','palette'].includes(component.type)){
                 const details=node('div',null,{className:'character-inspector-lines',ariaLabel:'分線'});

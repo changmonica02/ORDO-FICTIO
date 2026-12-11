@@ -289,7 +289,13 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
    const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
    const title=make("title");title.textContent=section.title||"角色能力雷達圖";svg.append(title);
-   for(const fraction of [.25,.5,.75,1])svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid",fill:"none"}));
+   const angular=section.appearance?.radarShape==="polygon"&&stats.length>=3;
+   for(const fraction of [.25,.5,.75,1]){
+    if(angular){
+     const vertices=stats.map((_,index)=>{const angle=-Math.PI/2+2*Math.PI*index/stats.length;return `${center+Math.cos(angle)*radius*fraction},${center+Math.sin(angle)*radius*fraction}`;});
+     svg.append(make("polygon",{points:vertices.join(" "),class:"radar-grid",fill:"none"}));
+    }else svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid",fill:"none"}));
+   }
    const points=stats.map((stat,index)=>{
     const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=Number(stat.max)>0?Number(stat.max):100;
     const value=Math.max(0,Math.min(max,Number(stat.value)||0)),distance=radius*value/max;
