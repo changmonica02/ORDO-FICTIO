@@ -1313,3 +1313,7 @@ body:has(.character-workspace-shell) #site-navigation{
 /* The component title is the same layout in edit and read modes; only its interaction changes. */
 .character-workspace .character-editor-component > .character-component:not(.character-multi-field) > h3{padding-inline-end:0}
 .character-workspace .character-editor-component > .character-component > h3 > .character-component-title{display:inline;min-height:0;padding:0;border:0;margin:0;font:inherit;line-height:inherit;letter-spacing:inherit;white-space:inherit;overflow-wrap:inherit;box-shadow:none;background:transparent;vertical-align:baseline}
+
+/* Keep the empty-image action reachable even in a short grid cell. The resize handle stays on the outer edge. */
+.character-workspace .character-grid-cell:has(> .character-editor-component[data-single-image][data-has-image="false"]) > .character-height-handle{bottom:0;transform:translate(-50%,100%)}
+.character-workspace .character-editor-component[data-single-image][data-has-image="false"] .character-empty-image-action{z-index:1}
