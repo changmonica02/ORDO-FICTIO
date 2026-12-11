@@ -1391,3 +1391,15 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component{padding:0;margin:0;border:0;gap:0;justify-content:flex-start}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component>h3{flex:none;margin:0 0 .25rem;padding:0;line-height:1.4}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component>.character-long-preview{flex:0 1 auto;align-self:stretch;padding:0;margin:0;min-height:0}
+
+/* Quick add is anchored to the workspace rather than the viewport or scrolling content. */
+.character-workspace .character-workbench>.character-page-add{position:absolute;inset:auto 1rem 1rem auto;z-index:5;place-items:center;width:3.2rem;height:3.2rem;min-height:3.2rem;padding:0;border:0;border-radius:50%;background:var(--accent);color:#fff;font-size:1.55rem;line-height:1;box-shadow:var(--floating-shadow)}
+@media(min-width:900px){
+ .character-workspace .character-workbench[data-left][data-right]>.character-page-add{position:relative;inset:auto;grid-column:2;grid-row:1;align-self:end;justify-self:end;margin:0 1rem 1rem 0}
+}
+@media(min-width:651px) and (max-width:899px){
+ .character-workspace .character-workbench[data-right="true"]>.character-page-add{right:calc(min(22rem,85%) + .5rem)}
+}
+@media(max-width:650px){
+ .character-workspace .character-workbench[data-right="true"]>.character-page-add{bottom:calc(70% + .5rem)}
+}

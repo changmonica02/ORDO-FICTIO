@@ -1982,10 +1982,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }
       content.append(section);
     }
-    if(editable&&supportsDashboard&&pageContents.length){
-      const add=button('＋ 新增元件',()=>openPicker());add.className='character-inline-add character-page-add';
-      content.append(add);
-    }
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
       const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:'角色卡內容'});
@@ -1996,6 +1992,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       right.hidden=!dashboard||!rightOpen;
       workbench.dataset.left=String(!left.hidden);workbench.dataset.right=String(!right.hidden);
       workbench.append(left,contentScroll,right);
+      if(editable&&pageContents.length){
+        const add=button('＋',()=>openPicker());add.className='character-inline-add character-page-add';add.setAttribute('aria-label','快捷新增元件');add.title='新增元件';workbench.append(add);
+      }
       for(const [side,key] of [['left','leftAssetId'],['right','rightAssetId']]){
         const rail=node('div',null,{className:'character-side-rail character-side-rail-'+side});
         const file=assets.find(asset=>asset.id===data.sideAppearance?.[key]);
