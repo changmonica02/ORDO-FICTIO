@@ -6,7 +6,12 @@ import {newCharacterComponent,stabilizeCharacterFields,validateCharacterBlocks,u
 test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化還原',()=>{
  const item={id:'card',kind:'character',title:'角色'};
  const empty=characterDataForItem({...item,character_data:createBlankCharacterData(item)});
- assert.deepEqual(empty.sections,[]);
+ assert.equal(empty.sections.length,1);
+ assert.equal(empty.sections[0].pageRoot,true);
+ assert.equal(empty.sections[0].showTitle,false);
+ assert.deepEqual(empty.sections[0].contents,[]);
+ assert.equal(empty.basePageTitle,'未命名頁面');
+ assert.equal(empty.wardrobePage,false);
  const group=newCharacterComponent('key_value','profile');
  group.columnCount=4;
  const name=group.keyValues[0];
@@ -14,7 +19,7 @@ test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化�
  const number={id:'age',key:'年齡',value:25,span:1};
  group.keyValues.push(number);
  const formula={id:'double-age',type:'formula',title:'兩倍年齡',formula:'@{age} * 2'};
- const data=stabilizeCharacterFields({...empty,sections:[{id:'root',type:'group',title:'',contents:[group,formula]}]});
+ const data=stabilizeCharacterFields({...empty,sections:[{...empty.sections[0],contents:[group,formula]}]});
  validateCharacterBlocks(data);
  assert.equal(evaluateCharacterFormulas(data).get('double-age').value,50);
  const restored=characterDataForItem({...item,character_data:JSON.parse(JSON.stringify(data))});
