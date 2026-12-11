@@ -878,6 +878,7 @@ try{
       const tools=creationTools.locator('.character-quick-tools');
       assert.equal(await tools.getByRole('button',{name:'標籤',exact:true}).count(),0);
       assert.equal(await tools.getByRole('button',{name:'關係',exact:true}).count(),0);
+      assert.equal(await tools.getByRole('button',{name:'標籤',exact:true}).count(),0);
       assert.equal(await tools.getByRole('button',{name:'公式',exact:true}).count(),1);
       assert.equal(await tools.getByRole('button',{name:'表格引用',exact:true}).count(),1);
       await tools.getByRole('button',{name:'色票',exact:true}).click();

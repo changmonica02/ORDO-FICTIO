@@ -214,8 +214,8 @@ test('角色卡頁面可隱藏，重新顯示時保留素材引用及套裝',asy
  assert.deepEqual(characterPages(blank).map(({title})=>title),['未命名頁面']);
  const raw={id:'sample-card',kind:'character',title:'範例',body:'',fields:[],
   assets:[{id:'illustration-file',fileId:'drive-illustration-file'}],
-  character_data:{blocks_version:3,basic:{name:'範例'},sections:[],tabs:[],
-   media:{illustrations:['illustration-file']},wardrobe:{selectedOutfitFolderId:'outfit'}}};
+  character_data:{blocks_version:3,pagesVersion:1,basePageTitle:'基本資料',wardrobePage:true,basic:{name:'範例'},sections:[],tabs:[{id:'illustration',title:'插圖',sections:[{id:'illustration-group',type:'group',contents:[{id:'illustration-gallery',type:'gallery',galleryAssetIds:['illustration-file'],gallery:[]}]}]}],
+   wardrobe:{selectedOutfitFolderId:'outfit'}}};
  const original=characterDataForItem(raw);
  const illustration=characterPages(original).find(page=>page.title==='插圖');
  assert.equal(illustration.sections[0].contents[0].type,'gallery');
@@ -224,7 +224,7 @@ test('角色卡頁面可隱藏，重新顯示時保留素材引用及套裝',asy
  const saved=withCharacterData(raw,hidden);
  assert.deepEqual(saved.assets,raw.assets);
  assert.deepEqual(hidden.wardrobe,raw.character_data.wardrobe);
- assert.deepEqual(hidden.media,raw.character_data.media);
+ assert.deepEqual(hidden.tabs,original.tabs);
  assert.deepEqual(characterPages(characterDataForItem(saved)).map(page=>page.id),['base']);
  assert.deepEqual(publicSnapshot(saved).assets,[]);
  assert.deepEqual(publicSnapshot(saved).character_data.tabs,[]);
