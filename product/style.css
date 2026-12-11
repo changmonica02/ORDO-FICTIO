@@ -1438,3 +1438,10 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-properties-panel .character-inspector-group .interface-error:empty{display:none}
 .character-workspace .character-properties-panel[data-component-type]:not([data-component-type=key_value])>button:not(.interface-icon-button){min-height:28px;padding:4px 6px;font-size:13px}
 @media(max-width:360px){.character-workspace .character-properties-panel .character-inspector-value-row{grid-template-columns:minmax(0,1fr)}}
+
+/* A selected component is a drag surface, including its nested scroll containers.
+   Unselected components and the surrounding canvas retain normal touch scrolling. */
+.character-workspace[data-design="true"] .character-editor-component[data-component-selected="true"],
+.character-workspace[data-design="true"] .character-editor-component[data-component-selected="true"] :is(.character-component,.character-component-title,.character-multi-field,table),
+.character-workspace[data-design="true"] .character-grid-cell[data-selected="true"]>.character-edge-handle{touch-action:none}
+.character-workspace[data-design="true"] .character-grid-cell[data-direct-dragging="true"]{user-select:none;-webkit-user-select:none}

@@ -204,6 +204,8 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(patch&&validPatch(state.box,patch,grid.characterGrid?.placed,componentId,kind,state.unit))update(patch);
   };
   let start,preview,suppressClick=false;
+  // Set before the gesture starts: touch-action changes during pointerdown are too late.
+  handle.style.touchAction='none';
   if(direct)handle.addEventListener('click',event=>{
     if(!suppressClick)return;
     suppressClick=false;event.preventDefault();event.stopImmediatePropagation();
@@ -236,6 +238,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
       if(Math.hypot(event.clientX-start.x,event.clientY-start.y)<5)return;
       start.active=true;handle.setPointerCapture(event.pointerId);card.dataset.directDragging='true';
     }
+    if(event.cancelable)event.preventDefault();
     card.style.zIndex='2';
     if(kind==='move'){
       const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event),start.unit,start.square);
