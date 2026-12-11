@@ -614,6 +614,44 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   };
   const root=node('section',null,{className:'character-editor'+(supportsDashboard?' character-workspace':'')});
   let scrollHost;
+  let canvasZoom=1;
+  // Zoom is a workspace preference, not a change to the character layout.
+  const mountCanvasZoom=(host,content)=>{
+    const stage=node('div',null,{className:'character-canvas-stage'});
+    stage.append(content);host.append(stage);
+    const update=()=>{
+      const style=getComputedStyle(host),width=Math.max(1,host.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0));
+      content.style.width=width+'px';
+      content.style.maxWidth='none';
+      content.style.transform='scale('+canvasZoom+')';
+      stage.style.width=width*canvasZoom+'px';
+      stage.style.height=content.offsetHeight*canvasZoom+'px';
+    };
+    const apply=(value,x,y)=>{
+      const previous=canvasZoom,next=Math.max(.5,Math.min(3,value));
+      if(previous===next)return;
+      const bounds=stage.getBoundingClientRect(),localX=(x-bounds.left)/previous,localY=(y-bounds.top)/previous;
+      canvasZoom=next;update();
+      const after=stage.getBoundingClientRect();
+      host.scrollLeft+=after.left+localX*next-x;host.scrollTop+=after.top+localY*next-y;
+      root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent=Math.round(canvasZoom*100)+'%';});
+    };
+    host.canvasZoomBy=(factor)=>{const rect=host.getBoundingClientRect();apply(canvasZoom*factor,rect.left+rect.width/2,rect.top+rect.height/2);};
+    host.canvasZoomReset=()=>{const rect=host.getBoundingClientRect();apply(1,rect.left+rect.width/2,rect.top+rect.height/2);};
+    const observer=new ResizeObserver(update);observer.observe(host);observer.observe(content);observers.push(observer);
+    let gesture;
+    const measure=touches=>({distance:Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY),x:(touches[0].clientX+touches[1].clientX)/2,y:(touches[0].clientY+touches[1].clientY)/2});
+    host.addEventListener('touchstart',event=>{if(event.touches.length!==2)return;if(event.cancelable)event.preventDefault();gesture={...measure(event.touches),zoom:canvasZoom};},{passive:false});
+    host.addEventListener('touchmove',event=>{if(event.touches.length!==2||!gesture)return;if(event.cancelable)event.preventDefault();const m=measure(event.touches);if(gesture.distance>0)apply(gesture.zoom*m.distance/gesture.distance,m.x,m.y);},{passive:false});
+    const finish=()=>{gesture=undefined;};host.addEventListener('touchend',finish);host.addEventListener('touchcancel',finish);
+    host.addEventListener('wheel',event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();apply(canvasZoom*Math.exp(-event.deltaY*.002),event.clientX,event.clientY);},{passive:false});
+    // Safari's proprietary gesture events must not scale the full page.
+    let safariStart=1;
+    host.addEventListener('gesturestart',event=>{event.preventDefault();safariStart=canvasZoom;},{passive:false});
+    host.addEventListener('gesturechange',event=>{event.preventDefault();if(!gesture){const rect=host.getBoundingClientRect();apply(safariStart*event.scale,event.clientX??rect.left+rect.width/2,event.clientY??rect.top+rect.height/2);}},{passive:false});
+    host.addEventListener('gestureend',event=>event.preventDefault(),{passive:false});
+    return update;
+  };
   let renderGeneration=0;
   const scrollPositions=new Map();
   const scrollRegions=['.character-content-scroll','.character-tools-panel','.character-properties-panel','.character-tabbar'];
@@ -820,7 +858,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const installView=()=>{
       const oldScroll=root.querySelector?.('.character-content-scroll');
       const newScroll=nextChildren.map(child=>child.querySelector?.('.character-content-scroll')).find(Boolean);
-      if(samePage&&oldScroll&&newScroll){
+      if(samePage&&oldScroll&&newScroll&&!newScroll.canvasZoomBy){
         // Keep the scroll container connected while replacing its contents.
         oldScroll.replaceChildren(...newScroll.childNodes);
         newScroll.replaceWith(oldScroll);
@@ -2011,7 +2049,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
       const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:'角色卡內容'});
-      contentScroll.append(content);
+      if(dashboard){mountCanvasZoom(contentScroll,content);}else contentScroll.append(content);
       scrollHost=contentScroll;
       left.hidden=!dashboard||!leftOpen;
       if(dashboard&&!selectedComponent)right.append(node('p','選取元件以調整屬性',{className:'character-inspector-context'}));
@@ -2049,7 +2087,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const controls=node('div',null,{className:'character-header-design-tools'});
           const back=workspaceButton('復原','undo',()=>changeHistory(undo,redo));back.dataset.undo='';back.disabled=!undo.length;
           const forward=workspaceButton('重做','redo',()=>changeHistory(redo,undo));forward.dataset.redo='';forward.disabled=!redo.length;
-          controls.append(back,forward);
+          const zoom=node('div',null,{className:'character-canvas-zoom-controls'});
+          const minus=button('−',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1/1.2));minus.setAttribute('aria-label','縮小畫布');
+          const reset=button(Math.round(canvasZoom*100)+'%',()=>root.querySelector('.character-content-scroll')?.canvasZoomReset?.());reset.dataset.canvasZoomValue='';reset.title='恢復畫布 100%';
+          const plus=button('＋',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1.2));plus.setAttribute('aria-label','放大畫布');
+          zoom.append(minus,reset,plus);controls.append(back,forward,zoom);
           toolbar.prepend(controls);
         }
       }
