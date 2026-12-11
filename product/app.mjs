@@ -65,6 +65,13 @@ setNavigation(!narrowNav.matches);
 navToggle.addEventListener('click',()=>setNavigation(shell.dataset.navOpen!=='true'));
 narrowNav.addEventListener('change',event=>setNavigation(!event.matches&&!app.querySelector('.workspace[data-editing="true"]')));
 const siteNavigation=document.querySelector('#site-navigation');
+const navBackdrop=document.createElement('button');
+navBackdrop.type='button';
+navBackdrop.className='site-nav-backdrop';
+navBackdrop.setAttribute('aria-label','關閉主導覽');
+navBackdrop.tabIndex=-1;
+navBackdrop.addEventListener('click',()=>{setNavigation(false);(app.querySelector('.work-navigation-toggle')??navToggle).focus({preventScroll:true});});
+siteNavigation.after(navBackdrop);
 siteNavigation.addEventListener('click',event=>{
   if(event.target.closest('a')&&(narrowNav.matches||app.querySelector('.character-workspace-shell')))setNavigation(false);
 });
