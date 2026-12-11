@@ -1622,3 +1622,16 @@ body:has(.workspace[data-editing="true"])>.site-header{display:none!important;he
  .character-workspace .character-tools-panel .character-quick-tools>button{min-height:34px;padding:2px 4px;gap:4px;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
  .character-workspace .character-tools-panel .character-tool-category{margin:4px 0 0}
 }
+
+/* Mobile Excel-style page strip: fixed controls and intrinsic-width tabs. */
+@media(max-width:899px){
+ .character-editor>.character-page-bar{display:flex;align-items:stretch;justify-content:flex-start;flex:0 0 auto;gap:0;min-height:39px;padding-block-start:0;padding-block-end:env(safe-area-inset-bottom,0px)}
+ .character-page-bar>.character-tabbar{display:flex;flex:1 1 0;min-width:0;align-items:stretch;justify-content:flex-start;gap:0;margin:0;padding:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+ .character-page-bar>.character-tabbar::-webkit-scrollbar{display:none}
+ .character-page-bar>.character-tabbar>button[data-page-id]{box-sizing:border-box;flex:0 0 auto;width:max-content;min-width:0;height:39px;min-height:39px;margin:0;padding:0 13px;border:0;border-inline-end:1px solid var(--line);border-block-end:3px solid transparent;border-radius:0;box-shadow:none;background:transparent;font-size:13px;white-space:nowrap}
+ .character-page-bar>.character-tabbar>button[aria-current="page"]{color:var(--accent);background:var(--accent-soft);border-block-end-color:var(--accent)}
+ .character-page-bar>.character-tabbar>button[data-page-dragging]{background:var(--accent-soft);opacity:.7}
+ .character-page-bar>.character-tabbar>button[data-page-drop]{box-shadow:inset 3px 0 var(--accent)}
+ .character-page-bar>:is(.character-page-manage,.character-page-add-tab){box-sizing:border-box;display:grid;place-items:center;flex:0 0 39px;width:39px;min-width:39px;height:39px;min-height:39px;margin:0;padding:0;border-radius:0;box-shadow:none;font-size:19px;line-height:1}
+ .character-page-bar>.character-page-rename,.character-page-bar>.character-tabbar>.character-page-rename{height:39px;min-height:39px;margin:0}
+}
