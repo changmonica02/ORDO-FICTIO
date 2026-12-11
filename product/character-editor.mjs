@@ -1537,10 +1537,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const [control,glyph,title] of [[previous,'↑','欄位前移'],[next,'↓','欄位後移']]){
                   control.textContent=glyph;control.title=title;control.setAttribute('aria-label',title);control.classList.add('character-inspector-icon-action');actions.append(control);
                 }
-                if(remove)actions.append(componentMenu('欄位的更多操作',[remove]));
                 row.append(actions);
               }
               panel.prepend(row);
+              if(remove){remove.dataset.fieldRemove='true';panel.append(remove);}
             };
             const compactValueRow=(panel,label,score)=>{
               const row=node('div',null,{className:'character-inspector-value-row'});row.append(node('span',label),score);panel.append(row);
@@ -1734,12 +1734,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const reorder=delta=>{const to=index+delta;if(to<0||to>=tracks.length)return;const list=[...tracks];[list[index],list[to]]=[list[to],list[index]];commit(updateAt(data,activeTab,component.id,current=>({...current,music:list})));render();};
                 const prev=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));prev.disabled=index===0;next.disabled=index===tracks.length-1;
                 const remove=button('移除曲目',()=>{if(!confirm('移除曲目？原始欄位資料會保留。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,music:current.music.filter(item=>item.id!==track.id)})));inspectorField=undefined;render();});remove.dataset.danger='true';
-                compactFieldHeader(panel,data.fieldValues?.[track.labelFieldId]||'未命名曲目',prev,next,remove);
                 const cover=node('select',null,{ariaLabel:'專輯圖片'});cover.append(node('option','預設唱片',{value:''}));
                 for(const asset of assets.filter(item=>String(item.mimeType??item.mime_type??item.type??'').startsWith('image/')||/\.(png|jpe?g|webp|gif|avif)$/i.test(item.name??'')))cover.append(node('option',asset.name||'圖片',{value:asset.id}));
                 cover.value=track.coverAssetId??'';cover.onchange=()=>patch({coverAssetId:cover.value||null});
                 const coverLabel=node('label','專輯圖片');coverLabel.append(cover);
                 panel.append(editField('曲目名稱',track.labelFieldId),field('演出者',track.artist??'',artist=>patch({artist})),editField('外部連結',track.urlFieldId),coverLabel);
+                compactFieldHeader(panel,data.fieldValues?.[track.labelFieldId]||'未命名曲目',prev,next,remove);
               }else compactFieldHeader(panel,'請點擊播放器中的曲目');
               right.append(panel);
               const add=button('＋',()=>{const id=crypto.randomUUID(),label=id+':label',url=id+':url';const next={...data,fieldDefinitions:{...data.fieldDefinitions,[label]:{id:label,label:'名稱',type:'text'},[url]:{id:url,label:'網址',type:'text'}},fieldValues:{...data.fieldValues,[label]:'新曲目',[url]:''}};commit(updateAt(next,activeTab,component.id,current=>({...current,music:[...(current.music??[]),{id,labelFieldId:label,urlFieldId:url,artist:'',coverAssetId:null}]})));inspectorField=id;inspectorSection='field';render();});
