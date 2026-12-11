@@ -1682,10 +1682,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }
               settings.append(appearance);
               if(['key_value','palette'].includes(component.type)){
-                const details=node('div',null,{className:'character-inspector-lines',ariaLabel:'分線'});
                 const lines=characterFieldLines(component.appearance);
-                for(const [value,label] of [['underline','底線'],['divider','分隔線'],['vertical','垂直線']])details.append(toggle(label,lines[value],checked=>patchAppearance({[value]:checked})));
-                settings.append(details);
+                for(const [value,label] of [['underline','底線'],['divider','分隔線'],['vertical','垂直線']])appearance.append(toggle(label,lines[value],checked=>patchAppearance({[value]:checked})));
               }
               settings.dataset.inspectorSection='component';right.insertBefore(settings,right.children[1]??null);
               if(['key_value','palette','radar','stats','rating','tendency','quadrant'].includes(component.type)){
