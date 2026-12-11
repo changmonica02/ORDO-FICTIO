@@ -6,7 +6,7 @@ import {
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldLines,
 } from './character-blocks.mjs';
 import {mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
-import {createActionMenu,closeActionMenu} from './action-menu.mjs';
+import {createActionMenu,closeActionMenu,bindActionMenu} from './action-menu.mjs';
 import {dialogHeader,searchField,segmentedControl,showInterfaceDialog,choiceContent} from './interface.mjs';
 import {renderCharacterComponent} from './character-view.mjs';
 
@@ -909,106 +909,111 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(!toolbar&&!supportsDashboard)nextChildren.push(header);
     const pageBar=node('div',null,{className:'character-page-bar'});
     const tabbar=node('nav',null,{className:'character-tabbar',ariaLabel:'角色卡分頁'});
+    const canManage=editable&&(supportsDashboard||mode==='layout');
+    const allPages=()=>characterPages({...data,basePageHidden:false,hiddenPageIds:[],wardrobePage:true},{wardrobe:canShowWardrobe});
+    const appendPage=(next,id)=>{
+      commit({...next,pageOrder:[...allPages().map(tab=>tab.id),id]});selectPage(id);render();
+    };
+    const hidePage=(tab)=>{
+      const next=removeCharacterPage(data,tab.id);
+      if(next===data)return;
+      if(activeTab===tab.id){const remaining=characterPages(next,{wardrobe:canShowWardrobe});selectPage(remaining[Math.min(tabs.findIndex(t=>t.id===tab.id),remaining.length-1)]?.id??'base');}
+      commit({...next,pageOrder:allPages().map(t=>t.id)});render();
+    };
+    const restorePage=tab=>{
+      const next=tab.id==='wardrobe'?{...data,wardrobePage:true}:tab.id==='base'?{...data,basePageHidden:false}:{...data,hiddenPageIds:(data.hiddenPageIds??[]).filter(id=>id!==tab.id)};
+      commit({...next,pageOrder:allPages().map(t=>t.id)});selectPage(tab.id);render();
+    };
+    const panelFor=(anchor,label)=>{
+      const panel=node('div',null,{className:'work-actions-menu character-page-popover'});
+      panel.setAttribute('popover','auto');panel.setAttribute('aria-label',label);
+      anchor.setAttribute('aria-expanded','false');anchor.setAttribute('aria-haspopup','true');
+      bindActionMenu(anchor,panel);return panel;
+    };
+    const togglePanel=panel=>{if(panel.matches(':popover-open'))panel.hidePopover();else panel.showPopover();};
+    if(canManage){
+      const manage=button('☰',()=>togglePanel(manager));manage.classList.add('character-page-manage');manage.setAttribute('aria-label','管理頁面');
+      const manager=panelFor(manage,'管理頁面');
+      for(const tab of allPages()){
+        const visible=tabs.some(t=>t.id===tab.id);
+        const row=node('div',null,{className:'character-page-manager-row'});
+        const open=button(tab.title,()=>{if(visible){selectPage(tab.id);render();}else restorePage(tab);});
+        const visibility=button(visible?'隱藏':'顯示',()=>visible?hidePage(tab):restorePage(tab));
+        visibility.disabled=visible&&!tab.special&&tabs.filter(t=>!t.special).length<=1;
+        row.append(open,visibility);manager.append(row);
+      }
+      for(const [category,label] of Object.entries(characterMediaCategories)){
+        if(!data.media?.[category]?.length||data.tabs?.some(tab=>tab.mediaCategory===category))continue;
+        manager.append(button('顯示既有'+label,()=>{const restored=createCharacterMediaPage(category,data.media[category]);appendPage({...data,tabs:[...(data.tabs??[]),restored]},restored.id);}));
+      }
+      pageBar.append(manage,manager);
+    }
     pageBar.append(tabbar);
+    let drag;
+    const reorder=(id,target)=>{
+      const visible=tabs.map(t=>t.id),from=visible.indexOf(id),to=visible.indexOf(target);
+      if(from<0||to<0||from===to)return;
+      visible.splice(from,1);visible.splice(to,0,id);
+      const set=new Set(visible);let i=0;
+      const pageOrder=allPages().map(t=>set.has(t.id)?visible[i++]:t.id);
+      commit({...data,pageOrder});render();
+    };
     for(const tab of tabs){
-      const control=button(tab.title,()=>{selectPage(tab.id);render();root.querySelector('[aria-current="page"]')?.focus();});
-      if(activeTab===tab.id)control.setAttribute('aria-current','page');
-      if(tab.special)control.classList.add('character-special-page');
-      tabbar.append(control);
-      if(tab.id===activeTab&&(!samePage||!scrollPositions.has('.character-tabbar')))queueMicrotask(()=>{if(control.isConnected){
-        const left=control.offsetLeft,right=left+control.offsetWidth;
-        if(left<tabbar.scrollLeft)tabbar.scrollLeft=left;
-        else if(right>tabbar.scrollLeft+tabbar.clientWidth)tabbar.scrollLeft=right-tabbar.clientWidth;
-      }});
-    }
-    const pageDialog=(title, fill)=>{
-      const dialog=node('dialog',null,{ariaLabel:title,className:'interface-dialog character-page-dialog'});
-      const close=()=>dialog.close();
-      dialog.append(dialogHeader(title,close,{icon}));
-      fill(dialog,close);
-      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-      showInterfaceDialog(dialog);
-    };
-    const appendPage=(next,id,close)=>{
-      commit({...next,pageOrder:[...tabs.map(tab=>tab.id),id]});
-      selectPage(id);close();render();
-    };
-    if(editable&&(supportsDashboard||mode==='layout')){
-      const addPage=()=>pageDialog('新增頁面',(dialog,close)=>{
-        const wardrobeAvailable=canShowWardrobe&&!tabs.some(tab=>tab.id==='wardrobe');
-        const choices=node('fieldset',null,{className:'character-page-choices'});
-        choices.append(node('legend','頁面類型'));
-        let wardrobe=false;
-        const create=button('建立頁面',()=>{
-          if(wardrobe){if(wardrobeAvailable)appendPage({...data,wardrobePage:true},'wardrobe',close);return;}
-          const id=crypto.randomUUID();
-          appendPage({...data,tabs:[...(data.tabs??[]),{id,title:'未命名頁面',sections:[]}]},id,close);
-        });
-        create.className='primary';
-        for(const [special,label,description] of [[false,'一般','加入文字、欄位、圖片和其他元件。'],
-          ...(canShowWardrobe?[[true,'衣櫃','管理服裝及參考圖片。每張角色卡最多一頁。']]:[])]){
-          const control=node('input',null,{type:'radio',name:'new-character-page',checked:!special,disabled:special&&!wardrobeAvailable});
-          control.onchange=()=>{if(control.checked)wardrobe=special;};
-          const text=node('span',null,{className:'character-page-choice-content'});text.append(node('strong',label),node('small',description));
-          const choice=node('label');choice.append(control,text);choices.append(choice);
-        }
-        const restore=node('details',null,{className:'character-hidden-pages'});
-        restore.append(node('summary','重新顯示頁面'));
-        if(data.basePageHidden)restore.append(button('重新顯示 '+(data.basePageTitle??'基本頁'),()=>
-          appendPage({...data,basePageHidden:false},'base',close)));
-        for(const hidden of (data.tabs??[]).filter(tab=>data.hiddenPageIds?.includes(tab.id))){
-          restore.append(button('重新顯示 '+hidden.title,()=>appendPage({...data,
-            hiddenPageIds:data.hiddenPageIds.filter(id=>id!==hidden.id)},hidden.id,close)));
-        }
-        for(const [category,label] of Object.entries(characterMediaCategories)){
-          if(!data.media?.[category]?.length||data.tabs.some(tab=>tab.mediaCategory===category))continue;
-          restore.append(button('顯示既有'+label,()=>{
-            const restored=createCharacterMediaPage(category,data.media[category]);
-            appendPage({...data,tabs:[...data.tabs,restored]},restored.id,close);
-          }));
-        }
-        const footer=group(button('取消',close),create);
-        footer.className='character-dialog-footer';
-        dialog.append(choices,...(restore.children.length>1?[restore]:[]),footer);
+      let suppressClick=false;
+      const control=button(tab.title,()=>{
+        if(suppressClick){suppressClick=false;return;}
+        if(activeTab===tab.id&&canManage){togglePanel(menu);return;}
+        selectPage(tab.id);render();root.querySelector('[aria-current="page"]')?.focus();
       });
-      const managePage=()=>pageDialog('管理頁面',(dialog,close)=>{
-        const pageTitle=node('input',null,{value:page?.title??'',ariaLabel:'頁面名稱',maxLength:80});
-        const finish=next=>{commit(next);close();render();};
-        if(!special)dialog.append(pageTitle,button('重新命名頁面',()=>{
-          const title=pageTitle.value.trim();if(!title)return;
-          finish(activeTab==='base'?{...data,basePageTitle:title}:
-            {...data,tabs:data.tabs.map(tab=>tab.id===activeTab?{...tab,title}:tab)});
-        }),button('複製頁面',()=>{
-          const id=crypto.randomUUID();
-          let next=data;
-          const sections=tabSections(data,activeTab).map(block=>{
-            const result=duplicateCharacterComponent(next,block,{shareValues:true});
-            next=result.data;
-            return result.duplicate;
-          });
-          appendPage({...next,tabs:[...next.tabs,{id,title:page.title+'副本',sections}]},id,close);
-        }));
-        const index=tabs.findIndex(tab=>tab.id===activeTab);
-        const move=delta=>{
-          const pageOrder=tabs.map(tab=>tab.id);
-          [pageOrder[index],pageOrder[index+delta]]=[pageOrder[index+delta],pageOrder[index]];
-          finish({...data,pageOrder});
-        };
-        if(index>0)dialog.append(button('頁面左移',()=>move(-1)));
-        if(index<tabs.length-1)dialog.append(button('頁面右移',()=>move(1)));
-        if(special||tabs.filter(tab=>!tab.special).length>1){
-          dialog.append(node('p','移除頁面只影響角色卡顯示，原始素材與套裝會保留。'),
-            button('移除頁面',()=>{
-              const next=removeCharacterPage(data,activeTab);
-              const remaining=characterPages(next,{wardrobe:canShowWardrobe});
-              selectPage(remaining[Math.min(index,remaining.length-1)]?.id??'base');
-              finish(next);
+      control.dataset.pageId=tab.id;
+      let menu;
+      if(activeTab===tab.id){
+        control.setAttribute('aria-current','page');
+        if(canManage){
+          const arrow=node('span','▾',{className:'character-page-arrow'});arrow.setAttribute('aria-hidden','true');control.append(arrow);
+          menu=panelFor(control,tab.title+'的更多操作');
+          if(!tab.special){
+            menu.append(button('重新命名',()=>{
+              closeActionMenu(menu);
+              const input=node('input',null,{value:tab.title,maxLength:80,ariaLabel:'頁面名稱',className:'character-page-rename'});
+              let done=false;const finish=cancel=>{if(done)return;done=true;const title=input.value.trim();if(!cancel&&title&&title!==tab.title)commit(tab.id==='base'?{...data,basePageTitle:title}:{...data,tabs:data.tabs.map(t=>t.id===tab.id?{...t,title}:t)});render();};
+              input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&['Enter','Escape'].includes(e.key)){e.preventDefault();finish(e.key==='Escape');}};
+              control.replaceWith(input);input.focus();input.select();
+            }),button('複製頁面',()=>{
+              const id=crypto.randomUUID();let next=data;
+              const sections=tabSections(data,tab.id).map(block=>{const result=duplicateCharacterComponent(next,block,{shareValues:true});next=result.data;return result.duplicate;});
+              appendPage({...next,tabs:[...(next.tabs??[]),{id,title:tab.title+'副本',sections}]},id);
             }));
+          }
+          const hide=button('隱藏頁面',()=>hidePage(tab));hide.disabled=!tab.special&&tabs.filter(t=>!t.special).length<=1;menu.append(hide);
+          if(!tab.special){const del=button('刪除頁面',()=>{if(confirm('刪除頁面？頁面將從角色卡移除，原始素材與套裝會保留。'))hidePage(tab);});del.dataset.danger='true';del.disabled=hide.disabled;menu.append(del);}
         }
-      });
-      pageBar.append(button('＋ 頁面',addPage),button('管理頁面',managePage));
-
+      }
+      if(tab.special)control.classList.add('character-special-page');
+      if(canManage){
+        control.oncontextmenu=e=>e.preventDefault();
+        control.onpointerdown=e=>{
+          if(!e.isPrimary||e.button!==0)return;suppressClick=false;
+          const state={id:e.pointerId,x:e.clientX,y:e.clientY,armed:false,target:tab.id};
+          drag=state;state.timer=setTimeout(()=>{if(drag!==state)return;state.armed=true;control.dataset.pageDragging='true';control.setPointerCapture?.(state.id);},350);
+        };
+        control.onpointermove=e=>{
+          const state=drag;if(!state||state.id!==e.pointerId)return;
+          if(!state.armed){if(Math.hypot(e.clientX-state.x,e.clientY-state.y)>8){clearTimeout(state.timer);drag=undefined;}return;}
+          e.preventDefault();
+          const edge=tabbar.getBoundingClientRect();if(e.clientX<edge.left+24)tabbar.scrollLeft-=12;else if(e.clientX>edge.right-24)tabbar.scrollLeft+=12;
+          const candidates=[...tabbar.querySelectorAll('button[data-page-id]')];
+          const target=candidates.reduce((best,el)=>{const b=el.getBoundingClientRect(),distance=Math.abs(e.clientX-(b.left+b.width/2));return !best||distance<best.distance?{el,distance}:best;},null)?.el;
+          state.target=target?.dataset.pageId??tab.id;for(const el of candidates)el.toggleAttribute('data-page-drop',el===target&&el!==control);
+        };
+        const finish=e=>{const state=drag;if(!state||state.id!==e.pointerId)return;clearTimeout(state.timer);drag=undefined;delete control.dataset.pageDragging;for(const el of tabbar.querySelectorAll('[data-page-drop]'))el.removeAttribute('data-page-drop');if(state.armed){suppressClick=true;if(e.type==='pointerup')reorder(tab.id,state.target);}};
+        control.onpointerup=finish;control.onpointercancel=finish;control.onlostpointercapture=finish;
+        control.onpointerleave=e=>{if(drag&&!drag.armed&&e.pointerType==='mouse'){clearTimeout(drag.timer);drag=undefined;}};
+      }
+      tabbar.append(control);if(menu)pageBar.append(menu);
+      if(tab.id===activeTab&&(!samePage||!scrollPositions.has('.character-tabbar')))queueMicrotask(()=>{if(control.isConnected){const a=control.getBoundingClientRect(),b=tabbar.getBoundingClientRect();if(a.left<b.left)tabbar.scrollLeft+=a.left-b.left;else if(a.right>b.right)tabbar.scrollLeft+=a.right-b.right;}});
     }
+    if(canManage){const add=button('＋',()=>{const id=crypto.randomUUID();appendPage({...data,tabs:[...(data.tabs??[]),{id,title:'未命名頁面',sections:[]}]},id);});add.classList.add('character-page-add-tab');add.setAttribute('aria-label','新增頁面');pageBar.append(add);}
     if(special){
       nextChildren.push(onWardrobe?.(mode)??node('p','套用模板後可在這一頁管理套裝。'),pageBar);
       installView();
