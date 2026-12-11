@@ -1362,8 +1362,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const control=Array.from(findComponent(component.id)?.querySelectorAll(selector)??[]).find(el=>(part==='name'?el.dataset.fieldLabel:part==='content'?el.dataset.contentField:el.dataset.fieldDisplay)===id);
                 control?.beginCharacterFieldEdit?.();
               }:undefined,
-              onFieldRename:dashboard&&['key_value','palette'].includes(component.type)?(id,label)=>{
+              onFieldRename:dashboard&&['key_value','palette','radar'].includes(component.type)?(id,label)=>{
                 commit(updateCharacterFieldDefinition(data,id,{label}));
+                if(component.type==='radar'){render();return;}
                 for(const target of root.querySelectorAll('[data-field-label]'))if(target.dataset.fieldLabel===id){target.textContent=label;if(target.tagName==='BUTTON')target.setAttribute('aria-label','編輯欄位名稱 '+label);}
                 for(const target of root.querySelectorAll('[data-field-display]'))if(target.dataset.fieldDisplay===id)target.setAttribute('aria-label','編輯欄位 '+label);
               }:undefined,
@@ -1595,7 +1596,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const score=node('div',null,{className:'character-radar-score'});
                 const slider=node('input',null,{type:'range',min:0,max,step:.1,value:initial,ariaLabel:'數值滑桿'});
                 const numeric=node('input',null,{type:'number',min:0,max,step:.1,value:initial.toFixed(1),ariaLabel:'數值'});
-                const preview=value=>{const values={...data.fieldValues,[id]:value};const fresh=renderCharacterComponent(component,formulaResults,{fieldDefinitions:data.fieldDefinitions,fieldValues:values,onFieldSelect:fieldId=>{inspectorSection='field';selectComponent(component.id,{fieldId});},selectedFieldId:id});const chart=target.querySelector('.character-radar-chart');if(chart)chart.replaceWith(fresh.querySelector('.character-radar-chart'));};
+                const preview=value=>{const values={...data.fieldValues,[id]:value};const fresh=renderCharacterComponent(component,formulaResults,{fieldDefinitions:data.fieldDefinitions,fieldValues:values,onFieldSelect:fieldId=>{inspectorSection='field';selectComponent(component.id,{fieldId});},selectedFieldId:id,onFieldRename:(fieldId,label)=>{commit(updateCharacterFieldDefinition(data,fieldId,{label}));render();}});const chart=target.querySelector('.character-radar-chart');if(chart)chart.replaceWith(fresh.querySelector('.character-radar-chart'));};
                 const save=value=>{const n=normalize(value);if(data.fieldValues[id]!==n)commit(updateCharacterFieldValue(data,id,n));render();};
                 slider.oninput=()=>{numeric.value=normalize(slider.value).toFixed(1);preview(normalize(slider.value));};
                 slider.onchange=()=>save(slider.value);

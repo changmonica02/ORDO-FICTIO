@@ -303,7 +303,21 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     svg.append(make("line",{x1:center,y1:center,x2:center+Math.cos(angle)*radius,y2:center+Math.sin(angle)*radius,class:"radar-axis"}));
     const labelX=center+Math.cos(angle)*(radius+18),labelY=center+Math.sin(angle)*(radius+18);
     const label=make("text",{x:labelX,y:labelY,"text-anchor":labelX<center-5?"end":labelX>center+5?"start":"middle",class:"radar-label"});label.textContent=stat.label;
-    if(onFieldSelect){label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-label","編輯欄位 "+stat.label);label.setAttribute("aria-pressed",String(selectedFieldId===stat.id));label.onclick=event=>{event.stopPropagation();onFieldSelect(stat.id);};label.onkeydown=event=>{if(["Enter"," "].includes(event.key)){event.preventDefault();event.stopPropagation();onFieldSelect(stat.id);}};}
+    if(onFieldSelect){
+     label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-label","編輯欄位 "+stat.label);label.setAttribute("aria-pressed",String(selectedFieldId===stat.id));label.dataset.fieldLabel=stat.id;
+     label.beginCharacterFieldEdit=()=>{
+      if(!onFieldRename||!label.isConnected)return;
+      const bounds=label.getBoundingClientRect(),input=node("input",null,"character-active-input");
+      input.type="text";input.value=stat.label;input.setAttribute("aria-label","欄位名稱");
+      Object.assign(input.style,{position:"fixed",left:Math.max(4,Math.min(bounds.left,window.innerWidth-148))+"px",top:Math.max(4,bounds.top-6)+"px",width:Math.max(100,Math.min(140,bounds.width+24))+"px",zIndex:"1000",fontSize:"16px"});
+      let finished=false;
+      const finish=cancel=>{if(finished)return;finished=true;const next=input.value.trim();input.remove();if(!cancel&&next&&next!==stat.label)onFieldRename(stat.id,next);};
+      input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};
+      article.append(input);input.focus({preventScroll:true});input.select();
+     };
+     const activate=event=>{event.stopPropagation();if(selectedFieldId===stat.id&&onFieldRename)label.beginCharacterFieldEdit();else onFieldSelect(stat.id);};
+     label.onclick=activate;label.onkeydown=event=>{if(["Enter"," "].includes(event.key)){event.preventDefault();activate(event);}};
+    }
     svg.append(label);
     return `${x.toFixed(2)},${y.toFixed(2)}`;
    });
