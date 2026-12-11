@@ -34,4 +34,4 @@ test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',()=>{
  assert.ok(data.tabs.some(tab=>tab.title==='團務'));
 });
 
-test('原創角色模板使用通用圖片、色票與長文元件',()=>{const data=builtInCharacterData('oc','oc','');const contents=data.sections[0].contents;assert.ok(contents.some(c=>c.type==='image'));const palette=contents.find(c=>c.title==='角色配色');assert.equal(palette.keyValues.length,4);assert.ok(palette.keyValues.every(e=>data.fieldDefinitions[e.fieldId].type==='palette'));assert.ok(contents.some(c=>c.type==='rich_text'));});
+test('原創角色模板使用通用圖片、色票與長文元件',()=>{const data=builtInCharacterData('oc','oc','');const contents=data.sections[0].contents;assert.ok(contents.some(c=>c.type==='image'));const palette=contents.find(c=>c.title==='角色配色');assert.equal(palette.type,'palette');assert.equal(palette.keyValues.length,4);assert.ok(palette.keyValues.every(e=>data.fieldDefinitions[e.fieldId].type==='palette'));assert.ok(contents.some(c=>c.type==='rich_text'));});

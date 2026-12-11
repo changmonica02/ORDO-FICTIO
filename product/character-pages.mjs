@@ -11,14 +11,7 @@ export function createCharacterMediaPage(category, ids, id = crypto.randomUUID()
 
 export function normalizeCharacterPages(data, itemId) {
   if (data.pagesVersion === 1) return data;
-  const tabs = [...(data.tabs ?? [])];
-  for (const category of Object.keys(characterMediaCategories)) {
-    const ids = data.media?.[category];
-    if (!Array.isArray(ids) || !ids.length) continue;
-    let id = 'media:'+itemId+':'+category;
-    while (tabs.some(tab=>tab.id===id)) id += ':page';
-    tabs.push(createCharacterMediaPage(category, ids, id));
-  }
+  const tabs = data.tabs ?? [];
   const empty = !tabs.length && !data.sections?.length && data.basicBlock?.enabled === false;
   return {...data,pagesVersion:1,tabs,
     basePageTitle:data.basePageTitle ?? (empty ? '未命名頁面' : '基本頁'),

@@ -1,15 +1,8 @@
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
-export function normalizeCharacterBlocks(source,documentId){
- const data=structuredClone(source);if(data.blocks_version>=2)return stabilizeCharacterFields(data);const seen=new Set();
- const identity=(value,path)=>{let id=value||`legacy:${documentId}:${path}`;if(seen.has(id))id=`legacy:${documentId}:${path}:${id}`;while(seen.has(id))id+=":duplicate";seen.add(id);return id;};
- const groups=(sections,path)=>{const result=[];sections.forEach((section,index)=>{const key=`${path}:${index}`,id=identity(section.id,key),node={...section,id,...(id!==section.id?{legacy_id:section.id}:{})};
-  if(node.type==="group"){const ordinary=[],nested=[];(node.contents??[]).forEach((child,i)=>{if(child.type==="group")nested.push(child);else{const childId=identity(child.id,`${key}:child:${i}`);ordinary.push({...child,id:childId,...(childId!==child.id?{legacy_id:child.id}:{})})}});
-   result.push({...node,contents:ordinary},...groups(nested,`${key}:nested`));
-  }else result.push({id:identity(`block:${id}`,key+":block"),type:"group",title:node.title||"內容",contents:[node]});});return result;};
- const sections=groups(data.sections??[],"base"),legacyFields=[["別名",data.basic?.alias],["角色",data.basic?.role],["所屬",data.basic?.affiliation],["名言",data.basic?.quote],...(data.basic?.customFields??[]).map(f=>[f.key,f.value])].filter(([,value])=>!!value);
- if(legacyFields.length)sections.push({id:identity(`legacy-basic:${documentId}`,"legacy-basic"),type:"group",title:"原基本資料",contents:[{id:identity(`legacy-basic-content:${documentId}`,"legacy-basic-content"),type:"key_value",title:"保留的基本資料",keyValues:legacyFields.map(([key,value])=>({key:key??"",value:value??""}))}]});
- return stabilizeCharacterFields({...data,blocks_version:1,basic:data.basic??{name:""},basicBlock:{id:identity(data.basicBlock?.id??`basic:${documentId}`,"basic"),enabled:data.basicBlock?.enabled??true},sections,tabs:data.tabs?.map((tab,i)=>({...tab,id:identity(tab.id,`tab:${i}:id`),sections:groups(tab.sections,`tab:${i}`)})),legacyCharacterSnapshot:structuredClone(source)});
+// Current constructors supply group sections and stable component IDs; no historical migration.
+export function normalizeCharacterBlocks(source){
+ return stabilizeCharacterFields(structuredClone(source));
 }
 export function characterBlocks(data,tabId="base"){return tabId==="base"?data.sections:(data.tabs?.find(t=>t.id===tabId)?.sections??[])}
 export function replaceCharacterBlocks(data,blocks,tabId="base"){return tabId==="base"?{...data,sections:blocks}:{...data,tabs:data.tabs?.map(t=>t.id===tabId?{...t,sections:blocks}:t)}}
@@ -54,7 +47,7 @@ export function updateCharacterComponent(data,id,value,tabId="base"){
 }
 export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:"",size:{span:4}};
  if(type==="group"||type==="columns"){value.contents=[];value.size={span:12};}
-  if(type==="palette"){value.title="配色參考";value.columnCount=4;value.keyValues=[{id:crypto.randomUUID(),key:"新色票",value:"",span:1}];}if(type==="key_value"){value.columnCount=2;value.appearance={border:true,showBackground:false,background:"#fffdf8",underline:false,divider:false,vertical:false};value.alignmentGroups=[{id:"default",width:2}];value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
+  if(type==="palette"){value.title="配色參考";value.columnCount=4;value.keyValues=[{id:crypto.randomUUID(),key:"新色票",value:"",span:1}];}if(type==="key_value"){value.columnCount=2;value.appearance={border:true,showBackground:false,background:"#fffdf8",underline:false,divider:false,vertical:false};value.alignmentGroups=[{id:"default",width:2}];value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
  if(type==="quadrant"){value.title="四維圖";value.quadrants=[{id:crypto.randomUUID(),left:"左",right:"右",top:"上",bottom:"下",x:0,y:0}];}if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
  if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music"){value.music=[];value.musicAppearance={style:"album",showCover:true,rotate:true,showProgress:true,showPlaylist:true,loop:false,shuffle:false,volume:70};}if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
@@ -101,7 +94,6 @@ export function characterAlignmentChange(component,action){
 
 export function stabilizeCharacterFields(data){
  const fieldDefinitions={...(data.fieldDefinitions??{})},fieldValues={...(data.fieldValues??{})};
- if(data.blocks_version===2){for(const [id,definition] of Object.entries(fieldDefinitions)){const value=fieldValues[id];if(definition.type==="text"&&value!==""&&value!==null&&value!==undefined&&Number.isFinite(Number(value)))fieldDefinitions[id]={...definition,type:"number"};}}
  const define=(id,label,type,value,extra={})=>{
   const fieldId=String(id||crypto.randomUUID());
   const current=fieldDefinitions[fieldId]??{};
@@ -111,10 +103,9 @@ export function stabilizeCharacterFields(data){
  };
  const stabilizeComponent=component=>{
   const next={...component};
-  if(component.appearance){next.appearance={...component.appearance,};delete next.appearance.lineMode;delete next.appearance.textScale;}
   if(['key_value','palette'].includes(component.type)){
    next.alignmentGroups=characterAlignmentGroups(component);
-   next.appearance={...next.appearance,...characterFieldLines(component.appearance)};delete next.appearance.lineMode;
+   next.appearance={...next.appearance,...characterFieldLines(component.appearance)};
   }
   if(Array.isArray(next.keyValues))next.keyValues=next.keyValues.map((entry,index)=>{
    const id=String(entry.id||component.id+":field:"+index),raw=entry.fieldId?fieldValues[entry.fieldId]:entry.value,type=component.type==="palette"?"palette":entry.fieldId?(fieldDefinitions[entry.fieldId]?.type??(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text")):(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text"),fieldId=define(entry.fieldId||id,entry.key,type,entry.fieldId?undefined:entry.value);
@@ -128,11 +119,6 @@ export function stabilizeCharacterFields(data){
    const fieldId=define(next.richTextFieldId||component.id+":rich-text",component.title||"長文","long_text",next.richTextFieldId?undefined:next.richText??"");
    next.richTextFieldId=fieldId;delete next.richText;
   }
-  if(Array.isArray(next.tags))next.tags=next.tags.map((entry,index)=>{
-   const legacy=typeof entry==="string"?{value:entry}:entry,id=String(legacy.id||component.id+":tag:"+index);
-   const fieldId=define(legacy.fieldId||id,"標籤","text",legacy.fieldId?undefined:legacy.value??"");
-   return {id,fieldId};
-  });
   if(Array.isArray(next.ratings))next.ratings=next.ratings.map((entry,index)=>{
    const id=String(entry.id||component.id+":rating:"+index),fieldId=define(entry.fieldId||id,entry.label,"number",entry.fieldId?undefined:Number(entry.value??0),{max:5});
    return {id,fieldId};
@@ -268,7 +254,7 @@ export function validateCharacterBlocks(data){
    if(type&&definition.type!==type)throw Error("欄位類型與元件不一致；未儲存。");
   };
   for(const entry of [...(component.keyValues??[]),...(component.stats??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,["key_value","palette"].includes(component.type)?undefined:"number");}
-  for(const entry of [...(component.tags??[]),...(component.ratings??[]),...(component.tendency??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,component.tags? "text": "number");}
+  for(const entry of [...(component.ratings??[]),...(component.tendency??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,"number");}
   for(const entry of [...(component.gallery??[]),...(component.externalLinks??[]),...(component.music??[])]){check(entry.id,"元件資料");requireField(entry.labelFieldId,"text");requireField(entry.urlFieldId,"text");}
   for(const entry of component.quadrants??[]){check(entry.id,"元件資料");requireField(entry.xFieldId,"number");requireField(entry.yFieldId,"number");}
   if(component.richTextFieldId)requireField(component.richTextFieldId,"long_text");
@@ -339,7 +325,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
     cells:Object.fromEntries(Object.entries(row.cells).map(([column,id])=>[copyId(column),fieldId(id)])),
     ...(row.cellAppearance?{cellAppearance:Object.fromEntries(Object.entries(row.cellAppearance)
      .map(([column,appearance])=>[copyId(column),appearance]))}:{})}));
-   else if(["keyValues","stats","tags","ratings","tendency","quadrants","gallery","externalLinks","music"].includes(key)){
+   else if(["keyValues","stats","ratings","tendency","quadrants","gallery","externalLinks","music"].includes(key)){
     node[key]=value.map(entry=>({...entry,id:copyId(entry.id),...Object.fromEntries(
      Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,id])=>[name,fieldId(id)]))}));
    }

@@ -25,10 +25,10 @@ const skillTable=labels=>{
 const portrait=()=>section("image","",{gallery:[],galleryAssetIds:[],appearance:{border:false,showBackground:false}});
 const page=(title,contents)=>({id:crypto.randomUUID(),title,sections:[group("",contents)]});
 export function createOriginalCharacterTemplate(){
- const palette=section("key_value","角色配色",{columnCount:4,appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues:["髮色","瞳色","膚色","代表色"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
+ const palette=section("palette","角色配色",{columnCount:4,appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues:["髮色","瞳色","膚色","代表色"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
  sections:[group("",[portrait(),fields("基本資料",["姓名","別名","性別","年齡","生日","種族","職業","所屬"],2),fields("外貌",["身高","體型","髮型","眼型","辨識特徵"],2),palette,prose("角色簡介")])],
- tabs:[page("人物設定",[prose("性格與價值觀"),prose("背景故事"),prose("目標與動機"),prose("喜好與厭惡"),section("relations","人際關係",{relations:[]})]),page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
+ tabs:[page("人物設定",[prose("性格與價值觀"),prose("背景故事"),prose("目標與動機"),prose("喜好與厭惡"),prose("人際關係")]),page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
 
 // Field references: official D&D 5e character sheet and Chaosium's 7e sheets.
@@ -124,8 +124,8 @@ export function builtInCharacterData(templateId,itemId,name) {
   if(!definition)throw new Error('未知的角色卡模板');
   const original=definition[2]();
   original.basic.name=name;
-  const {legacyCharacterSnapshot,...data}=normalizeCharacterBlocks({
-    ...original,pagesVersion:1,
+  const data=normalizeCharacterBlocks({
+    ...original,blocks_version:3,pagesVersion:1,basicFieldsConsolidated:true,
     basePageTitle:templateId==='blank'?'未命名頁面':'基本資料',
     wardrobePage:original.wardrobePage??false,
     basicBlock:{id:'basic:'+itemId,enabled:false},
@@ -139,7 +139,7 @@ export function builtInCharacterData(templateId,itemId,name) {
     if(page.id)page.sections=[root];else data.sections=[root];
     let x=0,y=0,rowHeight=0;
     for(const component of contents){
-      const wide=component.type==='statistics'||component.type==='gallery'||component.type==='relations';
+      const wide=component.type==='statistics'||component.type==='gallery';
       const span=wide?12:component.type==='image'?4:component.type==='formula'?4:component.type==='key_value'&&component.keyValues?.length>=8?8:6;
       const w=span*3;
       const h=component.type==='image'?15:component.type==='key_value'?Math.max(4,Math.ceil((component.keyValues?.length??1)/(component.columnCount??2))*2+3):component.type==='statistics'?Math.max(8,(component.statistics?.length??0)*2+4):8;
@@ -147,7 +147,7 @@ export function builtInCharacterData(templateId,itemId,name) {
       data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
       x+=w;rowHeight=Math.max(rowHeight,h);
       delete component.size;
-      if(component.type==='key_value'&&component.title==='角色配色'){
+      if(component.type==='palette'){
         for(const entry of component.keyValues){
           data.fieldDefinitions[entry.fieldId].type='palette';
           data.fieldValues[entry.fieldId]={mode:'solid',count:2,colors:['#808080','#ffffff','#000000']};

@@ -116,10 +116,9 @@ test('範本會重建表格、欄列、欄位 ID 並將公式重新接回空值'
 test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',()=>{
  const source={blocks_version:1,basic:{name:'A'},sections:[{id:'all',type:'group',contents:[
   {id:'text',type:'rich_text',richText:'長文'},
-  {id:'tags',type:'tags',tags:['秘密標籤']},
   {id:'rating',type:'rating',ratings:[{label:'魅力',value:4}]},
   {id:'tendency',type:'tendency',tendency:[{left:'冷靜',right:'熱情',value:65}]},
-  {id:'palette',type:'key_value',keyValues:[{id:'hair-color',key:'髮色',value:''}]},
+  {id:'palette',type:'palette',keyValues:[{id:'hair-color',key:'髮色',value:''}]},
   {id:'gallery',type:'gallery',gallery:[{label:'參考',url:'https://example.test/image.png'}],galleryAssetIds:['private-file']},
   {id:'links',type:'links',externalLinks:[{label:'首頁',url:'https://example.test'}]},
   {id:'music',type:'music',music:[{label:'主題曲',url:'https://example.test/music'}]},
@@ -129,16 +128,15 @@ test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',
  assert.equal(data.blocks_version,3);
  assert.equal(components[0].richText,undefined);
  assert.equal(data.fieldValues[components[0].richTextFieldId],'長文');
- assert.equal(data.fieldValues[components[1].tags[0].fieldId],'秘密標籤');
- assert.equal(data.fieldValues[components[2].ratings[0].fieldId],4);
- assert.equal(data.fieldValues[components[3].tendency[0].fieldId],65);
- const paletteId=components[4].keyValues[0].fieldId;
+ assert.equal(data.fieldValues[components[1].ratings[0].fieldId],4);
+ assert.equal(data.fieldValues[components[2].tendency[0].fieldId],65);
+ const paletteId=components[3].keyValues[0].fieldId;
  data.fieldDefinitions[paletteId].type='palette';
  data.fieldValues[paletteId]={mode:'gradient',count:3,colors:['#123456','#abcdef','#fedcba']};
  assert.equal(data.fieldValues[paletteId].colors[0],'#123456');
- assert.equal(data.fieldValues[components[5].gallery[0].urlFieldId],'https://example.test/image.png');
- assert.equal(data.fieldValues[components[6].externalLinks[0].labelFieldId],'首頁');
- assert.equal(data.fieldValues[components[7].music[0].urlFieldId],'https://example.test/music');
+ assert.equal(data.fieldValues[components[4].gallery[0].urlFieldId],'https://example.test/image.png');
+ assert.equal(data.fieldValues[components[5].externalLinks[0].labelFieldId],'首頁');
+ assert.equal(data.fieldValues[components[6].music[0].urlFieldId],'https://example.test/music');
  assert.equal(validateCharacterBlocks(data),undefined);
  const template=snapshotCharacterTemplate(data);
  assert(Object.values(template.fieldValues).every(value=>value===''));

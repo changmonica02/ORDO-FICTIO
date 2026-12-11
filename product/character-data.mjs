@@ -7,28 +7,6 @@ export function createBlankCharacterData(item){
  return {blocks_version:3,pagesVersion:1,basePageTitle:"未命名頁面",wardrobePage:false,basicFieldsConsolidated:true,basic:{name:String(item?.title??"")},basicBlock:{id:`basic:${id}`,enabled:false},sections:[{id:`page-root:${id}`,type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}],tabs:[],componentLayouts:{},fieldDefinitions:{},fieldValues:{},tableCollections:{}};
 }
 
-function consolidateBasicFields(data){
- if(data.basicFieldsConsolidated)return data;
- const basic=data.basic??{},additional=[
-  ["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],
-  ["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],
-  ...(basic.customFields??[]).map(item=>[item.key,item.value]),
- ].filter(([,value])=>value!==undefined&&value!==null&&value!=="");
- if(!additional.length)return {...data,basicFieldsConsolidated:true};
- const prefix=(data.basicBlock?.id??"basic")+":multi-field",definitions={...data.fieldDefinitions},
-  values={...data.fieldValues};
- const keyValues=[["姓名",basic.name],...additional].map(([label,value],index)=>{
-  const id=prefix+":"+index, type=typeof value==="number"?"number":"text";
-  definitions[id]={id,label,type,...(index===0?{basicName:true}:{})};values[id]=value??"";
-  return {id,fieldId:id,span:1};
- });
- const component={id:prefix,type:"key_value",title:"基本資料",columnCount:2,keyValues,size:{span:6}};
- const root=data.sections?.find(block=>block.pageRoot);
- const sections=root?data.sections.map(block=>block===root?{...block,contents:[...(block.contents??[]),component]}:block):
-  [...(data.sections??[]),{id:prefix+":block",type:"group",title:"",showTitle:false,contents:[component]}];
- return {...data,sections,fieldDefinitions:definitions,fieldValues:values,basicFieldsConsolidated:true};
-}
-
 function profilePayload(item, key) {
  let payload=item[key];
  while (payload?.kind===item.kind && Array.isArray(payload.fields) && payload[key] && typeof payload[key]==='object') {
@@ -42,7 +20,7 @@ export function characterDataForItem(item){
  if(!item||item.kind!=="character"&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
  if(item.character_data){
   const blocks=normalizeCharacterBlocks(profilePayload(item,"character_data"),item.id);
-   const data=item.templateCategory==="world"?blocks:consolidateBasicFields(normalizeCharacterPages(blocks,item.id));
+   const data=item.templateCategory==="world"?blocks:normalizeCharacterPages(blocks,item.id);
   validateCharacterBlocks(data);
    return data;
  }
@@ -75,7 +53,6 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
    if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{}),...(typeof item.fullRow==='boolean'?{fullRow:item.fullRow}:{}),...(item.alignmentGroupId?{alignmentGroupId:item.alignmentGroupId}:{})}));
   if(section.type==='formula')next.formula=section.formula??'0';
   if(section.richTextFieldId)next.richTextFieldId=section.richTextFieldId;
-  if(section.tags)next.tags=section.tags.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.stats)next.stats=section.stats.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.ratings)next.ratings=section.ratings.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.tendency)next.tendency=section.tendency.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
@@ -108,7 +85,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
   if(section.tableId)next.tableId=newId(section.tableId);
   if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column,id:newId(column.id)}));
   for(const key of ["keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
-  for(const key of ["tags","ratings","tendency"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
+  for(const key of ["ratings","tendency"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
   for(const key of ["gallery","externalLinks","music"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.labelFieldId?{labelFieldId:newId(entry.labelFieldId)}:{}),...(entry.urlFieldId?{urlFieldId:newId(entry.urlFieldId)}:{})}));
   if(section.richTextFieldId)next.richTextFieldId=newId(section.richTextFieldId);
   if(section.statistics)next.statistics=section.statistics.map(row=>({...row,id:newId(row.id),

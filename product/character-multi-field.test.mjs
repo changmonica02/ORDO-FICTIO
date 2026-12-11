@@ -44,19 +44,7 @@ test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化�
  assert.deepEqual(roundtrip.sections[0].contents[0].keyValues.map(x=>x.fullRow),[true,false]);
 });
 
-test('舊基本資料只整合一次，名稱仍可辨識且欄位擁有各自的值',()=>{
- const item={id:'old',kind:'character',title:'舊角色',character_data:{
-  blocks_version:3,basic:{name:'舊角色',age:'24',race:'精靈'},basicBlock:{id:'basic:old',enabled:true},
-  sections:[],tabs:[],
- }};
- const data=characterDataForItem(item);
- const fields=data.sections[0].contents[0];
- assert.equal(fields.type,'key_value');
- assert.deepEqual(fields.keyValues.map(entry=>data.fieldDefinitions[entry.fieldId].label),['姓名','年齡','種族']);
- assert.equal(data.fieldValues[fields.keyValues[1].fieldId],'24');
- assert.equal(data.fieldDefinitions[fields.keyValues[0].fieldId].basicName,true);
- assert.equal(characterDataForItem({...item,character_data:data}).sections.length,1);
-});
+
 
 test('多欄位數目及跨欄值限定為一至四欄',()=>{
  const component=newCharacterComponent('key_value','profile'),base=createBlankCharacterData({id:'x'});

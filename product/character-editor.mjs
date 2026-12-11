@@ -32,7 +32,7 @@ const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=fals
 const button=(label,onClick)=>{const value=node('button',label,{type:'button'});value.onclick=onClick;return value};
 const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
 const typeIcons={
-  key_value:'text',rich_text:'longText',tags:'tag',statistics:'overview',
+  key_value:'text',rich_text:'longText',statistics:'overview',
   table_view:'list',formula:'counter',stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
   radar:'overview',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
   heading:'document',divider:'divider',group:'folder',columns:'columns',
@@ -220,14 +220,6 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       if(structural)host.append(binding(id,'long_text',richTextFieldId=>onChange({...section,richTextFieldId})));
       break;
     }
-    case 'tags':
-      (section.tags??[]).forEach((entry,index)=>{
-        const id=entry.fieldId??entry.id;
-        row([field('標籤',data.fieldValues?.[id]??(typeof entry==='string'?entry:''),value=>fieldActions.onValueChange?.(id,value),{disabled:structural})],()=>{archiveField(id);remove('tags',index)});
-      });
-      if(structural)host.append(button('新增標籤',()=>addField('tags','標籤','text','')));
-      if(section.richTextFieldId)host.append(field('補充文字',data.fieldValues?.[section.richTextFieldId]??'',value=>fieldActions.onValueChange?.(section.richTextFieldId,value),{tag:'textarea',disabled:structural}));
-      break;
     case 'stats':case 'radar':
       if(structural&&section.type==='stats'){
         const style=node('select',null,{ariaLabel:'數值顯示'});
@@ -764,7 +756,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(!current)return;
       const change=next=>{
         stage(updateAt(working,tab,current.id,value=>mergeFormChanges(current,next,value)));
-        const lists=['keyValues','tags','stats','ratings','tendency','gallery','galleryAssetIds','externalLinks','music','statistics','tableColumns'];
+        const lists=['keyValues','stats','ratings','tendency','gallery','galleryAssetIds','externalLinks','music','statistics','tableColumns'];
         if(next.richTextFieldId!==current.richTextFieldId||lists.some(key=>
           (next[key]?.length??0)!==(current[key]?.length??0)||
           next[key]?.some((entry,index)=>entry?.fieldId!==current[key]?.[index]?.fieldId||entry?.id!==current[key]?.[index]?.id)))drawForm();
@@ -1520,15 +1512,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const fieldId=inspectorField,index=component.keyValues.findIndex(entry=>entry.fieldId===fieldId),entry=component.keyValues[index];
               const kind=node('select',null,{ariaLabel:'欄位類型'});
               for(const [value,label] of fieldKinds)kind.append(node('option',label,{value}));
-              if(selectedField?.type==='palette'){const legacy=node('option','色票',{value:'palette',disabled:true});kind.append(legacy);}
               kind.value=selectedField?.type??'';
               const feedback=node('p','',{role:'status',className:'interface-error'});
               const updateDefinition=patch=>{
                 if(!selectedField)return;
                 if(patch.type===selectedField.type)return;
                 const value=data.fieldValues?.[fieldId];
-                if(patch.type&&patch.type!==selectedField.type&&selectedField.type==='palette'&&value!==''&&value!=null){feedback.textContent='請先清空色票資料，再變更類型。';kind.value=selectedField.type;return;}
-                if(patch.type==='palette'&&value!==undefined&&value!==''&&value!=null){feedback.textContent='請先清空原有內容，再改為色票。';kind.value=selectedField.type;return;}
                 if(patch.type==='number'&&value!==undefined&&value!==''&&!Number.isFinite(Number(value))){
                   feedback.textContent='目前內容無法轉為數值，請先修改欄位內容。';kind.value=selectedField.type;return;
                 }
@@ -2038,7 +2027,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const grid=renderGrid(block);
       if(mode==='layout'&&!supportsDashboard){
         const add=node('select',null,{ariaLabel:'元件類型'});add.append(node('option','選擇元件類型',{value:''}));
-        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>type.type!=='tags'&&(isWorld||type.type!=='map')))add.append(node('option',type.label,{value:type.type}));
+        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>(isWorld||type.type!=='map')))add.append(node('option',type.label,{value:type.type}));
         section.append(group(add,button('新增元件',()=>{if(!add.value)return;const component=newCharacterComponent(add.value);const target=blocks.find(value=>value.id===block.id);const next=withBlocks(data,blocks.map(value=>value.id===block.id?{...value,contents:[...(value.contents??[]),component]}:value),activeTab);commit(next);render();})));
       }
       section.append(grid);

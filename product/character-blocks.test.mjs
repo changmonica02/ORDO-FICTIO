@@ -1,5 +1,4 @@
 import test from "node:test";import assert from "node:assert/strict";import {characterBlocks,moveCharacterComponent,newCharacterComponent,normalizeCharacterBlocks,reorderCharacterBlock,validateCharacterBlocks,evaluateCharacterFormulas,stabilizeCharacterFields,updateCharacterFieldDefinition,updateCharacterFieldValue} from "./character-blocks.mjs";
-test("normalizes legacy fields lazily and deterministically",()=>{const source={basic:{name:"A",alias:"別名"},sections:[{id:"old",type:"group",title:"人物",contents:[{id:"x",type:"key_value",title:"基本",keyValues:[]}]}]},a=normalizeCharacterBlocks(source,"p1"),b=normalizeCharacterBlocks(source,"p1");assert.deepEqual(a,b);assert.equal(a.legacyCharacterSnapshot.basic.alias,"別名");assert.equal(a.sections[0].contents[0].id,"x");assert.equal(a.sections[1].title,"原基本資料");assert.equal(source.sections[0].contents[0].id,"x");validateCharacterBlocks(a)});
 test("moves components and reorders blocks without mutating source",()=>{const data={blocks_version:1,basic:{name:""},basicBlock:{id:"basic",enabled:true},sections:[{id:"a",type:"group",title:"A",contents:[{id:"x",type:"rich_text",richText:"keep"}]},{id:"b",type:"group",title:"B",contents:[]}]},moved=moveCharacterComponent(data,"x","b");assert.equal(characterBlocks(moved)[1].contents[0].id,"x");assert.equal(characterBlocks(data)[0].contents[0].id,"x");assert.deepEqual(reorderCharacterBlock(moved,"b","a").sections.map(x=>x.id),["b","a"])});
 test("creates supported defaults and rejects invalid sizes",()=>{assert.equal(newCharacterComponent("gallery","g").galleryAssetIds.length,0);assert.throws(()=>newCharacterComponent("unknown","x"),/未知/);const invalid={blocks_version:1,basic:{name:"x"},basicBlock:{id:"basic",enabled:true},sections:[{id:"a",type:"group",contents:[{id:"x",type:"rich_text",size:{span:13}}]}]};assert.throws(()=>validateCharacterBlocks(invalid),/尺寸/)});
 
@@ -78,7 +77,7 @@ test("公式只允許數值欄位、明確函式白名單與穩定 ID 參照",()
 });
 
 test("角色值與自訂表格儲存格都使用穩定欄位並驗證列欄 ID",()=>{
- const source={blocks_version:2,basic:{name:""},fieldDefinitions:{},fieldValues:{},sections:[{id:"b",type:"group",contents:[
+ const source={blocks_version:3,basic:{name:""},fieldDefinitions:{},fieldValues:{},sections:[{id:"b",type:"group",contents:[
   {id:"stats",type:"radar",stats:[{id:"str",label:"力量",value:8,max:10}]},
   {id:"table",type:"statistics",statistics:[{id:"r1",label:"金幣",description:"錢包",count:12,unit:"枚"}]},
  ]}]};
@@ -169,18 +168,14 @@ test('alignment groups share local widths and recover without losing references'
  assert.equal(component.keyValues[1].span,3);
  assert.equal(characterAlignmentChange(component,{type:'delete',groupId:'default'}),component);
 });
-test('legacy line modes migrate independently',()=>{
- assert.deepEqual(characterFieldLines({lineMode:'underline'}),{underline:false,divider:false,vertical:false});
- assert.deepEqual(characterFieldLines({lineMode:'divider'}),{underline:false,divider:false,vertical:false});
- assert.deepEqual(characterFieldLines({underline:true,divider:true,vertical:true}),{underline:true,divider:true,vertical:true});
-});
+test('分線設定獨立且預設關閉',()=>{assert.deepEqual(characterFieldLines({underline:true,divider:false,vertical:true}),{underline:true,divider:false,vertical:true});});
 
 test('四維圖的雙軸數值可穩定儲存，獨立複製保留數值',async()=>{const {duplicateCharacterComponent}=await import('./character-blocks.mjs');const data=stabilizeCharacterFields({blocks_version:3,basic:{name:'測試'},sections:[{id:'group',type:'group',contents:[newCharacterComponent('quadrant','q')]}]});const q=data.sections[0].contents[0],entry=q.quadrants[0];validateCharacterBlocks(data);const next=updateCharacterFieldValue(updateCharacterFieldValue(data,entry.xFieldId,-60),entry.yFieldId,80);const {duplicate,data:copied}=duplicateCharacterComponent(next,q);assert.notEqual(duplicate.quadrants[0].xFieldId,entry.xFieldId);assert.equal(copied.fieldValues[duplicate.quadrants[0].xFieldId],-60);assert.equal(copied.fieldValues[duplicate.quadrants[0].yFieldId],80);assert.deepEqual(stabilizeCharacterFields(next).sections,next.sections);});
 test('獨立色票元件支援十二欄並保留原始色票欄位',async()=>{const {resizeCharacterFieldColumns,characterFieldRows}=await import('./character-blocks.mjs');const p=newCharacterComponent('palette','palette');assert.equal(p.columnCount,4);const wider=resizeCharacterFieldColumns(p,12);assert.equal(wider.columnCount,12);assert.equal(characterFieldRows(wider)[0][0].span,1);});
 
 
 test("rejects retired relationship component creation",()=>{
- assert.throws(()=>newCharacterComponent("relations","new"),/未知/);
+ assert.throws(()=>newCharacterComponent("relations","new"),/未知/);assert.throws(()=>newCharacterComponent("tags","new"),/未知/);
 });
 
 
