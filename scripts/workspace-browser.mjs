@@ -15,8 +15,8 @@ const profile={permissionId:'fixture-drive',displayName:'測試 Drive'};
 const tabName=index=>'角色資料分頁 '+String(index).padStart(2,'0');
 const card={
   id:'character-fixture',kind:'character',title:'測試角色',parent:null,body:'',fields:[],assets:[],links:[],
-  character_data:{pagesVersion:1,basePageTitle:'主要資料',wardrobePage:true,
-    basic:{name:'測試角色'},basicBlock:{enabled:false},
+  character_data:{blocks_version:3,pagesVersion:1,basePageTitle:'主要資料',wardrobePage:true,
+    basic:{name:'測試角色'},basicBlock:{id:'basic:character-fixture',enabled:false},
     // Keep the resize target's column clear: the editor rejects overlapping resize patches.
     componentLayouts:{alias:{x:0,y:0,w:12,fixed:true},
       ...Object.fromEntries(Array.from({length:24},(_,i)=>['text-'+i,{x:12,y:0,w:24,fixed:true}]))},
