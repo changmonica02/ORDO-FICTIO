@@ -896,32 +896,26 @@ try{
       await page.locator('.character-content-scroll').click({position:{x:2,y:2}});
     }
     if(width===1366||width===820){
-      // Fixed canvas inserts new components on the page; ordering is no longer an insertion menu action.
-      await page.locator('.character-page-add').click();
-      const componentPicker=page.getByRole('dialog',{name:'新增元件',exact:true});
-      await componentPicker.waitFor({state:'visible'});
-      if(width===820){
-        const focused=await componentPicker.evaluate(dialog=>dialog.querySelector('input[type=search]')===document.activeElement);
-        assert.equal(focused,false);
-      }
-      const block=page.locator('.character-placement-grid').first();
+      // The visible creation entry point at these widths is the component tools panel.
+      const creationTools=page.getByRole('complementary',{name:'版面工具',exact:true});
+      const addFromTools=async name=>{
+        if(!await creationTools.isVisible())await page.getByRole('button',{name:'展開新增元件',exact:true}).click();
+        await creationTools.getByRole('button',{name:'元件',exact:true}).click();
+        await creationTools.locator('.character-quick-tools').getByRole('button',{name,exact:true}).click();
+      };
+      const block=page.locator('.character-placement-grid[data-page-grid]');
       const componentOrder=()=>block.locator('> .character-grid-cell[data-component-id]')
         .evaluateAll(cards=>cards.map(card=>card.dataset.componentId));
       const previous=await componentOrder();
-      await componentPicker.getByRole('button',{name:/^分隔線/}).click();
+      await addFromTools('分隔線');
       const order=await componentOrder();
       assert.ok(previous.includes('alias'));
       assert.equal(order.length,previous.length+1);
-      const inserted=order.findIndex(id=>!previous.includes(id));
-      assert.equal(inserted,previous.length,'新增元件應加入目前頁面');
+      assert.equal(order.findIndex(id=>!previous.includes(id)),previous.length,'新增元件應加入目前頁面');
       assert.deepEqual(order.filter(id=>previous.includes(id)),previous);
-      await componentPicker.waitFor({state:'hidden'});
+      await assertEditingGrid();
       if(width===820){
-        const addComponentButton=page.locator('.character-page-add');
-        await addComponentButton.waitFor({state:'visible'});
-        await addComponentButton.click();
-        await componentPicker.waitFor({state:'visible'});
-        await componentPicker.getByRole('button',{name:/^單張圖片/}).click();
+        await addFromTools('單張圖片');
         await page.getByRole('button',{name:'加入圖片',exact:true}).click();
         const imageSource=page.getByRole('dialog',{name:'選擇一張圖片',exact:true});
         await imageSource.getByRole('button',{name:/^上傳圖片/}).waitFor();
