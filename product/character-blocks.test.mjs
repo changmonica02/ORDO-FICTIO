@@ -1,4 +1,4 @@
-import test from "node:test";import assert from "node:assert/strict";import {characterBlocks,moveCharacterComponent,newCharacterComponent,normalizeCharacterBlocks,reorderCharacterBlock,validateCharacterBlocks,evaluateCharacterFormulas,stabilizeCharacterFields,updateCharacterFieldDefinition,updateCharacterFieldValue} from "./character-blocks.mjs";
+import test from "node:test";import assert from "node:assert/strict";import {CHARACTER_COMPONENT_TYPES,characterBlocks,moveCharacterComponent,newCharacterComponent,normalizeCharacterBlocks,reorderCharacterBlock,validateCharacterBlocks,evaluateCharacterFormulas,stabilizeCharacterFields,updateCharacterFieldDefinition,updateCharacterFieldValue} from "./character-blocks.mjs";
 test("moves components and reorders blocks without mutating source",()=>{const data={blocks_version:1,basic:{name:""},basicBlock:{id:"basic",enabled:true},sections:[{id:"a",type:"group",title:"A",contents:[{id:"x",type:"rich_text",richText:"keep"}]},{id:"b",type:"group",title:"B",contents:[]}]},moved=moveCharacterComponent(data,"x","b");assert.equal(characterBlocks(moved)[1].contents[0].id,"x");assert.equal(characterBlocks(data)[0].contents[0].id,"x");assert.deepEqual(reorderCharacterBlock(moved,"b","a").sections.map(x=>x.id),["b","a"])});
 test("creates supported defaults and rejects invalid sizes",()=>{assert.equal(newCharacterComponent("gallery","g").galleryAssetIds.length,0);assert.throws(()=>newCharacterComponent("unknown","x"),/未知/);const invalid={blocks_version:1,basic:{name:"x"},basicBlock:{id:"basic",enabled:true},sections:[{id:"a",type:"group",contents:[{id:"x",type:"rich_text",size:{span:13}}]}]};assert.throws(()=>validateCharacterBlocks(invalid),/尺寸/)});
 
@@ -185,4 +185,14 @@ test('音樂曲目保留原始連結、演出者、封面及播放器設定',asy
  const data=stabilizeCharacterFields({blocks_version:3,sections:[{id:'g',type:'group',contents:[music]}]});
  const component=data.sections[0].contents[0],track=component.music[0];assert.equal(data.fieldValues[track.labelFieldId],'主題曲');assert.equal(data.fieldValues[track.urlFieldId],'https://example.org/song');assert.equal(track.artist,'演出者');assert.equal(track.coverAssetId,'cover');assert.equal(component.musicAppearance.style,'vinyl');validateCharacterBlocks(data);assert.deepEqual(stabilizeCharacterFields(data),data);
  const {duplicate,data:copy}=duplicateCharacterComponent(data,component);assert.equal(duplicate.music[0].coverAssetId,'cover');assert.equal(copy.fieldValues[duplicate.music[0].labelFieldId],'主題曲');assert.notEqual(duplicate.music[0].labelFieldId,track.labelFieldId);
+});
+
+test("all newly created components enable title, border and inner padding",()=>{
+ for(const {type} of CHARACTER_COMPONENT_TYPES){
+  const component=newCharacterComponent(type);
+  assert.equal(component.showTitle,true,type);
+  assert.equal(component.appearance.border,true,type);
+  assert.equal(component.appearance.padding,true,type);
+  assert.notEqual(component.appearance.showBackground,true,type);
+ }
 });
