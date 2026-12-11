@@ -6,7 +6,7 @@ test("角色卡缺少新版資料時直接建立空白頁，不再轉換已淘�
  const item={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(item);
  assert.deepEqual(data,createBlankCharacterData(item));
- assert.equal(data.basePageTitle,"未命名頁面");assert.equal(data.wardrobePage,false);
+ assert.equal(data.basePageTitle,"未命名頁面");assert.equal(data.wardrobePage,true);
  assert.deepEqual(data.sections,[{id:"page-root:c1",type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}]);
  assert.deepEqual(data.fieldValues,{});assert.deepEqual(data.fieldDefinitions,{});
  assert.equal(item.character_data,undefined);
@@ -211,7 +211,7 @@ test('角色卡頁面可隱藏，重新顯示時保留素材引用及套裝',asy
  const {builtInCharacterData}=await import('./character-templates.mjs');
  const {publicSnapshot}=await import('../api/public-character-card.js');
  const blank=builtInCharacterData('blank','sample','角色');
- assert.deepEqual(characterPages(blank).map(({title})=>title),['未命名頁面']);
+ assert.deepEqual(characterPages(blank).map(({title})=>title),['未命名頁面','衣櫃']);
  const raw={id:'sample-card',kind:'character',title:'範例',body:'',fields:[],
   assets:[{id:'illustration-file',fileId:'drive-illustration-file'}],
   character_data:{blocks_version:3,pagesVersion:1,basePageTitle:'基本資料',wardrobePage:true,basic:{name:'範例'},sections:[],tabs:[{id:'illustration',title:'插圖',sections:[{id:'illustration-group',type:'group',contents:[{id:'illustration-gallery',type:'gallery',galleryAssetIds:['illustration-file'],gallery:[]}]}]}],
