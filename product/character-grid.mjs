@@ -261,7 +261,8 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(!state||!state.pitch)return;
     const body=card.firstElementChild;
     if(!body)return;
-    if(!direct||!event.target.closest('button'))handle.setPointerCapture(event.pointerId);
+    // Preserve the original click target for interactive tendency rows; capture only once a drag starts.
+    if(!direct||!event.target.closest('button,.tendency[data-field-selected]'))handle.setPointerCapture(event.pointerId);
     start={...state,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
       width:state.square?state.box.w*state.pitch:body.getBoundingClientRect().width,height:state.square?state.box.h*state.unit:body.getBoundingClientRect().height,left:state.square?0:body.offsetLeft,top:state.square?0:body.offsetTop,active:!direct};
   };
