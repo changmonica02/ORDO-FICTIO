@@ -47,10 +47,42 @@ export function characterLayoutSize(style, axis) {
 export function characterPointerDelta(delta, pitch, scale=1) {
   return Math.round(delta/(pitch*(scale>0?scale:1)));
 }
+// Explicit paths avoid repeated background tile rounding on fractional grid pitches.
+export function characterGridPaths(columns, rows, unit) {
+  const width=columns*unit,height=rows*unit;
+  const lines=[],dots=[];
+  for(let x=0;x<=columns;x++)lines.push('M'+x*unit+' 0V'+height);
+  for(let y=0;y<=rows;y++){
+    lines.push('M0 '+y*unit+'H'+width);
+    for(let x=0;x<=columns;x++)dots.push('M'+x*unit+' '+y*unit+'h0');
+  }
+  return {lines:lines.join(' '),dots:dots.join(' ')};
+}
+function mountGridPaint(grid){
+  const ns='http://www.w3.org/2000/svg';
+  const svg=grid.ownerDocument.createElementNS(ns,'svg');
+  svg.setAttribute('class','character-grid-paint');
+  svg.setAttribute('aria-hidden','true');
+  svg.setAttribute('focusable','false');
+  const lines=grid.ownerDocument.createElementNS(ns,'path');
+  const dots=grid.ownerDocument.createElementNS(ns,'path');
+  lines.setAttribute('class','character-grid-lines');
+  dots.setAttribute('class','character-grid-dots');
+  svg.append(lines,dots);grid.prepend(svg);
+  let previous='';
+  return (columns,rows,unit)=>{
+    const key=[columns,rows,unit].join(':');
+    if(key===previous)return;
+    previous=key;
+    const {lines:linePath,dots:dotPath}=characterGridPaths(columns,rows,unit);
+    lines.setAttribute('d',linePath);dots.setAttribute('d',dotPath);
+  };
+}
 export function mountCharacterGrid(grid, entries, layouts) {
   if (typeof ResizeObserver === 'undefined') return;
   const state = {sync:()=>sync()};
   let syncing=false,observedHost;
+  const paint=grid.dataset.pageGrid==='true'&&!grid.dataset.containerLayout?mountGridPaint(grid):null;
   const sync = () => {
     if (!grid.isConnected||syncing) return;
     syncing=true;
@@ -105,6 +137,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const height=Math.max(rows,visibleRows)*unit;
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';
+      paint?.(columns,Math.max(rows,visibleRows),unit);
     }
     Object.assign(state, {columns, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}

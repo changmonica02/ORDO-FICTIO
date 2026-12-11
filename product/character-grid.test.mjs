@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch,characterLayoutSize,characterPointerDelta} from './character-grid.mjs';
+import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch,characterLayoutSize,characterPointerDelta,characterGridPaths} from './character-grid.mjs';
 
 test('版面保留固定位置並讓不同高度的元件獨立緊密排列', () => {
   const placed=placeCharacterComponents([
@@ -84,4 +84,13 @@ test('八方向縮放以相反邊或角為錨點，保持網格邊界',()=>{
  assert.deepEqual(p('n',0,-99),{x:8,y:0,h:12,height:null});
  assert.deepEqual(p('nw',99,99),{x:14,y:11,w:2,h:1,height:null});
  assert.equal(p('n',5,0),null);
+});
+
+test('fractional grid paint uses explicit coordinates through the last column and row',()=>{
+ const unit=731/36, {lines,dots}=characterGridPaths(36,5,unit);
+ assert.equal(lines.split('M').length-1,43);
+ assert.equal(dots.split('M').length-1,222);
+ assert.ok(lines.includes('M'+36*unit+' 0V'+5*unit));
+ assert.ok(lines.includes('M0 '+5*unit+'H'+36*unit));
+ assert.ok(dots.includes('M'+36*unit+' '+5*unit+'h0'));
 });

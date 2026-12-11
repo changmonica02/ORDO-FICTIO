@@ -1120,19 +1120,13 @@ body:has(.character-workspace-shell) #site-navigation{
  display:block;position:relative;column-gap:0;row-gap:0;padding:0;border:0;
  box-sizing:border-box;min-width:0;background-origin:padding-box;background-position:0 0;
 }
-.character-workspace[data-design="true"] .character-placement-grid[data-page-grid]{
- --character-grid-line:color-mix(in srgb,var(--line) 55%,transparent);
- --character-grid-step-x:var(--character-column-pitch,16px);
- --character-grid-step-y:var(--character-row-pitch,16px);
- background-image:linear-gradient(to right,var(--character-grid-line) 0 1px,transparent 1px),linear-gradient(to bottom,var(--character-grid-line) 0 1px,transparent 1px);
- background-size:var(--character-grid-step-x) var(--character-grid-step-y);
- background-position:0 0;background-repeat:repeat;
-}
-.character-workspace[data-design="true"][data-grid-style="dot"] .character-placement-grid[data-page-grid]{
- --character-grid-dot:color-mix(in srgb,var(--line) 85%,transparent);
- background-image:radial-gradient(circle at center,var(--character-grid-dot) 0 1px,transparent 1.3px);
- background-position:calc(.5px - var(--character-grid-step-x) / 2) calc(.5px - var(--character-grid-step-y) / 2);
-}
+/* Explicit paths share the cells' local CSS pixel coordinates. */
+.character-grid-paint{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;fill:none}
+.character-workspace[data-design="true"] .character-placement-grid[data-page-grid]>.character-grid-paint{display:block}
+.character-grid-lines{stroke:color-mix(in srgb,var(--line) 55%,transparent);stroke-width:1}
+.character-grid-dots{display:none;stroke:color-mix(in srgb,var(--line) 85%,transparent);stroke-width:2;stroke-linecap:round}
+.character-workspace[data-grid-style="dot"] .character-grid-lines{display:none}
+.character-workspace[data-grid-style="dot"] .character-grid-dots{display:inline}
 .character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell>.character-editor-component{box-sizing:border-box;width:100%;margin:0}
 [data-mode="read"] [data-character-grid-choice]{display:none}
 [data-grid-style-selected="true"]::after{content:"✓";margin-inline-start:auto;color:var(--accent)}

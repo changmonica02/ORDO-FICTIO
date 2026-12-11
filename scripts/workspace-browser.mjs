@@ -729,7 +729,25 @@ try{
         return {paint:parseFloat(style.getPropertyValue('--character-column-pitch')),
           actual:(node.getBoundingClientRect().width+parseFloat(style.columnGap))/state.columns,
           row:state.unit,paintRow:parseFloat(style.getPropertyValue('--character-row-pitch')),
-          background:style.backgroundImage,backgroundSize:style.backgroundSize,backgroundRepeat:style.backgroundRepeat,columns:state.columns,gridHeight:node.getBoundingClientRect().height,viewportHeight:node.closest('.character-content-scroll').clientHeight,requiredHeight:Math.max(0,...Array.from(state.placed.values(),b=>(b.y+b.h)*state.unit)),errors:[...node.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect(),g=node.getBoundingClientRect();return b?Math.max(Math.abs(r.x-g.x-b.x*state.unit),Math.abs(r.y-g.y-b.y*state.unit),Math.abs(r.width-b.w*state.unit),Math.abs(r.height-b.h*state.unit)):Infinity;})};
+          background:style.backgroundImage,paintVisible:getComputedStyle(node.querySelector(':scope > .character-grid-paint')).display!=='none',paintErrors:(()=>{
+            const svg=node.querySelector(':scope > .character-grid-paint'),path=svg.querySelector('.character-grid-lines'),matrix=svg.getScreenCTM(),g=node.getBoundingClientRect(),scale=g.width/state.width;
+            const segments=path.getAttribute('d').split(/(?=M)/).filter(Boolean);
+            const screen=(x,y)=>new DOMPoint(x,y).matrixTransform(matrix);
+            const errors=[];
+            for(let i=0;i<=state.columns;i++){
+              const match=segments[i]?.match(/^M([^ ]+) 0V([^ ]+)/);
+              errors.push(match?Math.abs(screen(Number(match[1]),0).x-g.left-i*state.unit*scale):Infinity);
+            }
+            for(const card of node.querySelectorAll(':scope > .character-grid-cell')){
+              const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect();
+              const top=segments[state.columns+1+b.y]?.match(/^M0 ([^H]+)H/),bottom=segments[state.columns+1+b.y+b.h]?.match(/^M0 ([^H]+)H/);
+              const left=segments[b.x]?.match(/^M([^ ]+) /),right=segments[b.x+b.w]?.match(/^M([^ ]+) /);
+              if(!top||!bottom||!left||!right){errors.push(Infinity);continue;}
+              const a=screen(Number(left[1]),Number(top[1])),z=screen(Number(right[1]),Number(bottom[1]));
+              errors.push(Math.max(Math.abs(a.x-r.left),Math.abs(a.y-r.top),Math.abs(z.x-r.right),Math.abs(z.y-r.bottom)));
+            }
+            return errors;
+          })(),columns:state.columns,gridHeight:node.getBoundingClientRect().height,viewportHeight:node.closest('.character-content-scroll').clientHeight,requiredHeight:Math.max(0,...Array.from(state.placed.values(),b=>(b.y+b.h)*state.unit)),errors:[...node.querySelectorAll(':scope > .character-grid-cell')].map(card=>{const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect(),g=node.getBoundingClientRect();return b?Math.max(Math.abs(r.x-g.x-b.x*state.unit),Math.abs(r.y-g.y-b.y*state.unit),Math.abs(r.width-b.w*state.unit),Math.abs(r.height-b.h*state.unit)):Infinity;})};
       });
       assert.equal(geometry.columns,36);
       assert.ok(geometry.gridHeight+.5>=geometry.requiredHeight,JSON.stringify({grid:geometry.gridHeight,required:geometry.requiredHeight}));
@@ -737,14 +755,10 @@ try{
       assert.ok(geometry.errors.every(error=>error<=.5),JSON.stringify(geometry.errors));
       assert.ok(Math.abs(geometry.paint-geometry.actual)<.1);
       assert.ok(Math.abs(geometry.row-geometry.paintRow)<.1);
-      assert.match(geometry.background,/(?:repeating-)?linear-gradient|radial-gradient/);
-      if(!geometry.background.includes('repeating-linear-gradient')){
-        const [x,y]=geometry.backgroundSize.split(',')[0].trim().split(/\s+/).map(parseFloat);
-        assert.ok(Math.abs(x-geometry.paint)<.1&&Math.abs(y-geometry.paintRow)<.1,'網格背景格距必須符合元件格距');
-        assert.ok(geometry.backgroundRepeat.split(',').every(value=>value.trim()==='repeat'));
-      }
+      assert.equal(geometry.background,'none');
+      assert.ok(geometry.paintVisible);
+      assert.ok(geometry.paintErrors.every(error=>error<=.5),JSON.stringify(geometry.paintErrors));
       assert.ok(Math.abs(geometry.paint-geometry.paintRow)<.1);
-      assert.notEqual(geometry.background,'none');
       assert.equal(await page.getByRole('button',{name:'版面工具',exact:true}).count(),0);
     };
     await assertEditingGrid();
@@ -1087,7 +1101,7 @@ try{
     await added.press('Enter');
     await page.getByRole('button',{name:'完成編輯',exact:true}).click();
     assert.ok(await content.getByText('42',{exact:true}).isVisible());
-    assert.equal(await page.locator('.character-placement-grid[data-page-grid]').evaluate(node=>getComputedStyle(node).backgroundImage),'none');
+    assert.equal(await page.locator('.character-placement-grid[data-page-grid]').evaluate(node=>getComputedStyle(node.querySelector(':scope > .character-grid-paint')).display),'none');
     assert.equal(await page.getByRole('button',{name:'展開新增元件',exact:true}).count(),0);
     assert.equal(await page.getByRole('button',{name:'展開元件屬性',exact:true}).count(),0);
     await page.getByRole('button',{name:'編輯',exact:true}).click();
