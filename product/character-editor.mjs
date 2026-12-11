@@ -1756,6 +1756,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               settings.append(arrangement);const appearance=node('fieldset',null,{className:'character-inspector-group'});appearance.setAttribute('aria-label','外觀');
               const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
               if(layout){arrangement.append(...Array.from(layout.children).slice(1));layout.remove();}
+              if(component.type==='tendency')arrangement.append(node('span','每排格數'),segmentedControl('每排格數',
+                [1,2].map(n=>[String(n),String(n)]),String(component.columnCount??1),value=>{
+                  commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
+                }));
               const toggle=(label,checked,apply)=>{
                 const control=node('input',null,{type:'checkbox',checked});
                 control.onchange=()=>{apply(control.checked);render();};

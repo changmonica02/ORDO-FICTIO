@@ -111,3 +111,12 @@ test('偏向以獨立指示線顯示，編輯才提供可調整範圍',()=>{
 });
 
 test('四維圖以中央對稱分格，雷達圖不因標籤長度改變半徑',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.style={};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(k,v){this.attrs[k]=String(v);}}globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)};try{const q=renderCharacterComponent({type:'quadrant',quadrants:[{id:'q',xFieldId:'x',yFieldId:'y',left:'左',right:'右',top:'上',bottom:'下'}]});const paths=q.children[0].children.filter(x=>x.attrs.class==='quadrant-grid');assert.equal(paths.length,9);assert.deepEqual(paths.map(x=>Number(x.attrs.d.match(/^M([\d.]+)/)[1])),[50,77.5,105,132.5,160,187.5,215,242.5,270]);const chart=label=>renderCharacterComponent({type:'radar',stats:[{id:'a',label:'上',value:5},{id:'b',label,value:3},{id:'c',label:'左',value:2}]}).children.find(x=>x.tagName==='svg');const short=chart('右'),long=chart('很長的雷達圖維度名稱測試');assert.deepEqual(short.children.filter(x=>x.attrs.class==='radar-grid').map(x=>x.attrs),long.children.filter(x=>x.attrs.class==='radar-grid').map(x=>x.attrs));assert.ok(long.children.filter(x=>x.attrs.class==='radar-label').some(x=>x.children.filter(c=>c.tagName==='tspan').length>1));assert.ok(long.children.filter(x=>x.attrs.class==='radar-label').every(x=>!x.attrs.textLength));}finally{globalThis.document=previous;}});
+
+test('偏向每排格數獨立於數值及欄位選取，舊資料維持單欄',()=>{
+ const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(){}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{const section={type:'tendency',tendency:[{id:'a',left:'左',right:'右',value:25},{id:'b',left:'上',right:'下',value:75}]};
+ for(const count of [undefined,1,2]){const grid=renderCharacterComponent({...section,columnCount:count}).children[0];assert.equal(grid.dataset.columns,String(count??1));assert.equal(grid.children.length,2);assert.equal(grid.children[0].children[1].children[0].style.left,'25%');assert.equal(grid.children[1].children[1].children[0].style.left,'75%');}}
+ finally{globalThis.document=previous;}
+});

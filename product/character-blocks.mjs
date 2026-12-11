@@ -225,6 +225,7 @@ export function validateCharacterBlocks(data){
   for(const block of groupList??[]){check(block.id,"區塊");if(block.type!=="group")throw Error("無效區塊");
    for(const component of characterHierarchy(block.contents)){check(component.id,"元件");
     if(component.size){const {span,height}=component.size;if(!Number.isInteger(span)||span<4||span>12||(height!==undefined&&(!Number.isFinite(height)||height<120||height>1600)))throw Error("組件尺寸不合法");}
+     if(component.type==="tendency"&&component.columnCount!==undefined&&![1,2].includes(component.columnCount))throw Error("偏向每排格數不合法");
      if(["key_value","palette"].includes(component.type)){
       if(component.columnCount!==undefined&&(!Number.isInteger(component.columnCount)||component.columnCount<1||component.columnCount>(component.type==="palette"?12:4)))throw Error("欄位排列欄數不合法");
       for(const entry of component.keyValues??[])if(entry.span!==undefined&&(!Number.isInteger(entry.span)||entry.span<1||entry.span>(component.type==="palette"?12:4)))throw Error("欄位跨欄寬度不合法");
@@ -525,6 +526,10 @@ export function evaluateCharacterFormulas(data){
 
 export function characterFieldIsFull(entry,columns){return entry.fullRow??(columns>1&&entry.span===columns);}
 export function resizeCharacterFieldColumns(component,columns){
+ if(component.type==="tendency"){
+  if(![1,2].includes(columns))throw Error("偏向每排格數不合法");
+  return columns===(component.columnCount??1)?component:{...component,columnCount:columns};
+ }
  const old=component.columnCount??2;if(columns===old)return component;
  return {...component,columnCount:columns,keyValues:(component.keyValues??[]).map(entry=>{const fullRow=component.type==="palette"?false:characterFieldIsFull(entry,old);return {...entry,fullRow,span:component.type==="palette"?Math.min(columns,entry.span??1):fullRow?columns:columns<old?1:Math.min(columns,entry.span??1)};})};
 }

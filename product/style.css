@@ -1700,3 +1700,8 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 /* A virtual keyboard must never lift the page strip above itself. Keep its layout space. */
 .character-workspace[data-keyboard-open]>.character-page-bar{visibility:hidden;pointer-events:none}
+
+/* Each tendency is a complete selectable cell, independent of the canvas grid. */
+.character-tendency-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem .65rem;min-width:0;width:100%}
+.character-tendency-grid[data-columns="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.character-tendency-grid>.tendency{min-width:0;box-sizing:border-box}

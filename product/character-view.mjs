@@ -384,6 +384,8 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    }break;
   }
   case "tendency": {
+    const grid=node("div",null,"character-tendency-grid");
+    grid.dataset.columns=String(section.columnCount===2?2:1);
     for(const tendency of section.tendency??[]){
      const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");
      const left=definition.left??tendency.left??"左",right=definition.right??tendency.right??"右";
@@ -403,8 +405,9 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      }
      wrap.append(side("left"),axis,side("right"));
      if(onFieldSelect){wrap.dataset.fieldSelected=String(selectedFieldId===id);wrap.onclick=event=>{event.stopPropagation();onFieldSelect(id);};}
-     article.append(wrap);
+     grid.append(wrap);
     }
+    article.append(grid);
     break;
    }
   case "statistics": {
