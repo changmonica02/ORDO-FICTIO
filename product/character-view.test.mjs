@@ -86,5 +86,13 @@ test('音樂三種外觀共用曲目資料，音訊未接入時不提供假播�
  try{for(const style of ['vinyl','album','compact']){
  const view=renderCharacterComponent({type:'music',musicAppearance:{style},music:[{id:'one',labelFieldId:'label',urlFieldId:'url',artist:'演出者'}]},new Map(),{fieldValues:{label:'主題曲',url:'https://example.org/music'}});
  const player=find(view,x=>x.className==='character-music-player');assert.equal(player.dataset.style,style);assert.equal(find(player,x=>x.className==='character-music-name').textContent,'主題曲');assert.equal(find(player,x=>x.attrs['aria-label']==='播放（尚未啟用）').disabled,true);assert.equal(find(player,x=>x.className==='character-music-link').href,'https://example.org/music');assert.equal(find(player,x=>x.className==='character-music-progress').disabled,true);
+ const main=find(player,x=>x.className==='character-music-main');
+ assert.deepEqual(main.children.map(x=>x.className),['character-music-cover','character-music-body','character-music-timeline']);
+ assert.deepEqual(find(main,x=>x.className==='character-music-body').children.map(x=>x.className),['character-music-info','character-music-transport']);
+ assert.equal(find(main,x=>x.className==='character-music-info').children[1].textContent,'演出者');
+ const hidden=renderCharacterComponent({type:'music',musicAppearance:{style,showCover:false,showProgress:false,showPlaylist:false},music:[]});
+ assert.equal(find(hidden,x=>x.className==='character-music-main').dataset.cover,'false');
+ assert.equal(find(hidden,x=>x.className==='character-music-timeline').hidden,true);
+ assert.equal(find(hidden,x=>x.className==='character-music-playlist').hidden,true);
  }}finally{globalThis.document=previous;}
 });

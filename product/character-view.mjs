@@ -431,13 +431,19 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     const track=tracks[index],label=track?(fieldValue(track.labelFieldId,track.label)||"未命名曲目"):"尚未新增曲目";
     name.textContent=label;artist.textContent=track?.artist||"";artist.hidden=!artist.textContent;cover.replaceChildren();cover.dataset.rotating=String(previewing&&options.rotate!==false);
     const file=assets.find(item=>item.id===track?.coverAssetId);if(file){const img=node("img");img.alt="專輯圖片";onAssetPreview(img,file);img.onclick=null;img.onkeydown=null;img.removeAttribute("role");img.removeAttribute("tabindex");img.draggable=false;cover.append(img);}else cover.append(node("span","♪","character-music-placeholder"));
-    cover.hidden=options.showCover===false;const url=safeCharacterLink(track?fieldValue(track.urlFieldId,track.url):"");link.hidden=!url;if(url)link.href=url;else link.removeAttribute("href");
+    cover.hidden=options.showCover===false;main.dataset.cover=String(!cover.hidden);const url=safeCharacterLink(track?fieldValue(track.urlFieldId,track.url):"");link.hidden=!url;if(url)link.href=url;else link.removeAttribute("href");
     prev.disabled=index<=0;next.disabled=index>=tracks.length-1;playlist.replaceChildren();
     for(const [i,item] of tracks.entries()){const row=makeButton("選取曲目 "+(fieldValue(item.labelFieldId,item.label)||"未命名曲目"),"",()=>choose(i));row.className="character-music-track";row.setAttribute("aria-pressed",String(i===index));row.append(node("span",String(i+1)),node("span",fieldValue(item.labelFieldId,item.label)||"未命名曲目"));playlist.append(row);}
     playlist.hidden=options.showPlaylist===false||tracks.length===0;
    };
    name.onclick=()=>{if(onFieldSelect&&tracks[index])onFieldSelect(tracks[index].id);};
-   transport.append(prev,play,next,animation);body.append(name,artist);if(options.showProgress!==false)body.append(progress);body.append(transport,status,link);main.append(cover,body);player.append(main,playlist);refresh();article.append(player);break;
+   play.classList.add("character-music-primary");
+   const info=node("div",null,"character-music-info"),details=node("div",null,"character-music-details");
+   const timeline=node("div",null,"character-music-timeline");
+   info.append(name,artist);details.append(status,link);transport.append(prev,play,next,animation);
+   if(options.showProgress!==false)timeline.append(progress);else timeline.hidden=true;
+   body.append(info,transport);main.append(cover,body,timeline);player.append(main,details,playlist);
+   refresh();article.append(player);break;
   }
   case "links": {const items=section.externalLinks;const list=node("ul");for(const item of items??[]){const label=item.labelFieldId?fieldValue(item.labelFieldId,""):item.label,urlValue=item.urlFieldId?fieldValue(item.urlFieldId,""):item.url,url=safeCharacterLink(urlValue);const row=node("li");if(url){const link=node("a",label||url);link.href=url;link.target="_blank";link.rel="noopener noreferrer";row.append(link)}else row.append(node("span",label||"無效連結"));list.append(row)}article.append(list);break}
   default: article.append(node("p","此內容類型目前以唯讀方式保留。"));
