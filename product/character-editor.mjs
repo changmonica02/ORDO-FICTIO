@@ -34,7 +34,7 @@ const group=(...children)=>{const value=node('div',null,{className:'character-ed
 const typeIcons={
   key_value:'text',rich_text:'longText',statistics:'overview',
   table_view:'list',formula:'counter',stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
-  radar:'overview',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
+  radar:'radarChart',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
   heading:'document',divider:'divider',group:'folder',columns:'columns',
   text:'text',long_text:'longText',number:'number',checkbox:'checkbox',date:'calendar',color:'draw',option:'list',
 };

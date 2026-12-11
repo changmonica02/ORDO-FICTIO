@@ -1092,7 +1092,8 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-multi-field .character-field-pair[data-field-kind="palette"] dt{max-width:100%}
 .character-multi-field .character-field-pair[data-field-kind="palette"] dd{width:100%;flex:none}
 .character-workspace .character-panel-heading{position:sticky;top:0;z-index:5;background:var(--white)}
-.character-workspace .character-tool-tabs{position:sticky;top:42px;z-index:4;background:var(--white)}
+.character-workspace .character-tool-tabs{position:sticky;top:42px;z-index:4;background:var(--white);gap:4px;align-items:center}
+.character-workspace .character-tools-panel .character-tool-tabs>button{box-sizing:border-box;min-height:28px;height:28px;padding:0 9px;line-height:1;white-space:nowrap;font-size:.85rem}
 .character-workspace .character-multi-field-settings{gap:.45rem}
 .character-workspace .character-multi-field-settings>input{width:100%;min-width:0}
 .character-workspace .character-line-option{display:flex;align-items:center;gap:.5rem;padding:.2rem 0}
