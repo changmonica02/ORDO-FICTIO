@@ -1727,3 +1727,8 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] :is(.character-vertical-line,.character-alignment-handle){--character-line-position:calc(var(--character-boundary) + .3em)}
 .character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-vertical-line{inset-inline-start:var(--character-line-position)}
 .character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-alignment-handle{inset-inline-start:calc(var(--character-line-position) - 8px)}
+
+/* Leave room for shared zoom controls in desktop read mode without altering the saved grid. */
+@media (pointer:fine) and (hover:hover) and (min-width:651px){
+ .character-workspace[data-mode="read"] .character-canvas-stage>.character-editor-content{padding-block-start:4.75rem}
+}

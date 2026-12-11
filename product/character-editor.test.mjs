@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {renderCharacterEditor,characterKeyboardOpen} from './character-editor.mjs';
+import {renderCharacterEditor,characterKeyboardOpen,characterDefaultZoom} from './character-editor.mjs';
 test('角色工作區模組可在無瀏覽器全域環境載入',()=>assert.equal(typeof renderCharacterEditor,'function'));
 
 test('private and public read routes can render an existing component with project assets',()=>{
@@ -31,3 +31,5 @@ test('平板與手機鍵盤遮住分頁欄，收合後恢復；硬體鍵盤與�
  assert.equal(characterKeyboardOpen({baseline:1024,height:600,typing:true,scale:1.5}),false);
  assert.equal(characterKeyboardOpen({baseline:800,height:490,typing:true}),true);
 });
+
+test('電腦畫布預設及重設比例為50%，觸控裝置維持100%',()=>{assert.equal(characterDefaultZoom(true),.5);assert.equal(characterDefaultZoom(false),1);});

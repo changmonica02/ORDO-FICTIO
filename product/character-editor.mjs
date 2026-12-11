@@ -12,6 +12,7 @@ import {renderCharacterComponent,fitCharacterInlineInput} from './character-view
 
 const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
 const selectedTabs=new Map();
+export function characterDefaultZoom(desktop){return desktop?.5:1;}
 // The visual viewport also shrinks on tablets whose layout is too wide for the mobile sheet.
 export function characterKeyboardOpen({baseline,height,typing,wasOpen=false,scale=1}){
  if(Math.abs(scale-1)>.02)return wasOpen;
@@ -614,14 +615,16 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const root=node('section',null,{className:'character-editor'+(supportsDashboard?' character-workspace':'')});
   let scrollHost;
   let keyboardBaseline=0,keyboardOpen=false;
-  let canvasZoom=1;
+  const desktopCanvas=()=>typeof matchMedia==='function'&&matchMedia('(pointer: fine) and (hover: hover) and (min-width: 651px)').matches;
+  const defaultCanvasZoom=()=>characterDefaultZoom(desktopCanvas());
+  let canvasZoom=defaultCanvasZoom();
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
     const stage=node('div',null,{className:'character-canvas-stage'});
     const pan=node('div',null,{className:'character-canvas-pan'});
     Object.assign(pan.style,{boxSizing:'content-box',width:'max-content',display:'block'});
     stage.append(content);pan.append(stage);host.append(pan);
-    let gutterX=0,gutterY=0;
+    let gutterX=0,gutterY=0,initialized=false;
     host.canvasPanOrigin={x:0,y:0};
     const update=()=>{
       if(!host.isConnected||!host.clientWidth||!host.clientHeight)return;
@@ -636,8 +639,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       content.style.transform='scale('+canvasZoom+')';
       stage.style.width=width*canvasZoom+'px';
       stage.style.height=content.offsetHeight*canvasZoom+'px';
-      if(host.scrollLeft!==left)host.scrollLeft=left;
-      if(host.scrollTop!==top)host.scrollTop=top;
+      if(!initialized){
+        initialized=true;
+        host.scrollLeft=x-Math.max(0,(width-width*canvasZoom)/2);
+        host.scrollTop=y;
+      }else{
+        if(host.scrollLeft!==left)host.scrollLeft=left;
+        if(host.scrollTop!==top)host.scrollTop=top;
+      }
     };
     const anchor=(x,y)=>{const bounds=stage.getBoundingClientRect();return {x:(x-bounds.left)/canvasZoom,y:(y-bounds.top)/canvasZoom};};
     const apply=(value,x,y,local=anchor(x,y))=>{
@@ -648,7 +657,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     };
     const center=()=>{const rect=host.getBoundingClientRect();return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};};
     host.canvasZoomBy=(factor)=>{const {x,y}=center();apply(canvasZoom*factor,x,y);};
-    host.canvasZoomReset=()=>{const {x,y}=center();apply(1,x,y);};
+    host.canvasZoomReset=()=>{const {x,y}=center();apply(defaultCanvasZoom(),x,y);};
     const observer=new ResizeObserver(update);observer.observe(host);observer.observe(content);observers.push(observer);
     let gesture,safariGesture;
     const measure=touches=>({distance:Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY),x:(touches[0].clientX+touches[1].clientX)/2,y:(touches[0].clientY+touches[1].clientY)/2});
@@ -2112,7 +2121,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
       const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:'角色卡內容'});
-      if(dashboard){mountCanvasZoom(contentScroll,content);}else contentScroll.append(content);
+      const zoomable=!special&&typeof ResizeObserver!=='undefined';
+      if(zoomable){mountCanvasZoom(contentScroll,content);}else contentScroll.append(content);
+      if(zoomable){
+        const zoom=node('div',null,{className:'character-canvas-zoom-controls'});
+        const minus=button('−',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1/1.2));minus.setAttribute('aria-label','縮小畫布');
+        const reset=button(Math.round(canvasZoom*100)+'%',()=>root.querySelector('.character-content-scroll')?.canvasZoomReset?.());reset.dataset.canvasZoomValue='';reset.title='恢復畫布 '+Math.round(defaultCanvasZoom()*100)+'%';
+        const plus=button('＋',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1.2));plus.setAttribute('aria-label','放大畫布');
+        zoom.append(minus,reset,plus);workbench.append(zoom);
+      }
       scrollHost=contentScroll;
       left.hidden=!dashboard||!leftOpen;
       if(dashboard&&!selectedComponent)right.append(node('p','選取元件以調整屬性',{className:'character-inspector-context'}));
@@ -2166,11 +2183,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const controls=node('div',null,{className:'character-header-design-tools'});
           const back=workspaceButton('復原','undo',()=>changeHistory(undo,redo));back.dataset.undo='';back.disabled=!undo.length;
           const forward=workspaceButton('重做','redo',()=>changeHistory(redo,undo));forward.dataset.redo='';forward.disabled=!redo.length;
-          const zoom=node('div',null,{className:'character-canvas-zoom-controls'});
-          const minus=button('−',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1/1.2));minus.setAttribute('aria-label','縮小畫布');
-          const reset=button(Math.round(canvasZoom*100)+'%',()=>root.querySelector('.character-content-scroll')?.canvasZoomReset?.());reset.dataset.canvasZoomValue='';reset.title='恢復畫布 100%';
-          const plus=button('＋',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1.2));plus.setAttribute('aria-label','放大畫布');
-          zoom.append(minus,reset,plus);controls.append(back,forward);workbench.append(zoom);
+          controls.append(back,forward);
           toolbar.prepend(controls);
         }
       }
