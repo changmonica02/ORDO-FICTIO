@@ -875,16 +875,22 @@ try{
     await page.locator('.character-content-scroll').click({position:{x:2,y:2}});
     assert.equal(await aliasSurface.getAttribute('data-component-selected'),'false');
     if(width===1366){
-      const before=await aliasCard.evaluate(card=>({x:card.style.gridColumn,y:card.style.gridRow}));
+      const before=await aliasCard.evaluate(card=>({x:card.style.left,y:card.style.top}));
       const rect=await aliasSurface.boundingBox();
       await page.mouse.move(rect.x+rect.width-8,rect.y+8);
       await page.mouse.down();await page.mouse.move(rect.x+rect.width-8,rect.y+68,{steps:10});await page.mouse.up();
-      assert.deepEqual(await aliasCard.evaluate(card=>({x:card.style.gridColumn,y:card.style.gridRow})),before,'未選取時不得拖曳');
+      assert.deepEqual(await aliasCard.evaluate(card=>({x:card.style.left,y:card.style.top})),before,'未選取時不得拖曳');
       await selection.click();
       const selectedRect=await aliasSurface.boundingBox();
       await page.mouse.move(selectedRect.x+selectedRect.width-8,selectedRect.y+8);
       await page.mouse.down();await page.mouse.move(selectedRect.x+selectedRect.width-8,selectedRect.y+68,{steps:10});await page.mouse.up();
-      await page.waitForFunction(before=>document.querySelector('.character-grid-cell[data-component-id="alias"]')?.style.gridRow!==before,before.y);
+      await page.waitForFunction(before=>{
+        const card=document.querySelector('.character-grid-cell[data-component-id="alias"]');
+        if(!card)return false;
+        const state=card.parentElement.characterGrid,box=state?.placed?.get('alias');
+        return !!box&&parseFloat(card.style.top)>parseFloat(before)+state.unit/2&&Math.abs(parseFloat(card.style.top)-box.y*state.unit)<.1;
+      },before.y);
+      await assertEditingGrid();
       assert.equal(await aliasSurface.getAttribute('data-component-selected'),'true');
       await page.getByRole('button',{name:'復原',exact:true}).click();
       await page.locator('.character-content-scroll').click({position:{x:2,y:2}});
