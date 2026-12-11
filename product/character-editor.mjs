@@ -51,7 +51,7 @@ const componentGroups=[
   ['數值與樣式','∑',['stats','rating','tendency','quadrant','radar','palette'],[
     '顯示能力值或進度','記錄評價等級','呈現兩種特質的傾向','雙軸四象限座標圖','比較多項能力','整理角色配色']],
   ['圖片與連結','▧',['image','gallery','links','music'],[
-    '放置立繪或參考圖','集中呈現多張圖片','附上外部參考','附上音樂連結']],
+    '放置立繪或參考圖','集中呈現多張圖片','附上外部參考','角色音樂與播放器']],
   ['版面','▤',['heading','divider','group','columns'],[
     '為內容加入標題','在內容間劃出界線','將相關內容放在一起','以多欄排列內容']],
 ];
@@ -1307,7 +1307,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&item.kind==='character',
             onEditRequest:dashboard&&selectedComponent===component.id&&
-              !['heading','divider','formula','image','statistics','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text'].includes(component.type)
+              !['heading','divider','formula','image','statistics','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text','music'].includes(component.type)
               ?()=>openComponentForm(component,'use'):undefined,
             onAddField:dashboard&&selectedComponent===component.id&&['key_value','palette'].includes(component.type)?()=>addDefaultField(component):undefined,
             selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
@@ -1328,7 +1328,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
              }:undefined,
              onTendencyRename:dashboard&&component.type==='tendency'?(id,side,label)=>{const def=data.fieldDefinitions[id];const left=side==='left'?label:def.left??'左',right=side==='right'?label:def.right??'右';commit(updateCharacterFieldDefinition(data,id,{[side]:label,label:left+'／'+right}));render();}:undefined,
               onQuadrantRename:dashboard&&component.type==='quadrant'?(id,side,label)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,quadrants:current.quadrants.map(item=>item.id===id?{...item,[side]:label}:item)})));render();}:undefined,
-             onFieldSelect:dashboard&&['key_value','palette','radar','stats','rating','tendency','quadrant'].includes(component.type)?id=>{if(['radar','stats','rating','tendency','quadrant'].includes(component.type))inspectorSection='field';selectComponent(component.id,{fieldId:id});}:undefined,
+             onFieldSelect:dashboard&&['key_value','palette','radar','stats','rating','tendency','quadrant','music'].includes(component.type)?id=>{if(['radar','stats','rating','tendency','quadrant','music'].includes(component.type))inspectorSection='field';selectComponent(component.id,{fieldId:id});}:undefined,
               onFieldActivate:dashboard?(id,part)=>{
                 if(selectedComponent!==component.id||inspectorField!==id){selectComponent(component.id,{fieldId:id});return;}
                 const selector=part==='name'?'[data-field-label]':part==='content'?'[data-content-field]':'[data-field-display]';
@@ -1639,6 +1639,26 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               right.append(panel);
               const addControl=button('＋',add);addControl.className='character-inline-add character-field-add';addControl.setAttribute('aria-label','新增雷達圖欄位');addControl.title='新增雷達圖欄位';controls.append(addControl);
             }
+            if(component.type==='music'){
+              const tracks=component.music??[],index=tracks.findIndex(track=>track.id===inspectorField),track=tracks[index];
+              const panel=node('fieldset',null,{className:'character-inspector-group character-individual-settings'});panel.dataset.inspectorSection='field';panel.disabled=!track;
+              if(track){
+                const patch=change=>{commit(updateAt(data,activeTab,component.id,current=>({...current,music:current.music.map(item=>item.id===track.id?{...item,...change}:item)})));render();};
+                const editField=(label,id)=>field(label,data.fieldValues?.[id]??'',value=>{commit(updateCharacterFieldValue(data,id,value));render();});
+                const reorder=delta=>{const to=index+delta;if(to<0||to>=tracks.length)return;const list=[...tracks];[list[index],list[to]]=[list[to],list[index]];commit(updateAt(data,activeTab,component.id,current=>({...current,music:list})));render();};
+                const prev=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));prev.disabled=index===0;next.disabled=index===tracks.length-1;
+                const remove=button('移除曲目',()=>{if(!confirm('移除曲目？原始欄位資料會保留。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,music:current.music.filter(item=>item.id!==track.id)})));inspectorField=undefined;render();});remove.dataset.danger='true';
+                compactFieldHeader(panel,data.fieldValues?.[track.labelFieldId]||'未命名曲目',prev,next,remove);
+                const cover=node('select',null,{ariaLabel:'專輯圖片'});cover.append(node('option','預設唱片',{value:''}));
+                for(const asset of assets.filter(item=>String(item.mimeType??item.mime_type??item.type??'').startsWith('image/')||/\.(png|jpe?g|webp|gif|avif)$/i.test(item.name??'')))cover.append(node('option',asset.name||'圖片',{value:asset.id}));
+                cover.value=track.coverAssetId??'';cover.onchange=()=>patch({coverAssetId:cover.value||null});
+                const coverLabel=node('label','專輯圖片');coverLabel.append(cover);
+                panel.append(editField('曲目名稱',track.labelFieldId),field('演出者',track.artist??'',artist=>patch({artist})),editField('外部連結',track.urlFieldId),coverLabel);
+              }else compactFieldHeader(panel,'請點擊播放器中的曲目');
+              right.append(panel);
+              const add=button('＋',()=>{const id=crypto.randomUUID(),label=id+':label',url=id+':url';const next={...data,fieldDefinitions:{...data.fieldDefinitions,[label]:{id:label,label:'名稱',type:'text'},[url]:{id:url,label:'網址',type:'text'}},fieldValues:{...data.fieldValues,[label]:'新曲目',[url]:''}};commit(updateAt(next,activeTab,component.id,current=>({...current,music:[...(current.music??[]),{id,labelFieldId:label,urlFieldId:url,artist:'',coverAssetId:null}]})));inspectorField=id;inspectorSection='field';render();});
+              add.className='character-inline-add character-field-add';add.title='新增曲目';add.setAttribute('aria-label','新增曲目');controls.append(add);
+            }
             {
               const settings=node('div',null,{className:'character-multi-field-settings'});
               const rename=field('元件名稱',component.title??'',title=>commit(updateAt(data,activeTab,component.id,current=>({...current,title}))));
@@ -1666,6 +1686,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 }),
                 toggle('背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)appearance.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
+              if(component.type==='music'){
+                const config=component.musicAppearance??{},patch=change=>{commit(updateAt(data,activeTab,component.id,current=>({...current,musicAppearance:{...current.musicAppearance,...change}})));render();};
+                const layout=node('div',null,{className:'character-inspector-inline'});layout.append(node('span','播放器樣式'),segmentedControl('播放器樣式',[['vinyl','唱片'],['album','專輯'],['compact','極簡']],config.style??'album',style=>patch({style})));appearance.append(layout);
+                for(const [key,label,initial] of [['showCover','專輯圖片',true],['rotate','旋轉動畫',true],['showProgress','播放進度',true],['showPlaylist','播放清單',true],['loop','循環播放',false],['shuffle','隨機播放',false]])appearance.append(toggle(label,config[key]??initial,value=>patch({[key]:value})));
+                const volume=node('input',null,{type:'range',min:0,max:100,value:config.volume??70,ariaLabel:'音量'});const amount=node('span',String(config.volume??70)+'%');volume.oninput=()=>{amount.textContent=volume.value+'%';};volume.onchange=()=>patch({volume:Number(volume.value)});const row=node('div',null,{className:'character-inspector-value-row'}),score=node('div',null,{className:'character-music-volume-setting'});score.append(volume,amount);row.append(node('span','音量'),score);appearance.append(row);
+              }
               if(component.type==='radar'){
                 const pattern=node('div',null,{className:'character-inspector-inline'});
                 const label=node('span','圖樣');
@@ -1688,15 +1714,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const [value,label] of [['underline','底線'],['divider','分隔線'],['vertical','垂直線']])appearance.append(toggle(label,lines[value],checked=>patchAppearance({[value]:checked})));
               }
               settings.dataset.inspectorSection='component';right.insertBefore(settings,right.children[1]??null);
-              if(['key_value','palette','radar','stats','rating','tendency','quadrant'].includes(component.type)){
+              if(['key_value','palette','radar','stats','rating','tendency','quadrant','music'].includes(component.type)){
                 const tabs=node('div',null,{className:'character-inspector-tabs',ariaLabel:'屬性分類'});
                 tabs.setAttribute('role','group');
                 const show=which=>{for(const child of right.children){if(child===tabs||child.contains(propertyHeading))continue;child.hidden=which==='field'?child.dataset.inspectorSection!=='field':child.dataset.inspectorSection==='field';}for(const control of tabs.children)control.setAttribute('aria-pressed',String(control.dataset.section===which));};
-                for(const [key,label] of [['component','元件'],['field','欄位']]){const control=button(label,()=>{inspectorSection=key;show(key);});control.dataset.section=key;tabs.append(control);}
+                for(const [key,label] of [['component','元件'],['field',component.type==='music'?'曲目':'欄位']]){const control=button(label,()=>{inspectorSection=key;show(key);});control.dataset.section=key;tabs.append(control);}
                 propertyHeading.after(tabs);queueMicrotask(()=>show(inspectorSection));
               }
             }
-            const advancedSettings=!isContainer(component)&&!['key_value','palette','radar','stats','rating','tendency','quadrant'].includes(component.type)&&!singleImage?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
+            const advancedSettings=!isContainer(component)&&!['key_value','palette','radar','stats','rating','tendency','quadrant','music'].includes(component.type)&&!singleImage?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
             const remove=button('刪除元件',()=>{
               if(!confirm(isContainer(component)?'刪除容器及其中元件？角色資料會保留。':'刪除元件？角色資料會保留。'))return;
               commit(updateCharacterNode(data,component.id,()=>null,activeTab));

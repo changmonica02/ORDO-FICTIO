@@ -57,7 +57,7 @@ export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has
   if(type==="palette"){value.title="配色參考";value.columnCount=4;value.keyValues=[{id:crypto.randomUUID(),key:"新色票",value:"",span:1}];}if(type==="key_value"){value.columnCount=2;value.appearance={border:true,showBackground:false,background:"#fffdf8",underline:false,divider:false,vertical:false};value.alignmentGroups=[{id:"default",width:2}];value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";if(type==="tags")value.tags=[];
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
  if(type==="quadrant"){value.title="四維圖";value.quadrants=[{id:crypto.randomUUID(),left:"左",right:"右",top:"上",bottom:"下",x:0,y:0}];}if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
- if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music")value.music=[];if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
+ if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music"){value.music=[];value.musicAppearance={style:"album",showCover:true,rotate:true,showProgress:true,showPlaylist:true,loop:false,shuffle:false,volume:70};}if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
 }
 export const CHARACTER_TABLE_TYPES=Object.freeze([
  ["text","短文字"],["long_text","長文字"],["number","數值"],["formula","公式"],
@@ -168,7 +168,7 @@ export function stabilizeCharacterFields(data){
     const id=String(entry.id||component.id+":"+key+":"+index);
     const labelFieldId=define(entry.labelFieldId||id+":label","名稱","text",entry.labelFieldId?undefined:entry.label??"");
     const urlFieldId=define(entry.urlFieldId||id+":url","網址","text",entry.urlFieldId?undefined:entry.url??"");
-    return {id,labelFieldId,urlFieldId};
+    return {id,labelFieldId,urlFieldId,...(key==="music"?{artist:String(entry.artist??""),coverAssetId:entry.coverAssetId??null}:{})};
    });
   }
   if(component.type==="statistics"){
