@@ -1705,3 +1705,12 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-tendency-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem .65rem;min-width:0;width:100%}
 .character-tendency-grid[data-columns="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 .character-tendency-grid>.tendency{min-width:0;box-sizing:border-box}
+
+/* Do not reserve the hidden page strip or the collapsed mobile drawer handle while typing. */
+.character-workspace[data-keyboard-open]>.character-page-bar{display:none}
+@media(max-width:899px){
+ .character-workspace .character-workbench[data-mobile-sheet][data-sheet-keyboard]{grid-template-rows:minmax(0,1fr) 0 0}
+ .character-workspace .character-workbench[data-mobile-sheet][data-sheet-keyboard]>.character-sheet-handle{visibility:hidden;pointer-events:none;height:0;min-height:0;border:0}
+}
+.character-chart-component:has(>.character-radar-chart){padding-block:0}
+.character-radar-chart .radar-value{pointer-events:none}

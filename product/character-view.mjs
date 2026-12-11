@@ -306,6 +306,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      svg.append(make("polygon",{points:vertices.join(" "),class:"radar-grid",fill:"none"}));
     }else svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid",fill:"none"}));
    }
+   let chartTop=center-radius,chartBottom=center+radius;
    const points=stats.map((stat,index)=>{
     const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=5;
     const value=Math.round(Math.max(0,Math.min(max,Number(stat.value)||0))*10)/10,distance=radius*value/max;
@@ -322,6 +323,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     const visible=lines.slice(0,maxLines);
     if(lines.length>visible.length)visible[visible.length-1]=Array.from(visible.at(-1)).slice(0,-1).join("")+"…";
     const top=Math.max(padding+9,Math.min(size-padding-9-(visible.length-1)*20,labelY-(visible.length-1)*10));
+    chartTop=Math.min(chartTop,top-11);chartBottom=Math.max(chartBottom,top+(visible.length-1)*20+11);
     visible.forEach((line,i)=>{const span=make("tspan",{x:labelX,y:top+i*20});span.textContent=line;label.append(span);});
     const labelTitle=make("title");labelTitle.textContent=stat.label;label.append(labelTitle);
     if(onFieldSelect){
@@ -342,7 +344,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     svg.append(label);
     return `${x.toFixed(2)},${y.toFixed(2)}`;
    });
-   svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
+   svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));
+   const cropTop=Math.max(0,Math.floor(chartTop-6)),cropBottom=Math.min(size,Math.ceil(chartBottom+6));
+   svg.setAttribute("viewBox",`0 ${cropTop} ${size} ${cropBottom-cropTop}`);
+   article.append(svg);
    break;
   }
    case "rating": {
@@ -377,7 +382,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     svg.append(make("circle",{cx:160+norm(fieldValue(item.xFieldId,0))*1.1,cy:160-norm(fieldValue(item.yFieldId,0))*1.1,r:5,class:"quadrant-point"}));
     for(const [side,x,y,anchor] of [["top",160,30,"middle"],["bottom",160,290,"middle"],["left",30,160,"middle"],["right",290,160,"middle"]]){
      const label=make("text",{x,y,"text-anchor":anchor,class:"quadrant-label"});label.textContent=item[side];
-     if(onFieldSelect){label.setAttribute("role","button");label.setAttribute("tabindex","0");label.setAttribute("aria-pressed",String(selectedFieldId===item.id));const activate=event=>{event.stopPropagation();if(selectedFieldId!==item.id||!onQuadrantRename){onFieldSelect(item.id);return;}const input=node("input",null,"character-active-input");input.value=item[side];input.setAttribute("aria-label","方向名稱");const restore=mountChartLabelInput(input,label,article);let done=false;const finish=cancel=>{if(done)return;done=true;const value=input.value.trim();restore();input.remove();if(!cancel&&value&&value!==item[side])onQuadrantRename(item.id,side,value);};input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&["Enter","Escape"].includes(e.key)){e.preventDefault();e.stopPropagation();finish(e.key==="Escape");}};input.focus({preventScroll:true});input.select();};label.onclick=activate;label.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();activate(e);}};}
+     if(onFieldSelect){label.setAttribute("role","button");label.setAttribute("tabindex","0");label.dataset.fieldLabel=item.id;label.setAttribute("aria-pressed",String(selectedFieldId===item.id));const activate=event=>{event.stopPropagation();if(selectedFieldId!==item.id||!onQuadrantRename){onFieldSelect(item.id);return;}const input=node("input",null,"character-active-input");input.value=item[side];input.setAttribute("aria-label","方向名稱");const restore=mountChartLabelInput(input,label,article);let done=false;const finish=cancel=>{if(done)return;done=true;const value=input.value.trim();restore();input.remove();if(!cancel&&value&&value!==item[side])onQuadrantRename(item.id,side,value);};input.onblur=()=>finish(false);input.onkeydown=e=>{if(!e.isComposing&&["Enter","Escape"].includes(e.key)){e.preventDefault();e.stopPropagation();finish(e.key==="Escape");}};input.focus({preventScroll:true});input.select();};label.onclick=activate;label.onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();activate(e);}};}
      svg.append(label);
     }
     if(onFieldSelect)svg.onclick=event=>{event.stopPropagation();onFieldSelect(item.id);};article.append(svg);
