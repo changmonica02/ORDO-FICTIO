@@ -1743,7 +1743,18 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const choices=node('div',null,{className:'character-inspector-tabs character-inspector-segments',ariaLabel:'圖樣'});
                 choices.setAttribute('role','group');
                 for(const [key,name] of [['circle','圓形'],['polygon','角型']]){
-                  const control=button(key==='circle'?'○':'⬠',()=>{patchAppearance({radarShape:key});render();});control.title=name;control.setAttribute('aria-label',name);
+                  const control=button('',()=>{patchAppearance({radarShape:key});render();});control.title=name;control.setAttribute('aria-label',name);
+                  const ns='http://www.w3.org/2000/svg',preview=document.createElementNS(ns,'svg');
+                  preview.setAttribute('viewBox','0 0 32 32');preview.setAttribute('width','22');preview.setAttribute('height','22');preview.setAttribute('aria-hidden','true');preview.setAttribute('focusable','false');preview.style.flexShrink='0';preview.style.display='block';
+                  const shape=(tag,attrs)=>{const element=document.createElementNS(ns,tag);for(const [attr,value] of Object.entries(attrs))element.setAttribute(attr,String(value));preview.append(element);};
+                  const vertices=Array.from({length:5},(_,i)=>{const angle=-Math.PI/2+i*2*Math.PI/5;return [Math.cos(angle),Math.sin(angle)];});
+                  for(const radius of [4,8,12]){
+                    const stroke={fill:'none',stroke:'currentColor','stroke-width':1.2,'stroke-linejoin':'round'};
+                    if(key==='circle')shape('circle',{cx:16,cy:16,r:radius,...stroke});
+                    else shape('polygon',{points:vertices.map(([x,y])=>[16+x*radius,16+y*radius].join(',')).join(' '),...stroke});
+                  }
+                  for(const [x,y] of vertices)shape('line',{x1:16,y1:16,x2:16+x*12,y2:16+y*12,stroke:'currentColor','stroke-width':.8});
+                  control.append(preview);
                   control.setAttribute('aria-pressed',String((component.appearance?.radarShape==='polygon'?'polygon':'circle')===key));choices.append(control);
                 }
                 pattern.append(label,choices);appearance.append(pattern);
