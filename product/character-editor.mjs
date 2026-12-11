@@ -1178,7 +1178,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }
     };
     const acceptsDrop=event=>event.dataTransfer?.types.some(type=>type===dragNewType||type==='application/x-fictio-component');
-    const propertyHeading=node('h2','元件屬性',{tabIndex:-1,className:'character-properties-heading'});
+    const propertyHeading=node('h2','屬性',{tabIndex:-1,className:'character-properties-heading'});
     if(dashboard){
       const undoButton=workspaceButton('復原','undo',()=>changeHistory(undo,redo));undoButton.disabled=!undo.length;
       const redoButton=workspaceButton('重做','redo',()=>changeHistory(redo,undo));redoButton.disabled=!redo.length;
@@ -1187,7 +1187,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const closeRight=workspaceButton('收合屬性面板','rightPanel',()=>{rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});});
       const leftTitle=node('div',null,{className:'character-panel-heading'});
       leftTitle.append(closeLeft,node('h2',({components:'新增元件',data:'資料管理',appearance:'角色卡外觀'})[panelTab]));
-      const rightTitle=node('div',null,{className:'character-panel-heading'});
+      const rightTitle=node('div',null,{className:'character-panel-heading character-properties-header'});
       rightTitle.append(propertyHeading,closeRight);
       closeLeft.setAttribute('aria-expanded','true');closeRight.setAttribute('aria-expanded','true');
       left.classList.add('character-tools-panel');
@@ -1461,7 +1461,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             characterGridDrag(resize,grid,component.id,'resize-proportional',updatePosition);
             if(hasSingleImage){const replace=target.querySelector('.character-replace-image-action');if(replace)controls.append(replace);}
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
-            propertyHeading.textContent='元件屬性';
+            propertyHeading.textContent='屬性';
             
             if(component.type==='key_value'){
               const layout=node('fieldset',null,{className:'character-inspector-group'});
@@ -1599,10 +1599,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }
               settings.dataset.inspectorSection='component';right.insertBefore(settings,right.children[1]??null);
               if(component.type==='key_value'){
-                const tabs=node('div',null,{className:'character-inspector-tabs'});
+                const tabs=node('div',null,{className:'character-inspector-tabs',ariaLabel:'屬性分類'});
+                tabs.setAttribute('role','group');
                 const show=which=>{for(const child of right.children){if(child===tabs||child.contains(propertyHeading))continue;child.hidden=which==='field'?child.dataset.inspectorSection!=='field':child.dataset.inspectorSection==='field';}for(const control of tabs.children)control.setAttribute('aria-pressed',String(control.dataset.section===which));};
                 for(const [key,label] of [['component','元件'],['field','欄位']]){const control=button(label,()=>show(key));control.dataset.section=key;tabs.append(control);}
-                right.insertBefore(tabs,settings);queueMicrotask(()=>show(selectedField?'field':'component'));
+                propertyHeading.after(tabs);queueMicrotask(()=>show(selectedField?'field':'component'));
               }
             }
             const advancedSettings=!isContainer(component)&&component.type!=='key_value'&&!singleImage?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
