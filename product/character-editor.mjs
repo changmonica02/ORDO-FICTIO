@@ -1954,7 +1954,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(dashboard){
         const dismiss=workspaceButton('關閉工具面板','close',()=>{
           const openLeft=!left.hidden;
-          leftOpen=false;rightOpen=false;render();
+          leftOpen=false;rightOpen=false;selectedComponent=undefined;inspectorField=undefined;lastValueClick=undefined;render();
           root.querySelector(openLeft?'[data-workspace-left]':'[data-workspace-right]')?.focus({preventScroll:true});
         });
         dismiss.className='character-panel-backdrop';
@@ -1962,7 +1962,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         dismiss.hidden=left.hidden&&right.hidden;
         workbench.append(dismiss);
         contentScroll.addEventListener('click',event=>{
-          if(!selectedComponent||event.target.closest('button, input, textarea, select, a, summary, [data-component-id], header'))return;
+          if(!selectedComponent||event.target.closest('button, input, textarea, select, a, summary, [contenteditable], [data-component-id], [data-block-id] header, .work-actions-menu'))return;
           selectComponent(undefined);
         });
         workbench.addEventListener('keydown',event=>{
