@@ -111,16 +111,6 @@ export function stabilizeCharacterFields(data){
  };
  const stabilizeComponent=component=>{
   const next={...component};
-  // Retired relationship components become ordinary multi-field components without losing field IDs.
-  if(component.type==="relations"){
-   const entries=(component.relations??[]).flatMap((entry,index)=>{
-    const id=String(entry.id||component.id+":relation:"+index);
-    return [["target",entry.targetNameFieldId,"對象","text",entry.targetName],["type",entry.relationTypeFieldId,"關係","text",entry.relationType],["description",entry.descriptionFieldId,"描述","long_text",entry.description]].map(([suffix,fieldId,label,type,value])=>({id:id+":migrated:"+suffix,fieldId:define(fieldId||id+":"+suffix,label,type,fieldId?undefined:value??""),span:1}));
-   });
-   const migrated={...component,type:"key_value",columnCount:1,keyValues:entries};
-   delete migrated.relations;
-   return stabilizeComponent(migrated);
-  }
   if(component.appearance){next.appearance={...component.appearance,};delete next.appearance.lineMode;delete next.appearance.textScale;}
   if(['key_value','palette'].includes(component.type)){
    next.alignmentGroups=characterAlignmentGroups(component);

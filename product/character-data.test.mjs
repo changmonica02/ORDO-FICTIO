@@ -119,7 +119,6 @@ test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',
   {id:'tags',type:'tags',tags:['秘密標籤']},
   {id:'rating',type:'rating',ratings:[{label:'魅力',value:4}]},
   {id:'tendency',type:'tendency',tendency:[{left:'冷靜',right:'熱情',value:65}]},
-  {id:'relation',type:'relations',relations:[{targetName:'Rin',relationType:'朋友',description:'舊友'}]},
   {id:'palette',type:'key_value',keyValues:[{id:'hair-color',key:'髮色',value:''}]},
   {id:'gallery',type:'gallery',gallery:[{label:'參考',url:'https://example.test/image.png'}],galleryAssetIds:['private-file']},
   {id:'links',type:'links',externalLinks:[{label:'首頁',url:'https://example.test'}]},
@@ -133,16 +132,13 @@ test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',
  assert.equal(data.fieldValues[components[1].tags[0].fieldId],'秘密標籤');
  assert.equal(data.fieldValues[components[2].ratings[0].fieldId],4);
  assert.equal(data.fieldValues[components[3].tendency[0].fieldId],65);
- assert.equal(components[4].type,'key_value');
- assert.equal(components[4].relations,undefined);
- assert.deepEqual(components[4].keyValues.map(entry=>data.fieldValues[entry.fieldId]),['Rin','朋友','舊友']);
- const paletteId=components[5].keyValues[0].fieldId;
+ const paletteId=components[4].keyValues[0].fieldId;
  data.fieldDefinitions[paletteId].type='palette';
  data.fieldValues[paletteId]={mode:'gradient',count:3,colors:['#123456','#abcdef','#fedcba']};
  assert.equal(data.fieldValues[paletteId].colors[0],'#123456');
- assert.equal(data.fieldValues[components[6].gallery[0].urlFieldId],'https://example.test/image.png');
- assert.equal(data.fieldValues[components[7].externalLinks[0].labelFieldId],'首頁');
- assert.equal(data.fieldValues[components[8].music[0].urlFieldId],'https://example.test/music');
+ assert.equal(data.fieldValues[components[5].gallery[0].urlFieldId],'https://example.test/image.png');
+ assert.equal(data.fieldValues[components[6].externalLinks[0].labelFieldId],'首頁');
+ assert.equal(data.fieldValues[components[7].music[0].urlFieldId],'https://example.test/music');
  assert.equal(validateCharacterBlocks(data),undefined);
  const template=snapshotCharacterTemplate(data);
  assert(Object.values(template.fieldValues).every(value=>value===''));

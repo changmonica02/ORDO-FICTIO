@@ -179,9 +179,8 @@ test('四維圖的雙軸數值可穩定儲存，獨立複製保留數值',async(
 test('獨立色票元件支援十二欄並保留原始色票欄位',async()=>{const {resizeCharacterFieldColumns,characterFieldRows}=await import('./character-blocks.mjs');const p=newCharacterComponent('palette','palette');assert.equal(p.columnCount,4);const wider=resizeCharacterFieldColumns(p,12);assert.equal(wider.columnCount,12);assert.equal(characterFieldRows(wider)[0][0].span,1);});
 
 
-test("retires relationship components while preserving existing relationship field IDs and values",()=>{
- const source={blocks_version:3,sections:[{id:"g",type:"group",contents:[{id:"r",type:"relations",title:"關係",relations:[{id:"entry",targetNameFieldId:"target",relationTypeFieldId:"kind",descriptionFieldId:"desc"}]}]}],fieldDefinitions:{target:{id:"target",type:"text",label:"對象"},kind:{id:"kind",type:"text",label:"關係"},desc:{id:"desc",type:"long_text",label:"描述"}},fieldValues:{target:"A",kind:"朋友",desc:"備註"}};
- const data=stabilizeCharacterFields(source),component=data.sections[0].contents[0];assert.equal(component.type,"key_value");assert.equal(component.id,"r");assert.deepEqual(component.keyValues.map(x=>x.fieldId),["target","kind","desc"]);assert.deepEqual(data.fieldValues,source.fieldValues);assert.deepEqual(stabilizeCharacterFields(data),data);assert.equal(source.sections[0].contents[0].type,"relations");assert.throws(()=>newCharacterComponent("relations","new"),/未知/);validateCharacterBlocks(data);
+test("rejects retired relationship component creation",()=>{
+ assert.throws(()=>newCharacterComponent("relations","new"),/未知/);
 });
 
 
