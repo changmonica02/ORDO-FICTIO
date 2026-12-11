@@ -21,7 +21,7 @@ function richTextContent(value){
  }
  return content;
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename}={}){
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");if(section.type==="palette")article.classList.add("character-palette-component");
@@ -65,6 +65,19 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
+ const numericLabel=(id,text,rename=onFieldRename)=>{
+  const label=node(onFieldSelect?"button":"span",text,onFieldSelect?"character-content-trigger character-numeric-label":undefined);
+  if(onFieldSelect){label.type="button";label.setAttribute("aria-pressed",String(selectedFieldId===id));label.onclick=event=>{
+   event.stopPropagation();
+   if(selectedFieldId!==id||!rename){onFieldSelect(id);return;}
+   const input=node("input",null,"character-active-input character-numeric-name-input");input.value=text;input.setAttribute("aria-label","欄位名稱");input.onclick=event=>event.stopPropagation();
+   let done=false;const finish=cancel=>{if(done)return;done=true;input.onblur=null;input.replaceWith(label);const next=input.value.trim();if(!cancel&&next&&next!==text)rename(id,next);};
+   input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};
+   label.replaceWith(input);input.focus({preventScroll:true});input.select();
+  };}
+  return label;
+ };
+ const numericValue=(id,text)=>{const value=node(onFieldSelect?"button":"span",text,onFieldSelect?"character-content-trigger character-numeric-value":undefined);if(onFieldSelect){value.type="button";value.setAttribute("aria-pressed",String(selectedFieldId===id));value.onclick=event=>{event.stopPropagation();onFieldSelect(id);};}return value;};
  const contentEditor=container=>{
   if(!onEditRequest||["rich_text","key_value","palette","heading","divider","formula"].includes(section.type))return;
   const edit=node("button","編輯內容","interface-ghost-button character-content-edit");
@@ -274,7 +287,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    article.classList.add("character-long-component");article.append(trigger);break;
   }
   case "tags": {const list=node("div",null,"tag-list");for(const tag of section.tags??[]){const id=tag.fieldId??tag.id;list.append(node("span",fieldValue(id,typeof tag==="string"?tag:""),"tag"));}article.append(list);if(section.richTextFieldId)article.append(node("p",fieldValue(section.richTextFieldId,""),"preview"));break}
-  case "stats": {const list=node("ul",null,section.numericPresentation==="compound"?"character-compound-values":undefined);for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li");const caption=node(onFieldSelect?"button":"span",label+(section.numericPresentation==="compound"?"　":": ")+val+(definition.unit?" "+definition.unit:"")+" / "+max,onFieldSelect?"character-content-trigger":undefined);if(onFieldSelect){caption.type="button";caption.setAttribute("aria-pressed",String(selectedFieldId===id));caption.onclick=()=>onFieldSelect(id);}row.append(caption);if(section.numericPresentation==="ring"){
+  case "stats": {const list=node("ul",null,section.numericPresentation==="compound"?"character-compound-values":undefined);for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li",null,"character-numeric-row");row.append(numericLabel(id,label),numericValue(id,val+(definition.unit?" "+definition.unit:"")+" / "+max));if(onFieldSelect){row.dataset.fieldSelected=String(selectedFieldId===id);row.onclick=()=>onFieldSelect(id);}if(section.numericPresentation==="ring"){
     const ring=node("span",null,"character-stat-ring");
     ring.style.setProperty("--stat-fraction",String(Math.max(0,Math.min(1,val/max))));
     ring.setAttribute("aria-hidden","true");row.append(ring);
@@ -324,8 +337,8 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
    break;
   }
-  case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.round(Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0)));const row=node("p"),caption=node(onFieldSelect?"button":"span",(definition.label??rating.label??"評分")+"　"+"●".repeat(value)+"○".repeat(5-value),onFieldSelect?"character-content-trigger":undefined);if(onFieldSelect){caption.type="button";caption.setAttribute("aria-pressed",String(selectedFieldId===id));caption.onclick=()=>onFieldSelect(id);}row.append(caption);article.append(row);}break}
-  case "quadrant": {
+  case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.round(Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0)));const row=node("p",null,"character-numeric-row");row.append(numericLabel(id,definition.label??rating.label??"評分"),numericValue(id,"●".repeat(value)+"○".repeat(5-value)));if(onFieldSelect){row.dataset.fieldSelected=String(selectedFieldId===id);row.onclick=()=>onFieldSelect(id);}article.append(row);}break}
+   case "quadrant": {
    for(const item of section.quadrants??[]){
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 320");svg.classList.add("character-quadrant-chart");
     const make=(tag,attrs)=>{const el=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,String(value));return el;};
@@ -341,7 +354,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     if(onFieldSelect)svg.onclick=()=>onFieldSelect(item.id);article.append(svg);
    }break;
   }
-  case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");const side=text=>{const label=node(onFieldSelect?"button":"span",text,onFieldSelect?"character-content-trigger":undefined);if(onFieldSelect){label.type="button";label.setAttribute("aria-pressed",String(selectedFieldId===id));label.onclick=()=>onFieldSelect(id);}return label;};wrap.append(side(definition.left??tendency.left),node("progress"),side(definition.right??tendency.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));article.append(wrap)}break}
+  case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");const side=key=>numericLabel(id,definition[key]??tendency[key]??(key==="left"?"左":"右"),onTendencyRename?(_,label)=>onTendencyRename(id,key,label):null);const meter=node("progress");meter.max=100;meter.value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));wrap.append(side("left"),meter,side("right"));if(onFieldSelect){wrap.dataset.fieldSelected=String(selectedFieldId===id);wrap.onclick=()=>onFieldSelect(id);}article.append(wrap);}break}
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
    if(editable)table.classList.add("character-table-editing");
