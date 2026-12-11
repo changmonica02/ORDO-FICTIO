@@ -104,7 +104,7 @@ const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:
 let drive, dataAccess, profile, records = [], selected, draft, timer, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let user, workspaceLoading, refreshInFlight, lastRefresh=-Infinity;
 let store, syncChannel, queue=[], syncing, retryTimer, cacheTimer;
-let staging, queueStorageError=false, workspaceVerified=false, pendingRecovery=false;
+let staging, queueStorageError=false, workspaceVerified=false, pendingRecovery=false, storageRecovery=false;
 const workspaceTab=crypto.randomUUID();
 const activePurges=new Map();
 const purgeFailures=new Map();
@@ -140,7 +140,7 @@ function showSyncSummary(){
   accountToggle.setAttribute('aria-label','帳號與雲端狀態'+
     (driveIssues.has(driveState)?'，Drive 需要處理':state==='error'?'，同步需要處理':state==='saving'?'，同步中':state==='dirty'?'，等待同步':''));
   document.querySelector('#sync-indicator').textContent=queueStorageError
-    ?'瀏覽器無法保存待同步資料，請保持此分頁開啟並立即儲存。'
+    ?pendingRecovery?'本機待同步資料無法讀取；可重試復原或捨棄本機資料後重新載入雲端。':'本機暫存異常，請保持分頁開啟並確認雲端儲存成功。'
     :failed.length?'有 '+failed.length+' 項待重試：'+failed[0].error
     :purgeFailures.size?'有 '+purgeFailures.size+' 項永久刪除待重試'
     :state==='saving'?'同步中'+(waiting?'・'+waiting+' 項待同步':'')
@@ -151,15 +151,43 @@ function showSyncSummary(){
   details.hidden=!details.childElementCount;
   document.querySelector('#sync-export').hidden=!failed.length;
   document.querySelector('#sync-retry').hidden=!waiting&&!queueStorageError&&!purgeFailures.size;
+  const recovery=document.querySelector('#sync-recover');recovery.hidden=!pendingRecovery;recovery.disabled=storageRecovery;
 }
 document.querySelector('#sync-export').onclick=()=>{
   download('fictio-pending-drafts.json',{schema:1,revisions:queue.filter(entry=>entry.error).map(entry=>entry.row)});
 };
 document.querySelector('#sync-retry').onclick=async()=>{
   try{
+    if(pendingRecovery){await connectDrive();return;}
     if(purgeFailures.size)await permanentlyDeleteWorks([...purgeFailures.keys()],{silent:true});
     await flushRemote({retry:true});
   }catch(error){handleDriveError(error);}
+};
+document.querySelector('#sync-recover').onclick=async()=>{
+  if(!pendingRecovery||storageRecovery||!store||!drive||!workspaceVerified)return;
+  if(staging||syncing||activePurges.size||activeResourceDraft?.hasChanges()||document.querySelector('dialog[open]')){notify('請先關閉編輯視窗並結束目前的儲存操作，再復原本機資料');return;}
+  if(!confirm('確定捨棄此裝置、此帳號尚未同步的資料？已儲存至 Google Drive 的作品與帳號綁定不會受到影響。請先確認其他 FICTIO 分頁已關閉。'))return;
+  storageRecovery=true;showSyncSummary();
+  const previous=store,client=drive;
+  try{
+    clearTimeout(timer);clearTimeout(retryTimer);clearTimeout(cacheTimer);
+    const next=await previous.lock(()=>previous.abandon());
+    if(store!==previous||drive!==client)return;
+    syncChannel?.close();store=next;queue=[];draft=pending=undefined;purgeFailures.clear();
+    const key=draftKey();try{if(key)for(const name of Object.keys(sessionStorage))if(name===key||name.startsWith(key+':'))sessionStorage.removeItem(name);}catch{}
+    characterSaveFailure=undefined;lastWorkspace=undefined;selected=undefined;
+    syncChannel=next.channel();if(syncChannel)syncChannel.onmessage=event=>void onWorkspaceChange(next,event.data);
+    client.useWorkspaceCache(next,[]);
+    workspaceVerified=false;
+    await refresh({full:true});
+    if(store!==next||drive!==client)return;
+    const durable=await next.pending().catch(()=>null);
+    pendingRecovery=false;queueStorageError=durable===null;
+    setDriveState('connected');
+    location.hash='home';render();
+    notify(durable===null?'已重新載入雲端作品；本機暫存仍不可用，請確認每次雲端儲存':'已捨棄本機未同步資料並重新載入雲端作品');
+  }catch(error){say('本機資料復原未完成：'+error.message);}
+  finally{storageRecovery=false;showSyncSummary();}
 };
 function driveFailure(error){
   if(error.code==='binding_changed'){
@@ -478,14 +506,16 @@ function connectDrive(prefetched){
       applyBinding(binding);
       if(!binding){setDriveState('disconnected');render();return;}
       if(drive){
-        if(pendingRecovery){const recovered=await store.pending();if(changedAccount())return;await reloadQueue(store,recovered);pendingRecovery=false;queueStorageError=false;}
+        if(pendingRecovery){
+          const recovered=await store.reconnect().catch(()=>null);
+          if(changedAccount())return;
+          if(recovered){await reloadQueue(store,recovered);pendingRecovery=false;queueStorageError=false;}
+        }
         drive.resumeAccess(credentials);
         const changed=await refresh();
         if(changedAccount())return;
         setDriveState('connected');
-        await flush();
-        scheduleSync();
-        void resumePurges(store);
+        if(!pendingRecovery){await flush();scheduleSync();void resumePurges(store);}
         if(route()==='settings'||changed&&refreshCanRender())render();
         return;
       }
@@ -527,15 +557,15 @@ function connectDrive(prefetched){
       if(changedAccount())return;
       workspaceVerified=true;
       workspaceLoading=false;
-      setDriveState(pendingRecovery?'network':'connected');
-      if(pendingRecovery)say('尚無法讀取此裝置的待同步資料，請檢查連線後重試；原資料未清除','drive');
+      setDriveState('connected');
+      if(pendingRecovery)say('雲端已連線；此裝置的本機資料尚未復原，請使用帳號選單重試或捨棄本機未同步資料。','storage');
       if(!warm){
         recoverDraft();
         render();
       }else if(changed&&refreshCanRender())render();
       if(draft&&!pendingRecovery)await flush();
       scheduleSync();
-      void resumePurges(scope);
+      if(!pendingRecovery)void resumePurges(scope);
     }catch(error){
       if(changedAccount())return;
       workspaceLoading=false;
@@ -661,6 +691,7 @@ function assertWorkWritable(item){
   }
 }
 function edit(item,parents=current(item.id).map(row => row.id),onSave,{revokePublic=false,visibility=false}={}) {
+  if(pendingRecovery||storageRecovery)throw new Error('請先在帳號選單復原或確認捨棄本機待同步資料，再編輯作品');
   if(item.indexOnly&&!visibility)throw new Error('請先重新開啟作品以讀取最新內容');
   if (draft && draft.item.id !== item.id) throw new Error('請先儲存目前的草稿');
   draft = {item:structuredClone(item),parents,onSave,revokePublic,visibility};
@@ -681,7 +712,7 @@ async function reloadQueue(scope,entries){
   if(scope===store)queue=entries;
 }
 async function onWorkspaceChange(scope,reason){
-  if(scope!==store||!workspaceVerified)return;
+  if(scope!==store||!workspaceVerified||pendingRecovery||storageRecovery)return;
   try{
     if(reason==='saved')await refresh();
     await staging;
@@ -993,7 +1024,7 @@ async function purgeWork(id,access,scope,intent){
   }
 }
 async function resumePurges(scope){
-  if(!scope||scope!==store)return;
+  if(!scope||scope!==store||pendingRecovery||storageRecovery)return;
   const saved=await scope.purges().catch(()=>[]);
   if(scope!==store)return;
   const ids=new Set(saved.map(intent=>intent.id));
