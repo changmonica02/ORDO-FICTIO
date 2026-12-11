@@ -341,7 +341,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    for(const item of section.quadrants??[]){
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 320 320");svg.classList.add("character-quadrant-chart");
     const make=(tag,attrs)=>{const el=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,String(value));return el;};
-    for(let i=0;i<=10;i++){const p=50+i*22;svg.append(make("path",{d:"M"+p+" 50V270 M50 "+p+"H270",class:"quadrant-grid",fill:"none"}));}
+    for(let i=0;i<=8;i++){const p=50+i*(220/8);svg.append(make("path",{d:"M"+p+" 50V270 M50 "+p+"H270",class:"quadrant-grid",fill:"none"}));}
     svg.append(make("path",{d:"M50 160H270 M160 50V270",class:"quadrant-axis",fill:"none"}));
     const norm=v=>Math.max(-100,Math.min(100,Number(v)||0));
     svg.append(make("circle",{cx:160+norm(fieldValue(item.xFieldId,0))*1.1,cy:160-norm(fieldValue(item.yFieldId,0))*1.1,r:5,class:"quadrant-point"}));
