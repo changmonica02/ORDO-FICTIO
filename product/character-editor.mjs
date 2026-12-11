@@ -2129,7 +2129,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         });
         dismiss.className='character-panel-backdrop';
         dismiss.tabIndex=-1;
-        dismiss.hidden=left.hidden&&right.hidden;
+        dismiss.hidden=left.hidden; // Only the left component picker is modal.
         workbench.append(dismiss);
         contentScroll.addEventListener('click',event=>{
           if(!selectedComponent||event.target.closest('button, input, textarea, select, a, summary, [contenteditable], [data-component-id], [data-block-id] header, .work-actions-menu'))return;
@@ -2138,6 +2138,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         workbench.addEventListener('keydown',event=>{
           if(event.key!=='Escape'||event.defaultPrevented)return;
           if(!dismiss.hidden&&narrowTools()){event.preventDefault();dismiss.click();}
+          else if(rightOpen&&narrowTools()){event.preventDefault();rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});}
           else if(selectedComponent){event.preventDefault();selectComponent(undefined);}
         });
       }
