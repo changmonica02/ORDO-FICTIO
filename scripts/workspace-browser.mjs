@@ -184,6 +184,127 @@ const work=(page,name)=>page.locator('.work-list-link').filter({has:page.getByTe
 const openWork=(page,name='測試角色')=>work(page,name).click();
 const readyCard=page=>page.waitForFunction(()=>Boolean(document.querySelector('.character-tabbar button')));
 
+// Focused product regressions run in both Chromium and WebKit, including sync-only CI.
+async function checkCharacterRefinements(dir){
+  for(const [width,height] of [[1366,850],[820,1180]]){
+    const context=await browser.newContext({viewport:{width,height},hasTouch:width<1200});
+    try{
+      await fixture(context,dir);
+      const page=await context.newPage();page.setDefaultTimeout(10000);
+      await page.goto(origin+'/#character');await settled(page);await openWork(page);await readyCard(page);
+      const grid=page.locator('.character-placement-grid[data-page-grid]');
+      await page.waitForFunction(()=>document.querySelector('.character-placement-grid[data-page-grid]')?.characterGrid?.unit>0);
+      const workspace=page.locator('.character-workspace');
+      const verifyPaint=async()=>{
+        const result=await grid.evaluate(g=>{
+          const svg=g.querySelector(':scope > .character-grid-paint'),state=g.characterGrid;
+          if(!svg)return {missing:true};
+          const matrix=svg.getScreenCTM(),bounds=g.getBoundingClientRect(),scale=bounds.width/state.width;
+          const lines=svg.querySelector('.character-grid-lines'),dots=svg.querySelector('.character-grid-dots');
+          const parts=lines.getAttribute('d').split(/(?=M)/).filter(Boolean);
+          const dotParts=dots.getAttribute('d').split(/(?=M)/).filter(Boolean);
+          const errors=[],point=(x,y)=>new DOMPoint(x,y).matrixTransform(matrix);
+          for(let col=0;col<=36;col++){
+            const m=parts[col]?.match(/^M([^ ]+) 0V/);const dot=dotParts[col]?.match(/^M([^ ]+) ([^h]+)h0/);
+            if(!m||!dot){errors.push(999);continue;}
+            errors.push(Math.abs(point(+m[1],0).x-bounds.left-col*state.unit*scale),Math.abs(point(+dot[1],+dot[2]).x-bounds.left-col*state.unit*scale));
+          }
+          for(const card of g.querySelectorAll(':scope > .character-grid-cell')){
+            const b=state.placed.get(card.dataset.componentId),r=card.getBoundingClientRect();
+            const surface=card.querySelector(':scope > .character-editor-component'),sr=surface.getBoundingClientRect();
+            const a=point(b.x*state.unit,b.y*state.unit),z=point((b.x+b.w)*state.unit,(b.y+b.h)*state.unit);
+            errors.push(Math.abs(a.x-r.left),Math.abs(a.y-r.top),Math.abs(z.x-r.right),Math.abs(z.y-r.bottom),Math.abs(sr.left-r.left),Math.abs(sr.top-r.top),Math.abs(sr.right-r.right),Math.abs(sr.bottom-r.bottom));
+          }
+          return {errors,columns:state.columns,lines:getComputedStyle(lines).display,dots:getComputedStyle(dots).display,pointer:getComputedStyle(svg).pointerEvents};
+        });
+        assert.equal(result.missing,undefined,'SVG paint must exist');
+        assert.equal(result.columns,36);assert.equal(result.pointer,'none');
+        assert.ok(result.errors.every(error=>error<=1),JSON.stringify(result));
+        return result;
+      };
+      assert.notEqual((await verifyPaint()).lines,'none');
+      // Use the same grid-style setter as the real workspace menu, without changing layout data.
+      await workspace.evaluate(root=>root.setGridStyle('dot'));
+      const dotted=await verifyPaint();assert.equal(dotted.lines,'none');assert.notEqual(dotted.dots,'none');
+      await workspace.evaluate(root=>root.setGridStyle('square'));
+      const original=await grid.evaluate(g=>g.getBoundingClientRect().width);
+      const touch=await page.evaluate(()=>matchMedia('(pointer:coarse), (hover:none), (max-width:650px)').matches);
+      if(touch){
+        const pinch=async(scale)=>page.locator('.character-content-scroll').evaluate((host,scale)=>{
+          const r=host.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+          for(const [type,distance] of [['touchstart',100],['touchmove',100*scale],['touchend',0]]){
+            const event=new Event(type,{bubbles:true,cancelable:true});
+            Object.defineProperty(event,'touches',{value:type==='touchend'?[]:[{clientX:x-distance/2,clientY:y},{clientX:x+distance/2,clientY:y}]});host.dispatchEvent(event);
+          }
+        },scale);
+        for(const factor of [.5,2,1.5,2,1/3]){
+          await pinch(factor);await verifyPaint();
+        }
+      }else{
+        for(let i=0;i<3;i++){await page.getByRole('button',{name:'放大畫布',exact:true}).click();await verifyPaint();}
+        await page.locator('[data-canvas-zoom-value]').click();await verifyPaint();
+      }
+      await page.locator('.character-content-scroll').evaluate(host=>{host.scrollTop=0;host.scrollLeft=0;});
+      const panel=page.getByRole('complementary',{name:'版面工具',exact:true});
+      if(!await panel.isVisible())await page.getByRole('button',{name:'展開新增元件',exact:true}).click();
+      const tabs=panel.getByRole('group',{name:'創作工具'});
+      const tabHeights=await tabs.locator('button').evaluateAll(buttons=>buttons.map(b=>b.getBoundingClientRect().height));
+      assert.equal(tabHeights.length,3);assert.ok(tabHeights.every(h=>h<=29),JSON.stringify(tabHeights));
+      await tabs.getByRole('button',{name:'元件',exact:true}).click();
+      const tools=panel.locator('.character-quick-tools');
+      assert.equal(await tools.getByRole('button',{name:'雷達圖',exact:true}).locator('svg[data-feature-icon="radarChart"]').count(),1);
+      const add=async(name)=>{
+        if(!await panel.isVisible())await page.getByRole('button',{name:'展開新增元件',exact:true}).click();
+        await panel.getByRole('button',{name:'元件',exact:true}).click();
+        await tools.getByRole('button',{name,exact:true}).click();
+        const card=grid.locator(':scope > .character-grid-cell').last(),surface=card.locator(':scope > .character-editor-component');
+        await surface.waitFor();
+        assert.equal(await surface.getAttribute('data-inner-padding'),'true',name);
+        assert.equal(await surface.getAttribute('data-explicit-border'),'true',name);
+        return card;
+      };
+      const score=await add('分數');
+      const spacing=await score.locator('.character-stat-caption').evaluate(c=>{
+        const r=c.getBoundingClientRect(),p=c.parentElement.querySelector('progress').getBoundingClientRect();
+        return {height:r.height,font:parseFloat(getComputedStyle(c).fontSize),gap:p.top-r.bottom};
+      });
+      assert.ok(spacing.height<=spacing.font*2&&spacing.gap<=spacing.font*.5,JSON.stringify(spacing));
+      const tendency=await add('偏向');
+      assert.equal(await tendency.locator('progress').count(),0);
+      const input=tendency.locator('.character-tendency-input');
+      await input.evaluate(el=>{el.value='76';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      assert.equal(await tendency.locator('.character-tendency-indicator').evaluate(el=>el.style.left),'76%');
+      await input.evaluate(el=>el.dispatchEvent(new Event('change',{bubbles:true})));
+      assert.equal(await tendency.locator('.character-tendency-indicator').evaluate(el=>el.style.left),'76%');
+      const music=await add('音樂');
+      const inspector=page.getByRole('complementary',{name:'元件屬性',exact:true});
+      if(!await inspector.isVisible())await page.getByRole('button',{name:'展開元件屬性',exact:true}).click();
+      const styleControls=inspector.getByRole('group',{name:'播放器樣式'});
+      for(const [label,style] of [['唱片','vinyl'],['專輯','album'],['極簡','compact']]){
+        await styleControls.getByRole('button',{name:label,exact:true}).click();
+        const player=music.locator('.character-music-player');
+        assert.equal(await player.getAttribute('data-style'),style);
+        assert.equal(await player.locator('svg[data-feature-icon="musicPlay"]').count(),1);
+        assert.equal(await player.locator('svg[data-feature-icon="musicPrevious"]').count(),1);
+        assert.equal(await player.locator('svg[data-feature-icon="musicNext"]').count(),1);
+        assert.equal(await player.locator('svg[data-feature-icon="'+(style==='vinyl'?'musicDisc':'score')+'"]').count(),1);
+        assert.equal(await player.getByRole('button',{name:'播放（尚未啟用）'}).isDisabled(),true);
+        const layout=await player.evaluate(el=>{
+          const rect=selector=>el.querySelector(selector).getBoundingClientRect();
+          const cover=rect('.character-music-cover'),info=rect('.character-music-info'),timeline=rect('.character-music-timeline'),controls=rect('.character-music-transport');
+          return {coverTop:cover.top,coverBottom:cover.bottom,infoTop:info.top,infoBottom:info.bottom,timelineTop:timeline.top,controlsTop:controls.top,controlsBottom:controls.bottom,width:el.getBoundingClientRect().width};
+        });
+        if(style==='vinyl')assert.ok(layout.infoTop>=layout.coverBottom-1&&layout.timelineTop>=layout.infoBottom-1&&layout.controlsTop>=layout.timelineTop-1,JSON.stringify(layout));
+        if(style==='compact')assert.ok(layout.timelineTop>=Math.max(layout.controlsBottom,layout.coverBottom)-1,JSON.stringify(layout));
+      }
+      await page.getByRole('button',{name:'完成編輯',exact:true}).click();
+      assert.equal(await page.locator('.character-tendency-input').count(),0);
+      assert.equal(await grid.locator(':scope > .character-grid-paint').evaluate(el=>getComputedStyle(el).display),'none');
+      console.log('Character refinement regression',engine,width,height);
+    }finally{await context.close();}
+  }
+}
+
 async function checkSharedShell(dir){
   const context=await browser.newContext({viewport:{width:1366,height:850},hasTouch:true});
   try{
@@ -668,6 +789,7 @@ try{
     console.log(JSON.stringify({baseline:await benchmark(process.env.FICTIO_BENCH_BASELINE),updated:await benchmark(dir)},null,2));
   }
   await checkPublicInfo(dir);
+  await checkCharacterRefinements(dir);
   await checkSharedShell(dir);
   await checkPersistentDrive(dir);
   await checkWorkspaceSync(dir);
