@@ -1338,3 +1338,12 @@ body:has(.character-workspace-shell) #site-navigation{
 
 /* Reading the finished card does not require editor tool or keyboard clearance. */
 .character-workspace[data-mode="read"] .character-editor-content{padding-block-start:.5rem;padding-block-end:.5rem}
+
+/* Radar chart: never inherit the SVG default black fill. */
+.character-radar-chart{display:block;width:100%;height:auto;max-width:100%;overflow:visible}
+.character-radar-chart .radar-grid{fill:none;stroke:var(--line);stroke-width:1}
+.character-radar-chart .radar-axis{stroke:var(--line);stroke-width:1}
+.character-radar-chart .radar-value{fill:var(--accent);fill-opacity:.22;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+.character-radar-chart .radar-label{fill:var(--ink);font-size:11px;dominant-baseline:middle}
+.character-radar-values{margin:0;padding:0;list-style:none}
+.character-radar-values button[aria-pressed="true"]{outline:1px solid var(--accent)}

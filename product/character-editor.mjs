@@ -1336,7 +1336,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           {assets,onAssetPreview,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&item.kind==='character',
             onEditRequest:dashboard&&selectedComponent===component.id&&
-              !['heading','divider','formula','image','statistics','key_value','palette'].includes(component.type)
+              !['heading','divider','formula','image','statistics','key_value','palette','radar'].includes(component.type)
               ?()=>openComponentForm(component,'use'):undefined,
             onAddField:dashboard&&selectedComponent===component.id&&['key_value','palette'].includes(component.type)?()=>addDefaultField(component):undefined,
             selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
@@ -1355,7 +1355,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                }));
                commit(next);render();
              }:undefined,
-             onFieldSelect:dashboard&&['key_value','palette'].includes(component.type)?id=>selectComponent(component.id,{fieldId:id}):undefined,
+             onFieldSelect:dashboard&&['key_value','palette','radar'].includes(component.type)?id=>{if(component.type==='radar')inspectorSection='field';selectComponent(component.id,{fieldId:id});}:undefined,
               onFieldActivate:dashboard?(id,part)=>{
                 if(selectedComponent!==component.id||inspectorField!==id){selectComponent(component.id,{fieldId:id});return;}
                 const selector=part==='name'?'[data-field-label]':part==='content'?'[data-content-field]':'[data-field-display]';
@@ -1576,6 +1576,34 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }
               individual.dataset.inspectorSection='field';right.append(individual);
             }
+            if(component.type==='radar'){
+              const panel=node('fieldset',null,{className:'character-inspector-group'});
+              panel.dataset.inspectorSection='field';
+              const stats=component.stats??[], index=stats.findIndex(stat=>stat.fieldId===inspectorField);
+              const choose=node('select',null,{ariaLabel:'雷達圖欄位'});
+              choose.append(node('option','選取欄位',{value:''}));
+              for(const stat of stats)choose.append(node('option',data.fieldDefinitions?.[stat.fieldId]?.label??'維度',{value:stat.fieldId}));
+              choose.value=index>=0?inspectorField:'';
+              choose.onchange=()=>{inspectorField=choose.value||undefined;render();};
+              const label=node('label','欄位');label.append(choose);panel.append(label);
+              if(index>=0){
+                const stat=stats[index],id=stat.fieldId,definition=data.fieldDefinitions[id],max=Number(definition.max)||100;
+                const edit=(label,value,apply,options={})=>{const control=field(label,value,()=>{},options),input=control.querySelector('input');input.onchange=()=>apply(input.value);panel.append(control);};
+                edit('欄位名稱',definition.label,value=>{if(value.trim()){commit(updateCharacterFieldDefinition(data,id,{label:value.trim()}));render();}});
+                edit('數值',data.fieldValues[id]??0,value=>{if(value!==''&&Number.isFinite(Number(value))){commit(updateCharacterFieldValue(data,id,Math.max(0,Math.min(max,Number(value)))));render();}},{type:'number',min:0,max});
+                edit('上限',max,value=>{if(Number(value)>0&&Number.isFinite(Number(value))){commit(updateCharacterFieldDefinition(data,id,{max:Number(value)}));render();}},{type:'number',min:1});
+                const reorder=delta=>{const to=index+delta;if(to<0||to>=stats.length)return;commit(updateAt(data,activeTab,component.id,current=>{const list=[...current.stats];[list[index],list[to]]=[list[to],list[index]];return {...current,stats:list};}));render();};
+                const previous=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));previous.disabled=index===0;next.disabled=index===stats.length-1;panel.append(group(previous,next));
+                const linked=node('select',null,{ariaLabel:'資料引用'});linked.append(node('option','目前資料：'+definition.label,{value:''}));
+                for(const candidate of Object.values(data.fieldDefinitions??{}))if(candidate.type==='number'&&!candidate.orphaned&&!stats.some(s=>s.fieldId===candidate.id))linked.append(node('option',candidate.label,{value:candidate.id}));
+                linked.onchange=()=>{if(!linked.value)return;const fieldId=linked.value;commit(updateAt(data,activeTab,component.id,current=>({...current,stats:current.stats.map(s=>s.id===stat.id?{...s,fieldId}:s)})));inspectorField=fieldId;render();};
+                const reference=node('label','資料引用');reference.append(linked);panel.append(reference);
+                const remove=button('從元件移除欄位',()=>{if(stats.length<=3||!confirm('移除欄位？原始資料會保留。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,stats:current.stats.filter(s=>s.id!==stat.id)})));inspectorField=undefined;render();});remove.disabled=stats.length<=3;remove.dataset.danger='true';panel.append(remove);
+              }
+              const add=()=>{const id=crypto.randomUUID(),next={...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{id,label:'維度 '+(stats.length+1),type:'number',max:5,unit:''}},fieldValues:{...data.fieldValues,[id]:0}};commit(updateAt(next,activeTab,component.id,current=>({...current,stats:[...(current.stats??[]),{id,fieldId:id}]})));inspectorField=id;inspectorSection='field';render();};
+              panel.append(button('＋ 新增欄位',add));right.append(panel);
+              const addControl=button('＋',add);addControl.setAttribute('aria-label','新增雷達圖欄位');controls.append(addControl);
+            }
             {
               const settings=node('div',null,{className:'character-multi-field-settings'});
               const rename=field('元件名稱',component.title??'',title=>commit(updateAt(data,activeTab,component.id,current=>({...current,title}))));
@@ -1611,7 +1639,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 settings.append(details);
               }
               settings.dataset.inspectorSection='component';right.insertBefore(settings,right.children[1]??null);
-              if(['key_value','palette'].includes(component.type)){
+              if(['key_value','palette','radar'].includes(component.type)){
                 const tabs=node('div',null,{className:'character-inspector-tabs',ariaLabel:'屬性分類'});
                 tabs.setAttribute('role','group');
                 const show=which=>{for(const child of right.children){if(child===tabs||child.contains(propertyHeading))continue;child.hidden=which==='field'?child.dataset.inspectorSection!=='field':child.dataset.inspectorSection==='field';}for(const control of tabs.children)control.setAttribute('aria-pressed',String(control.dataset.section===which));};
@@ -1619,7 +1647,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 propertyHeading.after(tabs);queueMicrotask(()=>show(inspectorSection));
               }
             }
-            const advancedSettings=!isContainer(component)&&!['key_value','palette'].includes(component.type)&&!singleImage?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
+            const advancedSettings=!isContainer(component)&&!['key_value','palette','radar'].includes(component.type)&&!singleImage?button('進階設定與資料引用',()=>openComponentForm(component,'layout')):null;
             const remove=button('刪除元件',()=>{
               if(!confirm(isContainer(component)?'刪除容器及其中元件？角色資料會保留。':'刪除元件？角色資料會保留。'))return;
               commit(updateCharacterNode(data,component.id,()=>null,activeTab));

@@ -289,7 +289,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    const svg=document.createElementNS(namespace,"svg");svg.setAttribute("viewBox",`0 0 ${size} ${size}`);svg.setAttribute("role","img");svg.setAttribute("aria-label",section.title||"角色能力雷達圖");svg.classList?.add("character-radar-chart");
    const make=(tag,attrs={})=>{const value=document.createElementNS(namespace,tag);for(const [key,content] of Object.entries(attrs))value.setAttribute(key,String(content));return value;};
    const title=make("title");title.textContent=section.title||"角色能力雷達圖";svg.append(title);
-   for(const fraction of [.25,.5,.75,1])svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid"}));
+   for(const fraction of [.25,.5,.75,1])svg.append(make("circle",{cx:center,cy:center,r:radius*fraction,class:"radar-grid",fill:"none"}));
    const points=stats.map((stat,index)=>{
     const angle=-Math.PI/2+2*Math.PI*index/stats.length,max=Number(stat.max)>0?Number(stat.max):100;
     const value=Math.max(0,Math.min(max,Number(stat.value)||0)),distance=radius*value/max;
@@ -300,7 +300,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     return `${x.toFixed(2)},${y.toFixed(2)}`;
    });
    svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));article.append(svg);
-   const values=node("ul",null,"character-radar-values");for(const stat of stats){const max=Number(stat.max)>0?Number(stat.max):100;values.append(node("li",stat.label+": "+Math.max(0,Math.min(max,Number(stat.value)||0))+" / "+max));}article.append(values);break;
+   const values=node("ul",null,"character-radar-values");for(const stat of stats){const max=Number(stat.max)>0?Number(stat.max):100;const li=node("li");const label=stat.label+": "+Math.max(0,Math.min(max,Number(stat.value)||0))+" / "+max;if(onFieldSelect){const control=node("button",label,"character-content-trigger");control.type="button";control.setAttribute("aria-pressed",String(selectedFieldId===stat.id));control.onclick=()=>onFieldSelect(stat.id);li.append(control);}else li.textContent=label;values.append(li);}article.append(values);break;
   }
   case "rating": {for(const rating of section.ratings??[]){const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating,value=Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0));article.append(node("p",(definition.label??rating.label??"評分")+"　"+"●".repeat(value)+"○".repeat(5-value)));}break}
   case "tendency": {for(const tendency of section.tendency??[]){const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");wrap.append(node("span",definition.left??tendency.left),node("progress"),node("span",definition.right??tendency.right));wrap.children[1].max=100;wrap.children[1].value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value))||0));article.append(wrap)}break}
