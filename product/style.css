@@ -1456,3 +1456,12 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-canvas-zoom-controls{display:flex;align-items:center;gap:2px;flex:none;white-space:nowrap}
 .character-canvas-zoom-controls>button{min-width:24px;min-height:28px;padding:2px 5px;font-size:12px;box-shadow:none}
 .character-canvas-zoom-controls>[data-canvas-zoom-value]{min-width:42px;font-variant-numeric:tabular-nums}
+
+/* Keep the site header and page spacing on the same viewport-wide baseline. */
+@media(max-width:850px){:root{--site-header-height:3.5rem;--site-header-gutter:.5rem}}
+body:not(:has(.workspace[data-editing="true"]))>.site-header{position:sticky;top:0;flex-shrink:0;height:var(--site-header-height);min-height:var(--site-header-height);align-items:center;padding-block:0;margin:0}
+body:not(:has(.workspace[data-editing="true"])):not(:has(.character-workspace-shell)):not(.public-reader) #app{padding-block-start:clamp(16px,2vw,24px)}
+#status:empty{display:none;padding:0;margin:0;min-height:0}
+body:has(.workspace[data-editing="true"])>.site-header{display:none!important;height:0;min-height:0;margin:0;padding:0;border:0}
+.character-workspace[data-design="true"] .character-editor-content{padding-block-start:4.75rem;padding-block-end:1.5rem}
+.character-workspace[data-design="true"] .character-canvas-stage>.character-editor-content{padding-block-start:4.75rem}
