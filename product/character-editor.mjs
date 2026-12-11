@@ -1520,7 +1520,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   if(!entry)return;
                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(item=>item.id===entry.id?{...item,span:Number(value),fullRow:(current.columnCount??2)>1?Number(value)===(current.columnCount??2):Boolean(item.fullRow)}:item)})));render();
                 }));
-              if(component.type!=='palette')individual.append(spanRow);
+              individual.append(spanRow);
               if(entry&&selectedField?.type!=='palette'){
                 const groups=characterAlignmentGroups(component),active=entry.alignmentGroupId??'default';
                 const change=action=>{commit(updateAt(data,activeTab,component.id,current=>characterAlignmentChange(current,{entryId:entry.id,...action})));render();};

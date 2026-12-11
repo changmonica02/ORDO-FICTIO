@@ -63,3 +63,16 @@ test('角色卡表格在日常編輯模式直接修改儲存格，公式欄維�
 });
 
 test('雷達圖固定五層且不額外顯示分數清單，四維圖正確顯示負座標',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.style={};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(k,v){this.attrs[k]=String(v);}}globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)};try{const radar=renderCharacterComponent({type:'radar',appearance:{radarShape:'polygon'},stats:[{id:'a',label:'A',value:5,max:100},{id:'b',label:'B',value:2.5},{id:'c',label:'C',value:0}]});const svg=radar.children.find(x=>x.tagName==='svg');assert.equal(svg.children.filter(x=>x.attrs.class==='radar-grid').length,5);assert.ok(svg.children.filter(x=>x.attrs.class==='radar-grid').every(x=>x.tagName==='polygon'));assert.equal(radar.children.some(x=>x.tagName==='ul'),false);const q=renderCharacterComponent({type:'quadrant',quadrants:[{id:'q',xFieldId:'x',yFieldId:'y',left:'左',right:'右',top:'上',bottom:'下'}]},new Map(),{fieldValues:{x:-50,y:50}});const point=q.children[0].children.find(x=>x.attrs.class==='quadrant-point');assert.equal(Number(point.attrs.cx),105);assert.equal(Number(point.attrs.cy),105);}finally{globalThis.document=previous;}});
+
+
+test('色票依每列占格比例延展，不補空白欄',()=>{
+ const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={add(){}};}append(...items){this.children.push(...items);}replaceChildren(...items){this.children=items;}setAttribute(){}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{for(const [spans,expected] of [[[1],['minmax(0,1fr)']],[[1,1],['minmax(0,1fr) minmax(0,1fr)']],[[2,1,2],['minmax(0,2fr) minmax(0,1fr)','minmax(0,2fr)']]]){
+ const keyValues=spans.map((span,i)=>({id:'s'+i,fieldId:'s'+i,span,fullRow:false}));
+ const fieldDefinitions=Object.fromEntries(keyValues.map(({id})=>[id,{id,type:'palette',label:id}]));
+ const view=renderCharacterComponent({type:'palette',columnCount:4,keyValues},new Map(),{fieldDefinitions});
+ const grid=view.children.find(x=>x.tagName==='dl');assert.deepEqual(grid.children.map(x=>x.style.gridTemplateColumns),expected);
+ }}finally{globalThis.document=previous;}
+});

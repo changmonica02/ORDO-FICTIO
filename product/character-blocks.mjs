@@ -548,7 +548,7 @@ export function evaluateCharacterFormulas(data){
 export function characterFieldIsFull(entry,columns){return entry.fullRow??(columns>1&&entry.span===columns);}
 export function resizeCharacterFieldColumns(component,columns){
  const old=component.columnCount??2;if(columns===old)return component;
- return {...component,columnCount:columns,keyValues:(component.keyValues??[]).map(entry=>{const fullRow=component.type==="palette"?false:characterFieldIsFull(entry,old);return {...entry,fullRow,span:component.type==="palette"?1:fullRow?columns:columns<old?1:Math.min(columns,entry.span??1)};})};
+ return {...component,columnCount:columns,keyValues:(component.keyValues??[]).map(entry=>{const fullRow=component.type==="palette"?false:characterFieldIsFull(entry,old);return {...entry,fullRow,span:component.type==="palette"?Math.min(columns,entry.span??1):fullRow?columns:columns<old?1:Math.min(columns,entry.span??1)};})};
 }
 export function characterFieldRows(component){
  const columns=Math.max(1,Math.min(component.type==="palette"?12:4,component.columnCount??2));const rows=[];let row=[],used=0;
