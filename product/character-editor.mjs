@@ -928,6 +928,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const panel=node('div',null,{className:'work-actions-menu character-page-popover'});
       panel.setAttribute('popover','auto');panel.setAttribute('aria-label',label);
       anchor.setAttribute('aria-expanded','false');anchor.setAttribute('aria-haspopup','true');
+      const id='character-page-menu-'+crypto.randomUUID();panel.id=id;
+      anchor.setAttribute('popovertarget',id);anchor.setAttribute('aria-controls',id);
+      // Native popover invokers count as inside the light-dismiss boundary.
+      // The click handler owns toggling, so prevent the native default toggle.
+      anchor.addEventListener('click',event=>event.preventDefault());
+      panel.addEventListener('beforetoggle',event=>{const arrow=anchor.querySelector('.character-page-arrow');if(arrow)arrow.textContent=event.newState==='open'?'▴':'▾';});
       bindActionMenu(anchor,panel);return panel;
     };
     const togglePanel=panel=>{if(panel.matches(':popover-open'))panel.hidePopover();else panel.showPopover();};
