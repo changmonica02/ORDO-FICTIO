@@ -1014,14 +1014,6 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-editor-content{display:flex;flex-direction:column;position:relative;min-height:100%;max-width:none;padding:1rem 0}
 .character-workspace .character-placement-grid[data-page-grid]{position:relative;flex:1 0 auto;min-height:100%;align-content:start;row-gap:0}
 .character-workspace[data-mode="read"] .character-placement-grid[data-page-grid]{background:none}
-.character-workspace[data-design="true"] .character-placement-grid[data-page-grid]{
- --character-grid-line:color-mix(in srgb,var(--line) 55%,transparent);
- --character-grid-minor:color-mix(in srgb,var(--line) 24%,transparent);
- background-image:linear-gradient(to right,var(--character-grid-line) 1px,transparent 1px,transparent calc(100% - var(--character-column-gap,0px) - 1px),var(--character-grid-line) calc(100% - var(--character-column-gap,0px) - 1px),var(--character-grid-line) calc(100% - var(--character-column-gap,0px)),transparent calc(100% - var(--character-column-gap,0px))),
- linear-gradient(to bottom,var(--character-grid-minor) 1px,transparent 1px);
- background-size:var(--character-column-pitch,100%) 100%,100% var(--character-row-pitch,8px);
- background-position:0 0;background-repeat:repeat-x,repeat-y;
-}
 .character-workspace .character-placement-grid[data-page-grid]>.character-page-empty{position:absolute;inset:1rem auto auto 1rem;z-index:1;max-width:calc(100% - 2rem);padding:0}
 .character-workspace .character-panel-edge-toggle{position:absolute;top:.45rem;z-index:4;width:30px;min-width:30px;height:38px;min-height:38px;border-radius:5px;padding:0;background:var(--white);color:var(--muted);border:1px solid var(--line)}
 .character-workspace .character-panel-edge-left{left:.2rem}
@@ -1116,16 +1108,19 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-grid-cell>.character-grid-fixed-height:has(>.character-multi-field){overflow:visible}
 .character-workspace .character-grid-cell>.character-grid-fixed-height>.character-multi-field{overflow:auto;overscroll-behavior:contain}
 
-/* Uniform square grid: the same pitch drives CSS tracks, paint and pointer snapping. */
-.character-workspace .character-placement-grid[data-page-grid]{column-gap:0;row-gap:0;grid-auto-rows:var(--character-row-pitch,16px)}
+/* One unscaled CSS pitch drives absolute cells and continuous grid paint. */
+.character-workspace .character-placement-grid[data-page-grid]{
+ display:block;position:relative;column-gap:0;row-gap:0;padding:0;border:0;
+ box-sizing:border-box;min-width:0;background-origin:padding-box;background-position:0 0;
+}
 .character-workspace[data-design="true"] .character-placement-grid[data-page-grid]{
- --character-grid-line:color-mix(in srgb,var(--line) 32%,transparent);
- background-image:linear-gradient(to right,var(--character-grid-line) 1px,transparent 1px),linear-gradient(to bottom,var(--character-grid-line) 1px,transparent 1px);
- background-size:var(--character-column-pitch,16px) var(--character-row-pitch,16px);
- background-repeat:repeat;
+ --character-grid-line:color-mix(in srgb,var(--line) 55%,transparent);
+ background-image:repeating-linear-gradient(to right,var(--character-grid-line) 0 1px,transparent 1px var(--character-column-pitch,16px)),repeating-linear-gradient(to bottom,var(--character-grid-line) 0 1px,transparent 1px var(--character-row-pitch,16px));
+ background-size:100% 100%;background-repeat:no-repeat;
 }
 .character-workspace[data-design="true"][data-grid-style="dot"] .character-placement-grid[data-page-grid]{
- background-image:radial-gradient(circle at 0 0,var(--character-grid-line) 1px,transparent 1.5px);
+ background-image:radial-gradient(circle at 1px 1px,var(--character-grid-line) 1px,transparent 1.5px);
+ background-size:var(--character-column-pitch,16px) var(--character-row-pitch,16px);background-repeat:repeat;
 }
 .character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell>.character-editor-component{box-sizing:border-box;width:100%;margin:0}
 [data-mode="read"] [data-character-grid-choice]{display:none}
@@ -1227,7 +1222,7 @@ body:has(.character-workspace-shell) #site-navigation{
 
 /* Paint from the same content-box origin as explicit placement tracks. */
 .character-workspace .character-placement-grid[data-page-grid]{padding:0;border:0;box-sizing:border-box;justify-content:start}
-.character-workspace[data-design="true"]:not([data-grid-style="dot"]) .character-placement-grid[data-page-grid]{background-image:var(--character-grid-paint,none);background-size:100% var(--character-row-pitch);background-repeat:repeat-y;background-origin:content-box;background-position:0 0}
+
 .character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell{margin:0;padding:0;border:0;box-sizing:border-box;min-height:0;align-self:start;justify-self:stretch;min-width:0}
 
 .character-workspace .character-content-scroll{overflow-anchor:none}
@@ -1294,7 +1289,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-properties-panel .character-editor-row>*{flex-basis:auto}
 
 @media(min-width:900px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:20px!important}}
-.character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell{grid-column:auto!important;grid-row:auto!important}
+
 
 /* Shared inspector row treatment, scoped away from the card canvas. */
 .character-workspace .character-properties-panel :is(.character-inspector-group,.character-multi-field-settings,.character-individual-settings){gap:6px;min-width:0}
