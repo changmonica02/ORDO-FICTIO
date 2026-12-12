@@ -1,3 +1,4 @@
+import {isPlayableMedia} from './media-playback.mjs';
 import {ImageUrls,imageCacheKey} from './image-display.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError,imageDiagnosticText,subscribeImageDiagnostics,clearImageDiagnostics} from './image-diagnostics.mjs';
 import config from './config.mjs';
@@ -432,6 +433,7 @@ function clearDriveWorkspace(){
   lastRefresh=-Infinity;
   accountGeneration++;
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  stopMaterialPlayback();
   imageUrls.clearOwner(drive);
   drive?.invalidate();
   drive=dataAccess=profile=selected=draft=pending=undefined;
@@ -3127,6 +3129,49 @@ async function preview(file,item) {
   modal.append(image,group(el('a','下載原始圖片',{href:url,download:file.name})));
 }
 const imageLibraryNavigation=new WeakMap();
+let materialPlayback;
+function stopMaterialPlayback(){
+  const active=materialPlayback;
+  materialPlayback=undefined;
+  if(!active)return;
+  active.controller.abort();
+  active.audio.pause();
+  active.audio.removeAttribute('src');
+  active.audio.load();
+  if(active.url)URL.revokeObjectURL(active.url);
+  active.panel.remove();
+}
+async function playMaterial(entry,scope,client){
+  if(client!==drive||client.inactive)return;
+  stopMaterialPlayback();
+  const controller=new AbortController();
+  const audio=el('audio',null,{controls:true,preload:'metadata'});
+  const label=el('span',entry.name);
+  const message=el('span','正在讀取音源…');
+  message.setAttribute('role','status');
+  const close=button('關閉',stopMaterialPlayback);
+  const player=el('section',null,{className:'material-player'});
+  player.setAttribute('aria-label','純音訊播放器');
+  player.append(label,audio,message,close);
+  document.body.append(player);
+  const active={client,controller,audio,panel:player,url:null};
+  materialPlayback=active;
+  try{
+    const {blob}=await client.readPlayableMedia(entry,scope,{signal:controller.signal});
+    if(materialPlayback!==active||client!==drive||client.inactive)return;
+    active.url=URL.createObjectURL(blob);
+    audio.src=active.url;
+    audio.onerror=()=>{message.textContent='此裝置無法解碼此影音格式';};
+    message.textContent='純音訊播放';
+    try{await audio.play();}catch{if(materialPlayback===active)message.textContent='請按播放鍵開始';}
+  }catch(error){
+    if(materialPlayback===active)message.textContent=error.message;
+  }
+}
+window.addEventListener('fictio-drive-state',event=>{
+  if(['permission','reauthorize','disconnected','session'].includes(event.detail))stopMaterialPlayback();
+});
+window.addEventListener('pagehide',stopMaterialPlayback);
 async function assetsView(){
   let host=panel(el('p','正在開啟 FICTIO 素材集…',{role:'status'}));
   let currentContent=host;
@@ -3173,7 +3218,19 @@ async function assetsView(){
       }catch(error){say(error.message);}finally{fileInput.value='';}
     })();
     const uploadLabel=el('label','從裝置上傳');uploadLabel.append(fileInput);
-    const libraryActions=group(addExisting,folderName,createFolder,uploadLabel);
+    const addMedia=button('使用 Google Picker 授權影音',async()=>{
+      await client.pick(config.pickerKey,{rootFolderId:scope.rootFolderId,media:true});
+      if(client===drive)render();
+    });
+    const mediaInput=el('input',null,{type:'file',accept:'audio/*,video/*',ariaLabel:'上傳音訊或影片'});
+    mediaInput.onchange=()=>void(async()=>{
+      try{const file=mediaInput.files[0];if(!file)return;
+        await client.uploadPlayableMedia(file,scope,destination);
+        if(client===drive)render();
+      }catch(error){say(error.message);}finally{mediaInput.value='';}
+    })();
+    const mediaUpload=el('label','上傳音訊或影片（32 MiB 以下）');mediaUpload.append(mediaInput);
+    const libraryActions=group(addExisting,addMedia,folderName,createFolder,uploadLabel,mediaUpload);
     const list=el('div',null,{className:'list asset-gallery'});
     const search=input('搜尋目前資料夾',navigation.query,term=>{navigation.query=term;show();});
     const switchView=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],navigation.view,value=>{navigation.view=value;show();},{icon});
@@ -3189,12 +3246,16 @@ async function assetsView(){
       list.replaceChildren();
       const matches=entries.filter(entry=>
         entry.name.toLocaleLowerCase('zh-TW').includes(term.toLocaleLowerCase('zh-TW'))&&
-        (entry.mimeType==='application/vnd.google-apps.folder'||assetByFile.has(entry.id)));
-      if(!matches.length)list.append(createOverviewStatus('empty',term?'沒有符合搜尋的項目':'這個資料夾目前沒有圖片'));
+        (entry.mimeType==='application/vnd.google-apps.folder'||assetByFile.has(entry.id)||isPlayableMedia(entry)));
+      if(!matches.length)list.append(createOverviewStatus('empty',term?'沒有符合搜尋的項目':'這個資料夾目前沒有素材'));
       for(const entry of matches){
         if(entry.mimeType==='application/vnd.google-apps.folder'){
           list.append(panel(icon(button(entry.name,()=>{navigation.path.push({id:entry.id,name:entry.name});render();}),'folder')));
           continue;
+        }
+        if(isPlayableMedia(entry)){
+          const play=button('播放聲音：'+entry.name,()=>playMaterial(entry,scope,client));
+          play.classList.add('asset-thumbnail');list.append(play);continue;
         }
         const asset=assetByFile.get(entry.id);
         const file=libraryAsset({...entry,id:asset.assetId,fileId:entry.id,assetId:asset.assetId},scope);
@@ -3310,6 +3371,7 @@ async function editCharacterCover(id){
 }
 let renderedHash;
 function render() {
+  if(route()==='share'||!drive||materialPlayback?.client!==drive)stopMaterialPlayback();
   mapWorkspace?.close();
   mapWorkspace=undefined;
   if(route()==='map'){

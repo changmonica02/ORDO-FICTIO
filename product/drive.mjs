@@ -1,3 +1,4 @@
+import {isPlayableMedia,readBoundedMedia,MEDIA_LIMIT} from './media-playback.mjs';
 import {ImageBlobCache,imageCacheKey} from './image-display.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import { validRevision, revision, workCoverId } from './model.mjs';
@@ -728,7 +729,7 @@ export class Drive {
       throw error;
     }
   }
-  async verifyImageSetSelection(selected,rootFolderId,{signal}={}) {
+  async verifyImageSetSelection(selected,rootFolderId,{signal,media=false}={}) {
     signal?.throwIfAborted();
     if(!rootFolderId||!selected?.id)throw new Error('請先開啟已綁定的 FICTIO 素材集');
     const file=await this.request('files/'+encodeURIComponent(selected.id),{
@@ -760,11 +761,26 @@ export class Drive {
       if(inside)break;
       queue=next;
     }
-    if(!inside||!isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true}))
+    if(!inside||!(media?isPlayableMedia(file):isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true})))
       throw Object.assign(new Error('只能選取 FICTIO 素材集及其下層已授權的圖片'),{code:'image_scope'});
     return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};
   }
-  async pick(key,{rootFolderId}={}) {
+  async readPlayableMedia(selected,scope,{signal}={}){
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('素材集根資料夾已變更');
+    const file=await this.verifyImageSetSelection(selected,scope.rootFolderId,{signal,media:true});
+    if(!isPlayableMedia(file)||!Number.isSafeInteger(Number(file.size))||Number(file.size)<=0||Number(file.size)>MEDIA_LIMIT)throw new Error('目前僅支援 32 MiB 以下的影音檔案');
+    const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},resource:file,format:'response',signal});
+    return {file,blob:await readBoundedMedia(response,file.mimeType,signal)};
+  }
+  async uploadPlayableMedia(file,scope,parentFolderId,{signal}={}){
+    if(!isPlayableMedia({mimeType:file.type})||file.size<=0||file.size>MEDIA_LIMIT)throw new Error('請選擇 32 MiB 以下的音訊或影片');
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('素材集根資料夾已變更');
+    await this.verifyImageSetFolder(parentFolderId,scope.rootFolderId);
+    return this.create({name:file.name,parents:[parentFolderId],appProperties:{}},file,{signal});
+  }
+  async pick(key,{rootFolderId,media=false}={}) {
     diag('Google Picker','開始');
     await this.#validateBinding?.();
     const token=await this.#access();
@@ -773,7 +789,7 @@ export class Drive {
       if(rootFolderId&&!validDriveId(rootFolderId))return reject(new Error('素材集尚未完成綁定'));
       gapi.load('picker',{callback:() => {
         const p = google.picker;
-        const view=new p.DocsView(p.ViewId.DOCS_IMAGES).setIncludeFolders(true).setSelectFolderEnabled(false);
+        const view=new p.DocsView(media?p.ViewId.DOCS:p.ViewId.DOCS_IMAGES).setIncludeFolders(true).setSelectFolderEnabled(false);
         if(rootFolderId)view.setParent(rootFolderId);
         new p.PickerBuilder().setAppId('160395590924').setDeveloperKey(key).setOAuthToken(token)
           .addView(view).enableFeature(p.Feature.MULTISELECT_ENABLED)
@@ -785,7 +801,7 @@ export class Drive {
                 if(!rootFolderId){resolve(selected);return;}
                 const verified=[];
                 for(let offset=0;offset<selected.length;offset+=4){
-                  verified.push(...await Promise.all(selected.slice(offset,offset+4).map(file=>this.verifyImageSetSelection(file,rootFolderId))));
+                  verified.push(...await Promise.all(selected.slice(offset,offset+4).map(file=>this.verifyImageSetSelection(file,rootFolderId,{media}))));
                 }
                 resolve(verified);
               }catch(error){diagError('Picker 檔案驗證',error);reject(error);}
