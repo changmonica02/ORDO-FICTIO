@@ -1,3 +1,4 @@
+import {openMediaStream} from './media-stream-client.mjs';
 import {isPlayableMedia} from './media-playback.mjs';
 import {ImageUrls,imageCacheKey} from './image-display.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError,imageDiagnosticText,subscribeImageDiagnostics,clearImageDiagnostics} from './image-diagnostics.mjs';
@@ -3138,6 +3139,7 @@ function stopMaterialPlayback(){
   active.audio.pause();
   active.audio.removeAttribute('src');
   active.audio.load();
+  active.stream?.close();
   if(active.url)URL.revokeObjectURL(active.url);
   active.panel.remove();
 }
@@ -3157,12 +3159,21 @@ async function playMaterial(entry,scope,client){
   const active={client,controller,audio,panel:player,url:null};
   materialPlayback=active;
   try{
-    const {blob}=await client.readPlayableMedia(entry,scope,{signal:controller.signal});
-    if(materialPlayback!==active||client!==drive||client.inactive)return;
-    active.url=URL.createObjectURL(blob);
-    audio.src=active.url;
-    audio.onerror=()=>{message.textContent='此裝置無法解碼此影音格式';};
-    message.textContent='純音訊播放';
+    try{
+      const stream=await openMediaStream(client,entry,scope,{signal:controller.signal});
+      if(materialPlayback!==active||client!==drive||client.inactive){stream.close();return;}
+      active.stream=stream;
+      audio.src=stream.url;
+      message.textContent='私人串流播放';
+    }catch(error){
+      if(controller.signal.aborted)throw error;
+      const {blob}=await client.readPlayableMedia(entry,scope,{signal:controller.signal});
+      if(materialPlayback!==active||client!==drive||client.inactive)return;
+      active.url=URL.createObjectURL(blob);
+      audio.src=active.url;
+      message.textContent='純音訊播放（完整讀取備援）';
+    }
+    audio.onerror=()=>{message.textContent='無法播放：請確認網路、授權或影音編碼';};
     try{await audio.play();}catch{if(materialPlayback===active)message.textContent='請按播放鍵開始';}
   }catch(error){
     if(materialPlayback===active)message.textContent=error.message;

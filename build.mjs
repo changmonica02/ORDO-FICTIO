@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {publicInfoPages} from './product/public-info-pages.mjs';
 await rm('dist',{recursive:true,force:true});
 await mkdir('dist');
+await build({entryPoints:['product/media-stream-worker.mjs'],outfile:'dist/media-stream-worker.mjs',bundle:true,format:'esm',target:'es2022',minify:true});
 execFileSync(process.execPath,['node_modules/@tailwindcss/cli/dist/index.mjs','-i','src/components/world-map.css','-o','dist/world-map.css','--minify'],{stdio:'inherit'});
 for (const name of ['index.html','style.css','shared-controls.css','workspace-header.css','action-menu.css','public-info.css']) await cp('product/'+name,'dist/'+name);
 const escapeHtml=value=>String(value).replace(/[&<>"]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[char]));

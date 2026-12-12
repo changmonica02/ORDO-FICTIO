@@ -1,4 +1,4 @@
-import {isPlayableMedia,readBoundedMedia,MEDIA_LIMIT} from './media-playback.mjs';
+import {isPlayableMedia,readBoundedMedia,MEDIA_LIMIT,STREAM_CHUNK,readMediaChunk} from './media-playback.mjs';
 import {ImageBlobCache,imageCacheKey} from './image-display.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import { validRevision, revision, workCoverId } from './model.mjs';
@@ -764,6 +764,21 @@ export class Drive {
     if(!inside||!(media?isPlayableMedia(file):isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true})))
       throw Object.assign(new Error('只能選取 FICTIO 素材集及其下層已授權的圖片'),{code:'image_scope'});
     return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};
+  }
+  async preparePlayableMedia(selected,scope,{signal}={}){
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('素材集根資料夾已變更');
+    const file=await this.verifyImageSetSelection(selected,scope.rootFolderId,{signal,media:true});
+    if(!isPlayableMedia(file)||!Number.isSafeInteger(Number(file.size))||Number(file.size)<=0)throw new Error('影音檔案大小無效');
+    return file;
+  }
+  async readPlayableMediaChunk(file,scope,start,end,{signal}={}){
+    const size=Number(file.size);
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>=size||end-start+1>STREAM_CHUNK)throw new Error('影音讀取範圍無效');
+    const latest=await this.preparePlayableMedia(file,scope,{signal});
+    if(latest.version!==file.version||Number(latest.size)!==size)throw new Error('影音檔案已變更，請重新播放');
+    const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},resource:latest,format:'response',headers:{Range:'bytes='+start+'-'+end},signal});
+    return readMediaChunk(response,start,end,size,signal);
   }
   async readPlayableMedia(selected,scope,{signal}={}){
     const opened=await this.openImageLibrary(scope);
