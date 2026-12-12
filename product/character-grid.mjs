@@ -99,7 +99,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
     const columns=nested?Math.max(1,Math.min(CHARACTER_GRID_COLUMNS,Math.floor(width/unit+1e-6))):CHARACTER_GRID_COLUMNS;
     const square=true, gap=0, columnPitch=unit;
     grid.style.setProperty('--character-columns',columns);
-    grid.style.fontSize=unit+'px';
+    grid.style.fontSize='calc('+unit+'px * var(--character-typography-scale,1))';
     grid.style.setProperty('--character-column-pitch',unit+'px');
     grid.style.setProperty('--character-column-gap','0px');
     grid.style.setProperty('--character-row-pitch',unit+'px');

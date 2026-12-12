@@ -48,7 +48,7 @@ export function createOriginalCharacterTemplate(){
  const palette=decorate(section("palette","配色參考",{columnCount:2,keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))}),"04","PALETTE",{paletteLabel:'bottom',paletteCodes:true,paletteHeightCells:4});
  const panel=(component,n,sub,extra={})=>decorate(component,n,sub,{border:true,padding:true,showBackground:true,...extra});
  const tendency=(title,n,sub,labels,columnCount)=>panel(section('tendency',title,{columnCount,tendency:labels.map(([left,right])=>({left,right,value:50}))}),n,sub);
- const radar=(title,n,labels,chartCaption)=>panel(section('radar',title,{stats:labels.map(label=>({label,value:0,max:5}))}),n,'',{chartCaption});
+ const radar=(title,n,labels,chartCaption)=>panel(section('radar',title,{stats:labels.map(label=>({label,value:0,max:5}))}),n,'',{chartCaption,radarShape:'polygon'});
  const personality=page('人物設定',[
  plain('性格與行為檔案',200/0.75,'left',500,0,'title'),plain('個性傾向、生活習慣、感官偏好與人際互動',65/0.75),plain('02',200/0.75,'right',500,0,'title'),
  tendency('心理與個性','01','PERSONALITY',[['聰明','愚笨'],['共情','冷血'],['正經','放蕩'],['樂觀','悲觀'],['自信','自卑'],['寬容','狹隘'],['理性','感性'],['坦率','隱晦'],['堅強','軟弱'],['誠實','虛偽'],['穩定','易怒'],['謙遜','傲慢'],['健康','病態']],2),
@@ -61,7 +61,7 @@ export function createOriginalCharacterTemplate(){
  ]);
  const notes=decorate({...prose("可自由發揮事項"),richText:"尚無補充事項"},"05","NOTES");
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
- pageAppearance:{[personality.id]:{theme:'default',lastPreset:'default',header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
+ pageAppearance:{[personality.id]:{theme:'default',lastPreset:'default',typographyScale:80,header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
  sections:[group("",[plain('未命名角色',200/0.75,'left',500,0,'title'),plain('CHARACTER PROFILE',65/0.75,'left',500,20),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
  tabs:[personality,page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
@@ -181,7 +181,7 @@ export function builtInCharacterData(templateId,itemId,name) {
       if(x+w>36){x=0;y+=rowHeight;rowHeight=0;}
       data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
       if(templateId==='oc'&&!page.id){const layout=OC_BASE_LAYOUT[contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
-      if(templateId==='oc'&&page.id&&page.title==='人物設定'){const layout=[{x:0,y:0,w:30,h:3},{x:0,y:3,w:36,h:1},{x:31,y:0,w:5,h:3},{x:0,y:5,w:20,h:13},{x:21,y:5,w:15,h:13},{x:0,y:19,w:9,h:13},{x:10,y:19,w:10,h:13},{x:21,y:19,w:15,h:13},{x:0,y:33,w:20,h:10},{x:21,y:33,w:15,h:10}][contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
+      if(templateId==='oc'&&page.id&&page.title==='人物設定'){const layout=[{x:0,y:0,w:30,h:2},{x:0,y:2,w:36,h:1},{x:31,y:0,w:5,h:2},{x:0,y:4,w:20,h:11},{x:21,y:4,w:15,h:11},{x:0,y:16,w:9,h:10},{x:10,y:16,w:10,h:10},{x:21,y:16,w:15,h:10},{x:0,y:27,w:20,h:6},{x:21,y:27,w:15,h:6}][contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
       x+=w;rowHeight=Math.max(rowHeight,h);
       delete component.size;
       if(component.type==='palette'){

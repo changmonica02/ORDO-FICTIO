@@ -671,6 +671,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const center=()=>{const rect=host.getBoundingClientRect();return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};};
     host.canvasZoomBy=(factor)=>{const {x,y}=center();apply(canvasZoom*factor,x,y);};
     host.canvasZoomReset=()=>{const {x,y}=center();apply(defaultCanvasZoom(),x,y);};
+    host.canvasZoomFit=()=>{canvasZoom=1;update();host.scrollLeft=gutterX;host.scrollTop=gutterY;root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent='100%';});};
     const observer=new ResizeObserver(update);observer.observe(host);observer.observe(content);observers.push(observer);
     let gesture,safariGesture;
     const measure=touches=>({distance:Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY),x:(touches[0].clientX+touches[1].clientX)/2,y:(touches[0].clientY+touches[1].clientY)/2});
@@ -1086,6 +1087,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(supportsDashboard)content.dataset.gridSheet='true';
     const appearance=pageAppearance(data,activeTab);
     content.dataset.pageTheme=appearance.theme;
+    content.style.setProperty('--character-typography-scale',String(appearance.typographyScale/100));
     for(const [key,value] of Object.entries(activePageThemeColors(appearance)))content.style.setProperty?.('--page-'+key,value);
     const decoration=(kind)=>{const config=appearance[kind];if(!config?.enabled)return null;const bar=node(kind==='header'?'header':'footer',null,{className:'character-page-decoration character-page-'+kind});bar.dataset.line=String(config.line!==false);for(const key of ['left','center','right'])bar.append(node('span',config[key]??''));return bar;};
     if(!supportsDashboard&&page)content.append(node('h2',page.title,{className:'character-page-title'}));
@@ -1355,6 +1357,16 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         const reset=button('恢復預設配色',()=>patchPage({customColors:pageThemeColors('default')}));reset.className='character-custom-theme-reset';
         reset.prepend(node('span','↶',{ariaHidden:'true'}));customPanel.append(colorSettings,reset);themeBody.append(customPanel);
+        const typographyPanel=node('section',null,{className:'character-theme-settings'});
+        const typographyBody=node('div',null,{className:'character-theme-settings-body'});
+        const typographyKey=appearancePageId+':typography';let typographyExpanded=pageDecorationExpanded.get(typographyKey)??false;
+        const typographyHeading=button('分頁排版',()=>{typographyExpanded=!typographyExpanded;pageDecorationExpanded.set(typographyKey,typographyExpanded);syncTypography();});
+        typographyHeading.className='character-theme-disclosure';typographyHeading.append(node('span',null,{className:'character-theme-chevron',ariaHidden:'true'}));
+        const syncTypography=()=>{typographyBody.hidden=!typographyExpanded;typographyHeading.setAttribute('aria-expanded',String(typographyExpanded));};
+        const scaleLabel=node('label',null,{className:'character-typography-scale-label'}),scaleValue=node('span',appearance.typographyScale+'%'),scaleInput=node('input',null,{type:'range',min:75,max:125,step:5,value:appearance.typographyScale,ariaLabel:'排版比例'});
+        scaleLabel.append(node('span','排版比例'),scaleValue);scaleInput.oninput=()=>{scaleValue.textContent=scaleInput.value+'%';content.style.setProperty('--character-typography-scale',String(Number(scaleInput.value)/100));};scaleInput.onchange=()=>patchPage({typographyScale:Number(scaleInput.value)});
+        typographyBody.append(scaleLabel,scaleInput,node('p','影響本頁文字、圖形及內容間距，不改變元件位置與尺寸。',{className:'character-inspector-context'}),button('恢復 100%',()=>patchPage({typographyScale:100})));
+        typographyPanel.append(typographyHeading,typographyBody);left.append(typographyPanel);syncTypography();
         for(const [kind,label] of [['header','頁首'],['footer','頁尾']]){
           const config=appearance[kind]??{},panel=node('div',null,{className:'character-decoration-settings'});
           const change=values=>patchPage({[kind]:{...pageAppearance(data,appearancePageId)[kind],...values}});
@@ -2299,7 +2311,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const minus=button('−',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1/1.2));minus.setAttribute('aria-label','縮小畫布');
         const reset=button(Math.round(canvasZoom*100)+'%',()=>root.querySelector('.character-content-scroll')?.canvasZoomReset?.());reset.dataset.canvasZoomValue='';reset.title='恢復畫布 '+Math.round(defaultCanvasZoom()*100)+'%';
         const plus=button('＋',()=>root.querySelector('.character-content-scroll')?.canvasZoomBy?.(1.2));plus.setAttribute('aria-label','放大畫布');
-        zoom.append(minus,reset,plus);workbench.append(zoom);
+        const fit=button('符合寬度',()=>root.querySelector('.character-content-scroll')?.canvasZoomFit?.());fit.setAttribute('aria-label','畫布符合可用寬度');zoom.append(minus,reset,plus,fit);workbench.append(zoom);
       }
       scrollHost=contentScroll;
       left.hidden=!dashboard||!leftOpen;

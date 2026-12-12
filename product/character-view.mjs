@@ -464,6 +464,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "tendency": {
     const grid=node("div",null,"character-tendency-grid");
     grid.dataset.columns=String(section.columnCount===2?2:1);
+    const sideWidth=side=>Math.max(2,...(section.tendency??[]).map(item=>Array.from(String(fieldDefinitions[item.fieldId??item.id]?.[side]??item[side]??"")).reduce((n,ch)=>n+(/^[\x00-\x7f]$/.test(ch)?.6:1),0)));if(grid.style.setProperty){grid.style.setProperty("--tendency-left",sideWidth("left")+"em");grid.style.setProperty("--tendency-right",sideWidth("right")+"em");}
     for(const tendency of section.tendency??[]){
      const id=tendency.fieldId??tendency.id,definition=fieldDefinitions[id]??tendency,wrap=node("div",null,"tendency");
      const left=definition.left??tendency.left??"左",right=definition.right??tendency.right??"右";
