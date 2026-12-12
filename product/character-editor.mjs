@@ -1889,14 +1889,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               }
               if(component.showTitle!==false&&component.subtitle?.trim()){
                 const patch=change=>updateProperty({appearance:{...component.appearance,...change}});
-                basic.append(deferredField('副標題字級（%）',component.appearance?.subtitleSize??75,n=>patch({subtitleSize:Math.max(50,Math.min(150,n||75))}),{type:'number',min:50,max:150}),deferredField('副標題字距（%）',component.appearance?.subtitleSpacing??10,n=>patch({subtitleSpacing:Math.max(0,Math.min(30,n||0))}),{type:'number',min:0,max:30}));
+                basic.append(deferredField('副標題字級（%）',component.appearance?.subtitleSize??55,n=>patch({subtitleSize:Math.max(50,Math.min(150,n||55))}),{type:'number',min:50,max:150}),deferredField('副標題字距（%）',component.appearance?.subtitleSpacing??10,n=>patch({subtitleSpacing:Math.max(0,Math.min(30,n||0))}),{type:'number',min:0,max:30}));
               }
               if(singleImage)basic.append(deferredField('圖片說明',component.imageCaption??'',imageCaption=>updateProperty({imageCaption}),{tag:'textarea'}));
               if(component.type==='plain_text'){
                 const textSettings=node('fieldset',null,{className:'character-inspector-group',ariaLabel:'文字設定'});
                 const textContent=deferredField('文字內容',component.plainText??'',plainText=>updateProperty({plainText}),{tag:'textarea'});textContent.querySelector('textarea').dataset.plainTextInspector='true';
                 const stylePatch=change=>updateProperty({appearance:{...component.appearance,...change}}),a=component.appearance??{};
-                textSettings.append(textContent,deferredField('字級（%）',a.textSize??100,value=>stylePatch({textSize:Math.max(50,Math.min(300,value||100))}),{type:'number',min:50,max:300}),
+                textSettings.append(textContent,node('span','標準字級'),segmentedControl('標準字級',[['266.6666666666667','主標題'],['133.33333333333334','元件標題'],['100','內文'],['86.66666666666667','輔助'],['73.33333333333333','註記']],String(a.textSize??100),value=>stylePatch({textSize:Number(value)})),deferredField('字級（%）',a.textSize??100,value=>stylePatch({textSize:Math.max(50,Math.min(300,value||100))}),{type:'number',min:50,max:300}),
                   node('span','字重'),segmentedControl('字重',[['400','一般'],['500','中等'],['700','粗體']],String(a.textWeight??400),value=>stylePatch({textWeight:Number(value)})),
                   deferredField('字距（%）',a.textSpacing??0,value=>stylePatch({textSpacing:Math.max(0,Math.min(20,value||0))}),{type:'number',min:0,max:20}),
                   node('span','水平對齊'),segmentedControl('水平對齊',[['left','靠左'],['center','置中'],['right','靠右']],a.textAlign??'left',textAlign=>stylePatch({textAlign})),

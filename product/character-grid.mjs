@@ -103,6 +103,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
     grid.style.setProperty('--character-column-pitch',unit+'px');
     grid.style.setProperty('--character-column-gap','0px');
     grid.style.setProperty('--character-row-pitch',unit+'px');
+    if(!nested)grid.closest('.character-editor-content')?.style.setProperty('--character-page-unit',unit+'px');
     Object.assign(state,{columns,unit,columnPitch,width,square});
     // Assign width before measuring intrinsic height, even on first render.
     const entriesWithSizes = entries.map(({component, card, body}) => {

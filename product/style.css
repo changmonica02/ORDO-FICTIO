@@ -1716,7 +1716,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-radar-chart .radar-value{pointer-events:none}
 
 /* Preserve canvas text-to-grid proportions independently of the browser's mobile text inflation. */
-.character-workspace .character-placement-grid[data-page-grid]{-webkit-text-size-adjust:none;text-size-adjust:none;--character-canvas-text:calc(var(--character-row-pitch,16px) * .75);--character-canvas-title:calc(var(--character-row-pitch,16px) * 1.2)}
+.character-workspace .character-placement-grid[data-page-grid]{-webkit-text-size-adjust:none;text-size-adjust:none;--character-canvas-text:calc(var(--character-row-pitch,16px) * .75);--character-canvas-title:calc(var(--character-row-pitch,16px) * 1)}
 .character-workspace .character-placement-grid[data-page-grid] :is(.character-component,.character-field-pair,dt,dd,.character-content-trigger,.character-field-label){font-size:var(--character-canvas-text);line-height:1.5}
 .character-workspace .character-placement-grid[data-page-grid] .character-editor-component h3{font-size:var(--character-canvas-title);line-height:1.25}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{--character-canvas-text:calc(var(--character-row-pitch,16px) * .6);font-size:var(--character-canvas-text)}
@@ -1880,3 +1880,22 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-grid-fixed-height[data-container=true]{overflow:visible}
 .character-workspace .character-editor-component .character-plain-text-body{min-height:0;flex:1 1 auto}
 .character-workspace .character-editor-component .character-plain-text-value{min-height:0;line-height:1.2}
+
+/* Five typography roles, measured against one canvas grid cell. */
+.character-workspace .character-placement-grid[data-page-grid]{
+ --character-font-main:calc(var(--character-row-pitch,16px) * 2);
+ --character-font-heading:var(--character-row-pitch,16px);
+ --character-font-body:calc(var(--character-row-pitch,16px) * .75);
+ --character-font-support:calc(var(--character-row-pitch,16px) * .65);
+ --character-font-note:calc(var(--character-row-pitch,16px) * .55);
+}
+.character-workspace .character-placement-grid[data-page-grid] .character-editor-component h3{font-size:var(--character-font-heading)}
+.character-workspace .character-placement-grid[data-page-grid] .character-heading-number,
+.character-workspace .character-placement-grid[data-page-grid] .character-palette-codes,
+.character-workspace .character-placement-grid[data-page-grid] .character-image-caption{font-size:var(--character-font-note)}
+.character-workspace .character-placement-grid[data-page-grid] .character-tag-category,
+.character-workspace .character-placement-grid[data-page-grid] .character-palette-component .character-field-content :is(dt,.character-field-label){font-size:var(--character-font-support)}
+.character-workspace .character-placement-grid[data-page-grid] .character-tag-chip{font-size:var(--character-font-body)}
+.character-workspace .character-editor-content .character-page-decoration{font-size:calc(var(--character-page-unit,16px) * .55)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{--character-canvas-text:var(--character-font-support)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{--character-canvas-text:var(--character-font-heading)}

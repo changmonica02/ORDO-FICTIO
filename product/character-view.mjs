@@ -68,7 +68,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    heading.append(edit);
   }else if(subtitle||number||headingLine||titleAlign==="right")heading.append(node("span",section.title,"character-heading-main"));
   else heading.textContent=section.title;
-  if(subtitle){const sub=node("span",subtitle,"character-component-subtitle");sub.style.fontSize=Math.max(50,Math.min(150,Number(section.appearance?.subtitleSize??75)))+"%";sub.style.letterSpacing=Math.max(0,Math.min(30,Number(section.appearance?.subtitleSpacing??10)))/100+"em";heading.append(sub);}
+  if(subtitle){const sub=node("span",subtitle,"character-component-subtitle");sub.style.fontSize=Math.max(50,Math.min(150,Number(section.appearance?.subtitleSize??55)))+"%";sub.style.letterSpacing=Math.max(0,Math.min(30,Number(section.appearance?.subtitleSpacing??10)))/100+"em";heading.append(sub);}
   article.append(heading);
  }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
