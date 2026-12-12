@@ -28,7 +28,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   if(section.appearance?.showBackground===true)article.style.backgroundColor="var(--page-component-background, #fffdf8)";
   if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");if(section.type==="palette")article.classList.add("character-palette-component");
-   if(section.type==="key_value"){article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";article.dataset.fieldArrangement=section.appearance?.fieldArrangement??"left";article.dataset.fieldWrap=String(section.appearance?.fieldWrap===true);}if(section.type==="palette")article.dataset.paletteLabel=section.appearance?.paletteLabel??"top";
+   if(section.type==="key_value"){article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";article.dataset.fieldArrangement=section.appearance?.fieldArrangement??"left";article.dataset.fieldWrap=String(section.appearance?.fieldWrap===true);article.dataset.fieldBelowTitle=String(section.appearance?.fieldBelowTitle===true);}if(section.type==="palette")article.dataset.paletteLabel=section.appearance?.paletteLabel??"top";
    if(section.appearance?.border===false)article.dataset.borderless="true";
    if(section.appearance?.showBackground!==true)article.style.backgroundColor="transparent";
    const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
@@ -303,7 +303,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     }else term.dataset.fieldLabel=id;
      const pair=node("div",null,"character-field-pair");
      pair.dataset.fieldPair=id;
-     if(section.type==="key_value")pair.dataset.fieldArrangement=characterFieldArrangement(section,item);
+     if(section.type==="key_value")pair.dataset.fieldArrangement=section.appearance?.fieldBelowTitle===true?"vertical":characterFieldArrangement(section,item);
      if(definition?.type==="palette")pair.dataset.fieldKind="palette";
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
@@ -313,7 +313,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       const group=alignmentGroups.find(group=>group.id===item.alignmentGroupId)??alignmentGroups[0];
       pair.dataset.alignmentGroup=group.id;pair.style.setProperty('--character-name-width',group.width+'em');
       const line=node('span',null,'character-vertical-line');line.setAttribute('aria-hidden','true');content.append(line);
-      if(selectedFieldId===id&&onAlignmentWidth&&characterFieldArrangement(section,item)!=="vertical"){
+      if(selectedFieldId===id&&onAlignmentWidth&&pair.dataset.fieldArrangement!=="vertical"){
        const handle=node('button',null,'character-alignment-handle');handle.type='button';handle.setAttribute('aria-label','調整 '+label+' 的對齊組');handle.title='拖曳調整同組欄位';
        content.append(handle);
        const preview=width=>{for(const target of article.querySelectorAll('[data-alignment-group]'))if(target.dataset.alignmentGroup===group.id)target.style.setProperty('--character-name-width',width+'em');};

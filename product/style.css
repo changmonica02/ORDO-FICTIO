@@ -2099,3 +2099,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-field-arrangement-options{display:grid;gap:6px;padding-block:8px 4px;min-width:0}
 
 .material-player{position:fixed;inset:auto 12px max(12px,env(safe-area-inset-bottom));z-index:80;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;border:1px solid currentColor;border-radius:12px;background:Canvas;color:CanvasText;box-shadow:0 4px 16px #0002}.material-player audio{flex:1;min-width:180px;max-width:100%;height:36px}.material-player span{overflow-wrap:anywhere}.material-player span[role=status]{font-size:.8em}
+
+/* Stacked field labels use the full width, independently of saved alignment preferences. */
+.character-multi-field[data-field-below-title=true] .character-field-pair[data-alignment-group] .character-field-content>dt{width:100%;max-width:100%;flex:none;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;text-align:start}
+.character-multi-field[data-field-below-title=true] .character-field-pair[data-alignment-group] .character-field-content>dt>.character-field-label{height:auto;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
