@@ -79,6 +79,27 @@ export function characterAlignmentGroups(component){
 export function characterFieldLines(appearance={}){
  return {underline:appearance.underline===true,divider:appearance.divider===true,vertical:appearance.vertical===true};
 }
+const FIELD_ARRANGEMENTS=['left','spread','vertical'];
+export function characterFieldArrangement(component,entry){
+ const base=FIELD_ARRANGEMENTS.includes(component.appearance?.fieldArrangement)?component.appearance.fieldArrangement:'left';
+ return component.appearance?.fieldArrangementMode==='custom'&&FIELD_ARRANGEMENTS.includes(entry?.fieldArrangement)?entry.fieldArrangement:base;
+}
+export function characterFieldArrangementChange(component,action){
+ if(component.type!=='key_value')return component;
+ const appearance=component.appearance??{},entries=component.keyValues??[],mode=appearance.fieldArrangementMode==='custom'?'custom':'uniform',base=characterFieldArrangement({...component,appearance:{...appearance,fieldArrangementMode:'uniform'}});
+ if(action.type==='mode'&&['uniform','custom'].includes(action.mode)){
+  if(action.mode===mode)return component;
+  const keyValues=action.mode==='custom'?entries.map(entry=>({...entry,fieldArrangement:FIELD_ARRANGEMENTS.includes(entry.fieldArrangement)?entry.fieldArrangement:base})):entries;
+  return {...component,appearance:{...appearance,fieldArrangementMode:action.mode},keyValues};
+ }
+ if(action.type==='uniform'&&FIELD_ARRANGEMENTS.includes(action.value)&&mode==='uniform')return {...component,appearance:{...appearance,fieldArrangement:action.value}};
+ if(action.type==='field'&&FIELD_ARRANGEMENTS.includes(action.value)&&entries.some(entry=>entry.id===action.entryId)){
+  const entry=entries.find(item=>item.id===action.entryId);
+  if(characterFieldArrangement(component,entry)===action.value)return component;
+  return {...component,appearance:{...appearance,fieldArrangementMode:'custom'},keyValues:entries.map(item=>({...item,fieldArrangement:item.id===action.entryId?action.value:mode==='uniform'?base:characterFieldArrangement(component,item)}))};
+ }
+ return component;
+}
 export function characterAlignmentChange(component,action){
  const groups=characterAlignmentGroups(component),entries=component.keyValues??[];
  const entry=entries.find(item=>item.id===action.entryId);
@@ -113,7 +134,7 @@ export function stabilizeCharacterFields(data){
   if(next.type==="tags")next.tagGroups=(next.tagGroups??[]).map((entry,index)=>{const id=String(entry.id||component.id+":tags:"+index),fieldId=define(entry.fieldId||id,entry.label??"分類","long_text",entry.fieldId?undefined:String(entry.value??""));return {id,fieldId};});
   if(Array.isArray(next.keyValues))next.keyValues=next.keyValues.map((entry,index)=>{
    const id=String(entry.id||component.id+":field:"+index),raw=entry.fieldId?fieldValues[entry.fieldId]:entry.value,type=component.type==="palette"?"palette":entry.fieldId?(fieldDefinitions[entry.fieldId]?.type??(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text")):(raw!==""&&raw!==null&&raw!==undefined&&Number.isFinite(Number(raw))?"number":"text"),fieldId=define(entry.fieldId||id,entry.key,type,entry.fieldId?undefined:entry.value);
-    return {id,fieldId,...(["key_value","palette"].includes(component.type)&&entry.span!==undefined?{span:Math.max(1,Math.min(component.type==="palette"?12:4,Number(entry.span)||1))}:{}) ,...(["key_value","palette"].includes(component.type)&&typeof entry.fullRow==="boolean"?{fullRow:entry.fullRow}:{}) ,...(["key_value","palette"].includes(component.type)?{alignmentGroupId:next.alignmentGroups.some(group=>group.id===entry.alignmentGroupId)?entry.alignmentGroupId:"default"}:{})};
+    return {id,fieldId,...(["key_value","palette"].includes(component.type)&&entry.span!==undefined?{span:Math.max(1,Math.min(component.type==="palette"?12:4,Number(entry.span)||1))}:{}) ,...(["key_value","palette"].includes(component.type)&&typeof entry.fullRow==="boolean"?{fullRow:entry.fullRow}:{}) ,...(["key_value","palette"].includes(component.type)?{alignmentGroupId:next.alignmentGroups.some(group=>group.id===entry.alignmentGroupId)?entry.alignmentGroupId:"default"}:{}) ,...(component.type==="key_value"&&FIELD_ARRANGEMENTS.includes(entry.fieldArrangement)?{fieldArrangement:entry.fieldArrangement}:{})};
   });
   if(Array.isArray(next.stats))next.stats=next.stats.map((entry,index)=>{
    const id=String(entry.id||component.id+":stat:"+index),current=fieldDefinitions[entry.fieldId||id]??{},fieldId=define(entry.fieldId||id,entry.label,"number",entry.fieldId?undefined:(entry.value===""?"":Number(entry.value??0)),{max:current.max??(Number(entry.max)>0?Number(entry.max):100),unit:current.unit??entry.unit??""});
@@ -233,7 +254,7 @@ export function validateCharacterBlocks(data){
     for(const [key,min,max] of [["titleSpacing",0,20],["subtitleSize",50,150],["subtitleSpacing",0,30],["paletteHeight",24,160],["paletteHeightCells",1,12]])if(appearance[key]!==undefined&&(!Number.isFinite(appearance[key])||appearance[key]<min||appearance[key]>max))throw Error("元件外觀設定不合法");
     for(const key of ["showTitleNumber","showSubtitle","titleLine","tagBackground","paletteCodes","fieldWrap"])if(appearance[key]!==undefined&&typeof appearance[key]!=="boolean")throw Error("元件外觀設定不合法");
     for(const key of ["titleNumber","imageCaption"])if(component[key]!==undefined&&typeof component[key]!=="string")throw Error("元件文字設定不合法");
-    for(const [key,choices] of [["titleFontRole",["main","heading","body","support","note"]],["subtitleFontRole",["main","heading","body","support","note"]],["prefixFontRole",["main","heading","body","support","note"]],["titleColorRole",["background","title","text","line","accent"]],["subtitleColorRole",["background","title","text","line","accent"]],["prefixColorRole",["background","title","text","line","accent"]],["titleWeight",[400,500,700]],["titleAlign",["left","center","right"]],["subtitlePosition",["left","right","bottom"]],["fieldDensity",["compact","standard","spacious"]],["fieldArrangement",["left","spread","vertical"]],["paletteLabel",["top","bottom","none"]],["textAlign",["left","center","right"]],["textVerticalAlign",["top","center","bottom"]],["textWeight",[400,500,700]],["textColorSource",["title","text","custom"]],["tagLayout",["stack","inline"]]])if(appearance[key]!==undefined&&!choices.includes(appearance[key]))throw Error("元件外觀設定不合法");
+    for(const [key,choices] of [["titleFontRole",["main","heading","body","support","note"]],["subtitleFontRole",["main","heading","body","support","note"]],["prefixFontRole",["main","heading","body","support","note"]],["titleColorRole",["background","title","text","line","accent"]],["subtitleColorRole",["background","title","text","line","accent"]],["prefixColorRole",["background","title","text","line","accent"]],["titleWeight",[400,500,700]],["titleAlign",["left","center","right"]],["subtitlePosition",["left","right","bottom"]],["fieldDensity",["compact","standard","spacious"]],["fieldArrangement",["left","spread","vertical"]],["fieldArrangementMode",["uniform","custom"]],["paletteLabel",["top","bottom","none"]],["textAlign",["left","center","right"]],["textVerticalAlign",["top","center","bottom"]],["textWeight",[400,500,700]],["textColorSource",["title","text","custom"]],["tagLayout",["stack","inline"]]])if(appearance[key]!==undefined&&!choices.includes(appearance[key]))throw Error("元件外觀設定不合法");
     if(component.type==="plain_text"){
      if(typeof component.plainText!=="string")throw Error("文字元件內容不合法");
      for(const [key,min,max] of [["textSize",50,300],["textSpacing",0,20]])if(appearance[key]!==undefined&&(!Number.isFinite(appearance[key])||appearance[key]<min||appearance[key]>max))throw Error("文字樣式不合法");
@@ -243,6 +264,7 @@ export function validateCharacterBlocks(data){
      if(["tendency","rating"].includes(component.type)&&component.columnCount!==undefined&&![1,2].includes(component.columnCount))throw Error("每排格數不合法");
      if(["key_value","palette"].includes(component.type)){
       if(component.columnCount!==undefined&&(!Number.isInteger(component.columnCount)||component.columnCount<1||component.columnCount>(component.type==="palette"?12:4)))throw Error("欄位排列欄數不合法");
+      for(const entry of component.keyValues??[])if(entry.fieldArrangement!==undefined&&!FIELD_ARRANGEMENTS.includes(entry.fieldArrangement))throw Error("欄位對齊設定不合法");
       for(const entry of component.keyValues??[])if(entry.span!==undefined&&(!Number.isInteger(entry.span)||entry.span<1||entry.span>(component.type==="palette"?12:4)))throw Error("欄位跨欄寬度不合法");
      }
    }

@@ -201,3 +201,17 @@ test("newly created components enable title, border and inner padding except fre
 });
 
 test('標籤空白位置與空分類可區分，保留多個未命名標籤及既有文字',async()=>{const {characterTagValue,characterTagValues}=await import('./character-blocks.mjs');assert.deepEqual(characterTagValues(''),[]);for(const values of [[''],['','',''],['和煦','','神性','']])assert.deepEqual(characterTagValues(characterTagValue(values)),values);assert.deepEqual(characterTagValues('和煦\n神性'),['和煦','神性']);});
+
+import {characterFieldArrangement,characterFieldArrangementChange} from './character-blocks.mjs';
+test('欄位對齊統一與自訂可往返，統一時直接調整個別欄位建立新配置',()=>{
+ let component={type:'key_value',appearance:{fieldArrangement:'left'},keyValues:[{id:'a'},{id:'b'},{id:'c'}]};
+ const change=action=>component=characterFieldArrangementChange(component,action),values=()=>component.keyValues.map(e=>characterFieldArrangement(component,e));
+ change({type:'field',entryId:'a',value:'spread'});assert.equal(component.appearance.fieldArrangementMode,'custom');assert.deepEqual(values(),['spread','left','left']);
+ change({type:'mode',mode:'uniform'});assert.deepEqual(values(),['left','left','left']);
+ change({type:'uniform',value:'vertical'});assert.deepEqual(values(),['vertical','vertical','vertical']);
+ change({type:'mode',mode:'custom'});assert.deepEqual(values(),['spread','left','left']);
+ change({type:'field',entryId:'b',value:'vertical'});assert.deepEqual(values(),['spread','vertical','left']);
+ change({type:'mode',mode:'uniform'});change({type:'field',entryId:'c',value:'left'});assert.deepEqual(values(),['vertical','vertical','left']);
+ component={...component,keyValues:[component.keyValues[2],component.keyValues[0],component.keyValues[1]]};assert.deepEqual(values(),['left','vertical','vertical']);
+ change({type:'mode',mode:'uniform'});change({type:'mode',mode:'custom'});assert.deepEqual(values(),['left','vertical','vertical']);
+});

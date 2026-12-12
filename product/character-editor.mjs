@@ -6,7 +6,7 @@ import {
   CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, CHARACTER_FORMULA_FUNCTIONS, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent, updateCharacterNode, characterHierarchy,
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
-  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldLines,
+  updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldArrangement, characterFieldArrangementChange, characterFieldLines,
 } from './character-blocks.mjs';
 import {mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu,bindActionMenu} from './action-menu.mjs';
@@ -1799,6 +1799,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.map(item=>item.id===entry.id?{...item,span:Number(value),fullRow:(current.columnCount??2)>1?Number(value)===(current.columnCount??2):Boolean(item.fullRow)}:item)})));render();
                 }));
               individual.append(spanRow);
+              if(entry&&component.type==='key_value'&&selectedField?.type!=='palette')individual.append(node('span','欄位對齊'),segmentedControl('欄位對齊',[['left','靠左'],['spread','兩端'],['vertical','上下']],characterFieldArrangement(component,entry),value=>{commit(updateAt(data,activeTab,component.id,current=>characterFieldArrangementChange(current,{type:'field',entryId:entry.id,value})));render();}));
               if(entry&&selectedField?.type!=='palette'){
                 const groups=characterAlignmentGroups(component),active=entry.alignmentGroupId??'default';
                 const change=action=>{commit(updateAt(data,activeTab,component.id,current=>characterAlignmentChange(current,{entryId:entry.id,...action})));render();};
@@ -2020,7 +2021,16 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
               if(layout){arrangement.append(...Array.from(layout.children).slice(1));layout.remove();}
               if(component.type==='key_value')arrangement.append(node('span','排列密度'),segmentedControl('排列密度',[['compact','緊湊'],['standard','標準'],['spacious','寬鬆']],component.appearance?.fieldDensity??'standard',fieldDensity=>updateProperty({appearance:{...component.appearance,fieldDensity}})));
-              if(component.type==='key_value')arrangement.append(toggle('內容自動換行',component.appearance?.fieldWrap===true,fieldWrap=>updateProperty({appearance:{...component.appearance,fieldWrap}})));if(component.type==='radar')arrangement.append(deferredField('圖表說明',component.appearance?.chartCaption??'',chartCaption=>updateProperty({appearance:{...component.appearance,chartCaption}})));if(component.type==='key_value')arrangement.append(node('span','欄位對齊'),segmentedControl('欄位對齊',[['left','靠左'],['spread','兩端'],['vertical','上下']],component.appearance?.fieldArrangement??'left',fieldArrangement=>updateProperty({appearance:{...component.appearance,fieldArrangement}})));
+              if(component.type==='key_value')arrangement.append(toggle('內容自動換行',component.appearance?.fieldWrap===true,fieldWrap=>updateProperty({appearance:{...component.appearance,fieldWrap}})));if(component.type==='radar')arrangement.append(deferredField('圖表說明',component.appearance?.chartCaption??'',chartCaption=>updateProperty({appearance:{...component.appearance,chartCaption}})));if(component.type==='key_value'){
+                const mode=component.appearance?.fieldArrangementMode==='custom'?'custom':'uniform';
+                const key=component.id+':field-arrangement',details=node('details',null,{className:'character-field-arrangement-details',open:titleOptionsExpanded.get(key)===true});
+                const summary=node('summary',null,{ariaLabel:'欄位對齊設定'});summary.append(node('span','欄位對齊'),node('span',mode==='custom'?'自訂':'統一',{className:'character-field-arrangement-mode'}));
+                const body=node('div',null,{className:'character-field-arrangement-options'});
+                const change=action=>{titleOptionsExpanded.set(key,true);commit(updateAt(data,activeTab,component.id,current=>characterFieldArrangementChange(current,action)));render();};
+                body.append(segmentedControl('欄位對齊模式',[['uniform','統一'],['custom','自訂']],mode,mode=>change({type:'mode',mode})));
+                if(mode==='uniform')body.append(segmentedControl('統一欄位對齊',[['left','靠左'],['spread','兩端'],['vertical','上下']],component.appearance?.fieldArrangement??'left',value=>change({type:'uniform',value})));
+                details.append(summary,body);details.ontoggle=()=>titleOptionsExpanded.set(key,details.open);arrangement.append(details);
+              }
               if(['tendency','rating'].includes(component.type))arrangement.append(node('span','每排格數'),segmentedControl('每排格數',
                 [1,2].map(n=>[String(n),String(n)]),String(component.columnCount??1),value=>{
                   commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();

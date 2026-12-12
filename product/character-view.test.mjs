@@ -199,3 +199,5 @@ test('標題元件及一般元件標題共用三種文字設定，字級及主�
  const heading=renderCharacterComponent({type:'heading',title:'大標題'}).children[0];assert.match(heading.style.fontSize,/character-font-main/);
  }finally{globalThis.document=previous;}
 });
+
+ test('多欄位個別對齊套用於欄位而非整個元件',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={add(){}};}append(...items){this.children.push(...items);}setAttribute(){}}globalThis.document={createElement:tag=>new Element(tag)};try{const section={type:'key_value',columnCount:2,appearance:{fieldArrangement:'left',fieldArrangementMode:'custom'},keyValues:[{id:'a',key:'甲',fieldArrangement:'vertical'},{id:'b',key:'乙',fieldArrangement:'spread'}]};const pairs=mode=>renderCharacterComponent({...section,appearance:{...section.appearance,fieldArrangementMode:mode}}).children[0].children[0].children.map(x=>x.dataset.fieldArrangement);assert.deepEqual(pairs('custom'),['vertical','spread']);assert.deepEqual(pairs('uniform'),['left','left']);}finally{globalThis.document=previous;}});

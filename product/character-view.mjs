@@ -1,6 +1,6 @@
 import {pageAppearance,pageComponentBackground} from './character-appearance.mjs';
 import {characterTagValues,characterTagValue} from './character-blocks.mjs';
-import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldLines} from './character-blocks.mjs';
+import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldArrangement, characterFieldLines} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 // Preserve the unscaled display geometry when switching to an inline control.
@@ -303,6 +303,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     }else term.dataset.fieldLabel=id;
      const pair=node("div",null,"character-field-pair");
      pair.dataset.fieldPair=id;
+     if(section.type==="key_value")pair.dataset.fieldArrangement=characterFieldArrangement(section,item);
      if(definition?.type==="palette")pair.dataset.fieldKind="palette";
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
@@ -312,7 +313,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       const group=alignmentGroups.find(group=>group.id===item.alignmentGroupId)??alignmentGroups[0];
       pair.dataset.alignmentGroup=group.id;pair.style.setProperty('--character-name-width',group.width+'em');
       const line=node('span',null,'character-vertical-line');line.setAttribute('aria-hidden','true');content.append(line);
-      if(selectedFieldId===id&&onAlignmentWidth&&section.appearance?.fieldArrangement!=="vertical"){
+      if(selectedFieldId===id&&onAlignmentWidth&&characterFieldArrangement(section,item)!=="vertical"){
        const handle=node('button',null,'character-alignment-handle');handle.type='button';handle.setAttribute('aria-label','調整 '+label+' 的對齊組');handle.title='拖曳調整同組欄位';
        content.append(handle);
        const preview=width=>{for(const target of article.querySelectorAll('[data-alignment-group]'))if(target.dataset.alignmentGroup===group.id)target.style.setProperty('--character-name-width',width+'em');};
