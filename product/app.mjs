@@ -1,3 +1,4 @@
+import {ImageUrls,imageCacheKey} from './image-display.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError,imageDiagnosticText,subscribeImageDiagnostics,clearImageDiagnostics} from './image-diagnostics.mjs';
 import config from './config.mjs';
 import {createElement,createRef} from 'react';
@@ -431,6 +432,7 @@ function clearDriveWorkspace(){
   lastRefresh=-Infinity;
   accountGeneration++;
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  imageUrls.clearOwner(drive);
   drive?.invalidate();
   drive=dataAccess=profile=selected=draft=pending=undefined;
   workspaceLoading=false;
@@ -1125,6 +1127,9 @@ function linkedItem(item, type) {
   if (item.kind==='chapter') return type.kind==='novel' && type.id===item.parent;
   return !type.deleted && type.id!==item.id && ['character','world','novel','map'].includes(type.kind);
 }
+const imageUrls=new ImageUrls();
+const imageUrlObserver=new MutationObserver(()=>imageUrls.sweep());
+imageUrlObserver.observe(document.body,{childList:true,subtree:true});
 const visibleThumbnails=[];
 let activeThumbnails=0;
 function startThumbnails(){
@@ -1136,20 +1141,30 @@ function startThumbnails(){
       const {image,client,file}=request;
       if(client!==drive||client.inactive||!image.isConnected||image.dataset.assetId!==file.id)return;
       if(!blob){
-        const placeholder=el('span',state==='ready'?'暫無縮圖':'',{className:'asset-empty-thumbnail'});
+        imageUrls.clearKey(client,imageCacheKey(file));
+        const placeholder=el('span',state==='missing'?'圖片已遺失':'圖片暫時無法讀取',{className:'asset-empty-thumbnail'});
         image.replaceWith(placeholder);
         if(state==='missing')request.onMissing?.(placeholder);
         return;
       }
-      const url=URL.createObjectURL(blob);
-      image.onload=()=>{URL.revokeObjectURL(url);diag('圖片解碼','成功');};
-       image.onerror=()=>{URL.revokeObjectURL(url);diag('圖片解碼','失敗');if(image.isConnected)image.replaceWith(el('span','圖片解碼失敗',{className:'asset-empty-thumbnail'}));};
-      image.src=url;
+      showThumbnail(image,blob,client,file);
     }).catch(error=>{
       diagError('圖片顯示',error);
-      if(request.image.isConnected)request.image.replaceWith(el('span','圖片讀取失敗',{className:'asset-empty-thumbnail'}));
+      const {image,client,file}=request;
+      if(!image.isConnected||client!==drive||client.inactive||image.dataset.assetId!==file.id)return;
+      if(['reauthorize','session','binding_changed'].includes(error.code)){imageUrls.clearOwner(client);handleDriveError(error);}
+      else if(error.code==='permission')imageUrls.clearOwner(client);
+      if(!imageUrls.has(image))image.replaceWith(el('span','圖片讀取失敗',{className:'asset-empty-thumbnail'}));
     }).finally(()=>{activeThumbnails--;startThumbnails();});
   }
+}
+function showThumbnail(image,blob,client,file){
+  image.onload=()=>diag('圖片解碼','成功');
+  image.onerror=()=>{
+    imageUrls.release(image,{clear:true});diag('圖片解碼','失敗');
+    if(image.isConnected)image.replaceWith(el('span','圖片解碼失敗',{className:'asset-empty-thumbnail'}));
+  };
+  imageUrls.attach(image,blob,client,imageCacheKey(file));
 }
 const thumbnailObserver=new IntersectionObserver(entries=>{
   for(const {isIntersecting,target} of entries){
@@ -1224,6 +1239,8 @@ function characterPhotoPreview(image,file,item,publicReader=false,canEdit=false)
   if(publicReader){if(file.url)image.src=file.url;return;}
   const client=drive,access=dataAccess;
   if(!access){image.hidden=true;return;}
+  const cached=client?.cachedImageThumbnail(file);
+  if(cached)showThumbnail(image,cached,client,file);
   thumbnailRequests.set(image,{image,client,file,read:()=>access.readImageThumbnail(file,{withStatus:true}),
     onMissing:canEdit?placeholder=>addImageRelinkControl(placeholder,file):undefined});
   thumbnailObserver.observe(image);

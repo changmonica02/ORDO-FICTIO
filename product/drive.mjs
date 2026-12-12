@@ -1,3 +1,4 @@
+import {ImageBlobCache,imageCacheKey} from './image-display.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import { validRevision, revision, workCoverId } from './model.mjs';
 import {wordCount} from './novel-editor.mjs';
@@ -54,7 +55,7 @@ export class Drive {
   #legacyIndex;
   #recordRequests=new Map();
   #thumbnailRequests=new Map();
-  #thumbnailCache=new Map();
+  #thumbnailCache=new ImageBlobCache();
   #imageLibraryRequests=new Map();
   #imageIndexCache=new Map();
   #imageReferenceRequests=new Map();
@@ -426,28 +427,30 @@ export class Drive {
     if(result.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
     return this.original(result.file);
   }
+  cachedImageThumbnail(file){
+    if(this.inactive||!file?.libraryAssetId||!file.libraryScope||Date.now()>=this.#expires)return null;
+    return this.#thumbnailCache.get(imageCacheKey(file))?.blob??null;
+  }
   readImageThumbnail(file,{withStatus=false}={}){
     if(!file?.libraryAssetId||!file.libraryScope)
       return Promise.resolve(withStatus?{state:'unavailable',blob:null}:null);
-    const key=['library',file.libraryScope.ownerId,file.libraryScope.driveId,file.libraryAssetId].join(':');
+    const key=imageCacheKey(file);
     let task=this.#thumbnailRequests.get(key);
     if(!task){
       task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId,resourceKey:file.resourceKey})
         .then(async result=>{
-          if(result.state!=='ready'){diag('圖片引用讀取','無法使用');return {state:result.state,blob:null};}
+          if(result.state!=='ready'){this.#thumbnailCache.delete(key);diag('圖片引用讀取','無法使用');return {state:result.state,blob:null};}
           const image=result.file;
-          const cacheKey=image.version&&JSON.stringify([key,image.fileId,image.version]);
-          let blob=cacheKey&&this.#thumbnailCache.get(cacheKey);
+          const version=image.version&&JSON.stringify([image.fileId,image.version]);
+          const cached=this.#thumbnailCache.get(key,{fresh:false});
+          let blob=version&&cached?.version===version?cached.blob:null;
           if(!blob)blob=await this.thumbnail(image).catch(error=>{diagError('縮圖下載',error);return null;});
           if(!blob){diag('原圖下載','開始');blob=await this.original(image);diag('原圖下載','成功',{bytes:blob.size});}
           if(this.inactive)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
-          if(cacheKey&&blob&&blob.size<=512_000){
-            if(this.#thumbnailCache.size>=24)this.#thumbnailCache.delete(this.#thumbnailCache.keys().next().value);
-            this.#thumbnailCache.set(cacheKey,blob);
-          }
+          if(blob)this.#thumbnailCache.set(key,blob,version);
           return {state:result.state,blob};
         })
-        .catch(error=>{diagError('圖片下載',error);throw error;})
+        .catch(error=>{if(['permission','reauthorize','session','binding_changed'].includes(error.code))this.#thumbnailCache.clear();diagError('圖片下載',error);throw error;})
         .finally(()=>this.#thumbnailRequests.delete(key));
       this.#thumbnailRequests.set(key,task);
     }
