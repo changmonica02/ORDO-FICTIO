@@ -1726,7 +1726,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-field-content{gap:.6em;--character-boundary:clamp(0px,var(--character-name-width,2em),calc(100% - 2.6em))}
 .character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] :is(.character-vertical-line,.character-alignment-handle){--character-line-position:calc(var(--character-boundary) + .3em)}
 .character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-vertical-line{inset-inline-start:var(--character-line-position)}
-.character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-alignment-handle{inset-inline-start:calc(var(--character-line-position) - 8px)}
+.character-workspace .character-placement-grid[data-page-grid] .character-field-pair[data-alignment-group] .character-alignment-handle{inset-inline-start:var(--character-line-position)}
 
 /* Leave room for shared zoom controls in desktop read mode without altering the saved grid. */
 @media (pointer:fine) and (hover:hover) and (min-width:651px){
@@ -1828,13 +1828,13 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-component-heading[data-title-line=true]{border-bottom:1px solid var(--line);padding-bottom:.35em;margin-bottom:.5em}
 .character-heading-number{font-size:.75em;color:var(--muted);font-weight:500;flex:none;order:-2}
 .character-component-heading[data-title-align=right] .character-heading-number{order:-1}
-.character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] .character-field-content{justify-content:space-between;--character-boundary:50%}
-.character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] dt{flex:0 1 auto;width:auto}
+.character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] .character-field-content{justify-content:space-between}
+.character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] dt{flex:0 0 var(--character-boundary);width:var(--character-boundary)}
 .character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] dd{flex:1 1 0;text-align:right}
 .character-workspace .character-multi-field[data-field-arrangement=spread] dd .character-content-trigger{text-align:right}
 .character-multi-field[data-field-arrangement=vertical] .character-field-pair[data-alignment-group] .character-field-content{flex-direction:column;align-items:stretch;gap:.15em}
 .character-multi-field[data-field-arrangement=vertical] .character-field-pair[data-alignment-group] :is(dt,dd){width:100%;flex:none}
-.character-multi-field[data-field-arrangement=vertical] :is(.character-vertical-line,.character-alignment-handle),.character-multi-field[data-field-arrangement=spread] .character-alignment-handle{display:none}
+.character-multi-field[data-field-arrangement=vertical] :is(.character-vertical-line,.character-alignment-handle){display:none}
 .character-tags .character-tag-list{gap:5px}
 .character-tags .character-tag-chip,.character-workspace .character-tags .character-tag-chip{border-radius:3px;padding:4px 8px}
 .character-tags[data-tag-background=true] .character-tag-chip{background:var(--surface-muted)}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {renderCharacterComponent} from './character-view.mjs';
+import {renderCharacterComponent,characterAlignmentDragWidth} from './character-view.mjs';
 
 test('角色卡表格在日常編輯模式直接修改儲存格，公式欄維持唯讀',()=>{
  const previous=globalThis.document;
@@ -161,4 +161,11 @@ test('評分雙欄逐列排列，最後單數欄位維持半寬',()=>{
  assert.equal(list(single).dataset.columns,'1');assert.equal(list(single).children.length,3);
  assert.equal(list(double).dataset.columns,'2');assert.deepEqual(list(double).children.map(x=>x.children.length),[2,1]);
  }finally{globalThis.document=previous;}
+});
+
+test('對齊組拖曳使用未縮放的欄位單位',()=>{
+ assert.equal(characterAlignmentDragWidth(2,16,16,1),3);
+ assert.equal(characterAlignmentDragWidth(2,8,16,.5),3);
+ assert.equal(characterAlignmentDragWidth(2,32,16,2),3);
+ assert.equal(characterAlignmentDragWidth(2,-100,16,1),1);
 });

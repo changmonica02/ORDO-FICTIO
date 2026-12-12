@@ -4,6 +4,9 @@ import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows,
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 // Preserve the unscaled display geometry when switching to an inline control.
+export function characterAlignmentDragWidth(startWidth,delta,em,scale=1){
+ return characterAlignmentWidth(startWidth+delta/(em*(scale>0?scale:1)));
+}
 export function fitCharacterInlineInput(input,source){
  if(!source?.getBoundingClientRect||typeof getComputedStyle!=="function")return input;
  const bounds=source.getBoundingClientRect(),style=getComputedStyle(source);
@@ -304,14 +307,14 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       const group=alignmentGroups.find(group=>group.id===item.alignmentGroupId)??alignmentGroups[0];
       pair.dataset.alignmentGroup=group.id;pair.style.setProperty('--character-name-width',group.width+'em');
       const line=node('span',null,'character-vertical-line');line.setAttribute('aria-hidden','true');content.append(line);
-      if(selectedFieldId===id&&onAlignmentWidth){
+      if(selectedFieldId===id&&onAlignmentWidth&&section.appearance?.fieldArrangement!=="vertical"){
        const handle=node('button',null,'character-alignment-handle');handle.type='button';handle.setAttribute('aria-label','調整 '+label+' 的對齊組');handle.title='拖曳調整同組欄位';
        content.append(handle);
        const preview=width=>{for(const target of article.querySelectorAll('[data-alignment-group]'))if(target.dataset.alignmentGroup===group.id)target.style.setProperty('--character-name-width',width+'em');};
        let drag;
        handle.onclick=event=>{event.preventDefault();event.stopPropagation();};
-       handle.onpointerdown=event=>{if(!event.isPrimary||event.button!==0)return;event.preventDefault();event.stopPropagation();const em=parseFloat(getComputedStyle(pair).fontSize);const rendered=term.getBoundingClientRect().width/em;drag={id:event.pointerId,x:event.clientX,em,width:rendered,next:group.width};handle.setPointerCapture(event.pointerId);};
-       handle.onpointermove=event=>{if(!drag||event.pointerId!==drag.id)return;event.stopPropagation();const dx=event.clientX-drag.x;if(Math.abs(dx)<2&&!drag.moved)return;drag.moved=true;drag.next=characterAlignmentWidth(drag.width+dx/drag.em);preview(drag.next);};
+       handle.onpointerdown=event=>{if(!event.isPrimary||event.button!==0)return;event.preventDefault();event.stopPropagation();const em=parseFloat(getComputedStyle(pair).fontSize)||16;const scale=pair.offsetWidth?pair.getBoundingClientRect().width/pair.offsetWidth:1;const rendered=term.getBoundingClientRect().width/(em*(scale||1));drag={id:event.pointerId,x:event.clientX,em,scale,width:rendered,next:group.width};handle.setPointerCapture(event.pointerId);};
+       handle.onpointermove=event=>{if(!drag||event.pointerId!==drag.id)return;event.stopPropagation();const dx=event.clientX-drag.x;if(Math.abs(dx)<2&&!drag.moved)return;drag.moved=true;drag.next=characterAlignmentDragWidth(drag.width,dx,drag.em,drag.scale);preview(drag.next);};
        handle.onpointerup=event=>{if(!drag||event.pointerId!==drag.id)return;event.stopPropagation();const result=drag;drag=undefined;if(result.moved&&result.next!==group.width)onAlignmentWidth(group.id,result.next);else preview(group.width);};
        const cancel=()=>{if(drag){drag=undefined;preview(group.width);}};handle.onpointercancel=cancel;handle.onlostpointercapture=cancel;
        handle.onkeydown=event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();event.stopPropagation();onAlignmentWidth(group.id,characterAlignmentWidth(group.width+(event.key==='ArrowRight'?.25:-.25)));};
