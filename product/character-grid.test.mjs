@@ -106,3 +106,5 @@ test('鎖定元件比已定位及未定位元件優先保留位置',()=>{
  const placed=placeCharacterComponents([{id:'other',span:4,height:32,position:{fixed:true,x:0,y:0}},{id:'locked',span:4,height:32,position:{locked:true,x:0,y:0}}],36,16);
  assert.deepEqual(placed.get('locked'),{x:0,y:0,w:4,h:2});assert.equal(placed.get('other').y,2);
 });
+
+test('頁面網格保留最下方兩格，不累加且不影響巢狀容器',async()=>{const {characterGridRows}=await import('./character-grid.mjs');const placed=new Map([['a',{y:3,h:5}],['b',{y:12,h:4}]]);assert.equal(characterGridRows(placed),18);assert.equal(characterGridRows(placed),18);assert.equal(characterGridRows(placed,true),16);});

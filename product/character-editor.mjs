@@ -1846,9 +1846,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const updateProperty=patch=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));render();};
               const deferredField=(label,value,apply,options={})=>{const row=field(label,value,()=>{},options);const input=row.querySelector('input,textarea');input.oninput=null;input.onchange=()=>apply(options.type==='number'?Number(input.value):input.value);return row;};
               if(component.type!=='divider'&&component.showTitle!==false){
-                basic.append(deferredField('副標題',component.subtitle??'',subtitle=>updateProperty({subtitle})),node('span','標題對齊'),segmentedControl('標題對齊',[['left','靠左'],['right','靠右']],component.appearance?.titleAlign??'left',titleAlign=>updateProperty({appearance:{...component.appearance,titleAlign}})));
+                basic.append(deferredField('標題編號',component.titleNumber??'',titleNumber=>updateProperty({titleNumber})),deferredField('副標題',component.subtitle??'',subtitle=>updateProperty({subtitle})),node('span','標題對齊'),segmentedControl('標題對齊',[['left','靠左'],['right','靠右']],component.appearance?.titleAlign??'left',titleAlign=>updateProperty({appearance:{...component.appearance,titleAlign}})));
                 if(component.subtitle?.trim())basic.append(node('span','副標題位置'),segmentedControl('副標題位置',[['left','左側'],['right','右側'],['bottom','下方']],component.appearance?.subtitlePosition??'right',subtitlePosition=>updateProperty({appearance:{...component.appearance,subtitlePosition}})));
               }
+              if(component.showTitle!==false&&component.subtitle?.trim()){
+                const patch=change=>updateProperty({appearance:{...component.appearance,...change}});
+                basic.append(deferredField('副標題字級（%）',component.appearance?.subtitleSize??75,n=>patch({subtitleSize:Math.max(50,Math.min(150,n||75))}),{type:'number',min:50,max:150}),deferredField('副標題字距（%）',component.appearance?.subtitleSpacing??10,n=>patch({subtitleSpacing:Math.max(0,Math.min(30,n||0))}),{type:'number',min:0,max:30}));
+              }
+              if(singleImage)basic.append(deferredField('圖片說明',component.imageCaption??'',imageCaption=>updateProperty({imageCaption}),{tag:'textarea'}));
               if(component.type==='plain_text'){
                 const textSettings=node('fieldset',null,{className:'character-inspector-group',ariaLabel:'文字設定'});
                 const textContent=deferredField('文字內容',component.plainText??'',plainText=>updateProperty({plainText}),{tag:'textarea'});textContent.querySelector('textarea').dataset.plainTextInspector='true';
@@ -1869,6 +1874,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
               if(layout){arrangement.append(...Array.from(layout.children).slice(1));layout.remove();}
               if(component.type==='key_value')arrangement.append(node('span','排列密度'),segmentedControl('排列密度',[['compact','緊湊'],['standard','標準'],['spacious','寬鬆']],component.appearance?.fieldDensity??'standard',fieldDensity=>updateProperty({appearance:{...component.appearance,fieldDensity}})));
+              if(component.type==='key_value')arrangement.append(node('span','欄位對齊'),segmentedControl('欄位對齊',[['left','靠左'],['spread','兩端'],['vertical','上下']],component.appearance?.fieldArrangement??'left',fieldArrangement=>updateProperty({appearance:{...component.appearance,fieldArrangement}})));
               if(component.type==='tendency')arrangement.append(node('span','每排格數'),segmentedControl('每排格數',
                 [1,2].map(n=>[String(n),String(n)]),String(component.columnCount??1),value=>{
                   commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
@@ -1889,7 +1895,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 }),
                 toggle('背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)appearance.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
-              if(component.type==='tags')appearance.append(node('span','標籤樣式'),segmentedControl('標籤樣式',[['outline','外框'],['filled','色塊'],['plain','純文字']],component.appearance?.tagStyle??'outline',tagStyle=>{patchAppearance({tagStyle});render();}));
+              if(component.type!=='divider'&&component.showTitle!==false)appearance.append(toggle('標題編號',component.appearance?.showTitleNumber!==false,showTitleNumber=>patchAppearance({showTitleNumber})),toggle('標題分隔線',component.appearance?.titleLine===true,titleLine=>patchAppearance({titleLine})));
+              if(component.type==='palette')appearance.append(node('span','色票名稱位置'),segmentedControl('色票名稱位置',[['top','上方'],['bottom','下方'],['none','隱藏']],component.appearance?.paletteLabel??'top',paletteLabel=>{patchAppearance({paletteLabel});render();}),toggle('顯示色碼',component.appearance?.paletteCodes===true,paletteCodes=>patchAppearance({paletteCodes})),deferredField('色票高度（px）',component.appearance?.paletteHeight??48,n=>{patchAppearance({paletteHeight:Math.max(24,Math.min(160,n||48))});render();},{type:'number',min:24,max:160}));
+              if(component.type==='tags')appearance.append(toggle('標籤背景',component.appearance?.tagBackground??component.appearance?.tagStyle==='filled',tagBackground=>patchAppearance({tagBackground})),node('span','標籤樣式'),segmentedControl('標籤樣式',[['outline','外框'],['filled','色塊'],['plain','純文字']],component.appearance?.tagStyle??'outline',tagStyle=>{patchAppearance({tagStyle});render();}));
               if(component.type==='music'){
                 const config=component.musicAppearance??{},patch=change=>{commit(updateAt(data,activeTab,component.id,current=>({...current,musicAppearance:{...current.musicAppearance,...change}})));render();};
                 const layout=node('div',null,{className:'character-inspector-inline'});layout.append(node('span','播放器樣式'),segmentedControl('播放器樣式',[['vinyl','唱片'],['album','專輯'],['compact','極簡']],config.style??'album',style=>patch({style})));appearance.append(layout);

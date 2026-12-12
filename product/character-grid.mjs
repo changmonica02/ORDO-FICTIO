@@ -131,7 +131,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
     if(square){
       // An explicit pixel minimum avoids cyclic percentage resolution in the flex content host.
       // Keep the page grid at least as tall as its absolute-positioned cells and the visible scrollport.
-      const rows=Math.max(nested?1:0,...Array.from(placed.values(),b=>b.y+b.h));
+      const rows=characterGridRows(placed,nested);
       const host=grid.closest('.character-content-scroll');
       const visibleRows=nested?0:Math.ceil((host?.clientHeight??0)/unit);
       const height=Math.max(rows,visibleRows)*unit;
@@ -323,3 +323,5 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
   handle.onpointercancel=clear;
   handle.onlostpointercapture=event=>{if(event.target===handle&&event.pointerId===start?.pointerId)clear();};
 }
+
+export function characterGridRows(placed,nested=false){return Math.max(nested?1:0,...Array.from(placed.values(),b=>b.y+b.h))+(nested?0:2);}

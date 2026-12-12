@@ -1823,3 +1823,24 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 .character-tag-chip[data-empty="true"]{color:var(--muted);opacity:.65;min-width:2.5em;border-style:dashed}
 .character-tag-inspector-row input::placeholder{color:var(--muted);opacity:.7}
+
+/* Editorial details are component properties, not theme properties. */
+.character-component-heading[data-title-line=true]{border-bottom:1px solid var(--line);padding-bottom:.35em;margin-bottom:.5em}
+.character-heading-number{font-size:.75em;color:var(--muted);font-weight:500;flex:none;order:-2}
+.character-component-heading[data-title-align=right] .character-heading-number{order:-1}
+.character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] .character-field-content{justify-content:space-between;--character-boundary:50%}
+.character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] dt{flex:0 1 auto;width:auto}
+.character-multi-field[data-field-arrangement=spread] .character-field-pair[data-alignment-group] dd{flex:1 1 0;text-align:right}
+.character-workspace .character-multi-field[data-field-arrangement=spread] dd .character-content-trigger{text-align:right}
+.character-multi-field[data-field-arrangement=vertical] .character-field-pair[data-alignment-group] .character-field-content{flex-direction:column;align-items:stretch;gap:.15em}
+.character-multi-field[data-field-arrangement=vertical] .character-field-pair[data-alignment-group] :is(dt,dd){width:100%;flex:none}
+.character-multi-field[data-field-arrangement=vertical] :is(.character-vertical-line,.character-alignment-handle),.character-multi-field[data-field-arrangement=spread] .character-alignment-handle{display:none}
+.character-tags .character-tag-list{gap:5px}
+.character-tags .character-tag-chip,.character-workspace .character-tags .character-tag-chip{border-radius:3px;padding:4px 8px}
+.character-tags[data-tag-background=true] .character-tag-chip{background:var(--surface-muted)}
+.character-tags[data-tag-background=false] .character-tag-chip{background:transparent}
+.character-palette-component[data-palette-label=bottom] .character-field-content dt{order:1}
+.character-palette-component[data-palette-label=none] .character-field-content dt{display:none}
+.character-palette-component .character-palette-codes{order:2;display:flex;flex-direction:column;color:var(--muted);font-size:.75em;line-height:1.4}
+.character-palette-component .character-palette-swatch{width:100%}
+.character-image-caption{flex:none;margin:.35em 0 0;color:var(--muted);font-size:.8em;white-space:pre-wrap;overflow-wrap:anywhere}

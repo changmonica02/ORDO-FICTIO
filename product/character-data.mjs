@@ -38,6 +38,8 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
   if(section.subtitle!==undefined)next.subtitle=section.subtitle;
+  if(section.titleNumber!==undefined)next.titleNumber=section.titleNumber;
+  if(section.imageCaption!==undefined)next.imageCaption=section.imageCaption;
   if(section.type==='plain_text')next.plainText=section.plainText??'';
   if(section.size)next.size=structuredClone(section.size);
   if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);

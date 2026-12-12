@@ -23,7 +23,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");if(section.type==="palette")article.classList.add("character-palette-component");
-   if(section.type==="key_value")article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";
+   if(section.type==="key_value"){article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";article.dataset.fieldArrangement=section.appearance?.fieldArrangement??"left";}if(section.type==="palette")article.dataset.paletteLabel=section.appearance?.paletteLabel??"top";
    if(section.appearance?.border===false)article.dataset.borderless="true";
    article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
    const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
@@ -32,7 +32,11 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   const heading=node("h3",null);
   const subtitle=typeof section.subtitle==="string"?section.subtitle.trim():"";
   const titleAlign=section.appearance?.titleAlign==="right"?"right":"left";
-  if(titleAlign==="right"||subtitle){heading.className="character-component-heading";heading.dataset.titleAlign=titleAlign;if(subtitle)heading.dataset.subtitlePosition=["left","bottom"].includes(section.appearance?.subtitlePosition)?section.appearance.subtitlePosition:"right";}
+  const number=section.appearance?.showTitleNumber!==false?String(section.titleNumber??"").trim():"";
+  const headingLine=section.appearance?.titleLine===true;
+  if(titleAlign==="right"||subtitle||number||headingLine){heading.className="character-component-heading";heading.dataset.titleAlign=titleAlign;if(subtitle)heading.dataset.subtitlePosition=["left","bottom"].includes(section.appearance?.subtitlePosition)?section.appearance.subtitlePosition:"right";}
+  if(headingLine)heading.dataset.titleLine="true";
+  if(number)heading.append(node("span",number,"character-heading-number"));
   if(onComponentSelect){
    const title=node('button',section.title,'character-content-trigger character-component-title');
    title.type='button';title.setAttribute('aria-label','選取 '+section.title);title.onclick=onComponentSelect;
@@ -62,9 +66,9 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    const edit=node("button",section.title,"character-content-trigger");
    edit.type="button";edit.setAttribute("aria-label","編輯 "+section.title);edit.onclick=onEditRequest;
    heading.append(edit);
-  }else if(subtitle||titleAlign==="right")heading.append(node("span",section.title,"character-heading-main"));
+  }else if(subtitle||number||headingLine||titleAlign==="right")heading.append(node("span",section.title,"character-heading-main"));
   else heading.textContent=section.title;
-  if(subtitle)heading.append(node("span",subtitle,"character-component-subtitle"));
+  if(subtitle){const sub=node("span",subtitle,"character-component-subtitle");sub.style.fontSize=Math.max(50,Math.min(150,Number(section.appearance?.subtitleSize??75)))+"%";sub.style.letterSpacing=Math.max(0,Math.min(30,Number(section.appearance?.subtitleSpacing??10)))/100+"em";heading.append(sub);}
   article.append(heading);
  }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
@@ -147,7 +151,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  };
  switch(section.type){
   case "tags": {
-   const host=node("div",null,"character-tags");host.dataset.tagStyle=["filled","plain"].includes(section.appearance?.tagStyle)?section.appearance.tagStyle:"outline";
+   const host=node("div",null,"character-tags");host.dataset.tagStyle=["filled","plain"].includes(section.appearance?.tagStyle)?section.appearance.tagStyle:"outline";host.dataset.tagBackground=String(section.appearance?.tagBackground??section.appearance?.tagStyle==="filled");
    for(const entry of section.tagGroups??[]){
     const id=entry.fieldId??entry.id,label=fieldDefinitions[id]?.label??entry.label??"",values=characterTagValues(fieldValue(id,entry.value??""));
     const group=node("div",null,"character-tag-group");group.dataset.fieldSelected=String(selectedFieldId===id);
@@ -217,10 +221,10 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      row.style.gridTemplateColumns=entries.map(({span})=>`minmax(0,${span}fr)`).join(" ");
      for(const {entry:item,span} of entries){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
-     const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="palette"?null:definition?.type==="checkbox"?(value===true?"已勾選":"未勾選"):(value===""||value==null?"未填寫":value));
+     const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="palette"?null:definition?.type==="checkbox"?(value===true?"已勾選":"未勾選"):(value===""||value==null?"—":value));
     if(definition?.type==="palette"){
       const swatch=node(editable&&onFieldChange?"button":"div",null,"character-palette-swatch");
-      swatch.style.background=paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";
+      swatch.style.background=paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";if(section.type==="palette"&&Number.isFinite(section.appearance?.paletteHeight)){swatch.style.height=Math.max(24,Math.min(160,section.appearance.paletteHeight))+"px";swatch.style.aspectRatio="auto";}
       if(editable&&onFieldChange){
         swatch.type="button";swatch.dataset.fieldDisplay=id;swatch.dataset.displayType="palette";swatch.setAttribute("aria-label","編輯欄位 "+label);
         swatch.beginCharacterFieldEdit=()=>{const input=node("input");input.type="color";input.value=normalizePaletteValue(value).colors[0];input.setAttribute("aria-label",label+" 主色");input.className="character-palette-picker";cell.append(input);input.onchange=()=>{const palette=normalizePaletteValue(value);palette.colors[0]=input.value;input.remove();onFieldChange(id,palette,definition);};input.onblur=()=>input.remove();input.focus({preventScroll:true});if(typeof input.showPicker==="function"){try{input.showPicker();}catch{input.click();}}else input.click();};
@@ -229,7 +233,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
       cell.replaceChildren(swatch);
     }else if(editable&&onFieldChange&&definition&&["text","long_text","number","checkbox","color","option","date"].includes(definition.type)){
      const edit=node("button",definition.type==="checkbox"?(value===true?"已勾選":"未勾選"):
-      value===""||value==null?"未填寫":value,"character-content-trigger");
+      value===""||value==null?"—":value,"character-content-trigger");
      edit.dataset.empty=String(value===""||value==null);
      edit.dataset.displayType=definition.type;
      edit.type="button";edit.setAttribute("aria-label","編輯欄位 "+label);
@@ -293,7 +297,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
      pair.style.setProperty("--field-span",String(span));
-     const content=node("div",null,"character-field-content");content.append(term,cell);pair.append(content);row.append(pair);
+     const content=node("div",null,"character-field-content");content.append(term,cell);if(section.type==="palette"&&definition?.type==="palette"&&section.appearance?.paletteCodes===true){const codes=node("div",null,"character-palette-codes");for(const color of normalizePaletteValue(value).colors)codes.append(node("span",color.toUpperCase()));content.append(codes);}pair.append(content);row.append(pair);
      if(definition?.type!=='palette'){
       const group=alignmentGroups.find(group=>group.id===item.alignmentGroupId)??alignmentGroups[0];
       pair.dataset.alignmentGroup=group.id;pair.style.setProperty('--character-name-width',group.width+'em');
@@ -565,7 +569,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     }article.append(table);
     if(editable&&onAddTableRow){const add=node("button","＋ 新增資料列","character-inline-add");add.type="button";add.onclick=onAddTableRow;article.append(add);}
     break}
-  case "image": case "gallery": {const list=node("div",null,"gallery");const ids=section.galleryAssetIds??[];for(const id of section.type==="image"?ids.slice(0,1):ids){const file=assets.find(item=>item.id===id);if(!file){list.append(node("span","找不到此角色素材"));continue}const image=node("img",null,"gallery-image");image.alt=file.name||"角色素材";image.style.objectFit=section.imageFit==="cover"?"cover":"contain";if(section.type!=="image"&&["1 / 1","4 / 5","16 / 9"].includes(section.imageAspectRatio))image.style.aspectRatio=section.imageAspectRatio;onAssetPreview(image,file);const caption=node("figure");caption.append(image);if(section.type!=="image")caption.append(node("figcaption",file.name||"圖片"));if(section.type==="image"){image.style.objectFit="contain";image.style.aspectRatio="auto";image.style.transform=`scale(${Math.max(25,Math.min(200,Number(section.imageScale)||100))/100})`;if(editable){image.onclick=null;image.onkeydown=null;image.removeAttribute("role");image.removeAttribute("tabindex");image.removeAttribute("aria-label");image.draggable=false;}}if(onRemoveImage){const remove=node("button","移除引用");remove.type="button";remove.setAttribute("aria-label","移除 "+(file.name||"圖片")+" 的引用");remove.onclick=()=>onRemoveImage(id);caption.append(remove);}list.append(caption)}for(const item of section.gallery??[]){const caption=item.labelFieldId?fieldValue(item.labelFieldId,""):typeof item==="string"?item:item.label??item.url??"",rawUrl=item.urlFieldId?fieldValue(item.urlFieldId,""):typeof item==="string"?item:item.url??"",url=safeCharacterLink(rawUrl);if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);break}
+  case "image": case "gallery": {const list=node("div",null,"gallery");const ids=section.galleryAssetIds??[];for(const id of section.type==="image"?ids.slice(0,1):ids){const file=assets.find(item=>item.id===id);if(!file){list.append(node("span","找不到此角色素材"));continue}const image=node("img",null,"gallery-image");image.alt=file.name||"角色素材";image.style.objectFit=section.imageFit==="cover"?"cover":"contain";if(section.type!=="image"&&["1 / 1","4 / 5","16 / 9"].includes(section.imageAspectRatio))image.style.aspectRatio=section.imageAspectRatio;onAssetPreview(image,file);const caption=node("figure");caption.append(image);if(section.type!=="image")caption.append(node("figcaption",file.name||"圖片"));if(section.type==="image"){image.style.objectFit="contain";image.style.aspectRatio="auto";image.style.transform=`scale(${Math.max(25,Math.min(200,Number(section.imageScale)||100))/100})`;if(editable){image.onclick=null;image.onkeydown=null;image.removeAttribute("role");image.removeAttribute("tabindex");image.removeAttribute("aria-label");image.draggable=false;}}if(onRemoveImage){const remove=node("button","移除引用");remove.type="button";remove.setAttribute("aria-label","移除 "+(file.name||"圖片")+" 的引用");remove.onclick=()=>onRemoveImage(id);caption.append(remove);}list.append(caption)}for(const item of section.gallery??[]){const caption=item.labelFieldId?fieldValue(item.labelFieldId,""):typeof item==="string"?item:item.label??item.url??"",rawUrl=item.urlFieldId?fieldValue(item.urlFieldId,""):typeof item==="string"?item:item.url??"",url=safeCharacterLink(rawUrl);if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);if(section.type==="image"&&section.imageCaption?.trim())article.append(node("p",section.imageCaption,"character-image-caption"));break}
   case "music": {
    const options=section.musicAppearance??{},tracks=section.music??[];
    const player=node("div",null,"character-music-player");player.dataset.style=["vinyl","album","compact"].includes(options.style)?options.style:"album";
