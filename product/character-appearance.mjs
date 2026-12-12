@@ -2,9 +2,9 @@
 export const PAGE_THEMES=[['default','原色'],['minimal','素白'],['archive','霧松'],['art','暮紫']];
 export const PAGE_THEME_COLORS={
  default:{background:'#f7f5ef',title:'#302b26',text:'#6f665e',line:'#ded8ce'},
- minimal:{background:'#faf9f5',title:'#34362f',text:'#73756a',line:'#c8c9bd'},
- archive:{background:'#e6eae4',title:'#38574b',text:'#62776b',line:'#91a899'},
- art:{background:'#272631',title:'#e5dbea',text:'#b4a9bf',line:'#847498'}
+ minimal:{background:'#f7f6f2',title:'#30332e',text:'#8b8a81',line:'#dcdcd3'},
+ archive:{background:'#e9e8df',title:'#263d36',text:'#677b70',line:'#b9c6ba'},
+ art:{background:'#24242e',title:'#f0ede5',text:'#a7a3b6',line:'#45454d'}
 };
 export function pageThemeColors(theme,overrides={}){
  const base=PAGE_THEME_COLORS[theme]??PAGE_THEME_COLORS.default;
