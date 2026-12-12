@@ -21,6 +21,19 @@ export function pageAppearance(data,id){
  return {...rest,theme,lastPreset,customColors,side:{...legacy,...own.side}};
 }
 export function activePageThemeColors(appearance){return appearance.theme==='custom'?pageThemeColors('default',appearance.customColors):pageThemeColors(appearance.theme);}
+// Component surfaces are theme tokens, not independently editable colors.
+export const PAGE_COMPONENT_BACKGROUNDS=Object.freeze({
+ default:'#fffdf8',minimal:'#faf6ef',archive:'#f2f3eb',art:'#30303b'
+});
+export function pageComponentBackground(appearance){
+ if(appearance.theme!=='custom')return PAGE_COMPONENT_BACKGROUNDS[appearance.theme]??PAGE_COMPONENT_BACKGROUNDS.default;
+ const background=activePageThemeColors(appearance).background;
+ const rgb=background.slice(1).match(/../g).map(value=>parseInt(value,16));
+ const brightness=Math.round(rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722);
+ // Near-white pages need a darker surface to retain a visible distinction.
+ const [target,ratio]=brightness>=245?[0,.04]:brightness>=128?[255,.45]:[255,.06];
+ return '#'+rgb.map(channel=>Math.round(channel*(1-ratio)+target*ratio).toString(16).padStart(2,'0')).join('');
+}
 export function updatePageAppearance(data,id,patch){
  const prior=pageAppearance(data,id);
  return {...data,pageAppearance:{...data.pageAppearance,[id]:{...prior,...patch}}};

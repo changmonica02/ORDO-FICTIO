@@ -291,3 +291,18 @@ test('固定主題與自訂配色獨立保存且可反覆切換',async()=>{const
 
 
 test('創作內容不出現在新資料引用清單且複製時不共用欄位',async()=>{const {characterReferenceFields,duplicateCharacterComponent}=await import('./character-blocks.mjs');const content={id:'content',type:'key_value',keyValues:[{id:'text-entry',fieldId:'text-field'}]},rating={id:'rating',type:'rating',ratings:[{id:'rating-entry',fieldId:'score'}]};const data={sections:[{id:'group',type:'group',contents:[content,rating]}],fieldDefinitions:{'text-field':{id:'text-field',type:'number',label:'文字欄位'},score:{id:'score',type:'number',label:'評分'}},fieldValues:{'text-field':3,score:4}};assert.deepEqual(characterReferenceFields(data).map(def=>def.id),['score']);const copy=duplicateCharacterComponent(data,content,{shareValues:true});const id=copy.duplicate.keyValues[0].fieldId;assert.notEqual(id,'text-field');assert.equal(copy.data.fieldValues[id],3);assert.equal(duplicateCharacterComponent(data,rating,{shareValues:true}).duplicate.ratings[0].fieldId,'score');});
+
+test('元件底色跟隨分頁主題，自訂背景以明度自動產生底色',async()=>{
+ const {pageComponentBackground,pageAppearance,updatePageAppearance,pageThemeColors}=await import('./character-appearance.mjs');
+ let data={};
+ const expected={default:'#fffdf8',minimal:'#faf6ef',archive:'#f2f3eb',art:'#30303b'};
+ for(const [theme,color] of Object.entries(expected)){
+  data=updatePageAppearance(data,'base',{theme});
+  assert.equal(pageComponentBackground(pageAppearance(data,'base')),color);
+ }
+ for(const [background,color] of [['#ffffff','#f5f5f5'],['#000000','#0f0f0f'],['#808080','#b9b9b9']]){
+  data=updatePageAppearance(data,'base',{theme:'custom',customColors:{...pageThemeColors('default'),background}});
+  assert.equal(pageComponentBackground(pageAppearance(data,'base')),color);
+ }
+ assert.equal(pageComponentBackground(pageAppearance(data,'other')),'#fffdf8');
+});

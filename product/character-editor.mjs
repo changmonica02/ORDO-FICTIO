@@ -1,5 +1,5 @@
 import {characterTagValues,characterTagValue,characterReferenceFields,characterSupportsReferences} from './character-blocks.mjs';
-import {PAGE_THEMES,pageThemeColors,activePageThemeColors,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
+import {PAGE_THEMES,pageThemeColors,activePageThemeColors,pageComponentBackground,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import {characterPages,removeCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
 import {
@@ -1088,6 +1088,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const appearance=pageAppearance(data,activeTab);
     content.dataset.pageTheme=appearance.theme;
     for(const [key,value] of Object.entries(activePageThemeColors(appearance)))content.style.setProperty?.('--page-'+key,value);
+    const componentBackground=pageComponentBackground(appearance);
+    content.style.setProperty?.('--page-component-background',componentBackground);
     const decoration=(kind)=>{const config=appearance[kind];if(!config?.enabled)return null;const bar=node(kind==='header'?'header':'footer',null,{className:'character-page-decoration character-page-'+kind});bar.dataset.line=String(config.line!==false);for(const key of ['left','center','right'])bar.append(node('span',config[key]??''));return bar;};
     if(!supportsDashboard&&page)content.append(node('h2',page.title,{className:'character-page-title'}));
     const blockDrag=dragging=>content.classList.toggle('character-editor-block-drag',dragging);
@@ -1459,8 +1461,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const hasSingleImage=singleImage&&Boolean(component.galleryAssetIds?.length);
         if(singleImage){surface.dataset.singleImage='true';surface.dataset.hasImage=String(hasSingleImage);surface.dataset.imageFrame=String(component.appearance?.border===true);}
         {
-          const {background,border}=component.appearance??{};
-          surface.style.backgroundColor=component.appearance?.showBackground===true?(/^#[0-9a-f]{6}$/i.test(background??'')?background:'#fffdf8'):'transparent';
+          const {border}=component.appearance??{};
+          surface.style.backgroundColor=component.appearance?.showBackground===true?componentBackground:'transparent';
           if(border===false){surface.style.borderColor='transparent';surface.dataset.borderless='true';}
         }
         card.dataset.componentId=component.id;
@@ -1946,7 +1948,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   commit(next);
                 }),
                 toggle('背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
-              if(component.appearance?.showBackground===true)appearance.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
+
               if(component.type!=='divider'&&component.showTitle!==false)appearance.append(toggle('標題分隔線',component.appearance?.titleLine===true,titleLine=>patchAppearance({titleLine})));
               if(component.type==='palette')appearance.append(node('span','色票名稱位置'),segmentedControl('色票名稱位置',[['top','上方'],['bottom','下方'],['none','隱藏']],component.appearance?.paletteLabel??'top',paletteLabel=>{patchAppearance({paletteLabel});render();}),toggle('顯示色碼',component.appearance?.paletteCodes===true,paletteCodes=>patchAppearance({paletteCodes})),deferredField('色票高度（格）',component.appearance?.paletteHeightCells??(component.appearance?.paletteHeight?component.appearance.paletteHeight/16:4),n=>{patchAppearance({paletteHeightCells:Math.max(1,Math.min(12,n||4))});render();},{type:'number',min:1,max:12}));
               if(component.type==='tags')appearance.append(node('span','分類排列'),segmentedControl('分類排列',[['stack','上下'],['inline','左右']],component.appearance?.tagLayout??'stack',tagLayout=>{patchAppearance({tagLayout});render();}),toggle('標籤背景',component.appearance?.tagBackground??component.appearance?.tagStyle==='filled',tagBackground=>patchAppearance({tagBackground})),node('span','標籤樣式'),segmentedControl('標籤樣式',[['outline','外框'],['filled','色塊'],['plain','純文字']],component.appearance?.tagStyle??'outline',tagStyle=>{patchAppearance({tagStyle});render();}));

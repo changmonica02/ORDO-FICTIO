@@ -1,3 +1,4 @@
+import {pageAppearance,pageComponentBackground} from './character-appearance.mjs';
 import {characterTagValues,characterTagValue} from './character-blocks.mjs';
 import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldLines} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
@@ -21,11 +22,12 @@ function mountChartLabelInput(input,label,article){
 }
 export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,icon}={}){
   const article=node("section",null,"character-component");
+  if(section.appearance?.showBackground===true)article.style.backgroundColor="var(--page-component-background, #fffdf8)";
   if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");if(section.type==="palette")article.classList.add("character-palette-component");
    if(section.type==="key_value"){article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";article.dataset.fieldArrangement=section.appearance?.fieldArrangement??"left";article.dataset.fieldWrap=String(section.appearance?.fieldWrap===true);}if(section.type==="palette")article.dataset.paletteLabel=section.appearance?.paletteLabel??"top";
    if(section.appearance?.border===false)article.dataset.borderless="true";
-   article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
+   if(section.appearance?.showBackground!==true)article.style.backgroundColor="transparent";
    const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
   }
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
@@ -616,6 +618,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
 export function renderCharacterCard(item,data){
  data=stabilizeCharacterFields(data);
  const root=node("article",null,"character-card");
+ root.style.setProperty?.("--page-component-background",pageComponentBackground(pageAppearance(data,"base")));
  const basic=data.basic??{};root.append(node("h2",basic.name||item.title||"未命名角色"));
  const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
   if(summary.length&&!data.basicFieldsConsolidated){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
@@ -623,7 +626,7 @@ export function renderCharacterCard(item,data){
  const formulaValues=evaluateCharacterFormulas(data);
  const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues};
  for(const section of data.sections??[])root.append(renderCharacterComponent(section,formulaValues,fieldOptions));
- for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues,fieldOptions));root.append(group)}
+ for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.style.setProperty?.("--page-component-background",pageComponentBackground(pageAppearance(data,tab.id)));group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues,fieldOptions));root.append(group)}
  return root;
 }
 
