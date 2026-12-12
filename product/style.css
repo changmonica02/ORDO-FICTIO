@@ -1181,7 +1181,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-side-preview img{display:block;width:100%;height:100%;object-fit:cover}
 .character-side-rail{display:none;overflow:hidden;min-width:0;min-height:0}
 @media(min-width:900px){
- .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:200px minmax(0,1fr) 240px;grid-template-rows:minmax(0,1fr)}
+ .character-workspace .character-workbench[data-left][data-right]{grid-template-columns:clamp(240px,21vw,320px) minmax(0,1fr) clamp(260px,23vw,360px);grid-template-rows:minmax(0,1fr)}
  .character-workspace .character-workbench[data-left][data-right] .character-content-scroll{grid-column:2;grid-row:1;padding-inline:1.25rem}
  .character-workspace .character-tools-panel{grid-column:1;grid-row:1;z-index:2}
  .character-workspace .character-properties-panel{grid-column:3;grid-row:1;z-index:2}
@@ -1947,3 +1947,13 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-page-grid] .character-tag-category{margin-bottom:calc(var(--character-row-pitch,16px) * .3)}
 .character-workspace .character-placement-grid[data-page-grid] .character-tag-list{gap:calc(var(--character-row-pitch,16px) * .3)}
 .character-workspace .character-placement-grid[data-page-grid] .character-tags .character-tag-chip{padding:calc(var(--character-row-pitch,16px) * .15) calc(var(--character-row-pitch,16px) * .3);border-radius:calc(var(--character-row-pitch,16px) * .15)}
+
+/* Keep page theme and custom colors in one compact, collapsible group. */
+.character-theme-settings{display:grid;gap:4px;min-width:0;align-content:start}
+.character-workspace .character-theme-disclosure{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:36px;padding:0;border:0;background:transparent;box-shadow:none;text-align:left;font-weight:600;color:var(--ink)}
+.character-theme-chevron{width:7px;height:7px;margin-inline-end:11px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);flex:none}
+.character-theme-disclosure[aria-expanded=true] .character-theme-chevron{transform:rotate(225deg)}
+.character-theme-settings-body{display:grid;gap:6px;min-width:0}
+.character-theme-settings-body[hidden]{display:none}
+.character-theme-settings-body .character-theme-presets{margin:0}
+.character-theme-settings-body .character-custom-theme{padding-block:.5rem 0}
