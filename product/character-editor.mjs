@@ -1565,6 +1565,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           target.dataset.componentSelected=String(selected);card.dataset.positionLocked=String(locked);
           if(selected&&selectedComponent!==component.id){card.dataset.selected='true';target.classList.add('character-selected-component');}
           target.addEventListener('click',event=>{if(!event.shiftKey||event.target.closest('[data-component-id]')!==card||event.target.closest('input,textarea,select,[contenteditable]'))return;event.preventDefault();event.stopImmediatePropagation();toggleComponentSelection(component.id,grid);},true);
+          // A click on an unselected component is selection only, even on an inline editor.
+          // Capture before title, field, image or text handlers; preserve Shift multi-selection.
+          target.addEventListener('click',event=>{
+            if(event.shiftKey||selectedComponent===component.id||event.target.closest('[data-component-id]')!==card)return;
+            event.preventDefault();event.stopImmediatePropagation();
+            selectComponent(component.id);
+          },true);
           target.addEventListener('keydown',event=>{
             if(event.target!==target||!['Enter',' '].includes(event.key))return;
             event.preventDefault();if(event.shiftKey)toggleComponentSelection(component.id,grid);else selectComponent(component.id);
