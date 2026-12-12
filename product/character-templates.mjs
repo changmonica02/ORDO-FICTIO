@@ -57,7 +57,7 @@ export function createOriginalCharacterTemplate(){
  plain('性格與行為檔案',200/0.75,'left',500,0,'title'),plain('人格特質、內在信念、日常習慣與行為表現',65/0.75),plain('02',200/0.75,'right',500,0,'title'),
  ...chapter('I','CHARACTER IDENTITY','人格摘要'),
  panel(prose('核心印象'),'','CHARACTER ESSENCE'),
- panel({...fields('人格識別',['MBTI','九型人格','道德陣營','氣質類型'],1),alignmentGroups:[{id:'default',width:5}]},'02','IDENTITY',{fieldArrangement:'spread',underline:true}),
+ panel({...fields('人格識別',['MBTI','道德陣營','九型人格','五大人格'],1),alignmentGroups:[{id:'default',width:5}]},'02','IDENTITY',{fieldArrangement:'spread',underline:true}),
  ...chapter('II','PSYCHOLOGY & VALUES','心理與價值'),
  tendency('性格特質','03','PERSONALITY TRAITS',[["理性","感性"],["外向","內向"],["樂觀","悲觀"],["主動","被動"],["自信","自卑"],["共情","冷漠"],["謹慎","衝動"],["直率","含蓄"],["浪漫","務實"],["寬容","苛刻"],["健全","病態"],["誠實","虛偽"],["服從","自主"],["謙遜","傲慢"],["執著","灑脫"],["正經","隨性"],["信任","猜疑"],["強勢","順從"],["大膽","膽怯"],["親近","疏離"],["好奇","淡然"],["競爭","合作"],["利己","利他"],["獨立","依賴"],["沉著","急躁"],["低調","張揚"]],2),
  rating('情緒特徵','06','EMOTIONAL PROFILE',["情緒感知","情緒敏感","情緒表達","情緒控制","情緒恢復","情緒掩飾","壓力承受","孤獨耐受","環境適應","自我認知","安全感受","自我接納","依附需求"]),

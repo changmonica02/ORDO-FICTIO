@@ -82,7 +82,7 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  assert.ok(labels(byTitle(capabilities,'飲食耐受'),'stats').includes('耐燙'));
  assert.deepEqual(labels(byTitle(capabilities,'個人資源'),'ratings'),["經濟實力","社會地位","人脈資源","社會聲望","權力程度","運氣機運","家世背景","行動自由"]);
  const identity=byTitle(personality,'人格識別');
- assert.deepEqual(labels(identity,'keyValues'),['MBTI','九型人格','道德陣營','氣質類型']);
+ assert.deepEqual(labels(identity,'keyValues'),['MBTI','道德陣營','九型人格','五大人格']);
  assert.equal(identity.alignmentGroups.find(group=>group.id==='default').width,5);
  assert.ok(identity.keyValues.every(entry=>entry.alignmentGroupId==='default'));
  assert.ok(labels(byTitle(capabilities,'人際能力'),'stats').includes('察言觀色'));
