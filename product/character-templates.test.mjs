@@ -43,6 +43,9 @@ test('OC 模板使用通用元件、原色、獨立文字與無鎖定初始排�
  assert.equal(subtitle.plainText,'CHARACTER PROFILE');assert.equal(number.plainText,'NO. 001');
  assert.deepEqual(image.galleryAssetIds,[]);assert.equal(fig.plainText,'FIG. 01');assert.equal(caption.plainText,'角色參考圖');
  const labels=c=>c.keyValues.map(e=>data.fieldDefinitions[e.fieldId].label);
+ assert.equal(basic.appearance.fieldArrangement,'left');
+ assert.equal(appearance.appearance.fieldArrangement,'left');
+ assert.equal(palette.appearance.paletteCodes,false);
  assert.deepEqual(labels(basic),['姓名','性別','年齡','身高','職業']);
  assert.deepEqual(labels(appearance),['髮型','髮色','虹膜','體型']);
  assert.deepEqual(labels(palette),['髮色','虹膜']);

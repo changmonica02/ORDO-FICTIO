@@ -43,10 +43,10 @@ export function createOriginalCharacterTemplate(){
  const largeTitle=title=>section('heading',title,{showTitle:true,appearance:{border:false,padding:false,showBackground:false,titleFontRole:'main',titleColorRole:'title',titleWeight:500}});
  const decorate=(component,titleNumber,subtitle,extra={})=>({...component,titleNumber,subtitle,showTitle:true,appearance:{...component.appearance,border:false,padding:false,showBackground:false,titleLine:true,subtitlePosition:'right',subtitleSize:55,subtitleSpacing:10,...extra}});
  const image=portrait();image.showTitle=false;image.appearance={...image.appearance,border:true,padding:false};
- const basic=decorate(fields("基本資料",["姓名","性別","年齡","身高","職業"],2),"01","PROFILE",{underline:true,fieldArrangement:'spread'});
- const appearance=decorate(fields("外貌特徵",["髮型","髮色","虹膜","體型"],2),"02","APPEARANCE",{underline:true,fieldArrangement:'spread'});
+ const basic=decorate(fields("基本資料",["姓名","性別","年齡","身高","職業"],2),"01","PROFILE",{underline:true,fieldArrangement:'left'});
+ const appearance=decorate(fields("外貌特徵",["髮型","髮色","虹膜","體型"],2),"02","APPEARANCE",{underline:true,fieldArrangement:'left'});
  const reference=decorate(section('tags','角色參考',{tagGroups:['形象','設計元素'].map(label=>({id:crypto.randomUUID(),label,value:''}))}),"03","CONCEPT",{tagStyle:'outline',tagBackground:true});
- const palette=decorate(section("palette","配色參考",{columnCount:2,keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))}),"04","PALETTE",{paletteLabel:'bottom',paletteCodes:true,paletteHeightCells:4});
+ const palette=decorate(section("palette","配色參考",{columnCount:2,keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))}),"04","PALETTE",{paletteLabel:'bottom',paletteCodes:false,paletteHeightCells:4});
  const panel=(component,n,sub,extra={})=>decorate(component,n,sub,{border:true,padding:true,showBackground:true,...extra});
  const tendency=(title,n,sub,labels,columnCount)=>panel(section('tendency',title,{columnCount,tendency:labels.map(([left,right])=>({left,right,value:50}))}),n,sub);
  const radar=(title,n,labels,chartCaption)=>panel(section('radar',title,{stats:labels.map(label=>({label,value:0,max:5}))}),n,'',{chartCaption,radarShape:'polygon'});
