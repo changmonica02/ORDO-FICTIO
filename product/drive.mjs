@@ -270,7 +270,7 @@ export class Drive {
         if(error.status!==404)throw error;
         if(!confirmRecreate)return {state:'missing',rootFolderId:rootId,index:stored.index};
         const marker=crypto.randomUUID();
-        const root=await this.create({name:'FICTIO圖片集',mimeType:folderType,parents:['root'],
+        const root=await this.create({name:'FICTIO素材集',mimeType:folderType,parents:['root'],
           appProperties:{fictioImageLibraryRoot:'1',fictioImageRootMarker:marker,fictioOwner:ownerId,fictioDrive:driveId}});
         const nextScope={ownerId,driveId,rootFolderId:root.id};
         const next=createImageIndex(nextScope,{revision:stored.index.revision+1,
@@ -281,13 +281,13 @@ export class Drive {
     }
     const markerQuery="appProperties has { key = 'fictioImageLibraryRoot' and value = '1' } and appProperties has { key = 'fictioOwner' and value = "+quote(ownerId)+" } and appProperties has { key = 'fictioDrive' and value = "+quote(driveId)+" }";
     const roots=await this.list(markerQuery,'drive',metadata);
-    if(roots.length>1)throw new Error('發現多個 FICTIO 圖片集根資料夾，請先確認資料夾位置');
+    if(roots.length>1)throw new Error('發現多個 FICTIO 素材集根資料夾，請先確認資料夾位置');
     let root=roots[0];
     if(!root){
-      const sameName=await this.list("mimeType = "+quote(folderType)+" and name = "+quote('FICTIO圖片集')+" and 'root' in parents",'drive',metadata);
+      const sameName=await this.list("mimeType = "+quote(folderType)+" and (name = "+quote('FICTIO素材集')+" or name = "+quote('FICTIO圖片集')+") and 'root' in parents",'drive',metadata);
       if(sameName.length)throw new Error('雲端硬碟已有同名資料夾，請先在 Google Drive 確認位置；FICTIO 不會接管它');
       const marker=crypto.randomUUID();
-      root=await this.create({name:'FICTIO圖片集',mimeType:folderType,parents:['root'],
+      root=await this.create({name:'FICTIO素材集',mimeType:folderType,parents:['root'],
         appProperties:{fictioImageLibraryRoot:'1',fictioImageRootMarker:marker,fictioOwner:ownerId,fictioDrive:driveId}});
     }
     const scope={ownerId,driveId,rootFolderId:root.id};
@@ -299,7 +299,7 @@ export class Drive {
     const current=await this.#readImageIndex(binding,{requireEtag:true,signal});
     if(current.index.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入'),{code:'revision_conflict'});
     const valid=validateImageIndex(index,binding);
-    if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
+    if(!valid)throw new Error('圖片索引與目前帳號或素材集不符');
     const next={...valid,revision:expectedRevision+1};
     signal?.throwIfAborted();
     const file=await this.#writeImageIndex(binding,next,{file:current.file,etag:current.etag});
@@ -314,7 +314,7 @@ export class Drive {
     await this.verifyImageSetFolder(parentFolderId,scope.rootFolderId);
     const entries=await this.children(parentFolderId);
     const opened=await this.openImageLibrary(scope);
-    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('圖片集根資料夾已變更');
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('素材集根資料夾已變更');
     const known=new Map(opened.index.assets.map(asset=>[asset.fileId,asset]));
     const assets=entries.filter(file=>isAuthorizedLibraryImage(file,{rootFolderId:scope.rootFolderId,ancestorIds:[scope.rootFolderId],pickerAuthorized:true})&&file.parents?.includes(parentFolderId))
       .map(file=>({...(known.get(file.id)??{}),assetId:known.get(file.id)?.assetId??file.id,fileId:file.id,size:file.size,state:'active'}));
@@ -324,8 +324,8 @@ export class Drive {
   async addImageReferences({scope,files=[],signal}={}){
     signal?.throwIfAborted();
     const opened=await this.openImageLibrary(scope);
-    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
-    if(!Array.isArray(files)||files.some(file=>file?.pickerAuthorized!==true))throw new Error('請先使用 FICTIO 圖片集選擇器授權圖片');
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前素材集根資料夾已變更，請重新載入');
+    if(!Array.isArray(files)||files.some(file=>file?.pickerAuthorized!==true))throw new Error('請先使用 FICTIO 素材集選擇器授權圖片');
     const legacy=new Map(opened.index.assets.map(asset=>[asset.fileId,asset]));
     const result=[];
     for(let offset=0;offset<files.length;offset+=4){
@@ -350,21 +350,21 @@ export class Drive {
       scope:{...scope,rootFolderId:opened.root.id},files})};
   }
   async verifyImageSetFolder(folderId,rootFolderId) {
-    if(!validDriveId(folderId)||!validDriveId(rootFolderId))throw new Error('FICTIO 圖片集資料夾識別無效');
+    if(!validDriveId(folderId)||!validDriveId(rootFolderId))throw new Error('FICTIO 素材集資料夾識別無效');
     const queue=[folderId],visited=new Set();let target;
     for(let depth=0;depth<32&&queue.length;depth++){
       const current=queue.shift();
       if(visited.has(current))continue;
       visited.add(current);
-      if(visited.size>64)throw new Error('無法安全確認資料夾歸屬，請回到圖片集根目錄');
+      if(visited.size>64)throw new Error('無法安全確認資料夾歸屬，請回到素材集根目錄');
       const folder=await this.request('files/'+encodeURIComponent(current),{
         params:{fields:'id,mimeType,parents,trashed'}});
-      if(folder.trashed||folder.mimeType!==folderType)throw new Error('只能在 FICTIO 圖片集內的資料夾上傳');
+      if(folder.trashed||folder.mimeType!==folderType)throw new Error('只能在 FICTIO 素材集內的資料夾上傳');
       if(current===folderId)target=folder;
       if(folder.id===rootFolderId)return target;
       queue.push(...(folder.parents??[]));
     }
-    throw new Error('只能在 FICTIO 圖片集及其下層資料夾上傳');
+    throw new Error('只能在 FICTIO 素材集及其下層資料夾上傳');
   }
   async uploadImageLibraryImages(files,scope,{parentFolderId=scope.rootFolderId,signal,onProgress=()=>{}}={}) {
     const check=()=>signal?.throwIfAborted();
@@ -374,7 +374,7 @@ export class Drive {
     const opened=await this.openImageLibrary(scope);
     check();
     if(opened.state!=='ready')return opened;
-    if(opened.root.id!==scope.rootFolderId)throw new Error('圖片集根資料夾已變更');
+    if(opened.root.id!==scope.rootFolderId)throw new Error('素材集根資料夾已變更');
     if(!Array.isArray(files))throw new TypeError('上傳圖片清單無效');
     await this.verifyImageSetFolder(parentFolderId,opened.root.id);
     check();
@@ -399,8 +399,8 @@ export class Drive {
   }
   async relinkImageReference({scope,assetId,file}={}){
     const opened=await this.openImageLibrary(scope);
-    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前圖片集根資料夾已變更，請重新載入');
-    if(file?.pickerAuthorized!==true)throw new Error('請先使用 FICTIO 圖片集選擇器授權這張圖片');
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('目前素材集根資料夾已變更，請重新載入');
+    if(file?.pickerAuthorized!==true)throw new Error('請先使用 FICTIO 素材集選擇器授權這張圖片');
     const verified=await this.verifyImageSetSelection(file,scope.rootFolderId);
     const sha=await this.#imageFingerprint(verified);
     const current=await this.#readImageIndex(scope);
@@ -422,7 +422,7 @@ export class Drive {
     return this.create({name,mimeType:folderType,parents:[parent]});
   }
   async readImageAsset(file){
-    if(!file?.libraryAssetId||!file.libraryScope)throw new Error('圖片缺少 FICTIO 圖片集引用');
+    if(!file?.libraryAssetId||!file.libraryScope)throw new Error('圖片缺少 FICTIO 素材集引用');
     const result=await this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId,resourceKey:file.resourceKey});
     if(result.state!=='ready')throw new Error('這張圖片目前無法讀取；原引用已保留，可稍後重試或重新連結');
     return this.original(result.file);
@@ -730,7 +730,7 @@ export class Drive {
   }
   async verifyImageSetSelection(selected,rootFolderId,{signal}={}) {
     signal?.throwIfAborted();
-    if(!rootFolderId||!selected?.id)throw new Error('請先開啟已綁定的 FICTIO 圖片集');
+    if(!rootFolderId||!selected?.id)throw new Error('請先開啟已綁定的 FICTIO 素材集');
     const file=await this.request('files/'+encodeURIComponent(selected.id),{
       params:{fields:'id,name,mimeType,parents,trashed,resourceKey,sha256Checksum,size,version,webViewLink,thumbnailLink'},
       resource:selected,signal,
@@ -744,7 +744,7 @@ export class Drive {
         if(parentId===rootFolderId){inside=true;break;}
         if(visited.has(parentId))continue;
         visited.add(parentId);ancestorIds.add(parentId);
-        if(visited.size>64)throw new Error('無法安全確認圖片集資料夾歸屬，請重新選取圖片');
+        if(visited.size>64)throw new Error('無法安全確認素材集資料夾歸屬，請重新選取圖片');
         let parent;
         try{
           parent=await this.request('files/'+encodeURIComponent(parentId),{
@@ -752,7 +752,7 @@ export class Drive {
           });
         }catch{
           signal?.throwIfAborted();
-          throw new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片；無法確認這張圖片的資料夾歸屬');
+          throw new Error('只能選取 FICTIO 素材集及其下層已授權的圖片；無法確認這張圖片的資料夾歸屬');
         }
         if(parent.trashed||parent.mimeType!==folderType)continue;
         next.push(...(parent.parents??[]));
@@ -761,7 +761,7 @@ export class Drive {
       queue=next;
     }
     if(!inside||!isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true}))
-      throw Object.assign(new Error('只能選取 FICTIO 圖片集及其下層已授權的圖片'),{code:'image_scope'});
+      throw Object.assign(new Error('只能選取 FICTIO 素材集及其下層已授權的圖片'),{code:'image_scope'});
     return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};
   }
   async pick(key,{rootFolderId}={}) {
@@ -770,7 +770,7 @@ export class Drive {
     const token=await this.#access();
     return new Promise((resolve,reject) => {
       if (!key || !globalThis.gapi) return reject(new Error('Google Picker 尚未設定完成'));
-      if(rootFolderId&&!validDriveId(rootFolderId))return reject(new Error('圖片集尚未完成綁定'));
+      if(rootFolderId&&!validDriveId(rootFolderId))return reject(new Error('素材集尚未完成綁定'));
       gapi.load('picker',{callback:() => {
         const p = google.picker;
         const view=new p.DocsView(p.ViewId.DOCS_IMAGES).setIncludeFolders(true).setSelectFolderEnabled(false);

@@ -2,7 +2,7 @@ const sha256Pattern=/^[a-f0-9]{64}$/i;
 const fileIdPattern=/^[A-Za-z0-9_-]{1,256}$/;
 const newId=()=>globalThis.crypto?.randomUUID?.()??`asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 function scopeOf(scope){
-  for(const key of ['ownerId','driveId','rootFolderId'])if(typeof scope?.[key]!=='string'||!scope[key].trim())throw new TypeError(`缺少圖片集綁定識別：${key}`);
+  for(const key of ['ownerId','driveId','rootFolderId'])if(typeof scope?.[key]!=='string'||!scope[key].trim())throw new TypeError(`缺少素材集綁定識別：${key}`);
   return {ownerId:scope.ownerId,driveId:scope.driveId,rootFolderId:scope.rootFolderId};
 }
 const sameScope=(a,b)=>a?.ownerId===b.ownerId&&a?.driveId===b.driveId&&a?.rootFolderId===b.rootFolderId;
@@ -30,7 +30,7 @@ export function isAuthorizedLibraryImage(file,{rootFolderId,ancestorIds=[],picke
 }
 export function createImageAsset(file,{scope,ancestorIds=[],pickerAuthorized=false,assetId=newId()}={}){
   const binding=scopeOf(scope);
-  if(!isAuthorizedLibraryImage(file,{rootFolderId:binding.rootFolderId,ancestorIds,pickerAuthorized}))throw new Error('只能加入已授權且位於 FICTIO 圖片集內的圖片');
+  if(!isAuthorizedLibraryImage(file,{rootFolderId:binding.rootFolderId,ancestorIds,pickerAuthorized}))throw new Error('只能加入已授權且位於 FICTIO 素材集內的圖片');
   if(!validId(assetId))throw new TypeError('圖片識別資料無效');
   return {assetId,fileId:file.id,name:String(file.name??''),mimeType:file.mimeType,
     ...(Number.isFinite(file.size)?{size:file.size}:{}),...(typeof file.version==='string'?{driveVersion:file.version}:{}),sha256:validHash(file.sha256Checksum)?file.sha256Checksum.toLowerCase():null,state:'active'};
@@ -51,7 +51,7 @@ export function findExactRelink(index,{scope,sha256,fileId,authorized=false}={})
 }
 export function relinkImageAsset(index,{scope,assetId,fileId,sha256,authorized=false,expectedRevision}={}){
   const binding=scopeOf(scope),valid=validateImageIndex(index,binding);
-  if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
+  if(!valid)throw new Error('圖片索引與目前帳號或素材集不符');
   if(valid.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入後重試'),{code:'revision_conflict'});
   if(!authorized||!validHash(sha256)||!validId(fileId))throw new Error('重新連結前須確認圖片授權、歸屬及 SHA-256');
   const target=valid.assets.find(asset=>asset.assetId===assetId&&asset.state==='missing'&&asset.sha256===sha256.toLowerCase());
@@ -60,7 +60,7 @@ export function relinkImageAsset(index,{scope,assetId,fileId,sha256,authorized=f
 }
 export function updateImageFingerprint(index,{scope,assetId,sha256,driveVersion,expectedRevision}={}){
   const binding=scopeOf(scope),valid=validateImageIndex(index,binding);
-  if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
+  if(!valid)throw new Error('圖片索引與目前帳號或素材集不符');
   if(valid.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入後重試'),{code:'revision_conflict'});
   if(!validHash(sha256))throw new Error('圖片指紋必須為 SHA-256');
   const target=valid.assets.find(asset=>asset.assetId===assetId&&asset.state==='active');
@@ -72,7 +72,7 @@ export function updateImageFingerprint(index,{scope,assetId,sha256,driveVersion,
 }
 export function markImageMissing(index,assetId,{scope,expectedRevision}={}){
   const binding=scopeOf(scope),valid=validateImageIndex(index,binding);
-  if(!valid)throw new Error('圖片索引與目前帳號或圖片集不符');
+  if(!valid)throw new Error('圖片索引與目前帳號或素材集不符');
   if(valid.revision!==expectedRevision)throw Object.assign(new Error('圖片索引已在其他裝置更新，請重新載入後重試'),{code:'revision_conflict'});
   if(!valid.assets.some(asset=>asset.assetId===assetId))return valid;
   return {...valid,revision:valid.revision+1,assets:valid.assets.map(asset=>asset.assetId===assetId?{...asset,state:'missing'}:asset)};

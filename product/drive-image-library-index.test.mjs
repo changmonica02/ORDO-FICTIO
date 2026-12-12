@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Drive} from './drive.mjs';
 
 const scope={ownerId:'ordo-owner',driveId:'drive-account'};
-const root={id:'library-root',name:'FICTIO圖片集',mimeType:'application/vnd.google-apps.folder',parents:['root'],trashed:false};
+const root={id:'library-root',name:'FICTIO素材集',mimeType:'application/vnd.google-apps.folder',parents:['root'],trashed:false};
 function response(value,status=200,headers={}){
  return new Response(value===undefined?null:JSON.stringify(value),{status,headers:{'Content-Type':'application/json',...headers}});
 }
@@ -24,7 +24,7 @@ async function setup({rootMissing=false}={}){
   if(path.endsWith('/files')&&method==='POST'){
    const raw=await init.body.text();
    const meta=multipartMeta(raw);
-   if(meta?.name==='FICTIO圖片集'){
+   if(meta?.name==='FICTIO素材集'){
     state.rootCreates++;state.root={...root,...meta,id:'library-root-'+state.rootCreates};
     return response(state.root);
    }
@@ -53,7 +53,7 @@ test('first image-library open creates one marked root without writing a central
  const env=await setup();
  try{
   const first=await env.drive.openImageLibrary({...scope});
-  assert.equal(first.state,'ready');assert.match(first.root.id,/^library-root/);
+  assert.equal(first.state,'ready');assert.match(first.root.id,/^library-root/);assert.equal(first.root.name,'FICTIO素材集');
   assert.equal(first.index.rootFolderId,first.root.id);assert.equal(first.index.ownerId,scope.ownerId);assert.equal(env.state.indexFile,null);
   const second=await env.drive.openImageLibrary({...scope});
   assert.equal(second.root.id,first.root.id);assert.equal(env.state.rootCreates,1);
@@ -63,6 +63,9 @@ test('a moved or renamed bound root is found by its stable Drive ID',async()=>{
  const env=await setup();
  try{
   const first=await env.drive.openImageLibrary({...scope});
+  env.state.root={...env.state.root,name:'FICTIO圖片集',parents:['another-parent']};
+  const legacy=await env.drive.openImageLibrary({...scope});
+  assert.equal(legacy.root.id,first.root.id);assert.equal(env.state.rootCreates,1);
   env.state.root={...env.state.root,name:'User renamed it',parents:['another-parent']};
   const next=await env.drive.openImageLibrary({...scope,rootFolderId:first.root.id});
   assert.equal(next.state,'ready');assert.equal(next.root.id,first.root.id);assert.equal(next.root.name,'User renamed it');

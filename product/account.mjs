@@ -89,7 +89,7 @@ export const account = {
       publication_pending:'請先關閉原 Drive 的公開角色卡並完成圖片撤權，再更換或解除綁定',
       account_in_use:'這個 Google Drive 已綁定另一個 ORDO 帳號',
       setup_busy:'正在其他裝置初始化這個 Google Drive',
-      image_library:'新帳號的圖片集無法完成初始化，請確認圖片集的資料夾及權限',
+      image_library:'新帳號的素材集無法完成初始化，請確認素材集的資料夾及權限',
     };
     const code=Object.hasOwn(messages,result?.error)?result.error:'network';
     throw Object.assign(new DriveConnectionError(code,messages[code]),result&&Object.hasOwn(result,'binding')?{binding:result.binding}:{});
@@ -113,7 +113,7 @@ export const account = {
       drive_missing:'Drive 的角色或圖片已移除，或目前無法存取',
       drive_permission:'圖片的分享權限已變更，請檢查 Drive 後重試',
       drive_anonymous_read:'有圖片無法在未登入的情況下讀取，請檢查 Drive 分享設定',
-      drive_invalid_folder:'圖片不在目前帳號已驗證的 FICTIO 圖片集範圍內，請確認圖片集資料夾位置',
+      drive_invalid_folder:'圖片不在目前帳號已驗證的 FICTIO 素材集範圍內，請確認素材集資料夾位置',
       drive_invalid_image:'有圖片已移除或格式不支援公開',
       card_state:'公開狀態已變更，請重新開啟角色卡',
       card_revision:'找不到對應的已儲存版本',

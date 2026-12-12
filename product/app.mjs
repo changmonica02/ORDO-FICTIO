@@ -102,7 +102,7 @@ document.addEventListener('keydown',event=>{
 window.addEventListener('resize',closeAccountMenu);
 window.visualViewport?.addEventListener('resize',closeAccountMenu);
 const publicInfoLinks=[['/about/','產品介紹'],['/privacy/','隱私權政策'],['/terms/','服務條款'],['/help/','使用說明與常見問題'],['/data-deletion/','帳號與資料刪除說明'],['/licenses/','第三方授權聲明']];
-const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO圖片集',trash:'垃圾桶'};
+const labels = {character:'角色卡',novel:'小說',world:'世界觀',template:'創作資源庫',templates:'私人模板',assets:'FICTIO素材集',trash:'垃圾桶'};
 let drive, dataAccess, profile, records = [], selected, draft, timer, pending, query = '', mode = location.hash.startsWith('#novel/')?'read':'edit';
 let user, workspaceLoading, refreshInFlight, lastRefresh=-Infinity;
 let store, syncChannel, queue=[], syncing, retryTimer, cacheTimer;
@@ -450,7 +450,7 @@ function applyBinding(next){
 async function beginDriveAuthorization(intent){
   if(!user)throw new DriveConnectionError('session',driveMessages.session);
   const owner=user.id;
-  if(intent==='switch'&&!confirm('確定更換 Google Drive 帳號？更換後會開啟新帳號中的作品和圖片集。原帳號的雲端檔案會保留。'))return;
+  if(intent==='switch'&&!confirm('確定更換 Google Drive 帳號？更換後會開啟新帳號中的作品和素材集。原帳號的雲端檔案會保留。'))return;
   await mapWorkspace?.flush();
   if(intent!=='reauthorize')await flushRemote();
   else await flush();
@@ -1098,7 +1098,7 @@ async function permanentlyDeleteWorks(ids,{silent=false}={}){
   if(!silent&&ids.length>1)say('已清空此次確認的垃圾桶項目');
 }
 async function permanentlyDeleteWork(id){
-  if(!confirm('永久刪除此項目、其子項目及所有歷史版本？FICTIO 圖片集內的原圖會保留。'))return;
+  if(!confirm('永久刪除此項目、其子項目及所有歷史版本？FICTIO 素材集內的原圖會保留。'))return;
   await permanentlyDeleteWorks([id]);
 }
 async function switchItem(id,{skipMapFlush=false}={}) {
@@ -1200,7 +1200,7 @@ function addImageRelinkControl(image,file){
     if(!scope||access!==dataAccess)return;
     const files=await access.selectExternalImages(config.pickerKey,{rootFolderId:scope.rootFolderId});
     if(!files.length||access!==dataAccess)return;
-    if(files.length!==1)throw new Error('請選取一張位於 FICTIO 圖片集的圖片');
+    if(files.length!==1)throw new Error('請選取一張位於 FICTIO 素材集的圖片');
     const result=await access.relinkImageReference({scope,assetId:file.libraryAssetId,file:files[0]});
     if(result.kind!=='relinked')throw new Error('SHA-256 不相符，原圖片引用維持空值');
     render();
@@ -1332,11 +1332,11 @@ async function openSharedImageLibrary(access=dataAccess,{includeIndex=false}={})
   const binding={ownerId:user.id,driveId:profile.permissionId};
   let opened=await access.openImageLibrary(binding);
   if(opened.state==='missing'){
-    if(!confirm('找不到原本綁定的 FICTIO 圖片集。確認原資料夾已遺失後，是否建立新的圖片集？既有圖片引用會保留為空值。'))return null;
+    if(!confirm('找不到原本綁定的 FICTIO 素材集。確認原資料夾已遺失後，是否建立新的素材集？既有圖片引用會保留為空值。'))return null;
     opened=await access.openImageLibrary({...binding,confirmRecreate:true});
   }
-  if(opened.state==='trashed')throw new Error('FICTIO 圖片集目前在 Google Drive 垃圾桶；請先在 Drive 還原資料夾後重試');
-  if(opened.state!=='ready'||!opened.root?.id)throw new Error('無法確認 FICTIO 圖片集狀態，請稍後重試');
+  if(opened.state==='trashed')throw new Error('FICTIO 素材集目前在 Google Drive 垃圾桶；請先在 Drive 還原資料夾後重試');
+  if(opened.state!=='ready'||!opened.root?.id)throw new Error('無法確認 FICTIO 素材集狀態，請稍後重試');
   return {...binding,rootFolderId:opened.root.id,...(includeIndex?{index:opened.index}: {})};
 }
 function libraryAsset(file,scope){
@@ -1353,7 +1353,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
   const selected=new Set();
   const results=el('div',null,{className:'asset-gallery'});
   const status=el('p',null,{role:'status',className:'image-library-status'});
-  const locationLabel=el('p','圖片集',{className:'image-library-location'});
+  const locationLabel=el('p','素材集',{className:'image-library-location'});
   let path=[],entries=[],term='',grid=true,busy=false,authorizing=false,uploadController;
   return new Promise((resolve,reject)=>{
     modal.addEventListener('close',()=>{uploadController?.abort();if(!authorizing)resolve([]);},{once:true});
@@ -1414,7 +1414,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
     const load=async next=>{
       if(busy)return;
       busy=true;
-      status.textContent='正在載入圖片集…';
+      status.textContent='正在載入素材集…';
       const destination=next.at(-1)?.id??scope.rootFolderId;
       try{
         await access.verifyImageSetFolder(destination,scope.rootFolderId);
@@ -1423,7 +1423,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
         if(!connected())return;
         index.clear();for(const asset of repaired.assets)index.set(asset.fileId,asset);
         path=next;
-        locationLabel.textContent=['圖片集',...path.map(folder=>folder.name)].join(' ／ ');
+        locationLabel.textContent=['素材集',...path.map(folder=>folder.name)].join(' ／ ');
         up.disabled=!path.length;
         entries=rows;
         redraw();
@@ -1443,7 +1443,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       try{
         const result=await access.pickImageLibraryImages(config.pickerKey,scope);
         if(client!==drive||access!==dataAccess){resolve([]);return;}
-        if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+        if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒');
         if(!result.files.length){resolve([]);return;}
         if((single&&result.files.length!==1)||result.files.some(file=>!accept(file)))
           throw new Error('選取的圖片不符合此欄位的格式或數量要求');
@@ -1459,7 +1459,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       if(!connected()||busy||!upload.files.length)return;
       uploadController=new AbortController();progress.hidden=false;cancelUpload.hidden=false;uploadButton.disabled=picker.disabled=true;
       busy=true;status.textContent='正在上傳圖片…';
-      try{const result=await access.uploadImageLibraryImages([...upload.files],scope,{parentFolderId:path.at(-1)?.id??scope.rootFolderId,signal:uploadController.signal,onProgress:({stage,completed,total})=>{if(!connected())return;status.textContent=stage==='verify'?'正在確認圖片集…':stage==='upload'?`已上傳 ${completed} / ${total} 張圖片`:stage==='index'?'正在建立圖片引用…':'圖片處理完成';if(stage==='upload'&&total){progress.max=total;progress.value=completed;}else progress.removeAttribute('value');}});if(!connected())return;if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');const files=result.files.map(file=>libraryAsset(file,scope));if((single&&files.length!==1)||files.some(file=>!accept(file)))throw new Error('圖片不符合格式或數量要求');finish(files);}
+      try{const result=await access.uploadImageLibraryImages([...upload.files],scope,{parentFolderId:path.at(-1)?.id??scope.rootFolderId,signal:uploadController.signal,onProgress:({stage,completed,total})=>{if(!connected())return;status.textContent=stage==='verify'?'正在確認素材集…':stage==='upload'?`已上傳 ${completed} / ${total} 張圖片`:stage==='index'?'正在建立圖片引用…':'圖片處理完成';if(stage==='upload'&&total){progress.max=total;progress.value=completed;}else progress.removeAttribute('value');}});if(!connected())return;if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒');const files=result.files.map(file=>libraryAsset(file,scope));if((single&&files.length!==1)||files.some(file=>!accept(file)))throw new Error('圖片不符合格式或數量要求');finish(files);}
       catch(error){if(connected())status.textContent=uploadController.signal.aborted?'已取消；已傳至 Drive 的圖片仍會保留。':error.message;}
       finally{busy=false;upload.value='';progress.hidden=true;cancelUpload.hidden=true;uploadButton.disabled=picker.disabled=false;uploadController=undefined;}
     };
@@ -1477,7 +1477,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
     async function initialize(){
       if(busy||!connected())return;
       busy=true;retry.hidden=true;uploadButton.disabled=picker.disabled=search.disabled=true;
-      status.textContent='正在載入圖片集…';results.replaceChildren();
+      status.textContent='正在載入素材集…';results.replaceChildren();
       try{
         scope=await openSharedImageLibrary(access,{includeIndex:true});
         if(!connected())return;
@@ -1606,7 +1606,7 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
           await save([...outfits,created],created.id);
         },true));
         if(selected){
-          controls.push(button('從 FICTIO 圖片集選取',async()=>{
+          controls.push(button('從 FICTIO 素材集選取',async()=>{
             const added=await selectLibraryImages(access);
             if(!added.length||!visible())return;
             const ids=[...new Set([...selected.assetIds,...added.map(file=>file.id)])];
@@ -1618,7 +1618,7 @@ async function openCharacterWardrobe(item,host,editorMode,onSave){
             try{
               const scope=await openSharedImageLibrary(access);if(!scope)return;
               const result=await access.uploadImageLibraryImages([...upload.files],scope);
-              if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+              if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒');
               const added=result.files.map(file=>({...file,libraryAssetId:file.assetId,libraryScope:scope}));
               const ids=[...new Set([...selected.assetIds,...added.map(file=>file.id)])];
               await save(outfits.map(value=>value.id===selected.id?{...value,assetIds:ids}:value),selected.id,added);
@@ -1742,7 +1742,7 @@ async function publicationPanel(host,id) {
       await refresh();
       if (current(id).length!==1) throw new Error('請先處理角色卡版本衝突');
       await loadRevisionDetails(current(id));
-      if (!confirm('公開整張角色卡？角色卡內容與卡面引用圖片會公開；FICTIO 會建立獨立發布副本，不會公開圖片集或原始圖片。')) return;
+      if (!confirm('公開整張角色卡？角色卡內容與卡面引用圖片會公開；FICTIO 會建立獨立發布副本，不會公開素材集或原始圖片。')) return;
       await writeShare(state.published?'update':'publish',row(),await shareStatus(id),{allowCreate:true});
       host.close();render();
     },true));
@@ -2207,7 +2207,7 @@ function editor(k) {
     await saveCopiedWorks(copies.map(item=>revision(item,[])),sources);
     selected=copies[0].id;
     mode='edit';
-    say('已建立獨立創作副本；圖片沿用共用圖片集引用');
+    say('已建立獨立創作副本；圖片沿用共用素材集引用');
     if(copies[0].kind==='novel')showNovelRoute(copies[0]);
     else if(copies[0].kind==='character')showCharacterRoute(copies[0].id);
     else render();
@@ -2466,13 +2466,13 @@ function editor(k) {
       const scope=await openSharedImageLibrary(access);
       if(!scope||client!==drive||!right.isConnected)return;
       const result=await access.uploadImageLibraryImages(uploads,scope);
-      if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒，圖片未建立引用');
+      if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒，圖片未建立引用');
       images=result.files.map(file=>libraryAsset(file,scope));
     }else if(source==='drive'){
       const scope=await openSharedImageLibrary(access);
       if(!scope||client!==drive||!right.isConnected)return;
       const result=await access.pickImageLibraryImages(config.pickerKey,scope);
-      if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+      if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒');
       images=result.files.map(file=>libraryAsset(file,scope));
     }else images=await selectLibraryImages(access,{single:Boolean(replaced||single)});
     if(!images.length){diag('作品素材加入','無選取');return;}
@@ -2553,7 +2553,7 @@ function editor(k) {
         if(!displayed.item.assets.length)list.append(el('p','尚未加入參考圖片'));
       };
       const add=files=>save(assets=>[...new Map([...assets,...files].map(file=>[file.id,file])).values()]);
-      const pick=button('從 FICTIO 圖片集選取',async()=>{
+      const pick=button('從 FICTIO 素材集選取',async()=>{
         modal.close();
         const files=await selectLibraryImages(access);
         if(files.length&&connected())await add(files);
@@ -2567,7 +2567,7 @@ function editor(k) {
           const scope=await openSharedImageLibrary(access);
           if(!scope||!connected()||!modal.open)return;
           const result=await access.uploadImageLibraryImages([...upload.files],scope);
-          if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+          if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒');
           if(connected()&&modal.open)await add(result.files.map(file=>libraryAsset(file,scope)));
         }catch(error){handleDriveError(error);}
         finally{upload.value='';}
@@ -2688,8 +2688,8 @@ function editor(k) {
         if(await pickImages())render();
       });
       choices.append(
-        choiceContent(browse,'開啟 FICTIO 圖片集','瀏覽資料夾、上傳及整理共用圖片。','folder',icon),
-        choiceContent(pick,'選取參考圖片','把圖片集裡的圖檔加入目前的角色卡素材。','gallery',icon),
+        choiceContent(browse,'開啟 FICTIO 素材集','瀏覽資料夾、上傳及整理共用圖片。','folder',icon),
+        choiceContent(pick,'選取參考圖片','把素材集裡的圖檔加入目前的角色卡素材。','gallery',icon),
       );
       resources.append(choices);
     }:undefined;
@@ -2933,7 +2933,7 @@ function editor(k) {
             const client=drive,scope=await openSharedImageLibrary(dataAccess);
             if(!scope)return;
             const result=await dataAccess.uploadImageLibraryImages([file],scope);
-            if(result.state!=='ready'||!result.files[0])throw new Error('FICTIO 圖片集尚未就緒');
+            if(result.state!=='ready'||!result.files[0])throw new Error('FICTIO 素材集尚未就緒');
             const saved={...result.files[0],libraryAssetId:result.files[0].assetId,libraryScope:scope};
             if(client!==drive||!right.isConnected)return;
             const currentItem=latest();
@@ -2943,7 +2943,7 @@ function editor(k) {
           }catch(error){say(error.message)}finally{coverFile.value='';}
         })()};
         const coverUpload=el('label','上傳封面（PNG／JPEG／WebP，最多 3 MB）',{className:'novel-cover-control'});coverUpload.append(coverFile);
-        const chooseCover=button('從 FICTIO 圖片集選取封面',async()=>{
+        const chooseCover=button('從 FICTIO 素材集選取封面',async()=>{
           const client=drive;
           const [file]=await selectLibraryImages(dataAccess,{single:true,accept:image=>
             isSupportedNovelCover({type:image.mimeType,size:Number(image.size)})});
@@ -3064,12 +3064,12 @@ function editor(k) {
       select.append(...related.map(candidate=>el('option',candidate.title,{value:candidate.id})));
       right.append(group(select,button('建立關聯',()=>{update({links:[...new Set([...latest().links,select.value])]});render();})));
     }
-    if(k!=='template'&&active.kind!=='map') right.append(button('開啟 FICTIO 圖片集',async()=>{
+    if(k!=='template'&&active.kind!=='map') right.append(button('開啟 FICTIO 素材集',async()=>{
       await flush();
       const item=current(active.id)[0]?.item;
       if (!item || item.deleted) throw new Error('請先儲存作品');
       location.hash='assets';
-    }),button('從 FICTIO 圖片集選取圖片',async()=>{if(await pickImages())render();}));
+    }),button('從 FICTIO 素材集選取圖片',async()=>{if(await pickImages())render();}));
   }
   for (const id of active.links) {
     const linked = current(id)[0]?.item;
@@ -3128,7 +3128,7 @@ async function preview(file,item) {
 }
 const imageLibraryNavigation=new WeakMap();
 async function assetsView(){
-  let host=panel(el('p','正在開啟 FICTIO 圖片集…',{role:'status'}));
+  let host=panel(el('p','正在開啟 FICTIO 素材集…',{role:'status'}));
   let currentContent=host;
   const diagnostics=group(imageDiagnosticsButton(),imageIndexProbeButton(),el('small','Build：'+(config.buildVersion??'unknown')));
   diagnostics.classList.add('shared-overview-controls');
@@ -3150,12 +3150,12 @@ async function assetsView(){
     const entries=repaired.entries;
     if(client!==drive||!host.isConnected)return;
     const assetByFile=new Map(repaired.assets.map(asset=>[asset.fileId,asset]));
-    const rootButton=icon(button('圖片集根目錄',()=>{navigation.path=[];render();}),'home');
+    const rootButton=icon(button('素材集根目錄',()=>{navigation.path=[];render();}),'home');
     const controls=[rootButton,button('重新整理',render)];
     if(navigation.path.length)controls.unshift(icon(button('上一層',()=>{navigation.path.pop();render();}),'closeSidebar'));
     const addExisting=button('使用 Google Picker 加入既有圖片',async()=>{
       const result=await access.pickImageLibraryImages(config.pickerKey,scope);
-      if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+      if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒');
       say('已授權並加入 '+result.files.length+' 張圖片');render();
     });
     const folderName=el('input',null,{type:'text',maxLength:120,placeholder:'新資料夾名稱',ariaLabel:'新資料夾名稱'});
@@ -3168,7 +3168,7 @@ async function assetsView(){
     fileInput.onchange=()=>void (async()=>{
       try{
         const result=await access.uploadImageLibraryImages([...fileInput.files],scope,{parentFolderId:destination});
-        if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
+        if(result.state!=='ready')throw new Error('FICTIO 素材集尚未就緒');
         say('已新增 '+result.files.length+' 張圖片');render();
       }catch(error){say(error.message);}finally{fileInput.value='';}
     })();
@@ -3178,8 +3178,8 @@ async function assetsView(){
     const search=input('搜尋目前資料夾',navigation.query,term=>{navigation.query=term;show();});
     const switchView=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],navigation.view,value=>{navigation.view=value;show();},{icon});
     const content=el('div',null,{className:'asset-library-content'});
-    content.append(libraryActions,el('p',['圖片集',...navigation.path.map(folder=>folder.name)].join(' ／ ')),list);
-    const page=createOverviewPage('FICTIO圖片集',{search:searchField(search,{icon}),
+    content.append(libraryActions,el('p',['素材集',...navigation.path.map(folder=>folder.name)].join(' ／ ')),list);
+    const page=createOverviewPage('FICTIO素材集',{search:searchField(search,{icon}),
       toolbar:createOverviewToolbar({primary:controls,view:switchView}),content,className:'asset-library-overview'});
     host.replaceWith(page);host=page;currentContent=content;
     page.insertBefore(diagnostics,page.children[1]??null);
@@ -3246,7 +3246,7 @@ async function saveCopiedWorks(rows,sources,{restore=false}={}) {
 }
 function restoreDialog() {
   const view=dialog('從備份還原');
-  view.append(el('p','還原會新增獨立的創作副本並保留原有創作。圖片會沿用同一帳號 FICTIO 圖片集中的引用；無法讀取的圖片會保留空值與引用，可在圖片集重新連結。還原不會複製、移動或刪除私人原圖。'));
+  view.append(el('p','還原會新增獨立的創作副本並保留原有創作。圖片會沿用同一帳號 FICTIO 素材集中的引用；無法讀取的圖片會保留空值與引用，可在素材集重新連結。還原不會複製、移動或刪除私人原圖。'));
   const file=el('input',null,{type:'file',accept:'application/json,.json'});
   view.append(file,button('還原為副本',async()=>{
     await flush();
@@ -3302,7 +3302,7 @@ async function editCharacterCover(id){
     if(modal.open)modal.close();
     render();
   };
-  modal.append(select,button('從 FICTIO 圖片集選取',async()=>{
+  modal.append(select,button('從 FICTIO 素材集選取',async()=>{
     modal.close();
     const [file]=await selectLibraryImages(access,{single:true});
     if(file)await save(file.id,file);
