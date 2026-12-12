@@ -1,3 +1,4 @@
+import {normalizeMusicSource} from './media-playback.mjs';
 export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"plain_text",label:"文字"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 // Current constructors supply group sections and stable component IDs; no historical migration.
@@ -169,7 +170,7 @@ export function stabilizeCharacterFields(data){
     const id=String(entry.id||component.id+":"+key+":"+index);
     const labelFieldId=define(entry.labelFieldId||id+":label","名稱","text",entry.labelFieldId?undefined:entry.label??"");
     const urlFieldId=define(entry.urlFieldId||id+":url","網址","text",entry.urlFieldId?undefined:entry.url??"");
-    return {id,labelFieldId,urlFieldId,...(key==="music"?{artist:String(entry.artist??""),coverAssetId:entry.coverAssetId??null}:{})};
+    return {id,labelFieldId,urlFieldId,...(key==="music"?{artist:String(entry.artist??""),coverAssetId:entry.coverAssetId??null,...(normalizeMusicSource(entry.mediaSource)?{mediaSource:normalizeMusicSource(entry.mediaSource)}:{})}:{})};
    });
   }
   if(component.type==="statistics"){

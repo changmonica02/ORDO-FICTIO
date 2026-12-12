@@ -795,7 +795,7 @@ export class Drive {
     await this.verifyImageSetFolder(parentFolderId,scope.rootFolderId);
     return this.create({name:file.name,parents:[parentFolderId],appProperties:{}},file,{signal});
   }
-  async pick(key,{rootFolderId,media=false}={}) {
+  async pick(key,{rootFolderId,media=false,single=false}={}) {
     diag('Google Picker','開始');
     await this.#validateBinding?.();
     const token=await this.#access();
@@ -806,9 +806,9 @@ export class Drive {
         const p = google.picker;
         const view=new p.DocsView(media?p.ViewId.DOCS:p.ViewId.DOCS_IMAGES).setIncludeFolders(true).setSelectFolderEnabled(false);
         if(rootFolderId)view.setParent(rootFolderId);
-        new p.PickerBuilder().setAppId('160395590924').setDeveloperKey(key).setOAuthToken(token)
-          .addView(view).enableFeature(p.Feature.MULTISELECT_ENABLED)
-          .setCallback(async result => {
+        const builder=new p.PickerBuilder().setAppId('160395590924').setDeveloperKey(key).setOAuthToken(token).addView(view);
+        if(!single)builder.enableFeature(p.Feature.MULTISELECT_ENABLED);
+        builder.setCallback(async result => {
             if (result.action === p.Action.PICKED) {
               try{
                 const selected=result.docs.map(({id,name,mimeType,resourceKey})=>({id,name,mimeType,resourceKey}));

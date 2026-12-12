@@ -623,7 +623,7 @@ function basicEditor(data,mode,onChange,isWorld=false,assets=[],onAssetPreview=(
 function cloneBlock(block){
   return {...clone(block),id:crypto.randomUUID(),contents:(block.contents??[]).map(component=>({...clone(component),id:crypto.randomUUID()}))};
 }
-export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSave,onWorldMap=()=>null,onAssetPreview=()=>{},onAddImages,onWardrobe,toolbar,onResources,icon}={}){
+export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSave,onWorldMap=()=>null,onAssetPreview=()=>{},onAddImages,onMusicSource,onMusicPlayback,onWardrobe,toolbar,onResources,icon}={}){
   const workspaceButton=(label,glyph,action)=>{
     const control=button(icon?'':({
       leftPanel:'▤',rightPanel:'⚙',drag:'⠿',expand:'⌃',next:'›',close:'×',select:'⋯',
@@ -1575,7 +1575,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
-          {assets,onAssetPreview,icon,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
+          {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&item.kind==='character',
             onTextChange:editable&&component.type==='plain_text'?plainText=>{commit(updateAt(data,activeTab,component.id,current=>({...current,plainText})));const input=right.querySelector?.('[data-plain-text-inspector]');if(input)input.value=plainText;}:undefined,
             onTextActivate:dashboard&&component.type==='plain_text'?()=>{if(selectedComponent!==component.id){selectComponent(component.id);return;}findComponent(component.id)?.querySelector('.character-plain-text-value')?.beginCharacterFieldEdit?.();}:undefined,
@@ -1954,6 +1954,31 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 cover.value=track.coverAssetId??'';cover.onchange=()=>patch({coverAssetId:cover.value||null});
                 const coverLabel=node('label','專輯圖片');coverLabel.append(cover);
                 panel.append(editField('曲目名稱',track.labelFieldId),field('演出者',track.artist??'',artist=>patch({artist})),editField('外部連結',track.urlFieldId),coverLabel);
+                const sourceStatus=node('p',track.mediaSource?.name||'尚未選取音源',{role:'status'});
+                if(onMusicSource){
+                  const targetTab=activeTab,componentId=component.id,trackId=track.id;
+                  const assign=source=>{
+                    if(!root.isConnected)return;
+                    let applied=false;
+                    const next=updateAt(data,targetTab,componentId,current=>{
+                      if(!current.music?.some(item=>item.id===trackId))return current;
+                      applied=true;return {...current,music:current.music.map(item=>item.id===trackId?{...item,mediaSource:source}:item)};
+                    });
+                    if(applied){commit(next);render();}
+                  };
+                  const selectSource=button('從素材集選取影音',()=>void chooseSource());
+                  const upload=node('input',null,{type:'file',accept:'audio/*,video/*',ariaLabel:'上傳音源'});
+                  const chooseSource=async file=>{
+                    selectSource.disabled=true;upload.disabled=true;sourceStatus.textContent='正在處理音源…';
+                    try{const source=await onMusicSource(file);if(source)assign(source);else sourceStatus.textContent=track.mediaSource?.name||'尚未選取音源';}
+                    catch(error){sourceStatus.textContent=error.message;}
+                    finally{selectSource.disabled=false;upload.disabled=false;upload.value='';}
+                  };
+                  upload.onchange=()=>{if(upload.files[0])void chooseSource(upload.files[0]);};
+                  const uploadLabel=node('label','上傳影音（32 MiB 以下）');uploadLabel.append(upload);
+                  panel.append(sourceStatus,selectSource,uploadLabel);
+                  if(track.mediaSource)panel.append(button('移除音源引用',()=>assign(null)));
+                }
                 compactFieldHeader(panel,data.fieldValues?.[track.labelFieldId]||'未命名曲目',prev,next,remove);
               }else compactFieldHeader(panel,'請點擊播放器中的曲目');
               right.append(panel);

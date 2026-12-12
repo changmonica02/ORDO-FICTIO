@@ -1,3 +1,4 @@
+import {normalizeMusicSource} from './media-playback.mjs';
 import {openMediaStream} from './media-stream-client.mjs';
 import {isPlayableMedia} from './media-playback.mjs';
 import {ImageUrls,imageCacheKey} from './image-display.mjs';
@@ -1266,6 +1267,7 @@ function readCharacter(card,publicReader=false,toolbar) {
   const item={...card,kind:card.kind??'character'};
   const profile=characterDataForItem(item);
   const view=renderCharacterEditor(item,profile,{mode:'read',toolbar,icon,
+    onMusicPlayback:publicReader?undefined:characterMusicPlayback,
     onWardrobe:item.kind==='character'?(publicReader?()=>publicWardrobe(card):()=>privateWardrobe(item,'read')):undefined,
     onAssetPreview:(image,file)=>characterPhotoPreview(image,file,item,publicReader,!publicReader&&mode!=='read')});
   if(toolbar)return view;
@@ -2703,6 +2705,8 @@ function editor(k) {
       mode:mode==='layout'?'layout':mode==='read'?'read':'use',
       toolbar:active.templateCategory==='world'?undefined:editorTools,
       onAssetPreview:(image,file)=>characterPhotoPreview(image,file,active,false,mode!=='read'),
+      onMusicSource:active.kind==='character'?selectCharacterMusicSource:undefined,
+      onMusicPlayback:active.kind==='character'?characterMusicPlayback:undefined,
       onAddImages:active.kind==='character'?(uploads,options)=>pickImages(undefined,{uploads,...options}):undefined,
       onWardrobe:active.kind==='character'?currentMode=>privateWardrobe(latest(),currentMode==='read'?'read':'edit',acceptSave):undefined,
       onChange:changeCharacter,
@@ -3131,7 +3135,43 @@ async function preview(file,item) {
 }
 const imageLibraryNavigation=new WeakMap();
 let materialPlayback;
+const notifyMusicState=()=>document.dispatchEvent(new Event('fictio-music-state'));
+async function selectCharacterMusicSource(upload){
+  const client=drive,access=dataAccess;
+  if(!client||!access)throw new Error('請先連結 Google Drive');
+  const scope=await openSharedImageLibrary(access);
+  if(!scope||client!==drive)return null;
+  let file;
+  if(upload)file=await client.uploadPlayableMedia(upload,scope,scope.rootFolderId);
+  else{
+    const files=await client.pick(config.pickerKey,{rootFolderId:scope.rootFolderId,media:true,single:true});
+    if(!files.length)return null;
+    if(files.length!==1)throw new Error('請選取單一音源');
+    file=files[0];
+  }
+  if(client!==drive||client.inactive)throw new Error('Drive 帳號已變更');
+  file=await client.preparePlayableMedia(file,scope);
+  if(client!==drive||client.inactive)throw new Error('Drive 帳號已變更');
+  return normalizeMusicSource({...file,fileId:file.id,rootFolderId:scope.rootFolderId,driveId:scope.driveId});
+}
+let musicRequest=0;
+function characterMusicPlayback({action,track,label,options}){
+  const key=track?.id,source=normalizeMusicSource(track?.mediaSource),active=materialPlayback;
+  const matches=active&&active.client===drive&&active.trackKey===key&&active.fileId===source?.fileId;
+  if(action==='get')return matches?active.audio:null;
+  if(action==='stop'){stopMaterialPlayback();return;}
+  if(!source||!drive)throw new Error('請先設定音源並連結 Google Drive');
+  if(matches&&active.audio.src){if(active.audio.paused)return active.audio.play();active.audio.pause();return;}
+  const client=drive,access=dataAccess,request=++musicRequest;
+  return (async()=>{
+    const scope=await openSharedImageLibrary(access);
+    if(request!==musicRequest)return;
+    if(!scope||client!==drive||source.driveId!==scope.driveId||source.rootFolderId!==scope.rootFolderId)throw new Error('音源不屬於目前素材集，請重新選取');
+    await playMaterial({id:source.fileId,resourceKey:source.resourceKey,name:label||source.name},scope,client,{trackKey:key,volume:options?.volume});
+  })();
+}
 function stopMaterialPlayback(){
+  musicRequest++;
   const active=materialPlayback;
   materialPlayback=undefined;
   if(!active)return;
@@ -3142,8 +3182,9 @@ function stopMaterialPlayback(){
   active.stream?.close();
   if(active.url)URL.revokeObjectURL(active.url);
   active.panel.remove();
+  notifyMusicState();
 }
-async function playMaterial(entry,scope,client){
+async function playMaterial(entry,scope,client,{trackKey,volume}={}){
   if(client!==drive||client.inactive)return;
   stopMaterialPlayback();
   const controller=new AbortController();
@@ -3156,8 +3197,11 @@ async function playMaterial(entry,scope,client){
   player.setAttribute('aria-label','純音訊播放器');
   player.append(label,audio,message,close);
   document.body.append(player);
-  const active={client,controller,audio,panel:player,url:null};
+  const active={client,controller,audio,panel:player,url:null,trackKey,fileId:entry.id};
   materialPlayback=active;
+  if(Number.isFinite(volume))audio.volume=Math.max(0,Math.min(1,volume/100));
+  for(const event of ['play','pause','timeupdate','durationchange','ended','error','volumechange'])audio.addEventListener(event,notifyMusicState,{signal:controller.signal});
+  notifyMusicState();
   try{
     try{
       const stream=await openMediaStream(client,entry,scope,{signal:controller.signal});
@@ -3382,7 +3426,7 @@ async function editCharacterCover(id){
 }
 let renderedHash;
 function render() {
-  if(route()==='share'||!drive||materialPlayback?.client!==drive)stopMaterialPlayback();
+  if(route()==='share'||!drive||(materialPlayback&&materialPlayback.client!==drive))stopMaterialPlayback();
   mapWorkspace?.close();
   mapWorkspace=undefined;
   if(route()==='map'){

@@ -20,3 +20,6 @@ test('validates range response and refuses ignored ranges',async()=>{
  await assert.rejects(readMediaChunk(new Response('ignored'),0,1,100),/分段/);
  await assert.rejects(readMediaChunk(new Response('abc',{status:206,headers}),5,6,100),/上限/);
 });
+
+import {normalizeMusicSource} from './media-playback.mjs';
+test('private music references retain only validated metadata',()=>{const source={fileId:'file',rootFolderId:'root',driveId:'drive',name:'song.mp4',mimeType:'video/mp4',resourceKey:'key',token:'secret'};assert.deepEqual(normalizeMusicSource(source),{fileId:'file',rootFolderId:'root',driveId:'drive',name:'song.mp4',mimeType:'video/mp4',resourceKey:'key'});assert.equal(normalizeMusicSource({...source,mimeType:'image/png'}),null);assert.equal(normalizeMusicSource({...source,fileId:'https://bad'}),null);});

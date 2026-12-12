@@ -23,7 +23,7 @@ function mountChartLabelInput(input,label,article){
  label.style.visibility="hidden";article.append(input);
  return ()=>{label.style.visibility="";article.classList.remove("character-chart-label-editing");};
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,icon}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,onMusicPlayback,icon}={}){
   const article=node("section",null,"character-component");
   if(section.appearance?.showBackground===true)article.style.backgroundColor="var(--page-component-background, #fffdf8)";
   if(["key_value","palette"].includes(section.type)){
@@ -220,7 +220,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    body.append(display);article.append(body);break;
   }
   case "divider": article.append(node("hr"));break;
-  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate}));break;
+  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate,onMusicPlayback}));break;
    case "palette":
    case "key_value": {
     const list=node("dl",null,"character-field-grid");
@@ -612,9 +612,13 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    let index=Math.max(0,tracks.findIndex(track=>track.id===selectedFieldId)),previewing=false;
    const main=node("div",null,"character-music-main"),cover=node("div",null,"character-music-cover"),body=node("div",null,"character-music-body"),name=node("div",null,"character-music-name"),artist=node("div",null,"character-music-artist"),transport=node("div",null,"character-music-transport"),playlist=node("div",null,"character-music-playlist"),status=node("span","音訊播放尚未啟用","character-music-status");
    const makeButton=(label,glyph,action)=>{const control=node("button",null,"character-music-control");if(glyph)icon?.(control,glyph);control.type="button";control.title=label;control.setAttribute("aria-label",label);control.onclick=event=>{event.stopPropagation();action?.();};return control;};
-   const choose=i=>{if(i<0||i>=tracks.length)return;index=i;previewing=false;if(onFieldSelect){onFieldSelect(tracks[i].id);return;}refresh();};
-   const prev=makeButton("上一首","musicPrevious",()=>choose(index-1)),play=makeButton("播放（尚未啟用）","musicPlay"),next=makeButton("下一首","musicNext",()=>choose(index+1));play.disabled=true;
-   const progress=node("input",null,"character-music-progress");progress.type="range";progress.min=0;progress.max=100;progress.value=0;progress.disabled=true;progress.setAttribute("aria-label","播放進度（尚未啟用）");
+   const choose=i=>{if(i<0||i>=tracks.length)return;const audio=currentAudio(),wasPlaying=audio&&!audio.paused;index=i;previewing=false;if(onFieldSelect){onFieldSelect(tracks[i].id);return;}refresh();if(wasPlaying){if(tracks[i].mediaSource)void toggleTrack();else onMusicPlayback?.({action:"stop"});}};
+   const prev=makeButton("上一首","musicPrevious",()=>choose(index-1)),play=makeButton("播放","musicPlay",()=>void toggleTrack()),next=makeButton("下一首","musicNext",()=>choose(index+1));play.disabled=true;
+   const progress=node("input",null,"character-music-progress");progress.type="range";progress.min=0;progress.max=100;progress.value=0;progress.disabled=true;progress.setAttribute("aria-label","播放進度");
+   const currentAudio=()=>onMusicPlayback?.({action:"get",track:tracks[index]});
+   const updatePlayback=()=>{const audio=currentAudio(),track=tracks[index],playing=Boolean(audio&&!audio.paused);play.disabled=!onMusicPlayback||!track?.mediaSource;play.title=playing?"暫停":"播放";play.setAttribute("aria-label",play.title);play.replaceChildren();if(icon)icon(play,playing?"musicPause":"musicPlay");else play.textContent=playing?"Ⅱ":"▶";progress.disabled=!audio||!Number.isFinite(audio.duration)||audio.duration<=0;progress.value=progress.disabled?0:100*audio.currentTime/audio.duration;cover.dataset.rotating=String((playing||previewing)&&options.rotate!==false);status.textContent=audio?(audio.error?"無法播放音源":playing?"播放中":"已暫停"):track?.mediaSource?(onMusicPlayback?"可播放":"私人音源不公開"):"尚未設定音源";};
+   const toggleTrack=async()=>{const track=tracks[index];if(!onMusicPlayback||!track?.mediaSource)return;try{await onMusicPlayback({action:"toggle",track,label:fieldValue(track.labelFieldId,track.label)||track.mediaSource.name,options});updatePlayback();}catch(error){status.textContent=error.message;}};
+   progress.oninput=()=>{const audio=currentAudio();if(audio&&Number.isFinite(audio.duration))audio.currentTime=Number(progress.value)/100*audio.duration;};
    const link=node("a","開啟音樂連結","character-music-link");link.target="_blank";link.rel="noopener noreferrer";
    const animation=makeButton("預覽旋轉動畫","musicRotate",()=>{previewing=!previewing;cover.dataset.rotating=String(previewing);animation.setAttribute("aria-pressed",String(previewing));});animation.classList.add("character-music-animation-preview");animation.hidden=!(onFieldSelect&&options.rotate!==false&&options.showCover!==false&&player.dataset.style==="vinyl");
    const refresh=()=>{
@@ -625,6 +629,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     prev.disabled=index<=0;next.disabled=index>=tracks.length-1;playlist.replaceChildren();
     for(const [i,item] of tracks.entries()){const row=makeButton("選取曲目 "+(fieldValue(item.labelFieldId,item.label)||"未命名曲目"),"",()=>choose(i));row.className="character-music-track";row.setAttribute("aria-pressed",String(i===index));row.append(node("span",String(i+1)),node("span",fieldValue(item.labelFieldId,item.label)||"未命名曲目"));playlist.append(row);}
     playlist.hidden=options.showPlaylist===false||tracks.length===0;
+    updatePlayback();
    };
    name.onclick=()=>{if(onFieldSelect&&tracks[index])onFieldSelect(tracks[index].id);};
    play.classList.add("character-music-primary");
@@ -634,6 +639,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    if(options.showProgress!==false)timeline.append(progress);else timeline.hidden=true;
    body.append(info,transport);main.append(cover,body,timeline);player.append(main,details,playlist);
    refresh();
+   if(onMusicPlayback&&typeof MutationObserver!=="undefined"){const listener=()=>updatePlayback();document.addEventListener("fictio-music-state",listener);const observer=new MutationObserver(()=>{if(!player.isConnected){document.removeEventListener("fictio-music-state",listener);observer.disconnect();}});observer.observe(document.body,{childList:true,subtree:true});}
    if(player.dataset.style==="compact"&&options.showPlaylist!==false&&tracks.length){
     const disclosure=node("details",null,"character-music-compact-playlist"),summary=node("summary","曲目清單");
     disclosure.append(summary,playlist);player.append(disclosure);

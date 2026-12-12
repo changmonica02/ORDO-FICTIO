@@ -55,3 +55,9 @@ export async function readMediaChunk(response,start,end,size,signal){
   if(blob.size!==expected)throw new Error('影音分段長度不符');
   return blob.arrayBuffer();
 }
+
+export function normalizeMusicSource(value){
+ const valid=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(id);
+ if(!value||!valid(value.fileId)||!valid(value.rootFolderId)||!valid(value.driveId)||!isPlayableMedia(value))return null;
+ return {fileId:value.fileId,rootFolderId:value.rootFolderId,driveId:value.driveId,name:String(value.name??'').slice(0,512),mimeType:value.mimeType,...(valid(value.resourceKey)?{resourceKey:value.resourceKey}:{})};
+}

@@ -53,6 +53,7 @@ export function publicSnapshot(card) {
   };
   if(snapshot.basicBlock)snapshot.basicBlock={id:snapshot.basicBlock.id,enabled:snapshot.basicBlock.enabled!==false};
   function redact(block, original) {
+    if(block.type==='music')for(const track of block.music??[])delete track.mediaSource;
     if(block.type==='gallery'||block.type==='image'){
       block.galleryAssetIds=(original.galleryAssetIds??[]).filter(id=>assets.has(id));
       for(const id of block.galleryAssetIds)visibleAssets.add(id);
