@@ -122,3 +122,21 @@ test('偏向每排格數獨立於數值及欄位選取，舊資料維持單欄',
 });
 
 test('雷達圖依標籤範圍裁減水平及垂直留白，半徑不變',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.style={};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(k,v){this.attrs[k]=String(v);}}globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)};try{const chart=label=>renderCharacterComponent({type:'radar',stats:['酸',label,'苦','辣','鹹','鮮'].map((label,i)=>({id:String(i),label,value:3}))}).children.find(x=>x.tagName==='svg');const short=chart('甜'),long=chart('甜味程度');const bounds=svg=>svg.attrs.viewBox.split(' ').map(Number);assert.ok(bounds(short)[2]<360);assert.ok(bounds(short)[3]<360);assert.ok(bounds(long)[2]>bounds(short)[2]);assert.deepEqual(short.children.filter(x=>x.attrs.class==='radar-grid').map(x=>x.attrs),long.children.filter(x=>x.attrs.class==='radar-grid').map(x=>x.attrs));}finally{globalThis.document=previous;}});
+
+test('排版文字及副標題在唯讀畫面使用純文字，排列密度僅影響多欄位',()=>{
+ const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(){}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+  const text=renderCharacterComponent({type:'plain_text',plainText:'<b>FICTIO</b>\nCHARACTER',appearance:{textSize:150,textAlign:'right',textVerticalAlign:'bottom'}});
+  const body=text.children[0],value=body.children[0];assert.equal(body.dataset.verticalAlign,'bottom');assert.equal(value.tagName,'div');assert.equal(value.textContent,'<b>FICTIO</b>\nCHARACTER');assert.equal(value.style.fontSize,'150%');
+  for(const position of ['left','right','bottom']){
+   const view=renderCharacterComponent({type:'heading',title:'基本資料',subtitle:'PROFILE',appearance:{subtitlePosition:position,titleAlign:'right'}});
+   assert.equal(view.children[0].dataset.subtitlePosition,position);assert.equal(view.children[0].children[1].textContent,'PROFILE');
+  }
+  const old=renderCharacterComponent({type:'heading',title:'舊標題'});assert.equal(old.children[0].textContent,'舊標題');
+  const fields=renderCharacterComponent({type:'key_value',keyValues:[],appearance:{fieldDensity:'spacious'}});assert.equal(fields.dataset.fieldDensity,'spacious');
+  assert.equal(renderCharacterComponent({type:'key_value',keyValues:[]}).dataset.fieldDensity,'standard');
+  assert.equal(renderCharacterComponent({type:'palette',keyValues:[]}).dataset.fieldDensity,undefined);
+ }finally{globalThis.document=previous;}
+});

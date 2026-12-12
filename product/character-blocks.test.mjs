@@ -187,12 +187,14 @@ test('音樂曲目保留原始連結、演出者、封面及播放器設定',asy
  const {duplicate,data:copy}=duplicateCharacterComponent(data,component);assert.equal(duplicate.music[0].coverAssetId,'cover');assert.equal(copy.fieldValues[duplicate.music[0].labelFieldId],'主題曲');assert.notEqual(duplicate.music[0].labelFieldId,track.labelFieldId);
 });
 
-test("all newly created components enable title, border and inner padding",()=>{
+test("newly created components enable title, border and inner padding except free layout text",()=>{
  for(const {type} of CHARACTER_COMPONENT_TYPES){
   const component=newCharacterComponent(type);
-  assert.equal(component.showTitle,true,type);
-  assert.equal(component.appearance.border,true,type);
-  assert.equal(component.appearance.padding,true,type);
+  const framed=type!=="plain_text";
+  assert.equal(component.showTitle,framed,type);
+  assert.equal(component.appearance.border,framed,type);
+  assert.equal(component.appearance.padding,framed,type);
+  if(!framed)assert.equal(component.plainText,"");
   assert.notEqual(component.appearance.showBackground,true,type);
  }
 });

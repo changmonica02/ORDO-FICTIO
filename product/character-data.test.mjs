@@ -260,3 +260,23 @@ test('alignment layout survives normalization and template snapshot/instantiatio
  assert.equal(field.appearance.vertical,true);
  assert.equal(field.appearance.divider,true);
 });
+
+test('排版文字與副標題保留在模板結構，舊資料維持原外觀',()=>{
+ const blank=createBlankCharacterData({id:'layout',kind:'character',title:'角色'});
+ blank.sections[0].contents=[
+  {id:'text-layout',type:'plain_text',title:'',showTitle:false,plainText:'FICTIO / CHARACTER\nDESIGN SHEET',appearance:{textSize:150,textWeight:500,textSpacing:12,textAlign:'right',textVerticalAlign:'center',textColor:'#123456'}},
+  {id:'heading-layout',type:'heading',title:'基本資料',subtitle:'PROFILE',appearance:{titleAlign:'right',subtitlePosition:'bottom'}},
+  {id:'fields-layout',type:'key_value',title:'資料',keyValues:[],appearance:{fieldDensity:'spacious'}},
+  {id:'legacy',type:'heading',title:'舊標題'},
+ ];
+ validateCharacterBlocks(blank);
+ const snapshot=snapshotCharacterTemplate(blank),copy=instantiateCharacterTemplate(snapshot,'copy');
+ for(const profile of [snapshot,copy]){
+  const [text,heading,fields,legacy]=profile.sections[0].contents;
+  assert.equal(text.plainText,blank.sections[0].contents[0].plainText);assert.equal(text.appearance.textSize,150);
+  assert.equal(heading.subtitle,'PROFILE');assert.equal(heading.appearance.subtitlePosition,'bottom');
+  assert.equal(fields.appearance.fieldDensity,'spacious');assert.equal(legacy.subtitle,undefined);
+ }
+ const invalid=structuredClone(blank);invalid.sections[0].contents[2].appearance.fieldDensity='invalid';
+ assert.throws(()=>validateCharacterBlocks(invalid),/外觀設定不合法/);
+});

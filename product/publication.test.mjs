@@ -219,3 +219,17 @@ test('Preview writer credentials are isolated from production',()=>{
   card.character_data.sideAppearance={leftAssetId:'right',rightAssetId:'not-owned',fit:'invalid'};
   const updated=publicSnapshot(card);assert.deepEqual(updated.assets.map(asset=>asset.id),['right']);assert.deepEqual(updated.character_data.sideAppearance,{fit:'cover',leftAssetId:'right'});
  });
+
+test('公開角色卡保留版面文字與副標題及多欄位密度，不帶入未引用欄位',()=>{
+ const card={id:'layout-card',kind:'character',title:'角色',body:'',fields:[],assets:[],
+  character_data:{blocks_version:3,basic:{name:'角色'},basicBlock:{id:'basic',enabled:false},sections:[{id:'root',type:'group',title:'',showTitle:false,pageRoot:true,contents:[
+   {id:'text',type:'plain_text',title:'',showTitle:false,plainText:'FICTIO / CHARACTER',appearance:{textAlign:'right'}},
+   {id:'heading',type:'heading',title:'基本資料',subtitle:'PROFILE',appearance:{subtitlePosition:'right'}},
+   {id:'fields',type:'key_value',title:'資料',keyValues:[],appearance:{fieldDensity:'compact'}},
+  ]}],tabs:[],fieldDefinitions:{private:{id:'private',label:'未引用',type:'text'}},fieldValues:{private:'PRIVATE'}}};
+ const snapshot=publicSnapshot(card);assert.ok(snapshot);
+ const [text,heading,fields]=snapshot.character_data.sections[0].contents;
+ assert.equal(text.plainText,'FICTIO / CHARACTER');assert.equal(text.appearance.textAlign,'right');
+ assert.equal(heading.subtitle,'PROFILE');assert.equal(fields.appearance.fieldDensity,'compact');
+ assert.equal(snapshot.character_data.fieldValues.private,undefined);
+});

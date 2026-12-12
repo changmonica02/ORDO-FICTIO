@@ -36,6 +36,8 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
  const normalized=normalizeCharacterBlocks(source,source.id??"template");
  const structure=section=>{
   const next={id:section.id,type:section.type,title:section.title};
+  if(section.subtitle!==undefined)next.subtitle=section.subtitle;
+  if(section.type==='plain_text')next.plainText=section.plainText??'';
   if(section.size)next.size=structuredClone(section.size);
   if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);
   if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;

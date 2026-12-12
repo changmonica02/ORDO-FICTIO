@@ -1732,3 +1732,47 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 @media (pointer:fine) and (hover:hover) and (min-width:651px){
  .character-workspace[data-mode="read"] .character-canvas-stage>.character-editor-content{padding-block-start:4.75rem}
 }
+
+/* Optional component subtitles; existing titles keep their original geometry. */
+.character-component-heading{display:flex;align-items:baseline;gap:.5em;min-width:0;text-align:left}
+.character-component-heading[data-title-align="right"]{text-align:right;justify-content:flex-end}
+.character-component-heading[data-subtitle-position="left"],.character-component-heading[data-subtitle-position="right"]{display:grid;align-items:baseline}
+.character-component-heading[data-subtitle-position="left"]{grid-template-columns:fit-content(40%) minmax(0,1fr)}
+.character-component-heading[data-subtitle-position="right"]{grid-template-columns:minmax(0,1fr) fit-content(40%)}
+.character-component-heading[data-subtitle-position="left"]>.character-component-subtitle{grid-column:1;grid-row:1;text-align:left}
+.character-component-heading[data-subtitle-position="left"]>:not(.character-component-subtitle){grid-column:2;grid-row:1;text-align:inherit}
+.character-component-heading[data-subtitle-position="right"]>.character-component-subtitle{grid-column:2;grid-row:1;text-align:right;justify-self:end}
+.character-component-heading[data-subtitle-position="right"]>:not(.character-component-subtitle){grid-column:1;grid-row:1;min-width:0;text-align:inherit}
+.character-component-heading[data-subtitle-position="bottom"]{flex-direction:column;align-items:stretch;gap:.1em}
+.character-component-heading[data-subtitle-position="bottom"][data-title-align="right"]{text-align:right}
+.character-component-heading>:is(.character-heading-main,.character-component-title,.character-component-subtitle){min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.character-component-heading>.character-component-subtitle{font-size:.62em;font-weight:400;color:var(--muted);letter-spacing:.04em}
+.character-workspace .character-component-heading[data-title-align="right"]>.character-component-title{text-align:right}
+.character-workspace .character-component-heading[data-subtitle-position="left"]>.character-component-title{text-align:inherit}
+.character-workspace .character-component-heading[data-subtitle-position="right"][data-title-align="left"]>.character-component-title{text-align:left}
+.character-component-heading[data-subtitle-position="bottom"]>.character-component-title{text-align:inherit}
+
+/* Free-standing layout text; sizing follows the same unscaled canvas typography. */
+.character-component.character-plain-text{display:flex;flex-direction:column;gap:.25em;padding:0;margin:0;border:0;min-width:0;min-height:0}
+.character-workspace .character-editor-component:has(>.character-plain-text){display:flex;flex-direction:column}
+.character-workspace .character-editor-component>.character-plain-text{flex:1;min-height:0;max-height:100%;overflow:auto}
+.character-plain-text-body{display:flex;flex:1 0 auto;flex-direction:column;justify-content:flex-start;min-width:0;min-height:1.5em}
+.character-plain-text-body[data-vertical-align="center"]{justify-content:center}
+.character-plain-text-body[data-vertical-align="bottom"]{justify-content:flex-end}
+.character-plain-text .character-plain-text-value,.character-workspace .character-plain-text .character-plain-text-value{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:1.5em;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:inherit;box-shadow:none;font:inherit;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.character-plain-text-value[data-empty="true"]{opacity:.5}
+.character-plain-text-input{display:block;resize:none;width:100%;white-space:pre-wrap}
+.character-workspace .character-properties-panel [data-plain-text-inspector]{width:60%;min-width:0;min-height:3em}
+
+/* Field density is independent of component padding and column allocation. */
+.character-multi-field[data-field-density="compact"]{--field-row-gap:.1rem;--field-column-gap:.4rem;--field-name-gap:.25rem}
+.character-multi-field[data-field-density="spacious"]{--field-row-gap:.65rem;--field-column-gap:1.2rem;--field-name-gap:.75rem}
+.character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-grid,
+.character-workspace .character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-grid,
+.character-card .character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-grid{gap:var(--field-row-gap)}
+.character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-row{gap:var(--field-column-gap)}
+.character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"])[data-line-divider="true"] .character-field-row:not(:last-child)::after{bottom:calc(var(--field-row-gap) / -2)}
+.character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-content,
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-pair[data-alignment-group] .character-field-content{gap:var(--field-name-gap)}
+.character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-pair[data-alignment-group] .character-field-content{--character-boundary:clamp(0px,var(--character-name-width,2em),calc(100% - 2em - var(--field-name-gap)));--character-line-position:calc(var(--character-boundary) + var(--field-name-gap) / 2)}
+.character-workspace .character-placement-grid[data-page-grid] .character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-pair[data-alignment-group] :is(.character-vertical-line,.character-alignment-handle){--character-line-position:calc(var(--character-boundary) + var(--field-name-gap) / 2)}

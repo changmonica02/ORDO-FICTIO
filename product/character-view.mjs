@@ -18,16 +18,20 @@ function mountChartLabelInput(input,label,article){
  label.style.visibility="hidden";article.append(input);
  return ()=>{label.style.visibility="";article.classList.remove("character-chart-label-editing");};
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,icon}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,icon}={}){
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");if(section.type==="palette")article.classList.add("character-palette-component");
+   if(section.type==="key_value")article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";
    if(section.appearance?.border===false)article.dataset.borderless="true";
    article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
    const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
   }
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",null);
+  const subtitle=typeof section.subtitle==="string"?section.subtitle.trim():"";
+  const titleAlign=section.appearance?.titleAlign==="right"?"right":"left";
+  if(titleAlign==="right"||subtitle){heading.className="character-component-heading";heading.dataset.titleAlign=titleAlign;if(subtitle)heading.dataset.subtitlePosition=["left","bottom"].includes(section.appearance?.subtitlePosition)?section.appearance.subtitlePosition:"right";}
   if(onComponentSelect){
    const title=node('button',section.title,'character-content-trigger character-component-title');
    title.type='button';title.setAttribute('aria-label','選取 '+section.title);title.onclick=onComponentSelect;
@@ -57,7 +61,9 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    const edit=node("button",section.title,"character-content-trigger");
    edit.type="button";edit.setAttribute("aria-label","編輯 "+section.title);edit.onclick=onEditRequest;
    heading.append(edit);
-  }else heading.textContent=section.title;
+  }else if(subtitle||titleAlign==="right")heading.append(node("span",section.title,"character-heading-main"));
+  else heading.textContent=section.title;
+  if(subtitle)heading.append(node("span",subtitle,"character-component-subtitle"));
   article.append(heading);
  }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
@@ -76,7 +82,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  };
  const numericValue=(id,text)=>{const value=node(onFieldSelect?"button":"span",text,onFieldSelect?"character-content-trigger character-numeric-value":undefined);if(onFieldSelect){value.type="button";value.setAttribute("aria-pressed",String(selectedFieldId===id));value.onclick=event=>{event.stopPropagation();onFieldSelect(id);};}return value;};
  const contentEditor=container=>{
-  if(!onEditRequest||["rich_text","key_value","palette","heading","divider","formula"].includes(section.type))return;
+  if(!onEditRequest||["rich_text","plain_text","key_value","palette","heading","divider","formula"].includes(section.type))return;
   const edit=node("button","編輯內容","interface-ghost-button character-content-edit");
   edit.type="button";
   edit.setAttribute("aria-label","編輯 "+section.title);
@@ -140,6 +146,32 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  };
  switch(section.type){
   case "heading": break;
+  case "plain_text": {
+   const appearance=section.appearance??{},text=section.plainText??"";
+   article.classList.add("character-plain-text");
+   const body=node("div",null,"character-plain-text-body");
+   body.dataset.verticalAlign=["center","bottom"].includes(appearance.textVerticalAlign)?appearance.textVerticalAlign:"top";
+   const canEdit=typeof onTextChange==="function";
+   const display=node(canEdit?"button":"div",text||(canEdit?"輸入文字":""),"character-plain-text-value");
+   const size=Number.isFinite(appearance.textSize)?Math.max(50,Math.min(300,appearance.textSize)):100;
+   display.style.fontSize=size+"%";display.style.fontWeight=String([400,500,700].includes(appearance.textWeight)?appearance.textWeight:400);
+   display.style.letterSpacing=(Number.isFinite(appearance.textSpacing)?Math.max(0,Math.min(20,appearance.textSpacing))/100:0)+"em";
+   display.style.textAlign=["center","right"].includes(appearance.textAlign)?appearance.textAlign:"left";
+   if(/^#[0-9a-f]{6}$/i.test(appearance.textColor??""))display.style.color=appearance.textColor;
+   if(canEdit){
+    display.type="button";display.dataset.contentField=section.id;display.dataset.empty=String(!text);display.setAttribute("aria-label","編輯文字");
+    display.beginCharacterFieldEdit=()=>{
+     if(!display.isConnected)return;
+     const input=node("textarea",null,"character-plain-text-input");input.value=section.plainText??"";input.setAttribute("aria-label","文字內容");
+     fitCharacterInlineInput(input,display);input.style.minHeight="1.5em";input.style.letterSpacing=display.style.letterSpacing;input.style.color=display.style.color;
+     const finish=cancel=>{input.onblur=null;input.replaceWith(display);if(!cancel&&input.value!==section.plainText){section={...section,plainText:input.value};display.textContent=input.value||"輸入文字";display.dataset.empty=String(!input.value);onTextChange(input.value);}};
+     input.onblur=()=>finish(false);input.onkeydown=event=>{if(event.isComposing)return;if(event.key==="Escape"||(event.key==="Enter"&&(event.ctrlKey||event.metaKey))){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");display.focus({preventScroll:true});}};
+     display.replaceWith(input);input.focus({preventScroll:true});
+    };
+    display.onclick=()=>onTextActivate?onTextActivate():display.beginCharacterFieldEdit();
+   }
+   body.append(display);article.append(body);break;
+  }
   case "divider": article.append(node("hr"));break;
   case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate}));break;
    case "palette":
