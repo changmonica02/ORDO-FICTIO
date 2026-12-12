@@ -1,5 +1,5 @@
 import {characterTagValues,characterTagValue} from './character-blocks.mjs';
-import {PAGE_THEMES,pageThemeColors,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
+import {PAGE_THEMES,pageThemeColors,activePageThemeColors,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import {characterPages,removeCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
 import {
@@ -1085,7 +1085,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const content=node('div',null,{className:'character-editor-content'});
     const appearance=pageAppearance(data,activeTab);
     content.dataset.pageTheme=appearance.theme;
-    for(const [key,value] of Object.entries(pageThemeColors(appearance.theme,appearance.colors)))content.style.setProperty?.('--page-'+key,value);
+    for(const [key,value] of Object.entries(activePageThemeColors(appearance)))content.style.setProperty?.('--page-'+key,value);
     const decoration=(kind)=>{const config=appearance[kind];if(!config?.enabled)return null;const bar=node(kind==='header'?'header':'footer',null,{className:'character-page-decoration character-page-'+kind});bar.dataset.line=String(config.line!==false);for(const key of ['left','center','right'])bar.append(node('span',config[key]??''));return bar;};
     if(!supportsDashboard&&page)content.append(node('h2',page.title,{className:'character-page-title'}));
     const blockDrag=dragging=>content.classList.toggle('character-editor-block-drag',dragging);
@@ -1317,15 +1317,35 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const appearancePageId=activeTab,sideSettings=appearance.side;
         const patchPage=values=>{commit(updatePageAppearance(data,appearancePageId,values));render();};
         const patch=values=>patchPage({side:{...pageAppearance(data,appearancePageId).side,...values}});
-        left.append(node('h3','分頁主題'),segmentedControl('分頁主題',PAGE_THEMES,appearance.theme,theme=>patchPage({theme,colors:null})));
-        const colors=pageThemeColors(appearance.theme,appearance.colors),colorSettings=node('div',null,{className:'character-page-theme-colors'});
-        for(const [key,label] of [['background','背景色'],['title','標題色'],['text','文字色'],['line','線條色']]){
-          const row=node('label',label),input=node('input',null,{type:'color',value:colors[key],ariaLabel:label});
-          input.oninput=()=>content.style.setProperty('--page-'+key,input.value);
-          input.onchange=()=>patchPage({colors:{...pageThemeColors(appearance.theme,pageAppearance(data,appearancePageId).colors),[key]:input.value}});
-          row.append(input);colorSettings.append(row);
+        left.append(node('h3','分頁主題'));
+        const presets=node('div',null,{className:'character-theme-presets',role:'group',ariaLabel:'固定主題'});
+        for(const [theme,label] of PAGE_THEMES){
+          const choice=button('',()=>patchPage({theme,lastPreset:theme}));
+          choice.className='character-theme-card';choice.setAttribute('aria-label',label);choice.setAttribute('aria-pressed',String(appearance.theme===theme));
+          const strip=node('span',null,{className:'character-theme-strip'});
+          for(const color of Object.values(pageThemeColors(theme))){const chip=node('span');chip.style.backgroundColor=color;strip.append(chip);}
+          const title=node('span',label,{className:'character-theme-card-label'});
+          if(appearance.theme===theme)title.append(node('span','✓',{className:'character-theme-card-check',ariaHidden:'true'}));
+          choice.append(strip,title);presets.append(choice);
         }
-        left.append(colorSettings,button('恢復主題配色',()=>patchPage({colors:null})));
+        left.append(presets);
+        const customPanel=node('div',null,{className:'character-custom-theme'});
+        const heading=node('label','自訂配色',{className:'character-custom-theme-heading'});
+        const enabled=node('input',null,{type:'checkbox',checked:appearance.theme==='custom',ariaLabel:'採用自訂配色'});
+        enabled.onchange=()=>patchPage({theme:enabled.checked?'custom':appearance.lastPreset});heading.append(enabled);customPanel.append(heading);
+        const colors=appearance.customColors,colorSettings=node('div',null,{className:'character-page-theme-colors'});
+        for(const [key,label] of [['background','背景色'],['title','標題色'],['text','文字色'],['line','線條色']]){
+          const row=node('div',null,{className:'character-custom-color-row'}),caption=node('span',label);
+          const hex=node('input',null,{type:'text',value:colors[key].toUpperCase(),ariaLabel:label+'色碼',maxLength:7});
+          const input=node('input',null,{type:'color',value:colors[key],ariaLabel:label});
+          const save=value=>patchPage({customColors:{...pageAppearance(data,appearancePageId).customColors,[key]:value.toLowerCase()}});
+          input.oninput=()=>{hex.value=input.value.toUpperCase();if(appearance.theme==='custom')content.style.setProperty('--page-'+key,input.value);};
+          input.onchange=()=>save(input.value);
+          hex.onchange=()=>{const value=hex.value.trim();if(/^#?[0-9a-f]{6}$/i.test(value))save(value.startsWith('#')?value:'#'+value);else hex.value=colors[key].toUpperCase();};
+          row.append(caption,hex,input);colorSettings.append(row);
+        }
+        const reset=button('恢復預設配色',()=>patchPage({customColors:pageThemeColors('default')}));reset.className='character-custom-theme-reset';
+        reset.prepend(node('span','↶',{ariaHidden:'true'}));customPanel.append(colorSettings,reset);left.append(customPanel);
         for(const [kind,label] of [['header','頁首'],['footer','頁尾']]){
           const config=appearance[kind]??{},panel=node('div',null,{className:'character-decoration-settings'});
           const change=values=>patchPage({[kind]:{...pageAppearance(data,appearancePageId)[kind],...values}});

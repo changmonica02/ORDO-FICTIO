@@ -12,8 +12,15 @@ export function pageThemeColors(theme,overrides={}){
 }
 export function pageAppearance(data,id){
  const own=data.pageAppearance?.[id]??{},legacy=data.sideAppearance??{};
- return {...own,theme:PAGE_THEMES.some(([key])=>key===own.theme)?own.theme:'default',side:{...legacy,...own.side}};
+ const preset=PAGE_THEMES.some(([key])=>key===own.theme)?own.theme:'default';
+ const lastPreset=PAGE_THEMES.some(([key])=>key===own.lastPreset)?own.lastPreset:preset;
+ // Legacy overrides were applied to the selected preset. Preserve their effective colors on migration.
+ const customColors=pageThemeColors('default',own.customColors??(own.colors?pageThemeColors(preset,own.colors):{}));
+ const theme=own.theme==='custom'||(own.colors&&!own.customColors)?'custom':preset;
+ const {colors,...rest}=own;
+ return {...rest,theme,lastPreset,customColors,side:{...legacy,...own.side}};
 }
+export function activePageThemeColors(appearance){return appearance.theme==='custom'?pageThemeColors('default',appearance.customColors):pageThemeColors(appearance.theme);}
 export function updatePageAppearance(data,id,patch){
  const prior=pageAppearance(data,id);
  return {...data,pageAppearance:{...data.pageAppearance,[id]:{...prior,...patch}}};
@@ -23,6 +30,6 @@ export function snapshotPageAppearance(data,{assets=false}={}){
  return Object.fromEntries(ids.filter(id=>!(id==='base'&&data.basePageHidden)&&(data.pageAppearance?.[id]||data.sideAppearance)).map(id=>{
   const value=pageAppearance(data,id), side=value.side??{};
   const decoration=key=>{const v=value[key]??{};return {enabled:v.enabled===true,line:v.line!==false,left:String(v.left??''),center:String(v.center??''),right:String(v.right??'')};};
-  return [id,{theme:value.theme,...(value.colors?{colors:pageThemeColors(value.theme,value.colors)}:{}),header:decoration('header'),footer:decoration('footer'),side:{fit:side.fit==='contain'?'contain':'cover',leftAssetId:assets?side.leftAssetId??null:null,rightAssetId:assets?side.rightAssetId??null:null}}];
+  return [id,{theme:value.theme,lastPreset:value.lastPreset,customColors:value.customColors,header:decoration('header'),footer:decoration('footer'),side:{fit:side.fit==='contain'?'contain':'cover',leftAssetId:assets?side.leftAssetId??null:null,rightAssetId:assets?side.rightAssetId??null:null}}];
  }));
 }
