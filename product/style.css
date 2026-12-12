@@ -2074,3 +2074,8 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 /* Sorting needs only its selected value, never a repeated label or direction control. */
 .shared-overview-controls>.work-overview-sort{width:auto;min-width:8rem;max-width:100%;flex:0 0 auto;white-space:nowrap}
 @media(max-width:850px){.shared-overview-controls>.work-overview-sort{width:auto;min-width:8rem;flex:0 0 auto}.shared-overview-controls:has(>.work-overview-sort){gap:.4rem}}
+
+/* Ratings remain visually identical until the selected row becomes editable. */
+.character-rating-score[data-rating-editable=true] .character-rating-dot{cursor:pointer}
+.character-rating-score[data-rating-editable=true] .character-rating-number{cursor:text}
+.character-rating-component .character-rating-inline-input{box-sizing:border-box;min-width:0;max-width:100%;text-align:right}

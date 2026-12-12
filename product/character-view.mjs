@@ -444,7 +444,29 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(index%columns===0){row=node("div",null,"character-field-row");row.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`;list.append(row);}
      const pair=node("div",null,"character-field-pair");pair.dataset.fieldPair=id;pair.dataset.alignmentGroup="default";pair.style.setProperty("--character-name-width",width+"em");
      const content=node("div",null,"character-field-content"),term=node("dt"),cell=node("dd");
-     term.append(numericLabel(id,label));const score=numericValue(id,"");score.classList.add("character-rating-score");for(let n=1;n<=5;n++){const dot=node("span",null,"character-rating-dot");dot.dataset.filled=String(n<=value);score.append(dot);}score.append(node("span",value+"/5","character-rating-number"));cell.append(score);
+     term.append(numericLabel(id,label));
+     const canEdit=editable&&typeof onFieldChange==="function",active=canEdit&&(!onFieldSelect||selectedFieldId===id);
+     const score=onFieldSelect?numericValue(id,""):node(canEdit?"button":"span",null);
+     score.classList.add("character-rating-score");
+     if(canEdit||onFieldSelect){score.type="button";score.setAttribute("aria-label",label+" "+value+"/5"+(active?"，調整評分":"，選取欄位"));}
+     const dots=[];
+     for(let n=1;n<=5;n++){const dot=node("span",null,"character-rating-dot");dot.dataset.filled=String(n<=value);dot.dataset.ratingValue=String(n);dots.push(dot);score.append(dot);}
+     const number=node("span",value+"/5","character-rating-number");score.append(number);cell.append(score);
+     if(active){
+      score.dataset.ratingEditable="true";
+      let current=value;
+      const save=raw=>{if(raw===""||!Number.isFinite(Number(raw)))return;const next=Math.round(Math.max(0,Math.min(5,Number(raw))));if(next===current)return;current=next;dots.forEach((dot,i)=>{dot.dataset.filled=String(i<next);});number.textContent=next+"/5";score.setAttribute("aria-label",label+" "+next+"/5，調整評分");onFieldChange(id,next);};
+      const enterNumber=()=>{
+       const input=node("input",null,"character-active-input character-rating-inline-input");input.type="number";input.min="0";input.max="5";input.step="1";input.value=String(current);input.setAttribute("aria-label",label+" 評分（0 至 5）");
+       input.onclick=event=>event.stopPropagation();input.onpointerdown=event=>event.stopPropagation();
+       let done=false;const finish=cancel=>{if(done)return;done=true;input.onblur=null;input.replaceWith(score);if(!cancel)save(input.value);};
+       input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};
+       fitCharacterInlineInput(input,score);score.replaceWith(input);input.focus({preventScroll:true});input.select();
+      };
+      score.onpointerdown=event=>event.stopPropagation();
+      score.onclick=event=>{event.stopPropagation();const n=event.target?.dataset?.ratingValue;if(n!==undefined)save(n);else enterNumber();};
+      score.onkeydown=event=>{if(event.isComposing)return;const key=event.key;if(!["ArrowLeft","ArrowRight","ArrowDown","ArrowUp","Home","End"].includes(key))return;event.preventDefault();event.stopPropagation();save(key==="Home"?0:key==="End"?5:current+(["ArrowRight","ArrowUp"].includes(key)?1:-1));};
+     }
      const line=node("span",null,"character-vertical-line");line.setAttribute("aria-hidden","true");
      content.append(term,cell,line);pair.append(content);row.append(pair);
      if(onFieldSelect){pair.dataset.fieldSelected=String(selectedFieldId===id);pair.onclick=()=>onFieldSelect(id);}

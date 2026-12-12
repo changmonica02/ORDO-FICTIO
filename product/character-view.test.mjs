@@ -169,3 +169,23 @@ test('對齊組拖曳使用未縮放的欄位單位',()=>{
  assert.equal(characterAlignmentDragWidth(2,32,16,2),3);
  assert.equal(characterAlignmentDragWidth(2,-100,16,1),1);
 });
+
+test('評分首次選取、再次點圓點修改，數字可輸入零，檢視唯讀',()=>{
+ const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={add(){}};}append(...items){for(const item of items){item.parent=this;this.children.push(item);}}setAttribute(){}replaceWith(next){const i=this.parent.children.indexOf(this);this.parent.children[i]=next;next.parent=this.parent;}focus(){}select(){}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+  const changes=[],selections=[],section={type:'rating',columnCount:2,ratings:[{id:'a',label:'甲',value:2},{id:'b',label:'乙',value:1}]};
+  const make=(editable,selectedFieldId,onFieldSelect)=>renderCharacterComponent(section,new Map(),{editable,selectedFieldId,onFieldSelect,onFieldChange:(id,value)=>changes.push([id,value])}).children[0].children[0];
+  const cell=(row,i)=>row.children[i].children[0].children[1];
+  const event={stopPropagation(){},preventDefault(){}};
+  const first=cell(make(true,undefined,id=>selections.push(id)),0).children[0];
+  first.onclick({...event,target:first.children[3]});assert.deepEqual(selections,['a']);assert.deepEqual(changes,[]);
+  const row=make(true,'a',id=>selections.push(id)),a=cell(row,0),score=a.children[0];
+  score.onclick({...event,target:score.children[3]});assert.deepEqual(changes,[['a',4]]);assert.equal(score.children[5].textContent,'4/5');
+  score.onclick({...event,target:score.children[5]});const input=a.children[0];assert.equal(input.type,'number');input.value='0';input.onkeydown({...event,key:'Enter'});assert.deepEqual(changes.at(-1),['a',0]);
+  score.onclick({...event,target:score.children[5]});a.children[0].value='5';a.children[0].onkeydown({...event,key:'Escape'});assert.equal(changes.length,2);
+  const b=cell(row,1).children[0];b.onclick({...event,target:b.children[4]});assert.equal(selections.at(-1),'b');assert.equal(changes.length,2);
+  const read=cell(make(false,undefined,undefined),0).children[0];assert.equal(read.tagName,'SPAN');assert.equal(read.onclick,undefined);
+ }finally{globalThis.document=previous;}
+});

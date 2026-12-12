@@ -1621,7 +1621,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                const renamed=data.fieldDefinitions?.[id]?.basicName;
                const changed=updateCharacterFieldValue(data,id,value);
                commit(renamed?{...changed,basic:{...changed.basic,name:String(value)}}:changed,renamed);
-              if(column?.type==='image'||column?.type==='palette'||component.type==='tags')render();
+              if(column?.type==='image'||column?.type==='palette'||['tags','rating'].includes(component.type))render();
             },
             onRemoveImage:dashboard&&selectedComponent===component.id&&item.kind==='character'&&component.type==='gallery'?id=>{
               commit(updateAt(data,activeTab,component.id,value=>({...value,
