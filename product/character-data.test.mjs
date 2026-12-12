@@ -121,7 +121,7 @@ test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',
   {id:'palette',type:'palette',keyValues:[{id:'hair-color',key:'髮色',value:''}]},
   {id:'gallery',type:'gallery',gallery:[{label:'參考',url:'https://example.test/image.png'}],galleryAssetIds:['private-file']},
   {id:'links',type:'links',externalLinks:[{label:'首頁',url:'https://example.test'}]},
-  {id:'music',type:'music',music:[{label:'主題曲',url:'https://example.test/music'}]},
+  {id:'music',type:'music',music:[{label:'主題曲',url:'https://example.test/music',mediaSource:{fileId:'song',rootFolderId:'root',driveId:'drive',name:'song.mp4',mimeType:'video/mp4'}}]},
  ]}]};
  const data=characterDataForItem({id:'all-types',kind:'character',title:'A',character_data:source});
  const components=data.sections[0].contents;
@@ -136,9 +136,12 @@ test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',
  assert.equal(data.fieldValues[paletteId].colors[0],'#123456');
  assert.equal(data.fieldValues[components[4].gallery[0].urlFieldId],'https://example.test/image.png');
  assert.equal(data.fieldValues[components[5].externalLinks[0].labelFieldId],'首頁');
- assert.equal(data.fieldValues[components[6].music[0].urlFieldId],'https://example.test/music');
+ assert.equal(data.fieldValues[components[6].music[0].labelFieldId],'主題曲');
+ assert.equal(components[6].music[0].urlFieldId,undefined);
+ assert.equal(components[6].music[0].mediaSource.fileId,'song');
  assert.equal(validateCharacterBlocks(data),undefined);
  const template=snapshotCharacterTemplate(data);
+ assert.equal(template.sections[0].contents[6].music[0].mediaSource,undefined);
  assert(Object.values(template.fieldValues).every(value=>value===''));
  for(const component of template.sections[0].contents)if(component.galleryAssetIds)assert.deepEqual(component.galleryAssetIds,[]);
  const copy=instantiateCharacterTemplate(template,'copy-all');

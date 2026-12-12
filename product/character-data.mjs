@@ -67,7 +67,9 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.gallery)next.gallery=section.gallery.map(item=>({...item}));
   if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
   if(section.galleryAssetIds)next.galleryAssetIds=[];
-  for(const key of ['externalLinks','music'])if(section[key])next[key]=section[key].map(item=>({...item}));
+  if(section.externalLinks)next.externalLinks=section.externalLinks.map(item=>({...item}));
+  if(section.music)next.music=section.music.map(({mediaSource,url,urlFieldId,...item})=>item);
+  if(section.musicAppearance)next.musicAppearance=structuredClone(section.musicAppearance);
   return next;
  };
  const definitions=structuredClone(normalized.fieldDefinitions??{});
