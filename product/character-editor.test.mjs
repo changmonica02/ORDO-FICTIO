@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {renderCharacterEditor,characterKeyboardOpen,characterDefaultZoom,characterShortcut,copyCharacterSelection,pasteCharacterSelection} from './character-editor.mjs';
+import {renderCharacterEditor,characterKeyboardOpen,characterDefaultZoom,characterCanvasMetrics,characterReadPanTarget,characterShortcut,copyCharacterSelection,pasteCharacterSelection} from './character-editor.mjs';
 test('角色工作區模組可在無瀏覽器全域環境載入',()=>assert.equal(typeof renderCharacterEditor,'function'));
 
 test('private and public read routes can render an existing component with project assets',()=>{
@@ -56,4 +56,11 @@ test('跨頁貼上保留複製當下數值、建立新識別碼與獨立版面',
  assert.equal(result.data.fieldValues.r,5);assert.equal(result.data.fieldValues[duplicate.ratings[0].fieldId],3);
  assert.deepEqual(result.data.componentLayouts[duplicate.id],{x:2,y:9,w:12,h:6,locked:false,fixed:false});
  assert.equal(duplicate.columnCount,2);
+});
+
+test('畫布實際捲動範圍遵守縮放尺寸，邊界留白不隨縮放增大',()=>{
+ assert.deepEqual(characterCanvasMetrics(1000,1800,.5),{width:500,height:900,margin:25});
+ assert.deepEqual(characterCanvasMetrics(1000,1800,2),{width:2000,height:3600,margin:25});
+ assert.equal(characterReadPanTarget({closest:()=>null}),true);
+ assert.equal(characterReadPanTarget({closest:()=>({})}),false);
 });

@@ -134,7 +134,8 @@ export function mountCharacterGrid(grid, entries, layouts) {
       // Keep the page grid at least as tall as its absolute-positioned cells and the visible scrollport.
       const rows=characterGridRows(placed,nested);
       const host=grid.closest('.character-content-scroll');
-      const visibleRows=nested?0:Math.ceil((host?.clientHeight??0)/unit);
+      const reading=grid.closest('.character-workspace[data-mode="read"]');
+      const visibleRows=nested||reading?0:Math.ceil((host?.clientHeight??0)/unit);
       const height=Math.max(rows,visibleRows)*unit;
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';

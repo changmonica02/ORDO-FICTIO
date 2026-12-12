@@ -2034,7 +2034,9 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-properties-panel .character-title-setting-label input[type=checkbox]{width:16px;height:16px;margin:0;min-width:16px;accent-color:var(--accent)}
 .character-workspace .character-properties-panel .character-title-setting-row>input:not([type=checkbox]){width:100%;min-width:0;height:28px;min-height:28px}
 .character-workspace .character-properties-panel .character-title-setting-details{padding:0;margin:0;min-width:0}
-.character-workspace .character-properties-panel .character-title-setting-details>summary{display:grid;place-items:center;list-style:none;cursor:pointer;height:28px;border:1px solid var(--line);border-radius:4px;box-sizing:border-box}
+.character-workspace .character-properties-panel .character-title-setting-details>summary{display:grid;place-items:center;list-style:none;cursor:pointer;width:24px;height:24px;min-height:0;padding:0;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;box-sizing:border-box}
+.character-workspace .character-properties-panel .character-title-setting-details>summary::before{content:"";width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.character-workspace .character-properties-panel .character-title-setting-details[open]>summary::before{transform:translateY(2px) rotate(225deg)}
 .character-title-setting-details>summary::-webkit-details-marker{display:none}
 .character-workspace .character-properties-panel .character-title-setting-details[open]>summary{transform:none;color:var(--accent)}
 .character-workspace .character-properties-panel .character-title-setting-options{display:grid;gap:6px;padding:4px 0 4px 20px;min-width:0}
@@ -2047,3 +2049,19 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-rating-component .character-field-grid[data-columns="2"] .character-rating-score{gap:.25em}
 .character-rating-component .character-field-grid[data-columns="2"] .character-rating-number{margin-left:.2em}
 .character-workspace .character-placement-grid[data-page-grid] .character-rating-component .character-field-grid[data-columns="2"] .character-rating-score{gap:calc(var(--character-typeset-unit) * .25)}
+
+/* Compact sheet bounds and a scrollbar-free reading surface. Scroll remains native. */
+.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:12px!important;scrollbar-gutter:stable}
+.character-workspace .character-canvas-stage{overflow:clip}
+.character-workspace .character-canvas-stage>.character-editor-content[data-grid-sheet=true]{padding:var(--character-sheet-margin,2.5%);padding-block-start:max(36px,var(--character-sheet-margin,2.5%));gap:calc(var(--character-page-unit,16px) * .5)}
+.character-workspace[data-design=true] .character-canvas-stage>.character-editor-content[data-grid-sheet=true]{padding-block-start:max(48px,var(--character-sheet-margin,2.5%))}
+.character-workspace[data-mode=read] .character-workbench[data-left][data-right] .character-content-scroll{scrollbar-width:none;scrollbar-gutter:auto}
+.character-workspace[data-mode=read] .character-content-scroll::-webkit-scrollbar{display:none;width:0;height:0}
+@media(pointer:fine){
+ .character-workspace[data-mode=read] .character-content-scroll{cursor:grab}
+ .character-workspace[data-mode=read] .character-content-scroll[data-read-dragging=true],.character-workspace[data-mode=read] .character-content-scroll[data-read-dragging=true] *{cursor:grabbing!important;user-select:none}
+ .character-workspace[data-mode=read] .character-content-scroll :is(button,a,input,textarea,select,summary,[role=button],[role=link],[role=slider]){cursor:pointer}
+}
+.character-workspace .character-properties-panel{overflow-x:hidden;scrollbar-gutter:stable}
+@media(min-width:900px){.character-workspace .character-properties-panel{overflow-y:auto}}
+@media(max-width:650px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:8px!important}}

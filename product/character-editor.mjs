@@ -59,6 +59,12 @@ export function pasteCharacterSelection(data,clipboard,tab,parentId,{columns=36,
  const next=updateCharacterNode({...data,fieldDefinitions:definitions,fieldValues:values,componentLayouts:layouts},parentId,parent=>({...parent,contents:[...(parent.contents??[]),...duplicate.contents]}),tab);
  return {data:next,ids:duplicate.contents.map(component=>component.id)};
 }
+export function characterCanvasMetrics(width,height,zoom){
+ return {width:width*zoom,height:height*zoom,margin:width*.025};
+}
+export function characterReadPanTarget(target){
+ return !target?.closest?.('button,a,input,textarea,select,summary,[contenteditable],[role="button"],[role="link"],[role="slider"],audio,video,.work-actions-menu');
+}
 export function characterDefaultZoom(desktop){return desktop?.5:1;}
 // The visual viewport also shrinks on tablets whose layout is too wide for the mobile sheet.
 export function characterKeyboardOpen({baseline,height,typing,wasOpen=false,scale=1}){
@@ -674,32 +680,30 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const desktopCanvas=()=>typeof matchMedia==='function'&&matchMedia('(pointer: fine) and (hover: hover) and (min-width: 651px)').matches;
   const defaultCanvasZoom=()=>characterDefaultZoom(desktopCanvas());
   const pageDecorationExpanded=new Map(),titleOptionsExpanded=new Map();
-  let canvasZoom=defaultCanvasZoom();
+  let editCanvasZoom=defaultCanvasZoom(),canvasZoom=editable?editCanvasZoom:1;
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
     const stage=node('div',null,{className:'character-canvas-stage'});
     const pan=node('div',null,{className:'character-canvas-pan'});
-    Object.assign(pan.style,{boxSizing:'content-box',width:'max-content',display:'block'});
+    Object.assign(pan.style,{boxSizing:'border-box',width:'max-content',minWidth:'100%',display:'grid',justifyItems:'center'});
     stage.append(content);pan.append(stage);host.append(pan);
-    let gutterX=0,gutterY=0,initialized=false;
+    let initialized=false;
     host.canvasPanOrigin={x:0,y:0};
     const update=()=>{
       if(!host.isConnected||!host.clientWidth||!host.clientHeight)return;
       const style=getComputedStyle(host),width=Math.max(1,host.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0));
-      const x=host.clientWidth,y=host.clientHeight;
-      const left=host.scrollLeft+ x-gutterX,top=host.scrollTop+y-gutterY;
-      // Extra pan space prevents native scroll clamping from pinning zoom to the top-left.
-      pan.style.padding=x+'px';pan.style.paddingBlock=y+'px';
-      gutterX=x;gutterY=y;host.canvasPanOrigin={x,y};
+      const left=host.scrollLeft,top=host.scrollTop;
       content.style.width=width+'px';
       content.style.maxWidth='none';
+      content.style.setProperty('--character-sheet-margin',characterCanvasMetrics(width,0,canvasZoom).margin+'px');
       content.style.transform='scale('+canvasZoom+')';
-      stage.style.width=width*canvasZoom+'px';
-      stage.style.height=content.offsetHeight*canvasZoom+'px';
+      const size=characterCanvasMetrics(width,content.offsetHeight,canvasZoom);
+      stage.style.width=size.width+'px';
+      stage.style.height=size.height+'px';
       if(!initialized){
         initialized=true;
-        host.scrollLeft=x-Math.max(0,(width-width*canvasZoom)/2);
-        host.scrollTop=y;
+        host.scrollLeft=Math.max(0,(size.width-width)/2);
+        host.scrollTop=0;
       }else{
         if(host.scrollLeft!==left)host.scrollLeft=left;
         if(host.scrollTop!==top)host.scrollTop=top;
@@ -715,7 +719,35 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const center=()=>{const rect=host.getBoundingClientRect();return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};};
     host.canvasZoomBy=(factor)=>{const {x,y}=center();apply(canvasZoom*factor,x,y);};
     host.canvasZoomReset=()=>{const {x,y}=center();apply(defaultCanvasZoom(),x,y);};
-    host.canvasZoomFit=()=>{canvasZoom=1;update();host.scrollLeft=gutterX;host.scrollTop=gutterY;root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent='100%';});};
+    host.canvasZoomFit=({preserveY=false}={})=>{const top=host.scrollTop/canvasZoom;canvasZoom=1;update();host.scrollLeft=0;host.scrollTop=preserveY?top:0;root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent='100%';});};
+    if(mode==='read'){
+      let drag,suppressClick=false;
+      host.addEventListener('pointerdown',event=>{
+        if(event.pointerType!=='mouse'||event.button!==0||event.shiftKey||!characterReadPanTarget(event.target))return;
+        suppressClick=false;
+        if(host.scrollWidth<=host.clientWidth+1)return;
+        drag={id:event.pointerId,x:event.clientX,left:host.scrollLeft,moved:false};
+      });
+      host.addEventListener('pointermove',event=>{
+        if(!drag||event.pointerId!==drag.id)return;
+        if(!(event.buttons&1)){drag=undefined;delete host.dataset.readDragging;return;}
+        const dx=event.clientX-drag.x;
+        if(!drag.moved&&Math.abs(dx)<4)return;
+        if(!drag.moved){drag.moved=true;host.setPointerCapture?.(event.pointerId);host.dataset.readDragging='true';}
+        event.preventDefault();host.scrollLeft=drag.left-dx;
+      });
+      const endDrag=event=>{
+        if(!drag||event.pointerId!==drag.id)return;
+        suppressClick=drag.moved;drag=undefined;delete host.dataset.readDragging;
+      };
+      for(const type of ['pointerup','pointercancel','lostpointercapture'])host.addEventListener(type,endDrag);
+      host.addEventListener('pointerleave',event=>{if(drag&&!drag.moved)endDrag(event);});
+      host.addEventListener('click',event=>{if(!suppressClick)return;suppressClick=false;event.preventDefault();event.stopPropagation();},true);
+      host.addEventListener('dblclick',event=>{
+        if(!characterReadPanTarget(event.target)||event.shiftKey)return;
+        event.preventDefault();window.getSelection?.()?.removeAllRanges();host.canvasZoomFit({preserveY:true});
+      });
+    }
     const observer=new ResizeObserver(update);observer.observe(host);observer.observe(content);observers.push(observer);
     let gesture,safariGesture;
     const measure=touches=>({distance:Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY),x:(touches[0].clientX+touches[1].clientX)/2,y:(touches[0].clientY+touches[1].clientY)/2});
@@ -741,10 +773,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   root.setGridStyle=style=>{root.dataset.gridStyle=writeCharacterGridStyle(style);};
   root.setMode=next=>{
     if(next===mode)return;
-    const previousScroll=scrollHost?scrollHost.scrollTop-(scrollHost.canvasPanOrigin?.y??0):scrollTop;
-    if(mode!=='read')editingMode=mode;
+    const logicalScroll=(scrollHost?scrollHost.scrollTop-(scrollHost.canvasPanOrigin?.y??0):scrollTop)/canvasZoom;
+    if(mode!=='read'){editingMode=mode;editCanvasZoom=canvasZoom;}
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
+    canvasZoom=editable?editCanvasZoom:1;
+    const previousScroll=logicalScroll*canvasZoom;
     if(!editable){selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;}
     scrollTop=previousScroll;
     render();
@@ -1940,7 +1974,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   row.append(caption,input);
                   if(options){
                     const key=component.id+':'+label,details=node('details',null,{className:'character-title-setting-details',open:titleOptionsExpanded.get(key)===true});
-                    const summary=node('summary','⌄',{ariaLabel:label+'設定',title:label+'設定'});
+                    const summary=node('summary',null,{ariaLabel:label+'設定',title:label+'設定'});
                     const body=node('div',null,{className:'character-title-setting-options'});body.append(...options);
                     details.append(summary);row.append(details);header.append(row,body);
                     body.hidden=!details.open;details.ontoggle=()=>{body.hidden=!details.open;titleOptionsExpanded.set(key,details.open);};
