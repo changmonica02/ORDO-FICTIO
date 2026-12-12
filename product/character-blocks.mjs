@@ -47,7 +47,7 @@ export function updateCharacterComponent(data,id,value,tabId="base"){
 }
 export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:"",showTitle:true,appearance:{border:true,padding:true},size:{span:4}};
  if(type==="tags"){value.title="標籤";value.tagGroups=[{id:crypto.randomUUID(),label:"新分類",value:"新標籤"}];}
- if(type==="heading"){value.title="新標題";value.appearance={border:false,padding:false,showBackground:false,titleFontRole:"main"};}
+ if(type==="heading"){value.title="新標題";value.appearance={...value.appearance,showBackground:false,titleFontRole:"main"};}
  if(type==="plain_text"){value.plainText="";value.showTitle=false;value.appearance={border:false,padding:false,showBackground:false};}
  if(type==="group"||type==="columns"){value.contents=[];value.size={span:12};}
   if(type==="palette"){value.title="配色參考";value.columnCount=4;value.keyValues=[{id:crypto.randomUUID(),key:"新色票",value:"",span:1}];}if(type==="key_value"){value.columnCount=2;value.appearance={...value.appearance,showBackground:false,background:"#fffdf8",underline:false,divider:false,vertical:false};value.alignmentGroups=[{id:"default",width:2}];value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";

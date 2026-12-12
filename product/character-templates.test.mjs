@@ -131,7 +131,8 @@ test('OC 雙頁採參考圖緊湊網格與雙欄生活能力配置',()=>{
  assert.equal(rect(p,'性格特質').x,rect(p,'價值觀').x);
  assert.equal(rect(p,'性格特質').w,rect(p,'價值觀').w);
  for(const [page,expected] of [[p,['核心印象','人格識別','性格特質','情緒特徵','價值觀','內在動機','生活習慣','行為觀察','心理狀態備註','日常偏好']],[c,['身體素質','感官能力','體質特徵','認知能力','人際能力','藝術能力','生存能力','味覺偏好','飲食耐受','生活能力','個人資源']]]){
-  const panels=page.sections[0].contents.filter(x=>x.showTitle&&x.title);
+  const headings=page.sections[0].contents.filter(x=>x.type==='heading');assert.equal(headings.length,1);assert.equal(headings[0].appearance.titleFontRole,'main');assert.equal(headings[0].titleNumber,undefined);
+  const panels=page.sections[0].contents.filter(x=>x.showTitle&&x.title&&x.type!=='heading');
   assert.deepEqual(panels.map(x=>x.title),expected);
   assert.deepEqual(panels.map(x=>x.titleNumber),expected.map((_,i)=>String(i+1).padStart(2,'0')));
  }
