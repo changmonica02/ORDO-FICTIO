@@ -80,7 +80,11 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  for(const title of ['核心印象','人格識別','內在動機','日常偏好','心理狀態備註','行為觀察'])assert.ok(byTitle(personality,title));
  for(const [title,count] of [['身體素質',10],['感官能力',5],['認知能力',12],['人際能力',13],['藝術能力',11],['生存能力',9],['味覺偏好',8],['飲食耐受',8]])assert.equal(byTitle(capabilities,title).stats.length,count);
  assert.ok(labels(byTitle(capabilities,'飲食耐受'),'stats').includes('耐燙'));
- assert.ok(labels(byTitle(capabilities,'個人資源'),'ratings').includes('運氣機運'));
+ assert.deepEqual(labels(byTitle(capabilities,'個人資源'),'ratings'),["經濟實力","社會地位","人脈資源","社會聲望","權力程度","運氣機運","家世背景","行動自由"]);
+ const identity=byTitle(personality,'人格識別');
+ assert.deepEqual(labels(identity,'keyValues'),['MBTI','九型人格','道德陣營','氣質類型']);
+ assert.equal(identity.alignmentGroups.find(group=>group.id==='default').width,5);
+ assert.ok(identity.keyValues.every(entry=>entry.alignmentGroupId==='default'));
  assert.ok(labels(byTitle(capabilities,'人際能力'),'stats').includes('察言觀色'));
  assert.ok(labels(byTitle(capabilities,'生活能力'),'ratings').includes('廚藝能力'));
  for(const page of [personality,capabilities]){
@@ -104,6 +108,8 @@ test('OC 雙頁採參考圖緊湊網格與雙欄生活能力配置',()=>{
  assert.equal(get(c,'生活能力').columnCount,2);
  assert.equal(rect(c,'生活能力').w,23);
  assert.equal(rect(c,'生活能力').y,rect(c,'個人資源').y);
+ assert.equal(rect(c,'生活能力').h,15);
+ assert.equal(rect(c,'個人資源').h,rect(c,'生活能力').h);
  assert.equal(get(c,'體質特徵').columnCount,2);
  assert.equal(get(p,'內在動機').columnCount,2);
  assert.equal(get(p,'行為觀察').columnCount,2);
