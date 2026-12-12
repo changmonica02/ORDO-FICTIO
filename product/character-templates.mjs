@@ -59,8 +59,7 @@ export function createOriginalCharacterTemplate(){
  panel(prose('核心印象'),'','CHARACTER ESSENCE'),
  panel(fields('人格識別',['MBTI','九型人格','道德陣營','氣質類型'],1),'02','IDENTITY',{fieldArrangement:'spread',underline:true}),
  ...chapter('II','PSYCHOLOGY & VALUES','心理與價值'),
- tendency('內在性格','03','INNER NATURE',[["理性","感性"],["樂觀","悲觀"],["自信","自卑"],["謹慎","衝動"],["浪漫","務實"],["健全","病態"],["服從","自主"],["執著","灑脫"],["信任","猜疑"],["大膽","膽怯"],["好奇","淡然"],["利己","利他"],["沉著","急躁"]],1),
- tendency('外在性格','','SOCIAL NATURE',[["外向","內向"],["主動","被動"],["共情","冷漠"],["直率","含蓄"],["寬容","苛刻"],["誠實","虛偽"],["謙遜","傲慢"],["正經","隨性"],["強勢","順從"],["親近","疏離"],["競爭","合作"],["獨立","依賴"],["低調","張揚"]],1),
+ tendency('性格特質','03','PERSONALITY TRAITS',[["理性","感性"],["外向","內向"],["樂觀","悲觀"],["主動","被動"],["自信","自卑"],["共情","冷漠"],["謹慎","衝動"],["直率","含蓄"],["浪漫","務實"],["寬容","苛刻"],["健全","病態"],["誠實","虛偽"],["服從","自主"],["謙遜","傲慢"],["執著","灑脫"],["正經","隨性"],["信任","猜疑"],["強勢","順從"],["大膽","膽怯"],["親近","疏離"],["好奇","淡然"],["競爭","合作"],["利己","利他"],["獨立","依賴"],["沉著","急躁"],["低調","張揚"]],2),
  rating('情緒特徵','06','EMOTIONAL PROFILE',["情緒感知","情緒敏感","情緒表達","情緒控制","情緒恢復","情緒掩飾","壓力承受","孤獨耐受","環境適應","自我認知","安全感受","自我接納","依附需求"]),
  tendency('價值觀','05','VALUES',[["自由","秩序"],["個人","集體"],["原則","結果"],["傳統","創新"],["仁慈","公正"],["理想","現實"],["平等","階序"],["求穩","冒險"],["功勞","需求"],["尊嚴","生存"],["長遠","當下"],["過程","結果"],["動機","行為"],["宿命","自決"],["情義","法理"],["真相","和諧"],["名譽","實利"],["正義","和平"],["義務","意願"],["生命","信念"]],2),
  vertical('內在動機','04','MOTIVATION',["核心信念","最大渴望","內心恐懼","道德底線","內在矛盾","情感寄託","最大遺憾","未解心結","理想自我","心理防線"],2),
@@ -88,6 +87,13 @@ export function createOriginalCharacterTemplate(){
  rating('生活能力','08','',["家務能力","廚藝能力","照顧他人","理財能力","時間管理","資源管理","隨機應變","資訊蒐集","自律能力","執行能力","事務處理","教學能力","工具運用","駕駛能力"],2),
  rating('個人資源','12','',["經濟實力","社會地位","人脈資源","社會聲望","權力程度","運氣機運","生活保障","資訊資源","家世背景","行動自由"])
  ]);
+ // Number titled panels in their visual reading order, independently on each OC page.
+ for(const tab of [personality,capabilities]){
+  let number=0;
+  for(const component of tab.sections[0].contents){
+   if(component.showTitle&&component.title&&Object.hasOwn(component,'titleNumber'))component.titleNumber=String(++number).padStart(2,'0');
+  }
+ }
  const notes=decorate({...prose("可自由發揮事項"),richText:"尚無補充事項"},"05","NOTES");
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
  pageAppearance:{[capabilities.id]:{theme:'default',lastPreset:'default',header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'ATTRIBUTES & CAPABILITIES'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'03 / 能力與素質'}},[personality.id]:{theme:'default',lastPreset:'default',header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
@@ -211,7 +217,7 @@ export function builtInCharacterData(templateId,itemId,name) {
       data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
       if(templateId==='oc'&&!page.id){const layout=OC_BASE_LAYOUT[contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
       if(templateId==='oc'&&page.id){
-        const presets={"人物設定":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,22,11],[23,8,13,11],[0,20,25,1],[26,20,10,1],[0,21,36,1],[0,23,11,23],[11,23,11,23],[23,23,13,23],[0,47,21,19],[21,47,15,19],[0,67,25,1],[26,67,10,1],[0,68,36,1],[0,70,36,16],[0,87,25,1],[26,87,10,1],[0,88,36,1],[0,90,24,23],[25,90,11,23],[0,114,36,18]],"能力與素質":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,10,12],[10,8,10,12],[20,8,16,12],[0,21,25,1],[26,21,10,1],[0,22,36,1],[0,24,11,13],[12,24,11,13],[24,24,11,13],[0,38,11,13],[12,38,11,13],[24,38,11,13],[0,53,23,15],[24,53,12,19]]};
+        const presets={"人物設定":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,22,11],[23,8,13,11],[0,20,25,1],[26,20,10,1],[0,21,36,1],[0,23,21,23],[21,23,15,23],[0,47,21,19],[21,47,15,19],[0,67,25,1],[26,67,10,1],[0,68,36,1],[0,70,36,16],[0,87,25,1],[26,87,10,1],[0,88,36,1],[0,90,24,23],[25,90,11,23],[0,114,36,18]],"能力與素質":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,10,12],[10,8,10,12],[20,8,16,12],[0,21,25,1],[26,21,10,1],[0,22,36,1],[0,24,11,13],[12,24,11,13],[24,24,11,13],[0,38,11,13],[12,38,11,13],[24,38,11,13],[0,53,23,15],[24,53,12,19]]};
         const preset=presets[page.title]?.[contents.indexOf(component)];
         if(preset){const [x,y,w,h]=preset;data.componentLayouts[component.id]={x,y,w,h};}
       }

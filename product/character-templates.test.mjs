@@ -66,8 +66,12 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  const byTitle=(page,title)=>items(page).find(c=>c.title===title);
  const labels=(component,key)=>component[key].map(row=>data.fieldDefinitions[row.fieldId].label);
  const tendencies=component=>component.tendency.map(row=>{const d=data.fieldDefinitions[row.fieldId];return [d.left,d.right];});
- assert.deepEqual(tendencies(byTitle(personality,'內在性格')),[["理性","感性"],["樂觀","悲觀"],["自信","自卑"],["謹慎","衝動"],["浪漫","務實"],["健全","病態"],["服從","自主"],["執著","灑脫"],["信任","猜疑"],["大膽","膽怯"],["好奇","淡然"],["利己","利他"],["沉著","急躁"]]);
- assert.deepEqual(tendencies(byTitle(personality,'外在性格')),[["外向","內向"],["主動","被動"],["共情","冷漠"],["直率","含蓄"],["寬容","苛刻"],["誠實","虛偽"],["謙遜","傲慢"],["正經","隨性"],["強勢","順從"],["親近","疏離"],["競爭","合作"],["獨立","依賴"],["低調","張揚"]]);
+ const personalityTraits=byTitle(personality,'性格特質');
+ assert.equal(personalityTraits.columnCount,2);
+ assert.equal(personalityTraits.tendency.length,26);
+ assert.deepEqual(tendencies(personalityTraits).filter((_,i)=>i%2===0),[["理性","感性"],["樂觀","悲觀"],["自信","自卑"],["謹慎","衝動"],["浪漫","務實"],["健全","病態"],["服從","自主"],["執著","灑脫"],["信任","猜疑"],["大膽","膽怯"],["好奇","淡然"],["利己","利他"],["沉著","急躁"]]);
+ assert.deepEqual(tendencies(personalityTraits).filter((_,i)=>i%2===1),[["外向","內向"],["主動","被動"],["共情","冷漠"],["直率","含蓄"],["寬容","苛刻"],["誠實","虛偽"],["謙遜","傲慢"],["正經","隨性"],["強勢","順從"],["親近","疏離"],["競爭","合作"],["獨立","依賴"],["低調","張揚"]]);
+ assert.ok(!byTitle(personality,'內在性格')&&!byTitle(personality,'外在性格'));
  assert.deepEqual(tendencies(byTitle(personality,'價值觀')),[["自由","秩序"],["個人","集體"],["原則","結果"],["傳統","創新"],["仁慈","公正"],["理想","現實"],["平等","階序"],["求穩","冒險"],["功勞","需求"],["尊嚴","生存"],["長遠","當下"],["過程","結果"],["動機","行為"],["宿命","自決"],["情義","法理"],["真相","和諧"],["名譽","實利"],["正義","和平"],["義務","意願"],["生命","信念"]]);
  assert.equal(byTitle(personality,'情緒特徵').ratings.length,13);
  assert.equal(byTitle(personality,'生活習慣').tendency.length,16);
@@ -103,8 +107,14 @@ test('OC 雙頁採參考圖緊湊網格與雙欄生活能力配置',()=>{
  assert.equal(get(p,'內在動機').columnCount,2);
  assert.equal(get(p,'行為觀察').columnCount,2);
  assert.equal(rect(p,'價值觀').y,rect(p,'內在動機').y);
- assert.equal(rect(p,'內在性格').y,rect(p,'情緒特徵').y);
+ assert.equal(rect(p,'性格特質').y,rect(p,'情緒特徵').y);
  assert.equal(rect(p,'核心印象').y,rect(p,'人格識別').y);
  assert.ok(rect(p,'日常偏好').y>rect(p,'行為觀察').y);
- assert.equal(rect(p,'內在性格').y,rect(p,'外在性格').y);
+ assert.equal(rect(p,'性格特質').x,rect(p,'價值觀').x);
+ assert.equal(rect(p,'性格特質').w,rect(p,'價值觀').w);
+ for(const [page,expected] of [[p,['核心印象','人格識別','性格特質','情緒特徵','價值觀','內在動機','生活習慣','行為觀察','心理狀態備註','日常偏好']],[c,['身體素質','感官能力','體質特徵','認知能力','人際能力','藝術能力','生存能力','味覺偏好','飲食耐受','生活能力','個人資源']]]){
+  const panels=page.sections[0].contents.filter(x=>x.showTitle&&x.title);
+  assert.deepEqual(panels.map(x=>x.title),expected);
+  assert.deepEqual(panels.map(x=>x.titleNumber),expected.map((_,i)=>String(i+1).padStart(2,'0')));
+ }
 });
