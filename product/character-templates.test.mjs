@@ -78,7 +78,9 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  assert.equal(byTitle(personality,'生活習慣').tendency.length,16);
  assert.ok(!byTitle(personality,'社會與生活能力'));
  for(const title of ['核心印象','人格識別','內在動機','日常偏好','心理狀態備註','行為觀察'])assert.ok(byTitle(personality,title));
- for(const [title,count] of [['身體素質',10],['感官能力',5],['認知能力',12],['人際能力',13],['藝術能力',11],['生存能力',9],['味覺偏好',8],['飲食耐受',8]])assert.equal(byTitle(capabilities,title).stats.length,count);
+ for(const [title,count] of [['身體素質',10],['感官能力',6],['認知能力',11],['人際能力',13],['藝術能力',11],['生存能力',9],['味覺偏好',8],['飲食耐受',8]])assert.equal(byTitle(capabilities,title).stats.length,count);
+ assert.deepEqual(labels(byTitle(capabilities,'感官能力'),'stats'),["視覺","聽覺","嗅覺","味覺","觸覺","直覺"]);
+ assert.deepEqual(labels(byTitle(capabilities,'認知能力'),'stats'),["記憶","理解","推理","觀察","專注","創造","學習","判斷","空間","策略","計算"]);
  assert.ok(labels(byTitle(capabilities,'飲食耐受'),'stats').includes('耐燙'));
  assert.deepEqual(labels(byTitle(capabilities,'個人資源'),'ratings'),["經濟實力","社會地位","人脈資源","社會聲望","權力程度","運氣機運","家世背景","行動自由"]);
  const identity=byTitle(personality,'人格識別');
