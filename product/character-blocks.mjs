@@ -300,6 +300,20 @@ export function characterFieldDependents(data,id,owningComponent){
  return [...matches];
 }
 
+// Only calculation-oriented components expose their fields for new references.
+export const characterSupportsReferences=type=>['stats','rating','radar','statistics','table_view','formula'].includes(type);
+export function characterReferenceFields(data){
+ const ids=new Set();
+ for(const page of [data.sections,...(data.tabs??[]).map(tab=>tab.sections)]){
+  for(const component of characterHierarchy(page)){
+   if(!characterSupportsReferences(component.type))continue;
+   for(const key of ['stats','ratings'])for(const entry of component[key]??[])if(entry.fieldId)ids.add(entry.fieldId);
+   if(component.type==='statistics')for(const row of component.statistics??[])for(const id of Object.values(row.cells??{}))ids.add(id);
+  }
+ }
+ for(const table of Object.values(data.tableCollections??{}))for(const row of table.statistics??[])for(const id of Object.values(row.cells??{}))ids.add(id);
+ return Object.values(data.fieldDefinitions??{}).filter(def=>ids.has(def.id)&&!def.orphaned);
+}
 export function characterFieldDefinition(data,id){return data.fieldDefinitions?.[id]??null}
 export function characterFieldValue(data,id){return Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:undefined}
 export function updateCharacterFieldValue(data,id,value){
@@ -321,8 +335,8 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
   if(!ids.has(key))ids.set(key,id());
   return ids.get(key);
  };
- const fieldId=source=>{
-  if((shareValues&&!data.fieldDefinitions?.[source]?.tableId)||!data.fieldDefinitions?.[source])return source;
+ const fieldId=(source,allowShare=true)=>{
+  if((shareValues&&allowShare&&!data.fieldDefinitions?.[source]?.tableId)||!data.fieldDefinitions?.[source])return source;
   const next=copyId(source);
   const definition=data.fieldDefinitions[source];
   definitions[next]={...definition,id:next,...Object.fromEntries(
@@ -335,7 +349,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
   const node={...source,id:copyId(source.id)};
   for(const [key,value] of Object.entries(node)){
    if(key==="contents")node.contents=source.contents.map(copyNode);
-   else if(key==="richTextFieldId")node[key]=fieldId(value);
+   else if(key==="richTextFieldId")node[key]=fieldId(value,false);
    else if(key==="tableId"&&source.type==="statistics")node.tableId=copyId(value);
    else if(key==="tableColumns")node[key]=value.map(column=>({...column,id:copyId(column.id)}));
    else if(key==="statistics")node[key]=value.map(row=>({...row,id:copyId(row.id),
@@ -344,7 +358,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
      .map(([column,appearance])=>[copyId(column),appearance]))}:{})}));
    else if(["tagGroups","keyValues","stats","ratings","tendency","quadrants","gallery","externalLinks","music"].includes(key)){
     node[key]=value.map(entry=>({...entry,id:copyId(entry.id),...Object.fromEntries(
-     Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,id])=>[name,fieldId(id)]))}));
+     Object.entries(entry).filter(([name])=>name==="fieldId"||name.endsWith("FieldId")).map(([name,id])=>[name,fieldId(id,characterSupportsReferences(source.type))]))}));
    }
   }
   return node;
