@@ -721,11 +721,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     for(const control of root.querySelectorAll('[data-field-display]')){
       const raw=data.fieldValues?.[control.dataset.fieldDisplay];
-      if(control.dataset.displayType==='palette'){control.style.background=paletteBackground(raw);continue;}
+      if(control.dataset.displayType==='palette'){control.style.background=raw===''||raw==null?'transparent':paletteBackground(raw);continue;}
       const value=String(raw??'');
       control.dataset.value=value;
       control.dataset.empty=String(value==='');
-      control.textContent=control.dataset.displayType==='checkbox'?(value==='true'?'已勾選':'未勾選'):value||'未填寫';
+      control.textContent=control.dataset.displayType==='checkbox'?(value==='true'?'已勾選':'未勾選'):value||(control.closest('.character-multi-field')?'—':'未填寫');
     }
     for(const input of root.querySelectorAll('[data-field-id]')){
       if(input===document.activeElement)continue;
@@ -1083,6 +1083,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       return root;
     }
     const content=node('div',null,{className:'character-editor-content'});
+    if(supportsDashboard)content.dataset.gridSheet='true';
     const appearance=pageAppearance(data,activeTab);
     content.dataset.pageTheme=appearance.theme;
     for(const [key,value] of Object.entries(activePageThemeColors(appearance)))content.style.setProperty?.('--page-'+key,value);
@@ -1901,7 +1902,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   deferredField('字距（%）',a.textSpacing??0,value=>stylePatch({textSpacing:Math.max(0,Math.min(20,value||0))}),{type:'number',min:0,max:20}),
                   node('span','水平對齊'),segmentedControl('水平對齊',[['left','靠左'],['center','置中'],['right','靠右']],a.textAlign??'left',textAlign=>stylePatch({textAlign})),
                   node('span','垂直對齊'),segmentedControl('垂直對齊',[['top','靠上'],['center','置中'],['bottom','靠下']],a.textVerticalAlign??'top',textVerticalAlign=>stylePatch({textVerticalAlign})),
-                  deferredField('文字顏色',a.textColor||'#302b26',textColor=>stylePatch({textColor}),{type:'color'}),button('使用預設文字顏色',()=>stylePatch({textColor:''})));
+                  node('span','文字顏色來源'),segmentedControl('文字顏色來源',[['title','主題標題色'],['text','主題文字色'],['custom','自訂顏色']],a.textColorSource??(a.textColor?'custom':'text'),textColorSource=>stylePatch({textColorSource})));if((a.textColorSource??(a.textColor?'custom':'text'))==='custom')textSettings.append(deferredField('自訂文字顏色',a.textColor||'#302b26',textColor=>stylePatch({textColor,textColorSource:'custom'}),{type:'color'}));
                 basic.append(textSettings);
               }
               settings.append(basic);
@@ -1934,7 +1935,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 toggle('背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)appearance.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
               if(component.type!=='divider'&&component.showTitle!==false)appearance.append(toggle('標題編號',component.appearance?.showTitleNumber!==false,showTitleNumber=>patchAppearance({showTitleNumber})),toggle('標題分隔線',component.appearance?.titleLine===true,titleLine=>patchAppearance({titleLine})));
-              if(component.type==='palette')appearance.append(node('span','色票名稱位置'),segmentedControl('色票名稱位置',[['top','上方'],['bottom','下方'],['none','隱藏']],component.appearance?.paletteLabel??'top',paletteLabel=>{patchAppearance({paletteLabel});render();}),toggle('顯示色碼',component.appearance?.paletteCodes===true,paletteCodes=>patchAppearance({paletteCodes})),deferredField('色票高度（px）',component.appearance?.paletteHeight??48,n=>{patchAppearance({paletteHeight:Math.max(24,Math.min(160,n||48))});render();},{type:'number',min:24,max:160}));
+              if(component.type==='palette')appearance.append(node('span','色票名稱位置'),segmentedControl('色票名稱位置',[['top','上方'],['bottom','下方'],['none','隱藏']],component.appearance?.paletteLabel??'top',paletteLabel=>{patchAppearance({paletteLabel});render();}),toggle('顯示色碼',component.appearance?.paletteCodes===true,paletteCodes=>patchAppearance({paletteCodes})),deferredField('色票高度（格）',component.appearance?.paletteHeightCells??(component.appearance?.paletteHeight?component.appearance.paletteHeight/16:4),n=>{patchAppearance({paletteHeightCells:Math.max(1,Math.min(12,n||4))});render();},{type:'number',min:1,max:12}));
               if(component.type==='tags')appearance.append(toggle('標籤背景',component.appearance?.tagBackground??component.appearance?.tagStyle==='filled',tagBackground=>patchAppearance({tagBackground})),node('span','標籤樣式'),segmentedControl('標籤樣式',[['outline','外框'],['filled','色塊'],['plain','純文字']],component.appearance?.tagStyle??'outline',tagStyle=>{patchAppearance({tagStyle});render();}));
               if(component.type==='music'){
                 const config=component.musicAppearance??{},patch=change=>{commit(updateAt(data,activeTab,component.id,current=>({...current,musicAppearance:{...current.musicAppearance,...change}})));render();};

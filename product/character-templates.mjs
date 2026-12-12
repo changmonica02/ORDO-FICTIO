@@ -32,24 +32,24 @@ const OC_BASE_LAYOUT=[
  {x:0,y:5,w:15,h:19},
  {x:0,y:24,w:6,h:1},
  {x:7,y:24,w:8,h:1},
- {x:16,y:5,w:20,h:9},
- {x:16,y:15,w:20,h:9},
- {x:0,y:26,w:19,h:10},
- {x:20,y:26,w:16,h:10},
- {x:0,y:37,w:36,h:5},
+ {x:16,y:5,w:20,h:8},
+ {x:16,y:14,w:20,h:7},
+ {x:0,y:26,w:19,h:9},
+ {x:20,y:26,w:16,h:9},
+ {x:0,y:36,w:36,h:3},
 ];
 export function createOriginalCharacterTemplate(){
- const plain=(plainText,textSize,textAlign='left',textWeight=400,textSpacing=0)=>section('plain_text','',{showTitle:false,plainText,appearance:{border:false,padding:false,showBackground:false,textSize,textAlign,textWeight,textSpacing}});
+ const plain=(plainText,textSize,textAlign='left',textWeight=400,textSpacing=0,textColorSource='text')=>section('plain_text','',{showTitle:false,plainText,appearance:{border:false,padding:false,showBackground:false,textSize,textAlign,textWeight,textSpacing,textColorSource}});
  const decorate=(component,titleNumber,subtitle,extra={})=>({...component,titleNumber,subtitle,showTitle:true,appearance:{...component.appearance,border:false,padding:false,showBackground:false,titleLine:true,subtitlePosition:'right',subtitleSize:55,subtitleSpacing:10,...extra}});
  const image=portrait();image.showTitle=false;image.appearance={...image.appearance,border:true,padding:false};
  const basic=decorate(fields("基本資料",["姓名","性別","年齡","身高","職業"],2),"01","PROFILE",{underline:true,fieldArrangement:'spread'});
  const appearance=decorate(fields("外貌特徵",["髮型","髮色","虹膜","體型"],2),"02","APPEARANCE",{underline:true,fieldArrangement:'spread'});
  const reference=decorate(section('tags','角色參考',{tagGroups:['形象','設計元素'].map(label=>({id:crypto.randomUUID(),label,value:''}))}),"03","CONCEPT",{tagStyle:'outline',tagBackground:true});
- const palette=decorate(section("palette","配色參考",{columnCount:2,keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))}),"04","PALETTE",{paletteLabel:'bottom',paletteCodes:true});
+ const palette=decorate(section("palette","配色參考",{columnCount:2,keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))}),"04","PALETTE",{paletteLabel:'bottom',paletteCodes:true,paletteHeightCells:4});
  const notes=decorate({...prose("可自由發揮事項"),richText:"尚無補充事項"},"05","NOTES");
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
  pageAppearance:{base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
- sections:[group("",[plain('未命名角色',200/0.75,'left',700),plain('CHARACTER PROFILE',65/0.75,'left',500,15),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
+ sections:[group("",[plain('未命名角色',200/0.75,'left',500,0,'title'),plain('CHARACTER PROFILE',65/0.75,'left',500,20),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
  tabs:[page("人物設定",[prose("性格與價值觀"),prose("背景故事"),prose("目標與動機"),prose("喜好與厭惡"),prose("人際關係")]),page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
 

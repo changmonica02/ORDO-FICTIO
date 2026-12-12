@@ -4,7 +4,7 @@ export const PAGE_THEME_COLORS={
  default:{background:'#f7f5ef',title:'#302b26',text:'#6f665e',line:'#ded8ce'},
  minimal:{background:'#f7f6f2',title:'#30332e',text:'#8b8a81',line:'#dcdcd3'},
  archive:{background:'#e9e8df',title:'#263d36',text:'#677b70',line:'#b9c6ba'},
- art:{background:'#202231',title:'#f5f1e8',text:'#bfb9cf',line:'#7d7890'}
+ art:{background:'#24242e',title:'#f0ede5',text:'#a7a3b6',line:'#a7a3b6'}
 };
 export function pageThemeColors(theme,overrides={}){
  const base=PAGE_THEME_COLORS[theme]??PAGE_THEME_COLORS.default;

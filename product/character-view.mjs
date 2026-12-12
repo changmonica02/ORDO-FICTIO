@@ -194,7 +194,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    display.style.fontSize=size+"%";display.style.fontWeight=String([400,500,700].includes(appearance.textWeight)?appearance.textWeight:400);
    display.style.letterSpacing=(Number.isFinite(appearance.textSpacing)?Math.max(0,Math.min(20,appearance.textSpacing))/100:0)+"em";
    display.style.textAlign=["center","right"].includes(appearance.textAlign)?appearance.textAlign:"left";
-   if(/^#[0-9a-f]{6}$/i.test(appearance.textColor??""))display.style.color=appearance.textColor;
+   if(appearance.textColorSource==="title")display.style.color="var(--page-title,var(--ink))";else if(appearance.textColorSource==="text")display.style.color="var(--page-text,var(--ink))";else if(/^#[0-9a-f]{6}$/i.test(appearance.textColor??""))display.style.color=appearance.textColor;
    if(canEdit){
     display.type="button";display.dataset.contentField=section.id;display.dataset.empty=String(!text);display.setAttribute("aria-label","編輯文字");
     display.beginCharacterFieldEdit=()=>{
@@ -218,13 +218,13 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     list.dataset.columns=String(Math.max(1,Math.min(section.type==="palette"?12:4,Number(section.columnCount)||2)));
    for(const entries of characterFieldRows(section)){
      const row=node("div",null,"character-field-row");
-     row.style.gridTemplateColumns=entries.map(({span})=>`minmax(0,${span}fr)`).join(" ");
+     const totalColumns=Number(list.dataset.columns),used=entries.reduce((sum,{span})=>sum+span,0);row.style.gridTemplateColumns=[...entries.map(({span})=>`minmax(0,${span}fr)`),...(used<totalColumns?[`minmax(0,${totalColumns-used}fr)`]:[])].join(" ");
      for(const {entry:item,span} of entries){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
      const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="palette"?null:definition?.type==="checkbox"?(value===true?"已勾選":"未勾選"):(value===""||value==null?"—":value));
     if(definition?.type==="palette"){
       const swatch=node(editable&&onFieldChange?"button":"div",null,"character-palette-swatch");
-      swatch.style.background=value===""||value==null?"transparent":paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";if(section.type==="palette"&&Number.isFinite(section.appearance?.paletteHeight)){swatch.style.height=Math.max(24,Math.min(160,section.appearance.paletteHeight))+"px";swatch.style.aspectRatio="auto";}
+      swatch.style.background=value===""||value==null?"transparent":paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";if(section.type==="palette"){const cells=section.appearance?.paletteHeightCells??(Number.isFinite(section.appearance?.paletteHeight)?section.appearance.paletteHeight/16:4);swatch.style.setProperty("--palette-height-cells",String(Math.max(1,Math.min(12,cells))));swatch.style.aspectRatio="auto";}
       if(editable&&onFieldChange){
         swatch.type="button";swatch.dataset.fieldDisplay=id;swatch.dataset.displayType="palette";swatch.setAttribute("aria-label","編輯欄位 "+label);
         swatch.beginCharacterFieldEdit=()=>{const input=node("input");input.type="color";input.value=normalizePaletteValue(value).colors[0];input.setAttribute("aria-label",label+" 主色");input.className="character-palette-picker";cell.append(input);input.onchange=()=>{const palette=normalizePaletteValue(value);palette.colors[0]=input.value;input.remove();onFieldChange(id,palette,definition);};input.onblur=()=>input.remove();input.focus({preventScroll:true});if(typeof input.showPicker==="function"){try{input.showPicker();}catch{input.click();}}else input.click();};
