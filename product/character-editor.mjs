@@ -629,6 +629,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let keyboardBaseline=0,keyboardOpen=false;
   const desktopCanvas=()=>typeof matchMedia==='function'&&matchMedia('(pointer: fine) and (hover: hover) and (min-width: 651px)').matches;
   const defaultCanvasZoom=()=>characterDefaultZoom(desktopCanvas());
+  const pageDecorationExpanded=new Map();
   let canvasZoom=defaultCanvasZoom();
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
@@ -1326,12 +1327,22 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         left.append(colorSettings,button('恢復主題配色',()=>patchPage({colors:null})));
         for(const [kind,label] of [['header','頁首'],['footer','頁尾']]){
-          const config=appearance[kind]??{},panel=node('fieldset',null,{className:'character-inspector-group'});panel.append(node('legend',label));
+          const config=appearance[kind]??{},panel=node('div',null,{className:'character-decoration-settings'});
           const change=values=>patchPage({[kind]:{...pageAppearance(data,appearancePageId)[kind],...values}});
-          const toggle=(caption,checked,apply)=>{const input=node('input',null,{type:'checkbox',checked});input.onchange=()=>apply(input.checked);const row=node('label',caption,{className:'character-boolean-setting'});row.append(input);return row;};
-          panel.append(toggle('顯示'+label,config.enabled===true,enabled=>change({enabled})));
-          if(config.enabled){for(const [key,caption] of [['left','左側文字'],['center','中央文字'],['right','右側文字']]){const row=field(caption,config[key]??'',()=>{});const input=row.querySelector('input');input.oninput=null;input.onchange=()=>change({[key]:input.value});panel.append(row);}panel.append(toggle('分隔線',config.line!==false,line=>change({line})));}
-          left.append(panel);
+          const row=node('div',null,{className:'character-decoration-settings-row'});
+          const check=node('input',null,{type:'checkbox',checked:config.enabled===true,ariaLabel:'顯示'+label});
+          const details=node('div',null,{className:'character-decoration-settings-body'});
+          const stateKey=appearancePageId+':'+kind;
+          let expanded=pageDecorationExpanded.has(stateKey)?pageDecorationExpanded.get(stateKey):false;
+          const disclosure=button('',()=>{expanded=!expanded;pageDecorationExpanded.set(stateKey,expanded);sync();});
+          disclosure.className='character-decoration-disclosure';disclosure.setAttribute('aria-label','展開或收合'+label+'設定');
+          const sync=()=>{details.hidden=!expanded;disclosure.setAttribute('aria-expanded',String(expanded));disclosure.dataset.expanded=String(expanded);};
+          check.onchange=()=>{change({enabled:check.checked});};
+          const caption=node('span',label);caption.onclick=()=>disclosure.click();
+          row.append(check,caption,disclosure);panel.append(row,details);
+          for(const [key,caption] of [['left','左側文字'],['center','中央文字'],['right','右側文字']]){const fieldRow=field(caption,config[key]??'',()=>{});const input=fieldRow.querySelector('input');input.oninput=null;input.onchange=()=>change({[key]:input.value});details.append(fieldRow);}
+          const line=node('input',null,{type:'checkbox',checked:config.line!==false});line.onchange=()=>change({line:line.checked});const lineRow=node('label','分隔線',{className:'character-boolean-setting'});lineRow.append(line);details.append(lineRow);
+          sync();left.append(panel);
         }
         const previews=node('div',null,{className:'character-side-settings'});
         for(const [key,label] of [['leftAssetId','左側'],['rightAssetId','右側']]){
