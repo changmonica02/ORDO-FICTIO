@@ -66,7 +66,7 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  const byTitle=(page,title)=>items(page).find(c=>c.title===title);
  const labels=(component,key)=>component[key].map(row=>data.fieldDefinitions[row.fieldId].label);
  const tendencies=component=>component.tendency.map(row=>{const d=data.fieldDefinitions[row.fieldId];return [d.left,d.right];});
- assert.deepEqual(tendencies(byTitle(personality,'內在性格')),[["理性","感性"],["樂觀","悲觀"],["自信","自卑"],["謹慎","衝動"],["合群","孤僻"],["浪漫","務實"],["健全","病態"],["服從","自主"],["執著","灑脫"],["果斷","猶豫"],["信任","猜疑"],["大膽","膽怯"],["念舊","喜新"],["記恨","釋懷"],["好奇","淡然"],["利己","利他"],["沉著","急躁"]]);
+ assert.deepEqual(tendencies(byTitle(personality,'內在性格')),[["理性","感性"],["樂觀","悲觀"],["自信","自卑"],["謹慎","衝動"],["浪漫","務實"],["健全","病態"],["服從","自主"],["執著","灑脫"],["信任","猜疑"],["大膽","膽怯"],["好奇","淡然"],["利己","利他"],["沉著","急躁"]]);
  assert.deepEqual(tendencies(byTitle(personality,'外在性格')),[["外向","內向"],["主動","被動"],["共情","冷漠"],["直率","含蓄"],["寬容","苛刻"],["誠實","虛偽"],["謙遜","傲慢"],["正經","隨性"],["強勢","順從"],["親近","疏離"],["競爭","合作"],["獨立","依賴"],["低調","張揚"]]);
  assert.deepEqual(tendencies(byTitle(personality,'價值觀')),[["自由","秩序"],["個人","集體"],["原則","結果"],["傳統","創新"],["仁慈","公正"],["理想","現實"],["平等","階序"],["求穩","冒險"],["功勞","需求"],["尊嚴","生存"],["長遠","當下"],["過程","結果"],["動機","行為"],["宿命","自決"],["情義","法理"],["真相","和諧"],["名譽","實利"],["正義","和平"],["義務","意願"],["生命","信念"]]);
  assert.equal(byTitle(personality,'情緒特徵').ratings.length,16);
