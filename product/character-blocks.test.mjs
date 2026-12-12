@@ -175,7 +175,8 @@ test('獨立色票元件支援十二欄並保留原始色票欄位',async()=>{co
 
 
 test("rejects retired relationship component creation",()=>{
- assert.throws(()=>newCharacterComponent("relations","new"),/未知/);assert.throws(()=>newCharacterComponent("tags","new"),/未知/);
+ assert.throws(()=>newCharacterComponent("relations","new"),/未知/);
+ assert.equal(newCharacterComponent("tags","new").type,"tags");
 });
 
 
