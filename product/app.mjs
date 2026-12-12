@@ -2642,16 +2642,31 @@ function editor(k) {
       finally{retry.disabled=false;}
     };
     editorCenter.append(sync);
-    const modeButton=button(mode==='read'?'編輯':'完成編輯',async()=>{
-      await flush();
-      if(!right.isConnected)return;
-      mode=mode==='read'?'edit':'read';
-      characterEditor.setMode(mode==='read'?'read':'use');
-      modeButton.textContent=mode==='read'?'編輯':'完成編輯';
+    editorBar.dataset.characterHeader='true';
+    const modeSwitch=el('div',null,{className:'character-mode-switch'});
+    modeSwitch.setAttribute('role','group');modeSwitch.setAttribute('aria-label','角色卡模式');
+    let changingMode=false;
+    const modes=[['read','檢視'],['edit','編輯']];
+    const updateModeSwitch=()=>{
       editorBar.dataset.mode=mode;
-    },true);
-    editorBar.dataset.mode=mode;
-    editorTools.append(modeButton);
+      for(const control of modeSwitch.children)control.setAttribute('aria-pressed',String(control.dataset.mode===(mode==='read'?'read':'edit')));
+    };
+    for(const [target,label] of modes){
+      const control=button(label,async()=>{
+        if(changingMode||!characterEditor||target===(mode==='read'?'read':'edit'))return;
+        changingMode=true;
+        try{
+          await flush();
+          if(!right.isConnected)return;
+          mode=target;
+          characterEditor.setMode(mode==='read'?'read':'use');
+          updateModeSwitch();
+        }finally{changingMode=false;}
+      });
+      control.dataset.mode=target;modeSwitch.append(control);
+    }
+    updateModeSwitch();
+    editorTools.append(modeSwitch);
   }
   const {menu:moreActions,actions:manage}=workActions(active);
   if(!isCharacterEditor)editorTools.append(button(mode==='read'?'編輯':'閱讀',async()=>{await flush();mode=mode==='read'?'edit':'read';render();}),
