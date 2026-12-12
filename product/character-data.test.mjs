@@ -280,3 +280,5 @@ test('排版文字與副標題保留在模板結構，舊資料維持原外觀',
  const invalid=structuredClone(blank);invalid.sections[0].contents[2].appearance.fieldDensity='invalid';
  assert.throws(()=>validateCharacterBlocks(invalid),/外觀設定不合法/);
 });
+
+test('分頁外觀獨立且模板保留配色及裝飾、不帶入圖片引用',()=>{const source=createBlankCharacterData({id:'page-style',kind:'character'});source.tabs=[{id:'other',title:'其他',sections:[]}];source.sideAppearance={leftAssetId:'legacy'};source.pageAppearance={base:{theme:'minimal',header:{enabled:true,left:'FICTIO'}},other:{theme:'art',side:{leftAssetId:'other-image'}}};const snap=snapshotCharacterTemplate(source);assert.equal(snap.pageAppearance.base.theme,'minimal');assert.equal(snap.pageAppearance.other.theme,'art');assert.equal(snap.pageAppearance.base.header.left,'FICTIO');assert.equal(snap.pageAppearance.other.side.leftAssetId,null);const copy=instantiateCharacterTemplate(snap,'copy');assert.equal(copy.pageAppearance[copy.tabs[0].id].theme,'art');});

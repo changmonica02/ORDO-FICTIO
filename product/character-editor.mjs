@@ -1,3 +1,4 @@
+import {PAGE_THEMES,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import {characterPages,removeCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
 import {
@@ -1075,6 +1076,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       return root;
     }
     const content=node('div',null,{className:'character-editor-content'});
+    const appearance=pageAppearance(data,activeTab);
+    content.dataset.pageTheme=appearance.theme;
+    const decoration=(kind)=>{const config=appearance[kind];if(!config?.enabled)return null;const bar=node(kind==='header'?'header':'footer',null,{className:'character-page-decoration character-page-'+kind});bar.dataset.line=String(config.line!==false);for(const key of ['left','center','right'])bar.append(node('span',config[key]??''));return bar;};
     if(!supportsDashboard&&page)content.append(node('h2',page.title,{className:'character-page-title'}));
     const blockDrag=dragging=>content.classList.toggle('character-editor-block-drag',dragging);
     if(activeTab==='base'&&data.basicBlock?.enabled!==false&&!supportsDashboard)content.append(basicEditor(data,mode,(next,rename)=>{commit({...data,basic:next.basic},rename&&next.basic.name!==item.title)},isWorld,assets,onAssetPreview,onAddImages?()=>imageActions(
@@ -1274,7 +1278,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const closeLeft=workspaceButton('收合工具面板','leftPanel',()=>{leftOpen=false;render();root.querySelector('[data-workspace-left]')?.focus({preventScroll:true});});
       const closeRight=workspaceButton('收合屬性面板','rightPanel',()=>{rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});});
       const leftTitle=node('div',null,{className:'character-panel-heading'});
-      leftTitle.append(closeLeft,node('h2',({components:'新增元件',data:'資料管理',appearance:'角色卡外觀'})[panelTab]));
+      leftTitle.append(closeLeft,node('h2',({components:'新增元件',data:'資料管理',appearance:'分頁外觀'})[panelTab]));
       const rightTitle=node('div',null,{className:'character-panel-heading character-properties-header'});
       rightTitle.append(propertyHeading,closeRight);
       closeLeft.setAttribute('aria-expanded','true');closeRight.setAttribute('aria-expanded','true');
@@ -1302,8 +1306,18 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(!Object.keys(data.fieldDefinitions??{}).length)left.append(node('p','此角色卡尚無資料欄位'));
       }
       if(panelTab==='appearance'){
-        const sideSettings=data.sideAppearance??{};
-        const patch=values=>{commit({...data,sideAppearance:{...data.sideAppearance,...values}});render();};
+        const appearancePageId=activeTab,sideSettings=appearance.side;
+        const patchPage=values=>{commit(updatePageAppearance(data,appearancePageId,values));render();};
+        const patch=values=>patchPage({side:{...pageAppearance(data,appearancePageId).side,...values}});
+        left.append(node('h3','分頁主題'),segmentedControl('分頁主題',PAGE_THEMES,appearance.theme,theme=>patchPage({theme})));
+        for(const [kind,label] of [['header','頁首'],['footer','頁尾']]){
+          const config=appearance[kind]??{},panel=node('fieldset',null,{className:'character-inspector-group'});panel.append(node('legend',label));
+          const change=values=>patchPage({[kind]:{...pageAppearance(data,appearancePageId)[kind],...values}});
+          const toggle=(caption,checked,apply)=>{const input=node('input',null,{type:'checkbox',checked});input.onchange=()=>apply(input.checked);const row=node('label',caption,{className:'character-boolean-setting'});row.append(input);return row;};
+          panel.append(toggle('顯示'+label,config.enabled===true,enabled=>change({enabled})));
+          if(config.enabled){for(const [key,caption] of [['left','左側文字'],['center','中央文字'],['right','右側文字']]){const row=field(caption,config[key]??'',()=>{});const input=row.querySelector('input');input.oninput=null;input.onchange=()=>change({[key]:input.value});panel.append(row);}panel.append(toggle('分隔線',config.line!==false,line=>change({line})));}
+          left.append(panel);
+        }
         const previews=node('div',null,{className:'character-side-settings'});
         for(const [key,label] of [['leftAssetId','左側'],['rightAssetId','右側']]){
           const panel=node('div',null,{className:'character-side-setting'});panel.append(node('span',label));
@@ -2187,6 +2201,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
       const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:'角色卡內容'});
+      const headerDecoration=decoration('header'),footerDecoration=decoration('footer');if(headerDecoration)content.prepend(headerDecoration);if(footerDecoration)content.append(footerDecoration);
       const zoomable=!special&&typeof ResizeObserver!=='undefined';
       if(zoomable){mountCanvasZoom(contentScroll,content);}else contentScroll.append(content);
       if(zoomable){
@@ -2223,8 +2238,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }
       for(const [side,key] of [['left','leftAssetId'],['right','rightAssetId']]){
         const rail=node('div',null,{className:'character-side-rail character-side-rail-'+side});
-        const file=assets.find(asset=>asset.id===data.sideAppearance?.[key]);
-        if(!editable&&file){const image=node('img',null,{alt:''});image.style.objectFit=data.sideAppearance?.fit==='contain'?'contain':'cover';onAssetPreview(image,file);rail.append(image);}
+        const file=assets.find(asset=>asset.id===appearance.side?.[key]);
+        if(!editable&&file){const image=node('img',null,{alt:''});image.style.objectFit=appearance.side?.fit==='contain'?'contain':'cover';onAssetPreview(image,file);rail.append(image);}
         workbench.append(rail);
       }
       if(dashboard){

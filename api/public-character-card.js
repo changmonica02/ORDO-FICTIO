@@ -1,3 +1,4 @@
+import {snapshotPageAppearance} from '../product/character-appearance.mjs';
 import {randomUUID} from 'node:crypto';
 import {characterDataForItem,snapshotCharacterTemplate} from '../product/character-data.mjs';
 
@@ -38,6 +39,8 @@ export function publicSnapshot(card) {
   const basic=data.basic??{};
   snapshot.isTemplate=false;
   if(data.sideAppearance){snapshot.sideAppearance={fit:data.sideAppearance.fit==='contain'?'contain':'cover'};for(const key of ['leftAssetId','rightAssetId']){const id=data.sideAppearance[key];if(assets.has(id)){snapshot.sideAppearance[key]=id;visibleAssets.add(id);}}}
+  snapshot.pageAppearance=snapshotPageAppearance(data,{assets:true});
+  for(const value of Object.values(snapshot.pageAppearance))for(const key of ['leftAssetId','rightAssetId']){const id=value.side[key];if(assets.has(id))visibleAssets.add(id);else value.side[key]=null;}
   const avatarAssetId=snapshot.basicBlock?.enabled!==false&&assets.has(basic.avatarAssetId)?basic.avatarAssetId:null;
   if(avatarAssetId)visibleAssets.add(avatarAssetId);
   if(assets.has(card.coverAssetId))visibleAssets.add(card.coverAssetId);

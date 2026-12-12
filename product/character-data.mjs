@@ -1,3 +1,4 @@
+import {snapshotPageAppearance} from './character-appearance.mjs';
 import {normalizeCharacterBlocks,validateCharacterBlocks,remapCharacterFormula} from "./character-blocks.mjs";
 
 import {normalizeCharacterPages} from "./character-pages.mjs";
@@ -74,7 +75,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
  ]));
  const pages=Object.fromEntries(["pagesVersion","basePageTitle","basePageHidden","wardrobePage","pageOrder"]
   .filter(key=>Object.hasOwn(normalized,key)).map(key=>[key,structuredClone(normalized[key])]));
-  return {...pages,isTemplate:true,basicFieldsConsolidated:normalized.basicFieldsConsolidated,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock,...(normalized.basePageHidden?{enabled:false}:{})}:undefined,
+  return {...pages,pageAppearance:snapshotPageAppearance(normalized),isTemplate:true,basicFieldsConsolidated:normalized.basicFieldsConsolidated,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock,...(normalized.basePageHidden?{enabled:false}:{})}:undefined,
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
   sections:normalized.basePageHidden?[]:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.filter(tab=>!normalized.hiddenPageIds?.includes(tab.id)).map(tab=>({id:tab.id,title:tab.title,...(tab.mediaCategory?{mediaCategory:tab.mediaCategory}:{}),sections:(tab.sections??[]).map(structure)}))??[]};
 }
@@ -115,7 +116,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  }));
  const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
  const fieldValues=Object.fromEntries(Object.entries(clean.fieldValues).map(([id,value])=>[newId(id),value]));
- return {...clean,...(clean.pageOrder?{pageOrder:clean.pageOrder.flatMap(id=>id==="base"||id==="wardrobe"?[id]:idMap.has(id)?[idMap.get(id)]:[])}:{}),tableCollections,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
+ return {...clean,pageAppearance:Object.fromEntries(Object.entries(clean.pageAppearance??{}).flatMap(([id,value])=>id==='base'?[[id,value]]:idMap.has(id)?[[idMap.get(id),value]]:[])),...(clean.pageOrder?{pageOrder:clean.pageOrder.flatMap(id=>id==="base"||id==="wardrobe"?[id]:idMap.has(id)?[idMap.get(id)]:[])}:{}),tableCollections,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
   basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
 }
@@ -164,6 +165,7 @@ export function remapWorkAssets(item,{files,outfits}){
   ]));
  }
  if(data.sideAppearance)copy[key].sideAppearance={fit:data.sideAppearance.fit==='contain'?'contain':'cover',leftAssetId:files.get(data.sideAppearance.leftAssetId)?.id??null,rightAssetId:files.get(data.sideAppearance.rightAssetId)?.id??null};
+ if(data.pageAppearance)copy[key].pageAppearance=Object.fromEntries(Object.entries(data.pageAppearance).map(([id,value])=>[id,{...value,side:{...value.side,leftAssetId:files.get(value.side?.leftAssetId)?.id??null,rightAssetId:files.get(value.side?.rightAssetId)?.id??null}}]));
  copy[key].fieldValues={...data.fieldValues};
  for(const [id,definition] of Object.entries(data.fieldDefinitions??{})){
   if(definition.type==='image')copy[key].fieldValues[id]=files.get(data.fieldValues[id])?.id??'';

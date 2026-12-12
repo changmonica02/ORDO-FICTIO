@@ -160,7 +160,8 @@ export function updateBoundCharacter(character, resourceId, release) {
     if(!componentLayouts[id]||equal(componentLayouts[id],binding.baseline.componentLayouts?.[id]))componentLayouts[id]=remote;
   }
   const tableCollections={...incoming.tableCollections,...current.tableCollections};
-  return {...withCharacterData(character,{...current,sections,tabs,fieldDefinitions:definitions,fieldValues:values,componentLayouts,tableCollections}),templateBinding:nextBinding};
+  const pageAppearance={...current.pageAppearance};for(const [id,value] of Object.entries(incoming.pageAppearance??{}))if(!pageAppearance[id]||equal(pageAppearance[id],binding.baseline.pageAppearance?.[id]))pageAppearance[id]=value;
+  return {...withCharacterData(character,{...current,sections,tabs,fieldDefinitions:definitions,fieldValues:values,componentLayouts,tableCollections,pageAppearance}),templateBinding:nextBinding};
 }
 
 export function summarizeCharacterTemplateUpdate(before,after){
