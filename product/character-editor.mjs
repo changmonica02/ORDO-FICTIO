@@ -1904,13 +1904,33 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const basic=node('fieldset',null,{className:'character-inspector-group'});basic.setAttribute('aria-label','元件名稱');basic.append(rename);
               const updateProperty=patch=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));render();};
               const deferredField=(label,value,apply,options={})=>{const row=field(label,value,()=>{},options);const input=row.querySelector('input,textarea');input.oninput=null;input.onchange=()=>apply(options.type==='number'?Number(input.value):input.value);return row;};
-              if(component.type!=='divider'&&component.showTitle!==false){
-                basic.append(deferredField('標題編號',component.titleNumber??'',titleNumber=>updateProperty({titleNumber})),deferredField('副標題',component.subtitle??'',subtitle=>updateProperty({subtitle})),node('span','標題對齊'),segmentedControl('標題對齊',[['left','靠左'],['right','靠右']],component.appearance?.titleAlign??'left',titleAlign=>updateProperty({appearance:{...component.appearance,titleAlign}})));
-                if(component.subtitle?.trim())basic.append(node('span','副標題位置'),segmentedControl('副標題位置',[['left','左側'],['right','右側'],['bottom','下方']],component.appearance?.subtitlePosition??'right',subtitlePosition=>updateProperty({appearance:{...component.appearance,subtitlePosition}})));
-              }
-              if(component.showTitle!==false&&component.subtitle?.trim()){
-                const patch=change=>updateProperty({appearance:{...component.appearance,...change}});
-                basic.append(deferredField('副標題字級（%）',component.appearance?.subtitleSize??55,n=>patch({subtitleSize:Math.max(50,Math.min(150,n||55))}),{type:'number',min:50,max:150}),deferredField('副標題字距（%）',component.appearance?.subtitleSpacing??10,n=>patch({subtitleSpacing:Math.max(0,Math.min(30,n||0))}),{type:'number',min:0,max:30}));
+              if(component.type!=='divider'){
+                const a=component.appearance??{},patch=change=>updateProperty({appearance:{...component.appearance,...change}});
+                const header=node('fieldset',null,{className:'character-inspector-group character-title-settings',ariaLabel:'標題設定'});
+                const headerRow=(label,checked,apply,input,options)=>{
+                  const row=node('div',null,{className:'character-title-setting-row'});
+                  const check=node('input',null,{type:'checkbox',checked,ariaLabel:'顯示'+label});check.onchange=()=>apply(check.checked);
+                  const caption=node('label',null,{className:'character-title-setting-label'});caption.append(check,node('span',label));
+                  input.setAttribute('aria-label',label==='元件標題'?'元件名稱':label);
+                  row.append(caption,input);
+                  if(options){
+                    const details=node('details',null,{className:'character-title-setting-details'});
+                    const summary=node('summary','⌄',{ariaLabel:label+'設定',title:label+'設定'});
+                    const body=node('div',null,{className:'character-title-setting-options'});body.append(...options);
+                    details.append(summary,body);row.append(details);header.append(row,body);
+                    details.ontoggle=()=>{body.hidden=!details.open;};body.hidden=true;
+                    // Keep the options below the row so compact panels never overflow horizontally.
+                    row.append(details);
+                  }else{row.append(node('span',null,{className:'character-title-setting-spacer'}));header.append(row);}
+                };
+                const titleOptions=[node('span','標題對齊'),segmentedControl('標題對齊',[['left','靠左'],['right','靠右']],a.titleAlign??'left',titleAlign=>patch({titleAlign}))];
+                const subtitleOptions=[node('span','副標題位置'),segmentedControl('副標題位置',[['left','左側'],['right','右側'],['bottom','下方']],a.subtitlePosition??'right',subtitlePosition=>patch({subtitlePosition})),deferredField('字級（%）',a.subtitleSize??55,n=>patch({subtitleSize:Math.max(50,Math.min(150,n||55))}),{type:'number',min:50,max:150}),deferredField('字距（%）',a.subtitleSpacing??10,n=>patch({subtitleSpacing:Math.max(0,Math.min(30,n||0))}),{type:'number',min:0,max:30})];
+                const subtitle=deferredField('副標題',component.subtitle??'',subtitle=>updateProperty({subtitle})).querySelector('input');
+                const number=deferredField('標題編號',component.titleNumber??'',titleNumber=>updateProperty({titleNumber})).querySelector('input');
+                headerRow('元件標題',component.showTitle!==false,showTitle=>updateProperty({showTitle}),nameInput,titleOptions);
+                headerRow('副標題',a.showSubtitle!==false,showSubtitle=>patch({showSubtitle}),subtitle,subtitleOptions);
+                headerRow('標題編號',a.showTitleNumber!==false,showTitleNumber=>patch({showTitleNumber}),number);
+                rename.remove();right.insertBefore(header,right.querySelector('.character-inspector-group')??null);
               }
               if(singleImage)basic.append(deferredField('圖片說明',component.imageCaption??'',imageCaption=>updateProperty({imageCaption}),{tag:'textarea'}));
               if(component.type==='plain_text'){
@@ -1943,7 +1963,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
                 }));
               const patchAppearance=patch=>commit(updateAt(data,activeTab,component.id,current=>({...current,appearance:{...current.appearance,...patch}})));
-              appearance.append(toggle('標題',component.showTitle!==false,showTitle=>commit(updateAt(data,activeTab,component.id,current=>({...current,showTitle})))),
+              appearance.append(
                 toggle('外框',['key_value','palette'].includes(component.type)?component.appearance?.border!==false:component.appearance?.border===true,border=>patchAppearance({border})),
                 toggle('內部留白',component.appearance?.padding??!singleImage,padding=>{
                   const state=grid.characterGrid,box=state?.placed?.get(component.id);
@@ -1953,7 +1973,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 }),
                 toggle('背景',component.appearance?.showBackground===true,showBackground=>patchAppearance({showBackground})));
               if(component.appearance?.showBackground===true)appearance.append(field('背景色',component.appearance.background??'#fffdf8',background=>{patchAppearance({background});render();},{type:'color'}));
-              if(component.type!=='divider'&&component.showTitle!==false)appearance.append(toggle('標題編號',component.appearance?.showTitleNumber!==false,showTitleNumber=>patchAppearance({showTitleNumber})),toggle('標題分隔線',component.appearance?.titleLine===true,titleLine=>patchAppearance({titleLine})));
+              if(component.type!=='divider'&&component.showTitle!==false)appearance.append(toggle('標題分隔線',component.appearance?.titleLine===true,titleLine=>patchAppearance({titleLine})));
               if(component.type==='palette')appearance.append(node('span','色票名稱位置'),segmentedControl('色票名稱位置',[['top','上方'],['bottom','下方'],['none','隱藏']],component.appearance?.paletteLabel??'top',paletteLabel=>{patchAppearance({paletteLabel});render();}),toggle('顯示色碼',component.appearance?.paletteCodes===true,paletteCodes=>patchAppearance({paletteCodes})),deferredField('色票高度（格）',component.appearance?.paletteHeightCells??(component.appearance?.paletteHeight?component.appearance.paletteHeight/16:4),n=>{patchAppearance({paletteHeightCells:Math.max(1,Math.min(12,n||4))});render();},{type:'number',min:1,max:12}));
               if(component.type==='tags')appearance.append(node('span','分類排列'),segmentedControl('分類排列',[['stack','上下'],['inline','左右']],component.appearance?.tagLayout??'stack',tagLayout=>{patchAppearance({tagLayout});render();}),toggle('標籤背景',component.appearance?.tagBackground??component.appearance?.tagStyle==='filled',tagBackground=>patchAppearance({tagBackground})),node('span','標籤樣式'),segmentedControl('標籤樣式',[['outline','外框'],['filled','色塊'],['plain','純文字']],component.appearance?.tagStyle??'outline',tagStyle=>{patchAppearance({tagStyle});render();}));
               if(component.type==='music'){

@@ -30,7 +30,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   }
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",null);
-  const subtitle=typeof section.subtitle==="string"?section.subtitle.trim():"";
+  const subtitle=section.appearance?.showSubtitle!==false&&typeof section.subtitle==="string"?section.subtitle.trim():"";
   const titleAlign=section.appearance?.titleAlign==="right"?"right":"left";
   const number=section.appearance?.showTitleNumber!==false?String(section.titleNumber??"").trim():"";
   const headingLine=section.appearance?.titleLine===true;
