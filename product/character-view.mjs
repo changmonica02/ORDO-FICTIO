@@ -33,19 +33,24 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    if(section.appearance?.showBackground!==true)article.style.backgroundColor="transparent";
    const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
   }
+ const headingAppearance=section.appearance??{};
+ const fontRoles={main:"2em",heading:"1em",body:".75em",support:".65em",note:".55em"};
+ const colorRoles={background:"var(--page-background,var(--paper))",title:"var(--page-title,var(--ink))",text:"var(--page-text,var(--ink))",line:"var(--page-line,var(--line))",accent:"var(--page-accent,var(--accent))"};
+ const styleRole=(el,part,defaultFont)=>{const font=headingAppearance[part+"FontRole"]??defaultFont,color=headingAppearance[part+"ColorRole"];if(fontRoles[font])el.style.fontSize=`var(--character-font-${font},${fontRoles[font]})`;if(colorRoles[color])el.style.color=colorRoles[color];};
  if(section.title&&section.showTitle!==false&&section.type!=="divider"){
   const heading=node("h3",null);
   const subtitle=section.appearance?.showSubtitle!==false&&typeof section.subtitle==="string"?section.subtitle.trim():"";
-  const titleAlign=section.appearance?.titleAlign==="right"?"right":"left";
+  const titleAlign=["center","right"].includes(section.appearance?.titleAlign)?section.appearance.titleAlign:"left";
   const number=section.appearance?.showTitleNumber!==false?String(section.titleNumber??"").trim():"";
   const headingLine=section.appearance?.titleLine===true;
-  if(titleAlign==="right"||subtitle||number||headingLine){heading.className="character-component-heading";heading.dataset.titleAlign=titleAlign;if(subtitle)heading.dataset.subtitlePosition=["left","bottom"].includes(section.appearance?.subtitlePosition)?section.appearance.subtitlePosition:"right";}
+  if(titleAlign!=="left"||subtitle||number||headingLine){heading.className="character-component-heading";heading.dataset.titleAlign=titleAlign;if(subtitle)heading.dataset.subtitlePosition=["left","bottom"].includes(section.appearance?.subtitlePosition)?section.appearance.subtitlePosition:"right";}
   if(headingLine)heading.dataset.titleLine="true";
-  if(number)heading.append(node("span",number,"character-heading-number"));
+  if(number){const prefix=node("span",number,"character-heading-number");styleRole(prefix,"prefix");heading.append(prefix);}
+  const styleTitle=el=>{styleRole(el,"title",section.type==="heading"?"main":undefined);if([400,500,700].includes(headingAppearance.titleWeight))el.style.fontWeight=String(headingAppearance.titleWeight);if(Number.isFinite(headingAppearance.titleSpacing))el.style.letterSpacing=headingAppearance.titleSpacing/100+"em";};
   if(onComponentSelect){
    const title=node('button',section.title,'character-content-trigger character-component-title');
    title.type='button';title.setAttribute('aria-label','選取 '+section.title);title.onclick=onComponentSelect;
-   heading.append(title);
+   styleTitle(title);heading.append(title);
   }else if(onRename){
    const title=node("button",section.title,"character-content-trigger character-component-title");
    title.type="button";title.setAttribute("aria-label","重新命名 "+section.title);
@@ -66,14 +71,14 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     };
     fitCharacterInlineInput(input,title);title.replaceWith(input);input.focus({preventScroll:true});input.select();
    };
-   heading.append(title);
+   styleTitle(title);heading.append(title);
   }else if(onEditRequest){
    const edit=node("button",section.title,"character-content-trigger");
    edit.type="button";edit.setAttribute("aria-label","編輯 "+section.title);edit.onclick=onEditRequest;
-   heading.append(edit);
-  }else if(subtitle||number||headingLine||titleAlign==="right")heading.append(node("span",section.title,"character-heading-main"));
-  else heading.textContent=section.title;
-  if(subtitle){const sub=node("span",subtitle,"character-component-subtitle");sub.style.fontSize=Math.max(50,Math.min(150,Number(section.appearance?.subtitleSize??55)))+"%";sub.style.letterSpacing=Math.max(0,Math.min(30,Number(section.appearance?.subtitleSpacing??10)))/100+"em";heading.append(sub);}
+   styleTitle(edit);heading.append(edit);
+  }else if(subtitle||number||headingLine||titleAlign!=="left"){const main=node("span",section.title,"character-heading-main");styleTitle(main);heading.append(main);}
+  else{heading.textContent=section.title;styleTitle(heading);}
+  if(subtitle){const sub=node("span",subtitle,"character-component-subtitle");sub.style.fontSize=Math.max(50,Math.min(150,Number(section.appearance?.subtitleSize??55)))+"%";sub.style.letterSpacing=Math.max(0,Math.min(30,Number(section.appearance?.subtitleSpacing??10)))/100+"em";styleRole(sub,"subtitle");heading.append(sub);}
   article.append(heading);
  }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};

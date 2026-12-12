@@ -1570,7 +1570,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           surface.style.borderColor=component.appearance?.border===true?'var(--line)':'transparent';
           if(!supportsDashboard)surface.style.padding='.2rem 0';
           if(component.title&&component.showTitle!==false){
-             const heading=renderCharacterComponent({...component,type:'heading'},formulaResults,{onRename:renameTitle}).querySelector('h3');if(heading)target.append(heading);
+             const heading=renderCharacterComponent({...component,type:'heading',appearance:{...component.appearance,titleFontRole:component.appearance?.titleFontRole??'heading'}},formulaResults,{onRename:renameTitle}).querySelector('h3');if(heading)target.append(heading);
            }
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
@@ -1983,13 +1983,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                     body.hidden=!details.open;details.ontoggle=()=>{body.hidden=!details.open;titleOptionsExpanded.set(key,details.open);};
                   }else{row.append(node('span',null,{className:'character-title-setting-spacer'}));header.append(row);}
                 };
-                const titleOptions=[node('span','標題對齊'),segmentedControl('標題對齊',[['left','靠左'],['right','靠右']],a.titleAlign??'left',titleAlign=>patch({titleAlign}))];
-                const subtitleOptions=[node('span','副標題位置'),segmentedControl('副標題位置',[['left','左側'],['right','右側'],['bottom','下方']],a.subtitlePosition??'right',subtitlePosition=>patch({subtitlePosition})),deferredField('字級（%）',a.subtitleSize??55,n=>patch({subtitleSize:Math.max(50,Math.min(150,n||55))}),{type:'number',min:50,max:150}),deferredField('字距（%）',a.subtitleSpacing??10,n=>patch({subtitleSpacing:Math.max(0,Math.min(30,n||0))}),{type:'number',min:0,max:30})];
+                const fonts=[['main','主標題'],['heading','元件標題'],['body','內文'],['support','輔助'],['note','註記']],colors=[['title','標題色'],['text','文字色'],['accent','強調色'],['line','線條色'],['background','背景色']];
+                const roleOptions=(part,defaultFont,defaultColor)=>[node('span','字級'),segmentedControl('字級',fonts,a[part+'FontRole']??defaultFont,value=>patch({[part+'FontRole']:value})),node('span','文字顏色'),segmentedControl('文字顏色',colors,a[part+'ColorRole']??defaultColor,value=>patch({[part+'ColorRole']:value}))];
+                const titleOptions=[...roleOptions('title',component.type==='heading'?'main':'heading','title'),node('span','標題對齊'),segmentedControl('標題對齊',[['left','靠左'],['center','置中'],['right','靠右']],a.titleAlign??'left',titleAlign=>patch({titleAlign}))];
+                const subtitleOptions=[...roleOptions('subtitle','note','text'),node('span','副標題位置'),segmentedControl('副標題位置',[['left','左側'],['right','右側'],['bottom','下方']],a.subtitlePosition??'right',subtitlePosition=>patch({subtitlePosition})),deferredField('自訂比例（%）',a.subtitleSize??55,n=>patch({subtitleFontRole:undefined,subtitleSize:Math.max(50,Math.min(150,n||55))}),{type:'number',min:50,max:150}),deferredField('字距（%）',a.subtitleSpacing??10,n=>patch({subtitleSpacing:Math.max(0,Math.min(30,n||0))}),{type:'number',min:0,max:30})];
                 const subtitle=deferredField('副標題',component.subtitle??'',subtitle=>updateProperty({subtitle})).querySelector('input');
-                const number=deferredField('標題編號',component.titleNumber??'',titleNumber=>updateProperty({titleNumber})).querySelector('input');
+                const number=deferredField('前綴文字',component.titleNumber??'',titleNumber=>updateProperty({titleNumber})).querySelector('input');
                 headerRow('元件標題',component.showTitle!==false,showTitle=>updateProperty({showTitle}),nameInput,titleOptions);
                 headerRow('副標題',a.showSubtitle!==false,showSubtitle=>patch({showSubtitle}),subtitle,subtitleOptions);
-                headerRow('標題編號',a.showTitleNumber!==false,showTitleNumber=>patch({showTitleNumber}),number);
+                headerRow('前綴文字',a.showTitleNumber!==false,showTitleNumber=>patch({showTitleNumber}),number,roleOptions('prefix','note','accent'));
                 rename.remove();basic.prepend(header);
               }
               if(singleImage)basic.append(deferredField('圖片說明',component.imageCaption??'',imageCaption=>updateProperty({imageCaption}),{tag:'textarea'}));
@@ -2002,6 +2004,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   node('span','水平對齊'),segmentedControl('水平對齊',[['left','靠左'],['center','置中'],['right','靠右']],a.textAlign??'left',textAlign=>stylePatch({textAlign})),
                   node('span','垂直對齊'),segmentedControl('垂直對齊',[['top','靠上'],['center','置中'],['bottom','靠下']],a.textVerticalAlign??'top',textVerticalAlign=>stylePatch({textVerticalAlign})),
                   node('span','文字顏色來源'),segmentedControl('文字顏色來源',[['title','主題標題色'],['text','主題文字色'],['custom','自訂顏色']],a.textColorSource??(a.textColor?'custom':'text'),textColorSource=>stylePatch({textColorSource})));if((a.textColorSource??(a.textColor?'custom':'text'))==='custom')textSettings.append(deferredField('自訂文字顏色',a.textColor||'#302b26',textColor=>stylePatch({textColor,textColorSource:'custom'}),{type:'color'}));
+                if(component.showTitle===false){const convert=button('轉為標題元件',()=>{const size=(Number(a.textSize)||100)*.75;const role=[['main',200],['heading',100],['body',75],['support',65],['note',55]].reduce((best,entry)=>Math.abs(entry[1]-size)<Math.abs(best[1]-size)?entry:best)[0];updateProperty({type:'heading',title:component.plainText||component.title||'新標題',showTitle:true,appearance:{...a,titleFontRole:role,titleColorRole:a.textColorSource==='title'?'title':'text',titleAlign:a.textAlign??'left',titleWeight:a.textWeight??400,titleSpacing:a.textSpacing??0}});});textSettings.append(convert);}
                 basic.append(textSettings);
               }
               settings.append(basic);

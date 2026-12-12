@@ -40,6 +40,7 @@ const OC_BASE_LAYOUT=[
 ];
 export function createOriginalCharacterTemplate(){
  const plain=(plainText,textSize,textAlign='left',textWeight=400,textSpacing=0,textColorSource='text')=>section('plain_text','',{showTitle:false,plainText,appearance:{border:false,padding:false,showBackground:false,textSize,textAlign,textWeight,textSpacing,textColorSource}});
+ const largeTitle=title=>section('heading',title,{showTitle:true,appearance:{border:false,padding:false,showBackground:false,titleFontRole:'main',titleColorRole:'title',titleWeight:500}});
  const decorate=(component,titleNumber,subtitle,extra={})=>({...component,titleNumber,subtitle,showTitle:true,appearance:{...component.appearance,border:false,padding:false,showBackground:false,titleLine:true,subtitlePosition:'right',subtitleSize:55,subtitleSpacing:10,...extra}});
  const image=portrait();image.showTitle=false;image.appearance={...image.appearance,border:true,padding:false};
  const basic=decorate(fields("基本資料",["姓名","性別","年齡","身高","職業"],2),"01","PROFILE",{underline:true,fieldArrangement:'spread'});
@@ -54,7 +55,7 @@ export function createOriginalCharacterTemplate(){
  const vertical=(title,n,sub,labels,columnCount=1)=>panel(fields(title,labels,columnCount),n,sub,{fieldWrap:true,underline:true,fieldArrangement:'vertical'});
  const chapter=(roman,english,zh)=>[plain(roman+' / '+english,65/0.75,'left',500,10,'title'),plain(zh,65/0.75,'right',500),section('divider','',{showTitle:false,appearance:{border:false,padding:false,showBackground:false}})];
  const personality=page('人物設定',[
- plain('性格與行為檔案',200/0.75,'left',500,0,'title'),plain('人格特質、內在信念、日常習慣與行為表現',65/0.75),plain('02',200/0.75,'right',500,0,'title'),
+ largeTitle('性格與行為檔案'),plain('人格特質、內在信念、日常習慣與行為表現',65/0.75),plain('02',200/0.75,'right',500,0,'title'),
  ...chapter('I','CHARACTER IDENTITY','人格摘要'),
  panel(prose('核心印象'),'','CHARACTER ESSENCE'),
  panel(section('key_value','人格識別',{columnCount:2,alignmentGroups:[{id:'default',width:5},{id:'identity-right',width:7}],keyValues:["MBTI","依附類型","道德陣營","心理防衛機制","九型人格","人格原型","五大人格","愛之語"].map((key,index)=>({key,value:'',span:1,alignmentGroupId:index%2===0?'default':'identity-right'}))}),'02','IDENTITY',{fieldArrangement:'spread',underline:true}),
@@ -72,7 +73,7 @@ export function createOriginalCharacterTemplate(){
  tags('日常偏好','08','',["興趣","喜好","厭惡","口頭禪","小動作","怪癖","收藏"])
  ]);
  const capabilities=page('能力與素質',[
- plain('能力與素質檔案',200/0.75,'left',500,0,'title'),plain('身體條件、認知素質、專業技能與生活資源',65/0.75),plain('03',200/0.75,'right',500,0,'title'),
+ largeTitle('能力與素質檔案'),plain('身體條件、認知素質、專業技能與生活資源',65/0.75),plain('03',200/0.75,'right',500,0,'title'),
  ...chapter('I','PHYSICAL & SENSORY','身體與感官'),
  radar('身體素質','01',["力量","爆發","耐力","速度","敏捷","柔韌","平衡","協調","反應","恢復"],'身體能力分布'),
  radar('感官能力','02',["視覺","聽覺","嗅覺","味覺","觸覺","直覺"],'感官能力分布'),
@@ -97,7 +98,7 @@ export function createOriginalCharacterTemplate(){
  const notes=decorate({...prose("可自由發揮事項"),richText:"尚無補充事項"},"05","NOTES");
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
  pageAppearance:{[capabilities.id]:{theme:'default',lastPreset:'default',header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'ATTRIBUTES & CAPABILITIES'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'03 / 能力與素質'}},[personality.id]:{theme:'default',lastPreset:'default',header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
- sections:[group("",[plain('未命名角色',200/0.75,'left',500,0,'title'),plain('CHARACTER PROFILE',65/0.75,'left',500,20),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
+ sections:[group("",[largeTitle('未命名角色'),plain('CHARACTER PROFILE',65/0.75,'left',500,20),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
  tabs:[personality,capabilities,page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
 

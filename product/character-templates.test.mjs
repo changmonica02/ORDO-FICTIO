@@ -37,9 +37,9 @@ test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',()=>{
 test('OC 模板使用通用元件、原色、獨立文字與無鎖定初始排版',()=>{
  const data=builtInCharacterData('oc','oc','實際角色名稱');
  const contents=data.sections[0].contents;
- assert.deepEqual(contents.map(c=>c.type),['plain_text','plain_text','plain_text','image','plain_text','plain_text','key_value','key_value','tags','palette','rich_text']);
+ assert.deepEqual(contents.map(c=>c.type),['heading','plain_text','plain_text','image','plain_text','plain_text','key_value','key_value','tags','palette','rich_text']);
  const [title,subtitle,number,image,fig,caption,basic,appearance,reference,palette,notes]=contents;
- assert.equal(title.appearance.textColorSource,'title');assert.equal(title.appearance.textWeight,500);assert.equal(palette.appearance.paletteHeightCells,4);assert.equal(title.plainText,'未命名角色');assert.equal(data.basic.name,'實際角色名稱');
+ assert.equal(title.appearance.titleColorRole,'title');assert.equal(title.appearance.titleWeight,500);assert.equal(title.appearance.titleFontRole,'main');assert.equal(palette.appearance.paletteHeightCells,4);assert.equal(title.title,'未命名角色');assert.equal(data.basic.name,'實際角色名稱');
  assert.equal(subtitle.plainText,'CHARACTER PROFILE');assert.equal(number.plainText,'NO. 001');
  assert.deepEqual(image.galleryAssetIds,[]);assert.equal(fig.plainText,'FIG. 01');assert.equal(caption.plainText,'角色參考圖');
  const labels=c=>c.keyValues.map(e=>data.fieldDefinitions[e.fieldId].label);

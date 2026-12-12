@@ -189,3 +189,13 @@ test('評分首次選取、再次點圓點修改，數字可輸入零，檢視�
   const read=cell(make(false,undefined,undefined),0).children[0];assert.equal(read.tagName,'SPAN');assert.equal(read.onclick,undefined);
  }finally{globalThis.document=previous;}
 });
+
+
+test('標題元件及一般元件標題共用三種文字設定，字級及主題色獨立',()=>{
+ const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.classList={add(){}};}append(...items){this.children.push(...items);}setAttribute(){}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{const appearance={titleFontRole:'main',titleColorRole:'title',subtitleFontRole:'support',subtitleColorRole:'text',prefixFontRole:'body',prefixColorRole:'accent'};
+ for(const type of ['heading','image']){const heading=renderCharacterComponent({type,title:'白夕',titleNumber:'CH.01',subtitle:'PROFILE',appearance}).children[0];const [prefix,main,subtitle]=heading.children;assert.equal(prefix.textContent,'CH.01');assert.equal(main.textContent,'白夕');assert.equal(subtitle.textContent,'PROFILE');assert.match(prefix.style.fontSize,/character-font-body/);assert.match(main.style.fontSize,/character-font-main/);assert.match(subtitle.style.fontSize,/character-font-support/);assert.match(prefix.style.color,/page-accent/);assert.match(main.style.color,/page-title/);assert.match(subtitle.style.color,/page-text/);}
+ const heading=renderCharacterComponent({type:'heading',title:'大標題'}).children[0];assert.match(heading.style.fontSize,/character-font-main/);
+ }finally{globalThis.document=previous;}
+});
