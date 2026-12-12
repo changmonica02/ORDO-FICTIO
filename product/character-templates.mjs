@@ -36,7 +36,7 @@ const OC_BASE_LAYOUT=[
  {x:16,y:14,w:20,h:7},
  {x:0,y:26,w:19,h:9},
  {x:20,y:26,w:16,h:9},
- {x:0,y:36,w:36,h:3},
+ {x:0,y:36,w:36,h:6},
 ];
 export function createOriginalCharacterTemplate(){
  const plain=(plainText,textSize,textAlign='left',textWeight=400,textSpacing=0,textColorSource='text')=>section('plain_text','',{showTitle:false,plainText,appearance:{border:false,padding:false,showBackground:false,textSize,textAlign,textWeight,textSpacing,textColorSource}});

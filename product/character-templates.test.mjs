@@ -51,6 +51,7 @@ test('OC 模板使用通用元件、原色、獨立文字與無鎖定初始排�
  assert.ok(reference.tagGroups.every(e=>data.fieldValues[e.fieldId]===''));
  assert.ok([basic,appearance].every(c=>c.keyValues.every(e=>data.fieldValues[e.fieldId]==='')));
  assert.equal(data.fieldValues[notes.richTextFieldId],'尚無補充事項');
+ assert.deepEqual(data.componentLayouts[notes.id],{x:0,y:36,w:36,h:6});
  assert.deepEqual([basic,appearance,reference,palette,notes].map(c=>c.titleNumber),['01','02','03','04','05']);
  const boxes=contents.map(c=>data.componentLayouts[c.id]);assert.ok(boxes.every(b=>!b.locked&&b.x>=0&&b.x+b.w<=36));
  for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];assert.ok(!(a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h));}
