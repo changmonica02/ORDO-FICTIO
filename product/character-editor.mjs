@@ -1480,9 +1480,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const control=Array.from(findComponent(component.id)?.querySelectorAll(selector)??[]).find(el=>(part==='name'?el.dataset.fieldLabel:part==='content'?el.dataset.contentField:el.dataset.fieldDisplay)===id);
                 control?.beginCharacterFieldEdit?.();
               }:undefined,
-              onFieldRename:dashboard&&['key_value','palette','radar','stats','rating','tendency','quadrant'].includes(component.type)?(id,label)=>{
+              onFieldRename:dashboard&&['tags','key_value','palette','radar','stats','rating','tendency','quadrant'].includes(component.type)?(id,label)=>{
                 commit(updateCharacterFieldDefinition(data,id,{label}));
-                if(['radar','stats','rating','tendency','quadrant'].includes(component.type)){render();return;}
+                if(['tags','radar','stats','rating','tendency','quadrant'].includes(component.type)){render();return;}
                 for(const target of root.querySelectorAll('[data-field-label]'))if(target.dataset.fieldLabel===id){target.textContent=label;if(target.tagName==='BUTTON')target.setAttribute('aria-label','編輯欄位名稱 '+label);}
                 for(const target of root.querySelectorAll('[data-field-display]'))if(target.dataset.fieldDisplay===id)target.setAttribute('aria-label','編輯欄位 '+label);
               }:undefined,

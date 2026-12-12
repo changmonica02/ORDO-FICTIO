@@ -150,7 +150,16 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    for(const entry of section.tagGroups??[]){
     const id=entry.fieldId??entry.id,label=fieldDefinitions[id]?.label??entry.label??"",values=String(fieldValue(id,entry.value??"")).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const group=node("div",null,"character-tag-group");group.dataset.fieldSelected=String(selectedFieldId===id);
-    const title=node(onFieldSelect?"button":"div",label,"character-tag-category");if(onFieldSelect){title.type="button";title.onclick=()=>onFieldSelect(id);}
+    const title=node(onFieldSelect?"button":"div",label,"character-tag-category");if(onFieldSelect){
+     title.type="button";title.dataset.fieldLabel=id;title.setAttribute("aria-label","編輯分類名稱 "+label);
+     title.beginCharacterFieldEdit=()=>{
+      if(!title.isConnected||!onFieldRename)return;
+      const input=node("input",null,"character-active-input character-fixed-input");input.value=title.textContent;input.setAttribute("aria-label","分類名稱");fitCharacterInlineInput(input,title);
+      let done=false;const finish=cancel=>{if(done)return;done=true;input.onblur=null;input.replaceWith(title);const next=input.value.trim();if(!cancel&&next&&next!==title.textContent){title.textContent=next;onFieldRename(id,next);}};
+      input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};title.replaceWith(input);input.focus({preventScroll:true});input.select();
+     };
+     title.onclick=event=>{event.stopPropagation();if(!onFieldRename||selectedFieldId!==id){onFieldSelect(id);return;}title.beginCharacterFieldEdit();};
+    }
     group.append(title);const list=node("div",null,"character-tag-list");
     values.forEach((value,index)=>{
      const canEdit=Boolean(onFieldChange&&(editable||onFieldSelect));
