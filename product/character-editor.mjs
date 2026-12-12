@@ -1925,6 +1925,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 basic.append(textSettings);
               }
               settings.append(basic);
+              const toggle=(label,checked,apply)=>{
+                const control=node('input',null,{type:'checkbox',checked});
+                control.onchange=()=>{apply(control.checked);render();};
+                const row=node('label',label,{className:'character-boolean-setting'});row.append(control);return row;
+              };
               const arrangement=node('fieldset',null,{className:'character-inspector-group'});arrangement.setAttribute('aria-label','尺寸與排列');
               const resizeDimension=(axis,value)=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(1,Math.min(axis==='w'?state.columns-box.x:4096,Math.round(Number(value)||box[axis])));const patch={x:box.x,y:box.y,w:box.w,h:box.h,[axis]:n,height:null};if([...state.placed].some(([id,b])=>id!==component.id&&patch.x<b.x+b.w&&b.x<patch.x+patch.w&&patch.y<b.y+b.h&&b.y<patch.y+patch.h))return;updatePosition(patch);};
               if(grid.dataset.pageGrid==='true'){const dimensions=node('div',null,{className:'character-inspector-dimensions'});for(const [axis,label] of [['w','寬度（格）'],['h','高度（格）']]){const control=field(label,data.componentLayouts?.[component.id]?.[axis]??'',value=>resizeDimension(axis,value),{type:'number',min:1,disabled:Boolean(data.componentLayouts?.[component.id]?.locked)||additionalSelection.size>0});dimensions.append(control);const input=control.querySelector('input');queueMicrotask(()=>{const box=grid.characterGrid?.placed?.get(component.id);if(box&&input)input.value=box[axis];});}arrangement.append(dimensions);}
@@ -1937,11 +1942,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 [1,2].map(n=>[String(n),String(n)]),String(component.columnCount??1),value=>{
                   commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
                 }));
-              const toggle=(label,checked,apply)=>{
-                const control=node('input',null,{type:'checkbox',checked});
-                control.onchange=()=>{apply(control.checked);render();};
-                const row=node('label',label,{className:'character-boolean-setting'});row.append(control);return row;
-              };
               const patchAppearance=patch=>commit(updateAt(data,activeTab,component.id,current=>({...current,appearance:{...current.appearance,...patch}})));
               appearance.append(toggle('標題',component.showTitle!==false,showTitle=>commit(updateAt(data,activeTab,component.id,current=>({...current,showTitle})))),
                 toggle('外框',['key_value','palette'].includes(component.type)?component.appearance?.border!==false:component.appearance?.border===true,border=>patchAppearance({border})),
