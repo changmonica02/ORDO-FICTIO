@@ -264,8 +264,10 @@ export function validateCharacterBlocks(data){
   const value=data.fieldValues?.[id];if(definition.type==="palette")normalizePaletteValue(value);if(definition.type==="number"&&value!==undefined&&value!==""&&(!Number.isFinite(Number(value))))throw Error("數值欄位只接受有效數值。");
  }
  for(const id of Object.keys(data.fieldValues??{}))if(!data.fieldDefinitions?.[id])throw Error("存在沒有定義的欄位值；未儲存。");
+ const fieldOwners=new Map();
  for(const component of componentsIn(data)){
   const requireField=(fieldId,type)=>{
+   const owner=fieldOwners.get(fieldId),shared=characterSupportsReferences(component.type);if(owner&&(!owner.shared||!shared))throw Error('創作內容欄位不得共用或引用；未儲存。');fieldOwners.set(fieldId,{shared});
    const definition=data.fieldDefinitions?.[fieldId];if(!definition)throw Error("元件引用不存在的欄位；未儲存。");
    if(type&&definition.type!==type)throw Error("欄位類型與元件不一致；未儲存。");
   };
@@ -511,9 +513,10 @@ function runFormula(node, resolve, columnValues) {
 
 export function evaluateCharacterFormulas(data){
  const fields=new Map(),formulas=new Map(),tables=new Map(Object.entries(data.tableCollections??{}));
+ const allowed=new Set(characterReferenceFields(data).map(definition=>definition.id));
  for(const [id,value] of Object.entries(data.fieldValues??{})){
   const definition=data.fieldDefinitions?.[id];
-  if(definition?.orphaned||value===""||value===null||value===undefined)continue;
+  if(!allowed.has(id)||definition?.orphaned||value===""||value===null||value===undefined)continue;
   if(definition?.type==="number"&&Number.isFinite(Number(value)))fields.set(id,Number(value));
   if(definition?.type==="checkbox"&&typeof value==="boolean")fields.set(id,value);
   if(definition?.type==="option"&&typeof value==="string")fields.set(id,value);

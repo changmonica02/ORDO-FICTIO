@@ -6,7 +6,7 @@ test('角色工作區模組可在無瀏覽器全域環境載入',()=>assert.equa
 test('private and public read routes can render an existing component with project assets',()=>{
  const previous=globalThis.document;
  class Element {
-  constructor(tag) {this.tagName=tag;this.children=[];this.dataset={};this.style={};}
+  constructor(tag) {this.tagName=tag;this.children=[];this.dataset={};this.style={setProperty(){}};}
   setAttribute() {}
   append(...children) {this.children.push(...children);}
   replaceChildren(...children) {this.children=children;}

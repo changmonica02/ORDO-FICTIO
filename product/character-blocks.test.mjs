@@ -5,7 +5,7 @@ test("creates supported defaults and rejects invalid sizes",()=>{assert.equal(ne
 test("uses stable field IDs for formulas and detects invalid or cyclic references",()=>{
  const data=stabilizeCharacterFields({blocks_version:1,basic:{name:""},basicBlock:{id:"basic",enabled:true},
   sections:[{id:"values",type:"group",title:"數值",contents:[
-   {id:"fields",type:"key_value",title:"欄位",keyValues:[{id:"hp",key:"生命",value:"80"}]},
+   {id:"fields",type:"stats",title:"欄位",stats:[{id:"hp",label:"生命",value:80}]},
    {id:"half",type:"formula",title:"一半",formula:"@hp / 2"},
    {id:"total",type:"formula",title:"合計",formula:"@half + 3"},
    {id:"cycle-a",type:"formula",title:"循環 A",formula:"@cycle-b"},
@@ -39,26 +39,26 @@ test('相冊元件以角色素材 ID 建立穩定引用欄位',()=>{
  assert.equal(Object.hasOwn(gallery,'galleryAttachmentIds'),false);
 });
 
-test("separates key-value field definitions from character values and preserves stable formula references",()=>{
+test("separates key-value definitions and values without exposing them to formulas",()=>{
  const source={blocks_version:1,basic:{name:""},sections:[{id:"block",type:"group",contents:[{id:"fields",type:"key_value",keyValues:[{id:"hp",key:"生命",value:"75"}]},{id:"formula",type:"formula",formula:"@hp / 3"}]}]};
  const data=stabilizeCharacterFields(source);
  assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp",alignmentGroupId:"default"}]);
  assert.deepEqual(data.fieldDefinitions.hp,{id:"hp",label:"生命",type:"number"});
  assert.equal(data.fieldValues.hp,"75");
- assert.equal(evaluateCharacterFormulas(data).get("formula").value,25);
+ assert.match(evaluateCharacterFormulas(data).get("formula").error,/找不到欄位識別碼/);
  const renamed=updateCharacterFieldDefinition(data,"hp",{label:"體力"});
  const changed=updateCharacterFieldValue(renamed,"hp","90");
  assert.equal(changed.fieldDefinitions.hp.label,"體力");
  assert.equal(changed.fieldValues.hp,90);
- assert.equal(evaluateCharacterFormulas(changed).get("formula").value,30);
+ assert.match(evaluateCharacterFormulas(changed).get("formula").error,/找不到欄位識別碼/);
  assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp",alignmentGroupId:"default"}]);
 });
 
 
 test("公式只允許數值欄位、明確函式白名單與穩定 ID 參照",()=>{
  const data=stabilizeCharacterFields({blocks_version:1,basic:{name:""},sections:[{id:"b",type:"group",contents:[
-  {id:"a",type:"key_value",keyValues:[{id:"field-a",key:"A",value:"8"}]},
-  {id:"b-field",type:"key_value",keyValues:[{id:"field-b",key:"B",value:"4"}]},
+  {id:"a",type:"stats",stats:[{id:"field-a",label:"A",value:8}]},
+  {id:"b-field",type:"stats",stats:[{id:"field-b",label:"B",value:4}]},
   {id:"avg",type:"formula",formula:"AVG(@{field-a}, @{field-b} * 2)"},
   {id:"sum",type:"formula",formula:"SUM(@{field-a}, @{field-b}, 3)"},
   {id:"divzero",type:"formula",formula:"1 / 0"},

@@ -629,7 +629,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let keyboardBaseline=0,keyboardOpen=false;
   const desktopCanvas=()=>typeof matchMedia==='function'&&matchMedia('(pointer: fine) and (hover: hover) and (min-width: 651px)').matches;
   const defaultCanvasZoom=()=>characterDefaultZoom(desktopCanvas());
-  const pageDecorationExpanded=new Map();
+  const pageDecorationExpanded=new Map(),titleOptionsExpanded=new Map();
   let canvasZoom=defaultCanvasZoom();
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
@@ -1901,13 +1901,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                   input.setAttribute('aria-label',label==='元件標題'?'元件名稱':label);
                   row.append(caption,input);
                   if(options){
-                    const details=node('details',null,{className:'character-title-setting-details'});
+                    const key=component.id+':'+label,details=node('details',null,{className:'character-title-setting-details',open:titleOptionsExpanded.get(key)===true});
                     const summary=node('summary','⌄',{ariaLabel:label+'設定',title:label+'設定'});
                     const body=node('div',null,{className:'character-title-setting-options'});body.append(...options);
-                    details.append(summary,body);row.append(details);header.append(row,body);
-                    details.ontoggle=()=>{body.hidden=!details.open;};body.hidden=true;
-                    // Keep the options below the row so compact panels never overflow horizontally.
-                    row.append(details);
+                    details.append(summary);row.append(details);header.append(row,body);
+                    body.hidden=!details.open;details.ontoggle=()=>{body.hidden=!details.open;titleOptionsExpanded.set(key,details.open);};
                   }else{row.append(node('span',null,{className:'character-title-setting-spacer'}));header.append(row);}
                 };
                 const titleOptions=[node('span','標題對齊'),segmentedControl('標題對齊',[['left','靠左'],['right','靠右']],a.titleAlign??'left',titleAlign=>patch({titleAlign}))];
@@ -1917,7 +1915,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 headerRow('元件標題',component.showTitle!==false,showTitle=>updateProperty({showTitle}),nameInput,titleOptions);
                 headerRow('副標題',a.showSubtitle!==false,showSubtitle=>patch({showSubtitle}),subtitle,subtitleOptions);
                 headerRow('標題編號',a.showTitleNumber!==false,showTitleNumber=>patch({showTitleNumber}),number);
-                rename.remove();right.insertBefore(header,right.querySelector('.character-inspector-group')??null);
+                rename.remove();basic.prepend(header);
               }
               if(singleImage)basic.append(deferredField('圖片說明',component.imageCaption??'',imageCaption=>updateProperty({imageCaption}),{tag:'textarea'}));
               if(component.type==='plain_text'){

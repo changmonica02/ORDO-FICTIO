@@ -55,7 +55,7 @@ test('私人模板只保存結構，建立角色時重設欄位值並產生新�
  assert.notEqual(copiedField.id,'field');
  assert.equal(copiedFormula.formula,'@{'+copiedField.fieldId+'} * 2');
  const valued=updateCharacterFieldValue(character,copiedField.fieldId,'5');
- assert.equal(evaluateCharacterFormulas(valued).get(copiedFormula.id).value,10);
+ assert.match(evaluateCharacterFormulas(valued).get(copiedFormula.id).error,/找不到欄位識別碼/);
  assert.notEqual(character.tabs[0].id,template.tabs[0].id);
  assert.equal(character.basic.name,'');
  assert.equal(character.world_id,null);
