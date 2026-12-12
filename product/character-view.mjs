@@ -1,3 +1,4 @@
+import {characterTagValues,characterTagValue} from './character-blocks.mjs';
 import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldLines} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
@@ -148,7 +149,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   case "tags": {
    const host=node("div",null,"character-tags");host.dataset.tagStyle=["filled","plain"].includes(section.appearance?.tagStyle)?section.appearance.tagStyle:"outline";
    for(const entry of section.tagGroups??[]){
-    const id=entry.fieldId??entry.id,label=fieldDefinitions[id]?.label??entry.label??"",values=String(fieldValue(id,entry.value??"")).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const id=entry.fieldId??entry.id,label=fieldDefinitions[id]?.label??entry.label??"",values=characterTagValues(fieldValue(id,entry.value??""));
     const group=node("div",null,"character-tag-group");group.dataset.fieldSelected=String(selectedFieldId===id);
     const title=node(onFieldSelect?"button":"div",label,"character-tag-category");if(onFieldSelect){
      title.type="button";title.dataset.fieldLabel=id;title.setAttribute("aria-label","編輯分類名稱 "+label);
@@ -163,11 +164,12 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     group.append(title);const list=node("div",null,"character-tag-list");
     values.forEach((value,index)=>{
      const canEdit=Boolean(onFieldChange&&(editable||onFieldSelect));
-     const tag=node(canEdit?"button":"span",value,"character-tag-chip");
+     if(!value&&!canEdit)return;
+     const tag=node(canEdit?"button":"span",value||"未命名標籤","character-tag-chip");tag.dataset.tagGroup=id;tag.dataset.tagIndex=String(index);tag.dataset.empty=String(!value);
      if(canEdit){tag.type="button";tag.dataset.contentField=id;tag.setAttribute("aria-label","編輯標籤 "+value);
       tag.onclick=()=>{if(onFieldSelect&&selectedFieldId!==id){onFieldSelect(id);return;}
-       const input=node("input");input.value=value;input.setAttribute("aria-label","標籤文字");fitCharacterInlineInput(input,tag);
-       const finish=cancel=>{input.onblur=null;input.replaceWith(tag);if(cancel)return;const next=[...values];next[index]=input.value.trim();if(next[index]!==value){tag.textContent=next[index];onFieldChange(id,next.filter(Boolean).join("\n"));}};
+       const input=node("input");input.value=tag.dataset.empty==="true"?"":tag.textContent;const initial=input.value;input.setAttribute("aria-label","標籤文字");fitCharacterInlineInput(input,tag);
+       const finish=cancel=>{input.onblur=null;input.replaceWith(tag);if(cancel)return;const next=Array.from(list.children).filter(child=>child.dataset?.tagGroup===id).map(child=>child.dataset.empty==="true"?"":child.textContent);next[index]=input.value.trim();if(next[index]!==initial){tag.textContent=next[index]||"未命名標籤";tag.dataset.empty=String(!next[index]);onFieldChange(id,characterTagValue(next));}};
        input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};tag.replaceWith(input);input.focus({preventScroll:true});input.select();
       };
      }list.append(tag);

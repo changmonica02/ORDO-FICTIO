@@ -1820,3 +1820,6 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-tag-inspector-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:3px;align-items:center}
 .character-tag-inspector-row input{width:100%;min-width:0}
 .character-tag-inspector-row button{padding:3px;min-width:0}
+
+.character-tag-chip[data-empty="true"]{color:var(--muted);opacity:.65;min-width:2.5em;border-style:dashed}
+.character-tag-inspector-row input::placeholder{color:var(--muted);opacity:.7}

@@ -564,3 +564,12 @@ export function paletteBackground(value){
  if(mode==="gradient")return "linear-gradient(135deg, "+active.join(", ")+")";
  return "linear-gradient(135deg, "+active.map((color,i)=>color+" "+(100*i/count)+"% "+(100*(i+1)/count)+"%").join(", ")+")";
 }
+
+// An empty slot is distinct from an empty category; retain it across saves and edits.
+const EMPTY_TAG_SLOT="\u200b";
+export function characterTagValues(value){
+ return String(value??"").split(/\r?\n/).map(item=>item.trim()).filter(Boolean).map(item=>item===EMPTY_TAG_SLOT?"":item);
+}
+export function characterTagValue(values){
+ return values.map(item=>String(item??"").replace(/\u200b/g,"").replace(/\r?\n/g," ").trim()||EMPTY_TAG_SLOT).join("\n");
+}

@@ -199,3 +199,5 @@ test("newly created components enable title, border and inner padding except fre
   assert.notEqual(component.appearance.showBackground,true,type);
  }
 });
+
+test('標籤空白位置與空分類可區分，保留多個未命名標籤及既有文字',async()=>{const {characterTagValue,characterTagValues}=await import('./character-blocks.mjs');assert.deepEqual(characterTagValues(''),[]);for(const values of [[''],['','',''],['和煦','','神性','']])assert.deepEqual(characterTagValues(characterTagValue(values)),values);assert.deepEqual(characterTagValues('和煦\n神性'),['和煦','神性']);});
