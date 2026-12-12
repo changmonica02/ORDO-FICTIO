@@ -49,19 +49,35 @@ export function createOriginalCharacterTemplate(){
  const panel=(component,n,sub,extra={})=>decorate(component,n,sub,{border:true,padding:true,showBackground:true,...extra});
  const tendency=(title,n,sub,labels,columnCount)=>panel(section('tendency',title,{columnCount,tendency:labels.map(([left,right])=>({left,right,value:50}))}),n,sub);
  const radar=(title,n,labels,chartCaption)=>panel(section('radar',title,{stats:labels.map(label=>({label,value:0,max:5}))}),n,'',{chartCaption,radarShape:'polygon'});
+ const tags=(title,n,sub,labels)=>panel(section('tags',title,{tagGroups:labels.map(label=>({id:crypto.randomUUID(),label,value:''}))}),n,sub,{tagStyle:'filled',tagBackground:true,tagLayout:'inline'});
+ const rating=(title,n,sub,labels)=>panel(section('rating',title,{ratings:labels.map(label=>({label,value:0}))}),n,sub);
+ const vertical=(title,n,sub,labels)=>panel(fields(title,labels,1),n,sub,{fieldWrap:true,underline:true,fieldArrangement:'vertical'});
+ const chapter=(roman,english,zh)=>[plain(roman+' / '+english,65/0.75,'left',500,10,'title'),plain(zh,65/0.75,'right',500),section('divider','',{showTitle:false,appearance:{border:false,padding:false,showBackground:false}})];
  const personality=page('人物設定',[
- plain('性格與行為檔案',200/0.75,'left',500,0,'title'),plain('個性傾向、生活習慣、感官偏好與人際互動',65/0.75),plain('02',200/0.75,'right',500,0,'title'),
- tendency('心理與個性','01','PERSONALITY',[['聰明','愚笨'],['共情','冷血'],['正經','放蕩'],['樂觀','悲觀'],['自信','自卑'],['寬容','狹隘'],['理性','感性'],['坦率','隱晦'],['堅強','軟弱'],['誠實','虛偽'],['穩定','易怒'],['謙遜','傲慢'],['健康','病態']],2),
- tendency('生活習慣與身體','02','LIFESTYLE',[['規律','異常'],['健康','虛弱'],['早睡','晚睡'],['早起','晚起'],['整潔','雜亂'],['奢侈','節儉']],1),
- radar('飲食能力','03',['食量','酒量','嗅覺','貓舌','味覺','廚藝'],'飲食與感官能力分布'),
- radar('味覺偏好','04',['酸','甜','苦','辣','鹹','鮮'],'各種味道的接受程度'),
- panel(section('rating','社會能力',{ratings:['經濟情況','交際能力','察言觀色','隨機應變','獨立生存','照顧他人','運氣機運'].map(label=>({label,value:0}))}),'05','SOCIAL SKILLS'),
- panel(fields('行為觀察',['初次見面','熟悉之後','壓力反應'],1),'06','BEHAVIOURAL NOTES',{fieldWrap:true,underline:true}),
- panel(section('tags','喜好與厭惡',{tagGroups:['喜好','厭惡'].map(label=>({id:crypto.randomUUID(),label,value:''}))}),'07','PREFERENCES',{tagStyle:'filled',tagBackground:true,tagLayout:'inline'})
+ plain('性格與行為檔案',200/0.75,'left',500,0,'title'),plain('人格特質、內在信念、日常習慣與行為表現',65/0.75),plain('02',200/0.75,'right',500,0,'title'),
+ ...chapter('I','CHARACTER IDENTITY','人格摘要'),
+ panel(prose('核心印象'),'','CHARACTER ESSENCE'),
+ tags('性格構成','01','TRAITS',['核心特質','性格優點','性格缺點']),
+ panel(fields('人格識別',['MBTI','九型人格','道德陣營','氣質類型'],1),'02','IDENTITY',{fieldArrangement:'spread',underline:true}),
+ ...chapter('II','PSYCHOLOGY & VALUES','心理與價值'),
+ plain('內在性格 / INNER NATURE',65/0.75,'left',500),plain('外在性格 / SOCIAL NATURE',65/0.75,'left',500),
+ tendency('心理與個性','03','PERSONALITY',[['聰明','愚笨'],['外向','內向'],['理性','感性'],['主動','被動'],['樂觀','悲觀'],['共情','冷漠'],['自信','自卑'],['坦率','含蓄'],['謹慎','衝動'],['寬容','苛刻'],['沉著','急躁'],['誠實','虛偽'],['獨立','依賴'],['謙遜','傲慢'],['健全','病態'],['正經','隨性']],2),
+ vertical('內在動機','04','MOTIVATION',['核心信念','最大渴望','內心恐懼','道德底線','內在矛盾']),
+ tendency('價值觀','05','VALUES',[['自由','秩序'],['個人','集體'],['原則','結果'],['傳統','創新'],['仁慈','公正'],['理想','現實'],['平等','階序'],['安全','冒險']],2),
+ rating('情緒特徵','06','EMOTIONAL PROFILE',['情緒感知','情緒表達','情緒控制','壓力承受','情緒恢復','環境適應','自我認知']),
+ ...chapter('III','DAILY LIFE & CAPABILITIES','日常與能力'),
+ tendency('生活習慣與身體','07','',[['規律','異常'],['健康','虛弱'],['早睡','晚睡'],['早起','晚起'],['整潔','雜亂'],['奢侈','節儉']],1),
+ tags('日常偏好','08','',['興趣','喜好','厭惡']),
+ rating('社會與生活能力','09','',['經濟情況','交際能力','察言觀色','隨機應變','獨立生存','照顧他人','運氣機運']),
+ radar('飲食能力','10',['食量','酒量','嗅覺','貓舌','味覺','廚藝'],'飲食與感官能力分布'),
+ radar('味覺偏好','11',['酸','甜','苦','辣','鹹','鮮'],'各種味道的接受程度'),
+ ...chapter('IV','BEHAVIOURAL RECORD','行為紀錄'),
+ vertical('行為觀察','12','BEHAVIOUR',['初次見面','熟悉之後','壓力反應']),
+ panel(prose('心理狀態備註'),'13','')
  ]);
  const notes=decorate({...prose("可自由發揮事項"),richText:"尚無補充事項"},"05","NOTES");
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
- pageAppearance:{[personality.id]:{theme:'default',lastPreset:'default',typographyScale:80,header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
+ pageAppearance:{[personality.id]:{theme:'default',lastPreset:'default',typographyScale:100,header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
  sections:[group("",[plain('未命名角色',200/0.75,'left',500,0,'title'),plain('CHARACTER PROFILE',65/0.75,'left',500,20),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
  tabs:[personality,page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
@@ -181,7 +197,7 @@ export function builtInCharacterData(templateId,itemId,name) {
       if(x+w>36){x=0;y+=rowHeight;rowHeight=0;}
       data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
       if(templateId==='oc'&&!page.id){const layout=OC_BASE_LAYOUT[contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
-      if(templateId==='oc'&&page.id&&page.title==='人物設定'){const layout=[{x:0,y:0,w:30,h:2},{x:0,y:2,w:36,h:1},{x:31,y:0,w:5,h:2},{x:0,y:4,w:20,h:11},{x:21,y:4,w:15,h:11},{x:0,y:16,w:9,h:10},{x:10,y:16,w:10,h:10},{x:21,y:16,w:15,h:10},{x:0,y:27,w:20,h:6},{x:21,y:27,w:15,h:6}][contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
+      if(templateId==='oc'&&page.id&&page.title==='人物設定'){const layout=[{"x":0,"y":0,"w":30,"h":3},{"x":0,"y":3,"w":36,"h":1},{"x":31,"y":0,"w":5,"h":3},{"x":0,"y":5,"w":25,"h":1},{"x":26,"y":5,"w":10,"h":1},{"x":0,"y":6,"w":36,"h":1},{"x":0,"y":8,"w":22,"h":6},{"x":0,"y":15,"w":22,"h":10},{"x":23,"y":8,"w":13,"h":17},{"x":0,"y":27,"w":25,"h":1},{"x":26,"y":27,"w":10,"h":1},{"x":0,"y":28,"w":36,"h":1},{"x":0,"y":30,"w":11,"h":1},{"x":12,"y":30,"w":11,"h":1},{"x":0,"y":32,"w":23,"h":18},{"x":24,"y":30,"w":12,"h":20},{"x":0,"y":51,"w":23,"h":15},{"x":24,"y":51,"w":12,"h":15},{"x":0,"y":68,"w":25,"h":1},{"x":26,"y":68,"w":10,"h":1},{"x":0,"y":69,"w":36,"h":1},{"x":0,"y":71,"w":11,"h":12},{"x":12,"y":71,"w":11,"h":12},{"x":24,"y":71,"w":12,"h":26},{"x":0,"y":84,"w":11,"h":13},{"x":12,"y":84,"w":11,"h":13},{"x":0,"y":99,"w":25,"h":1},{"x":26,"y":99,"w":10,"h":1},{"x":0,"y":100,"w":36,"h":1},{"x":0,"y":102,"w":23,"h":13},{"x":24,"y":102,"w":12,"h":13}][contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
       x+=w;rowHeight=Math.max(rowHeight,h);
       delete component.size;
       if(component.type==='palette'){
