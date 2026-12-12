@@ -52,7 +52,7 @@ icon(accountToggle,'person');
 for(const link of shell.querySelectorAll('#site-navigation a')){
   if(link.classList.contains('nav-brand'))continue;
   const page=link.hash.slice(1);
-  icon(link,({templates:'folder',template:'creative',assets:'folder'})[page]??page);
+  icon(link,({templates:'privateTemplate',template:'creative',assets:'folder'})[page]??page);
 }
 let workListOpen, mapSetup, quickCreate, lastWorkspace;
 const characterRecents=new Map();

@@ -91,7 +91,7 @@ const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=fals
 const button=(label,onClick)=>{const value=node('button',label,{type:'button'});value.onclick=onClick;return value};
 const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
 const typeIcons={
-  key_value:'text',rich_text:'longText',tags:'list',statistics:'overview',
+  key_value:'text',rich_text:'longText',tags:'tag',statistics:'overview',
   table_view:'list',formula:'counter',stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
   radar:'radarChart',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
   heading:'document',plain_text:'text',divider:'divider',group:'folder',columns:'columns',
