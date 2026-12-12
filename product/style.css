@@ -2070,3 +2070,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-properties-panel{overflow-x:hidden;scrollbar-gutter:stable}
 @media(min-width:900px){.character-workspace .character-properties-panel{overflow-y:auto}}
 @media(max-width:650px){.character-workspace .character-workbench[data-left][data-right] .character-content-scroll{padding-inline:8px!important}}
+
+/* Sorting needs only its selected value, never a repeated label or direction control. */
+.shared-overview-controls>.work-overview-sort{width:auto;min-width:8rem;max-width:100%;flex:0 0 auto;white-space:nowrap}
+@media(max-width:850px){.shared-overview-controls>.work-overview-sort{width:auto;min-width:8rem;flex:0 0 auto}.shared-overview-controls:has(>.work-overview-sort){gap:.4rem}}

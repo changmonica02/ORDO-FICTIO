@@ -2159,7 +2159,7 @@ function workCover(item){
   return cover;
 }
 function editor(k) {
-  const browse=browserStates.get(k)??{query:'',scroll:0,view:'grid',sort:'updated',direction:'desc',lastId:null};
+  const browse=browserStates.get(k)??{query:'',scroll:0,view:'grid',sort:'updated',lastId:null};
   browserStates.set(k,browse);
   query=browse.query;
   const selectedItem=draft?.item.id===selected?draft?.item:current(selected)[0]?.item;
@@ -2251,28 +2251,21 @@ function editor(k) {
   const list=el('div',null,{className:'list work-browser-items'});
   list.dataset.view=browse.view;
   const viewChoice=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],browse.view,value=>{browse.view=value;list.dataset.view=value;},{icon});
-  const sort=el('select',null,{ariaLabel:'排列依據'});
+  const sort=el('select',null,{className:'work-overview-sort',ariaLabel:'排列依據'});
   sort.append(el('option','最近編輯',{value:'updated'}),el('option','名稱',{value:'title'}));
   sort.value=browse.sort??'updated';
   sort.onchange=()=>{browse.sort=sort.value;showItems();};
-  const sortLabel=el('label','排列依據');sortLabel.append(sort);
-  const direction=button(browse.direction==='asc'?'由舊到新':'由新到舊',()=>{
-    browse.direction=browse.direction==='asc'?'desc':'asc';direction.textContent=browse.direction==='asc'?'由舊到新':'由新到舊';
-    direction.setAttribute('aria-label','排列方向：'+direction.textContent);showItems();
-  });
-  direction.setAttribute('aria-label','排列方向：'+direction.textContent);
-  const directionLabel=el('label','排列方向');directionLabel.append(direction);
   const category=el('select',null,{ariaLabel:'模板分類'});
   for(const [value,label] of [['','全部分類'],['character','角色卡'],['world','世界觀']])category.append(el('option',label,{value}));
   category.value=browse.category??'';
   category.onchange=()=>{browse.category=category.value;showItems();};
-  const toolbar=createOverviewToolbar({primary:[sortLabel,directionLabel,...(k==='template'?[category]:[])],view:viewChoice});
+  const toolbar=createOverviewToolbar({primary:[sort,...(k==='template'?[category]:[])],view:viewChoice});
   let listRendered=false;
   function showItems() {
     listRendered=true;
     const matches=items(k).filter(item=>!item.deleted &&
       (k!=='template'||!browse.category||(item.templateCategory??'character')===browse.category) && item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-    const factor=browse.direction==='asc'?1:-1;
+    const factor=browse.sort==='title'?1:-1;
     matches.sort((a,b)=>factor*(browse.sort==='title' ? a.title.localeCompare(b.title,'zh-TW') :
       current(a.id)[0].savedAt.localeCompare(current(b.id)[0].savedAt)));
     const empty=createOverviewStatus('empty',query?'找不到符合搜尋的作品':'尚無'+kinds[k],
@@ -3354,23 +3347,18 @@ function render() {
   });
   app.replaceChildren();
   if(page==='home'){
-    const homeBrowse=browserStates.get('home')??{view:'grid',sort:'updated',direction:'desc'};
+    const homeBrowse=browserStates.get('home')??{view:'grid',sort:'updated'};
     browserStates.set('home',homeBrowse);
     const recentGrid=el('div',null,{className:'list work-browser-items','data-view':homeBrowse.view});
     const homeViews=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],homeBrowse.view,value=>{homeBrowse.view=value;recentGrid.dataset.view=value;},{icon});
-    const homeSort=el('select',null,{ariaLabel:'排列依據'});
+    const homeSort=el('select',null,{className:'work-overview-sort',ariaLabel:'排列依據'});
     homeSort.append(el('option','最近編輯',{value:'updated'}),el('option','名稱',{value:'title'}));homeSort.value=homeBrowse.sort;
     const compactSort=el('select',null,{className:'home-compact-sort',ariaLabel:'作品排序'});
     compactSort.append(el('option','最近編輯',{value:'updated'}),el('option','名稱排序',{value:'title'}));compactSort.value=homeBrowse.sort;
-    const homeSortLabel=el('label','排列依據');homeSortLabel.append(homeSort);
-    const homeDirection=button(homeBrowse.direction==='asc'?'由舊到新':'由新到舊',()=>{
-      homeBrowse.direction=homeBrowse.direction==='asc'?'desc':'asc';homeDirection.textContent=homeBrowse.direction==='asc'?'由舊到新':'由新到舊';renderRecent();
-    });
-    const homeDirectionLabel=el('label','排列方向');homeDirectionLabel.append(homeDirection);
-    const toolbar=createOverviewToolbar({primary:[homeSortLabel,homeDirectionLabel],view:homeViews});
+    const toolbar=createOverviewToolbar({primary:[homeSort],view:homeViews});
     const renderRecent=()=>{
       const recent=items().filter(item=>!item.deleted&&['character','world','novel'].includes(item.kind));
-      const factor=homeBrowse.direction==='asc'?1:-1;
+      const factor=homeBrowse.sort==='title'?1:-1;
       recent.sort((a,b)=>factor*(homeBrowse.sort==='title'?a.title.localeCompare(b.title,'zh-TW'):
         current(a.id)[0].savedAt.localeCompare(current(b.id)[0].savedAt)));
       recentGrid.replaceChildren(...recent.slice(0,8).map(item=>{
@@ -3385,7 +3373,7 @@ function render() {
       if(!recent.length)recentGrid.replaceChildren(createOverviewStatus('empty','尚無最近編輯的作品'));
     };
     homeSort.onchange=()=>{homeBrowse.sort=homeSort.value;compactSort.value=homeBrowse.sort;renderRecent();};
-    compactSort.onchange=()=>{homeBrowse.sort=compactSort.value;homeBrowse.direction=homeBrowse.sort==='title'?'asc':'desc';homeSort.value=homeBrowse.sort;homeDirection.textContent=homeBrowse.direction==='asc'?'由舊到新':'由新到舊';renderRecent();};
+    compactSort.onchange=()=>{homeBrowse.sort=compactSort.value;homeSort.value=homeBrowse.sort;renderRecent();};
     let homePage;
     if(drive){renderRecent();homePage=createOverviewPage('最近編輯',{toolbar,content:recentGrid,className:'home-overview'});}
     else{homePage=createOverviewPage('最近編輯',{toolbar,content:group(el('p','連結 Google Drive 後即可在此管理角色卡、世界觀與小說。'),connectionButton()),className:'home-overview'});}
