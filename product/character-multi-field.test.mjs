@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createBlankCharacterData,characterDataForItem,snapshotCharacterTemplate,instantiateCharacterTemplate} from './character-data.mjs';
 import {newCharacterComponent,stabilizeCharacterFields,validateCharacterBlocks,updateCharacterFieldValue,duplicateCharacterComponent,evaluateCharacterFormulas,resizeCharacterFieldColumns,characterFieldRows} from './character-blocks.mjs';
 
-test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化還原',()=>{
+test('空白卡保留空頁，多欄位的值與排列可跨序列化還原且不提供公式引用',()=>{
  const item={id:'card',kind:'character',title:'角色'};
  const empty=characterDataForItem({...item,character_data:createBlankCharacterData(item)});
  assert.equal(empty.sections.length,1);
@@ -21,14 +21,14 @@ test('空白卡保留空頁，多欄位的值、排列及公式可跨序列化�
  const formula={id:'double-age',type:'formula',title:'兩倍年齡',formula:'@{age} * 2'};
  const data=stabilizeCharacterFields({...empty,sections:[{...empty.sections[0],contents:[group,formula]}]});
  validateCharacterBlocks(data);
- assert.equal(evaluateCharacterFormulas(data).get('double-age').value,50);
+ assert.match(evaluateCharacterFormulas(data).get('double-age').error,/找不到欄位識別碼/);
  const restored=characterDataForItem({...item,character_data:JSON.parse(JSON.stringify(data))});
  const fields=restored.sections[0].contents[0];
  assert.equal(fields.columnCount,4);
  assert.deepEqual(fields.keyValues.map(value=>value.span),[2,1]);
  assert.equal(restored.fieldValues.age,25);
  const changed=updateCharacterFieldValue(restored,'age',31);
- assert.equal(evaluateCharacterFormulas(changed).get('double-age').value,62);
+ assert.match(evaluateCharacterFormulas(changed).get('double-age').error,/找不到欄位識別碼/);
  const {duplicate,data:copied}=duplicateCharacterComponent(restored,fields);
  assert.equal(duplicate.columnCount,4);
  assert.equal(duplicate.keyValues[0].span,2);
