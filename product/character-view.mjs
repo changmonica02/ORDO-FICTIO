@@ -23,7 +23,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   const article=node("section",null,"character-component");
   if(["key_value","palette"].includes(section.type)){
    article.classList.add("character-multi-field");if(section.type==="palette")article.classList.add("character-palette-component");
-   if(section.type==="key_value"){article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";article.dataset.fieldArrangement=section.appearance?.fieldArrangement??"left";}if(section.type==="palette")article.dataset.paletteLabel=section.appearance?.paletteLabel??"top";
+   if(section.type==="key_value"){article.dataset.fieldDensity=section.appearance?.fieldDensity??"standard";article.dataset.fieldArrangement=section.appearance?.fieldArrangement??"left";article.dataset.fieldWrap=String(section.appearance?.fieldWrap===true);}if(section.type==="palette")article.dataset.paletteLabel=section.appearance?.paletteLabel??"top";
    if(section.appearance?.border===false)article.dataset.borderless="true";
    article.style.backgroundColor=section.appearance?.showBackground===true&&/^#[0-9a-f]{6}$/i.test(section.appearance?.background??"")?section.appearance.background:"transparent";
    const lines=characterFieldLines(section.appearance);for(const [key,value] of Object.entries(lines))article.dataset["line"+key[0].toUpperCase()+key.slice(1)]=String(value);
@@ -151,7 +151,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  };
  switch(section.type){
   case "tags": {
-   const host=node("div",null,"character-tags");host.dataset.tagStyle=["filled","plain"].includes(section.appearance?.tagStyle)?section.appearance.tagStyle:"outline";host.dataset.tagBackground=String(section.appearance?.tagBackground??section.appearance?.tagStyle==="filled");
+   const host=node("div",null,"character-tags");host.dataset.tagStyle=["filled","plain"].includes(section.appearance?.tagStyle)?section.appearance.tagStyle:"outline";host.dataset.tagLayout=section.appearance?.tagLayout??"stack";host.dataset.tagBackground=String(section.appearance?.tagBackground??section.appearance?.tagStyle==="filled");
    for(const entry of section.tagGroups??[]){
     const id=entry.fieldId??entry.id,label=fieldDefinitions[id]?.label??entry.label??"",values=characterTagValues(fieldValue(id,entry.value??""));
     const group=node("div",null,"character-tag-group");group.dataset.fieldSelected=String(selectedFieldId===id);
@@ -416,16 +416,16 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     svg.append(label);
     return `${x.toFixed(2)},${y.toFixed(2)}`;
    });
-   svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));
+   svg.append(make("polygon",{points:points.join(" "),class:"radar-value"}));for(const point of points){const [cx,cy]=point.split(",");svg.append(make("circle",{cx,cy,r:2.5,class:"radar-point"}));}
    const cropTop=Math.max(0,Math.floor(chartTop-6)),cropBottom=Math.min(size,Math.ceil(chartBottom+6));
    const cropLeft=Math.floor(chartLeft-6),cropRight=Math.ceil(chartRight+6);
    svg.setAttribute("viewBox",`${cropLeft} ${cropTop} ${cropRight-cropLeft} ${cropBottom-cropTop}`);
-   article.append(svg);
+   article.append(svg);if(section.appearance?.chartCaption)article.append(node("p",section.appearance.chartCaption,"character-chart-caption"));
    break;
   }
    case "rating": {
     article.classList.add("character-multi-field");
-    article.dataset.lineVertical="true";
+    article.dataset.lineVertical="false";article.classList.add("character-rating-component");
     const list=node("dl",null,"character-field-grid");
     list.dataset.columns="1";
     const ratings=(section.ratings??[]).map(rating=>{
@@ -437,7 +437,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      const row=node("div",null,"character-field-row");row.style.gridTemplateColumns="minmax(0,1fr)";
      const pair=node("div",null,"character-field-pair");pair.dataset.fieldPair=id;pair.dataset.alignmentGroup="default";pair.style.setProperty("--character-name-width",width+"em");
      const content=node("div",null,"character-field-content"),term=node("dt"),cell=node("dd");
-     term.append(numericLabel(id,label));cell.append(numericValue(id,"●".repeat(value)+"○".repeat(5-value)));
+     term.append(numericLabel(id,label));const score=numericValue(id,"");score.classList.add("character-rating-score");for(let n=1;n<=5;n++){const dot=node("span",null,"character-rating-dot");dot.dataset.filled=String(n<=value);score.append(dot);}score.append(node("span",value+"/5","character-rating-number"));cell.append(score);
      const line=node("span",null,"character-vertical-line");line.setAttribute("aria-hidden","true");
      content.append(term,cell,line);pair.append(content);row.append(pair);list.append(row);
      if(onFieldSelect){pair.dataset.fieldSelected=String(selectedFieldId===id);pair.onclick=()=>onFieldSelect(id);}
@@ -470,14 +470,14 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      const side=key=>numericLabel(id,key==="left"?left:right,onTendencyRename?(_,label)=>onTendencyRename(id,key,label):null);
      const value=Math.max(0,Math.min(100,Number(fieldValue(id,tendency.value??50))||0));
      const axis=node("div",null,"character-tendency-axis"),indicator=node("span",null,"character-tendency-indicator");
-     indicator.style.left=value+"%";axis.append(indicator);
+     const track=node("span",null,"character-tendency-value");const setValue=n=>{indicator.style.left=n+"%";track.style.left=Math.min(n,50)+"%";track.style.width=Math.abs(n-50)+"%";};setValue(value);axis.append(track,indicator);
      if(editable&&onFieldChange&&(!onFieldSelect||selectedFieldId===id)){
       const control=node("input",null,"character-tendency-input");
       control.type="range";control.min="0";control.max="100";control.step="1";control.value=String(value);
       control.setAttribute("aria-label",left+"／"+right);
       control.onpointerdown=event=>event.stopPropagation();
       control.onclick=event=>event.stopPropagation();
-      control.oninput=()=>{indicator.style.left=control.value+"%";};
+      control.oninput=()=>setValue(Number(control.value));
       control.onchange=()=>{onFieldChange(id,Number(control.value));if(onFieldSelect)onFieldSelect(id);};
       axis.append(control);
      }

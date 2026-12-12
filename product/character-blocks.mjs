@@ -230,9 +230,9 @@ export function validateCharacterBlocks(data){
     if(component.subtitle!==undefined&&typeof component.subtitle!=="string")throw Error("副標題格式不合法");
     const appearance=component.appearance??{};
     for(const [key,min,max] of [["subtitleSize",50,150],["subtitleSpacing",0,30],["paletteHeight",24,160],["paletteHeightCells",1,12]])if(appearance[key]!==undefined&&(!Number.isFinite(appearance[key])||appearance[key]<min||appearance[key]>max))throw Error("元件外觀設定不合法");
-    for(const key of ["showTitleNumber","titleLine","tagBackground","paletteCodes"])if(appearance[key]!==undefined&&typeof appearance[key]!=="boolean")throw Error("元件外觀設定不合法");
+    for(const key of ["showTitleNumber","titleLine","tagBackground","paletteCodes","fieldWrap"])if(appearance[key]!==undefined&&typeof appearance[key]!=="boolean")throw Error("元件外觀設定不合法");
     for(const key of ["titleNumber","imageCaption"])if(component[key]!==undefined&&typeof component[key]!=="string")throw Error("元件文字設定不合法");
-    for(const [key,choices] of [["titleAlign",["left","right"]],["subtitlePosition",["left","right","bottom"]],["fieldDensity",["compact","standard","spacious"]],["fieldArrangement",["left","spread","vertical"]],["paletteLabel",["top","bottom","none"]],["textAlign",["left","center","right"]],["textVerticalAlign",["top","center","bottom"]],["textWeight",[400,500,700]],["textColorSource",["title","text","custom"]]])if(appearance[key]!==undefined&&!choices.includes(appearance[key]))throw Error("元件外觀設定不合法");
+    for(const [key,choices] of [["titleAlign",["left","right"]],["subtitlePosition",["left","right","bottom"]],["fieldDensity",["compact","standard","spacious"]],["fieldArrangement",["left","spread","vertical"]],["paletteLabel",["top","bottom","none"]],["textAlign",["left","center","right"]],["textVerticalAlign",["top","center","bottom"]],["textWeight",[400,500,700]],["textColorSource",["title","text","custom"]],["tagLayout",["stack","inline"]]])if(appearance[key]!==undefined&&!choices.includes(appearance[key]))throw Error("元件外觀設定不合法");
     if(component.type==="plain_text"){
      if(typeof component.plainText!=="string")throw Error("文字元件內容不合法");
      for(const [key,min,max] of [["textSize",50,300],["textSpacing",0,20]])if(appearance[key]!==undefined&&(!Number.isFinite(appearance[key])||appearance[key]<min||appearance[key]>max))throw Error("文字樣式不合法");

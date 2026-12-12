@@ -58,3 +58,5 @@ test('OC 模板使用通用元件、原色、獨立文字與無鎖定初始排�
  assert.equal(data.wardrobePage,true);assert.deepEqual(data.tabs.map(tab=>tab.title),['人物設定','繪師參考']);
  validateCharacterBlocks(data);
 });
+
+test('OC 人物設定頁使用通用元件且數值不預填角色偏好',()=>{const data=builtInCharacterData('oc','oc-personality','');const page=data.tabs[0],items=page.sections[0].contents;assert.deepEqual(items.map(c=>c.type),['plain_text','plain_text','plain_text','tendency','tendency','radar','radar','rating','key_value','tags']);assert.equal(data.pageAppearance[page.id].theme,'default');for(const c of items){assert.ok(!data.componentLayouts[c.id].locked);for(const row of c.tendency??[])assert.equal(data.fieldValues[row.fieldId],50);for(const row of [...(c.stats??[]),...(c.ratings??[])])assert.equal(data.fieldValues[row.fieldId],0);}validateCharacterBlocks(data);});

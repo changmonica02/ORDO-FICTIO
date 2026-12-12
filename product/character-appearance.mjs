@@ -1,10 +1,10 @@
 // Page appearance is independent of component geometry and field data.
-export const PAGE_THEMES=[['default','原色'],['minimal','素白'],['archive','霧松'],['art','暮紫']];
+export const PAGE_THEMES=[['default','原色'],['minimal','陶棕'],['archive','霧松'],['art','暮紫']];
 export const PAGE_THEME_COLORS={
- default:{background:'#f7f5ef',title:'#302b26',text:'#6f665e',line:'#ded8ce'},
- minimal:{background:'#f7f6f2',title:'#30332e',text:'#8b8a81',line:'#dcdcd3'},
- archive:{background:'#e9e8df',title:'#263d36',text:'#677b70',line:'#b9c6ba'},
- art:{background:'#24242e',title:'#f0ede5',text:'#a7a3b6',line:'#a7a3b6'}
+ default:{background:'#f7f5ef',title:'#302b26',text:'#6f665e',line:'#ded8ce',accent:'#8f4431'},
+ minimal:{background:'#f3efe7',title:'#39322e',text:'#81756a',line:'#d5c7b7',accent:'#a45a44'},
+ archive:{background:'#e9e8df',title:'#263d36',text:'#677b70',line:'#b9c6ba',accent:'#527d69'},
+ art:{background:'#24242e',title:'#f0ede5',text:'#a7a3b6',line:'#a7a3b6',accent:'#b8a6d9'}
 };
 export function pageThemeColors(theme,overrides={}){
  const base=PAGE_THEME_COLORS[theme]??PAGE_THEME_COLORS.default;
