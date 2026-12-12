@@ -15,6 +15,50 @@ import {renderCharacterComponent,fitCharacterInlineInput} from './character-view
 
 const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
 const selectedTabs=new Map();
+// Only handle canvas commands; editable text and native browser shortcuts remain intact.
+export function characterShortcut(event,{hasSelection=false,hasClipboard=false,hasTextSelection=false}={}){
+ if(event.defaultPrevented||event.isComposing||event.altKey||event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role="dialog"]')||hasTextSelection)return null;
+ const mod=event.ctrlKey||event.metaKey,key=String(event.key??'').toLowerCase();
+ if(!mod&&!event.shiftKey&&key==='delete'&&hasSelection)return 'delete';
+ if(!mod)return null;
+ if(key==='z')return event.shiftKey?'redo':'undo';
+ if(key==='y'&&!event.shiftKey)return 'redo';
+ if(event.shiftKey)return null;
+ if(key==='c'&&hasSelection)return 'copy';
+ if(key==='x'&&hasSelection)return 'cut';
+ if(key==='v'&&hasClipboard)return 'paste';
+ if(key==='d'&&hasSelection)return 'duplicate';
+ return null;
+}
+export function copyCharacterSelection(data,components,positions={}){
+ return structuredClone({components,positions,fieldDefinitions:data.fieldDefinitions??{},fieldValues:data.fieldValues??{}});
+}
+export function pasteCharacterSelection(data,clipboard,tab,parentId,{columns=36,occupied=[]}={}){
+ if(!clipboard?.components?.length)return {data,ids:[]};
+ const group={id:crypto.randomUUID(),type:'group',contents:clipboard.components};
+ // Duplicate the complete selection in one pass, preserving references between copied components.
+ const snapshot={...data,fieldDefinitions:{...data.fieldDefinitions,...clipboard.fieldDefinitions},fieldValues:{...data.fieldValues,...clipboard.fieldValues}};
+ const {duplicate,data:copy}=duplicateCharacterComponent(snapshot,group);
+ const definitions={...data.fieldDefinitions},values={...data.fieldValues};
+ for(const [id,definition] of Object.entries(copy.fieldDefinitions??{}))if(!Object.hasOwn(snapshot.fieldDefinitions,id))definitions[id]=definition;
+ for(const [id,value] of Object.entries(copy.fieldValues??{}))if(!Object.hasOwn(snapshot.fieldValues,id))values[id]=value;
+ const layouts={...data.componentLayouts};
+ const sourceNodes=characterHierarchy(clipboard.components),newNodes=characterHierarchy(duplicate.contents);
+ const rootIds=new Set(clipboard.components.map(component=>component.id));
+ const rects=clipboard.components.map(component=>clipboard.positions[component.id]??{x:0,y:0,w:12,h:4});
+ const minY=Math.min(...rects.map(rect=>rect.y??0));
+ const top=Math.max(0,...occupied.map(rect=>rect.y+rect.h))+Number(occupied.length>0);
+ sourceNodes.forEach((source,index)=>{
+  const dest=newNodes[index],rect=clipboard.positions[source.id];
+  if(rootIds.has(source.id)){
+   const box=rect??{x:0,y:0,w:12,h:4};
+   const w=Math.max(1,Math.min(columns,box.w??12));
+   layouts[dest.id]={x:Math.max(0,Math.min(columns-w,box.x??0)),y:top+Math.max(0,(box.y??0)-minY),w,h:box.h??4,locked:false,fixed:false};
+  }else if(rect)layouts[dest.id]={...rect,locked:false,fixed:false};
+ });
+ const next=updateCharacterNode({...data,fieldDefinitions:definitions,fieldValues:values,componentLayouts:layouts},parentId,parent=>({...parent,contents:[...(parent.contents??[]),...duplicate.contents]}),tab);
+ return {data:next,ids:duplicate.contents.map(component=>component.id)};
+}
 export function characterDefaultZoom(desktop){return desktop?.5:1;}
 // The visual viewport also shrinks on tablets whose layout is too wide for the mobile sheet.
 export function characterKeyboardOpen({baseline,height,typing,wasOpen=false,scale=1}){
@@ -614,7 +658,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
   let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
-  let lastValueClick;
+  let lastValueClick,componentClipboard;
   const undo=[],redo=[];
   const changeHistory=(from,to)=>{
     if(!from.length)return;
@@ -959,6 +1003,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const special=Boolean(page?.special);
     const dashboard=supportsDashboard&&editable&&!special;
     root.dataset.design=String(dashboard);
+    root.onkeydown=null;
     if(toolbar&&!supportsDashboard)layoutToolbar.replaceChildren();
     if(!supportsDashboard&&!toolbar)header.append(node('h2',isWorld?'世界觀內容':'角色資料'));
     if(mode==='layout'&&!supportsDashboard&&!special){
@@ -1130,6 +1175,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(properties||(id&&narrowTools()))showProperties();
       render();
       if(properties&&!narrowTools())root.querySelector('.character-properties-heading')?.focus({preventScroll:true});
+      else if(id&&!fieldId)focusSelection();
+      else if(!id)root.querySelector('.character-content-scroll')?.focus({preventScroll:true});
     };
     const toggleComponentSelection=(id,grid)=>{
       const siblings=new Set(Array.from(grid.children).map(child=>child.dataset.componentId).filter(Boolean));
@@ -1139,7 +1186,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         selectedComponent=additionalSelection.values().next().value;additionalSelection.delete(selectedComponent);
       }else if(additionalSelection.has(id))additionalSelection.delete(id);
       else additionalSelection.add(id);
-      inspectorField=undefined;inspectorSection='component';lastValueClick=undefined;render();
+      inspectorField=undefined;inspectorSection='component';lastValueClick=undefined;render();focusSelection();
     };
     const addComponent=(type,targetId,beforeId)=>{
       const component=newCharacterComponent(type);
@@ -2380,6 +2427,50 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           if(!selectedComponent||event.target.closest('button, input, textarea, select, a, summary, [contenteditable], [data-component-id], [data-block-id] header, .work-actions-menu'))return;
           selectComponent(undefined);
         });
+        // The editor owns the shortcut only while its focused canvas is active.
+        root.onkeydown=event=>{
+          const ids=new Set([selectedComponent,...additionalSelection].filter(Boolean));
+          const components=characterHierarchy(tabSections(data,activeTab)).filter(component=>ids.has(component.id)&&!component.pageRoot);
+          const command=characterShortcut(event,{hasSelection:components.length>0,hasClipboard:Boolean(componentClipboard),hasTextSelection:Boolean(window.getSelection?.()?.toString())});
+          if(!command)return;
+          event.preventDefault();event.stopPropagation();
+          if(event.repeat)return;
+          const focusCanvas=()=>{if(selectedComponent)focusSelection();else root.querySelector('.character-content-scroll')?.focus({preventScroll:true});};
+          if(command==='undo'||command==='redo'){
+            changeHistory(command==='undo'?undo:redo,command==='undo'?redo:undo);
+            if(selectedComponent&&!childrenFor(data,activeTab).some(component=>component.id===selectedComponent)){selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;render();}
+            focusCanvas();return;
+          }
+          const remove=()=>{
+            if(!confirm(components.length>1?'刪除選取的 '+components.length+' 個元件？角色資料會保留。':'刪除元件？角色資料會保留。'))return false;
+            let next=data;
+            for(const component of components)next=updateCharacterNode(next,component.id,()=>null,activeTab);
+            commit(next);selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;render();focusCanvas();return true;
+          };
+          if(command==='delete'){remove();return;}
+          const snapshot=()=>{
+            const positions={};
+            for(const component of characterHierarchy(components)){
+              const card=findComponent(component.id),box=card?.parentElement?.characterGrid?.placed?.get(component.id);
+              const stored=data.componentLayouts?.[component.id];if(box||stored)positions[component.id]={...stored,...box};
+            }
+            return copyCharacterSelection(data,components,positions);
+          };
+          if(command==='copy'){componentClipboard=snapshot();return;}
+          if(command==='cut'){const copied=snapshot();if(remove())componentClipboard=copied;return;}
+          const clipboard=command==='duplicate'?snapshot():componentClipboard;
+          const roots=tabSections(data,activeTab);
+          const parent=characterHierarchy(roots).find(component=>component.contents?.some(child=>child.id===selectedComponent))??roots.find(component=>component.pageRoot);
+          if(!parent)return;
+          const siblingCards=(parent.contents??[]).map(component=>findComponent(component.id)).filter(Boolean);
+          const destinationGrid=siblingCards[0]?.parentElement;
+          const state=destinationGrid?.characterGrid;
+          const occupied=state?.placed?[...state.placed.values()]:(parent.contents??[]).map(component=>data.componentLayouts?.[component.id]).filter(box=>box&&box.h!=null);
+          const result=pasteCharacterSelection(data,clipboard,activeTab,parent.id,{columns:state?.columns??36,occupied});
+          if(!result.ids.length)return;
+          commit(result.data);selectedComponent=result.ids[0];additionalSelection=new Set(result.ids.slice(1));inspectorField=undefined;inspectorSection='component';render();focusCanvas();
+          findComponent(selectedComponent)?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+        };
         workbench.addEventListener('keydown',event=>{
           if(event.key!=='Escape'||event.defaultPrevented)return;
           if(!dismiss.hidden&&narrowTools()){event.preventDefault();dismiss.click();}

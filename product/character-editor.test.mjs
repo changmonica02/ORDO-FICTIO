@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {renderCharacterEditor,characterKeyboardOpen,characterDefaultZoom} from './character-editor.mjs';
+import {renderCharacterEditor,characterKeyboardOpen,characterDefaultZoom,characterShortcut,copyCharacterSelection,pasteCharacterSelection} from './character-editor.mjs';
 test('角色工作區模組可在無瀏覽器全域環境載入',()=>assert.equal(typeof renderCharacterEditor,'function'));
 
 test('private and public read routes can render an existing component with project assets',()=>{
@@ -33,3 +33,27 @@ test('平板與手機鍵盤遮住分頁欄，收合後恢復；硬體鍵盤與�
 });
 
 test('電腦畫布預設及重設比例為50%，觸控裝置維持100%',()=>{assert.equal(characterDefaultZoom(true),.5);assert.equal(characterDefaultZoom(false),1);});
+
+test('角色畫布快捷鍵保留文字輸入，支援 Windows 與 Mac',()=>{
+ const selected={hasSelection:true,hasClipboard:true};
+ for(const [key,mod,shift,expected] of [['c','ctrlKey',false,'copy'],['v','metaKey',false,'paste'],['x','ctrlKey',false,'cut'],['d','metaKey',false,'duplicate'],['z','ctrlKey',false,'undo'],['z','metaKey',true,'redo'],['y','ctrlKey',false,'redo']]){
+  assert.equal(characterShortcut({key,[mod]:true,shiftKey:shift},selected),expected);
+ }
+ assert.equal(characterShortcut({key:'Delete'},selected),'delete');
+ assert.equal(characterShortcut({key:'Delete',target:{closest:()=>true}},selected),null);
+ assert.equal(characterShortcut({key:'c',ctrlKey:true},{...selected,hasTextSelection:true}),null);
+ assert.equal(characterShortcut({key:'v',ctrlKey:true},{}),null);
+ assert.equal(characterShortcut({key:'Delete',isComposing:true},selected),null);
+});
+test('跨頁貼上保留複製當下數值、建立新識別碼與獨立版面',()=>{
+ const first={id:'first',type:'rating',ratings:[{id:'r',fieldId:'r'}],columnCount:2};
+ const data={sections:[{id:'base',type:'group',pageRoot:true,contents:[first]}],tabs:[{id:'other',sections:[{id:'dest',type:'group',pageRoot:true,contents:[]}]}],fieldDefinitions:{r:{id:'r',type:'number',label:'評分',max:5}},fieldValues:{r:3}};
+ const clip=copyCharacterSelection(data,[first],{first:{x:2,y:4,w:12,h:6,locked:true}});
+ const changed={...data,fieldValues:{r:5}};
+ const result=pasteCharacterSelection(changed,clip,'other','dest',{occupied:[{x:0,y:0,w:36,h:8}]});
+ const duplicate=result.data.tabs[0].sections[0].contents[0];
+ assert.notEqual(duplicate.id,first.id);assert.notEqual(duplicate.ratings[0].fieldId,'r');
+ assert.equal(result.data.fieldValues.r,5);assert.equal(result.data.fieldValues[duplicate.ratings[0].fieldId],3);
+ assert.deepEqual(result.data.componentLayouts[duplicate.id],{x:2,y:9,w:12,h:6,locked:false,fixed:false});
+ assert.equal(duplicate.columnCount,2);
+});
