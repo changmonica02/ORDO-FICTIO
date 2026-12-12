@@ -180,12 +180,12 @@ test("rejects retired relationship component creation",()=>{
 });
 
 
-test('音樂曲目保留原始連結、演出者、封面及播放器設定',async()=>{
+test('音樂曲目只引用素材集影音並保留演出者、封面及播放器設定',async()=>{
  const {duplicateCharacterComponent}=await import('./character-blocks.mjs');
- const music={...newCharacterComponent('music','music'),music:[{id:'song',label:'主題曲',url:'https://example.org/song',artist:'演出者',coverAssetId:'cover'}],musicAppearance:{style:'vinyl',rotate:true,volume:30}};
+ const music={...newCharacterComponent('music','music'),music:[{id:'song',label:'主題曲',url:'https://example.org/song',mediaSource:{fileId:'media',rootFolderId:'root',driveId:'drive',name:'song.mp4',mimeType:'video/mp4'},artist:'演出者',coverAssetId:'cover'}],musicAppearance:{style:'vinyl',rotate:true,volume:30}};
  const data=stabilizeCharacterFields({blocks_version:3,sections:[{id:'g',type:'group',contents:[music]}]});
- const component=data.sections[0].contents[0],track=component.music[0];assert.equal(data.fieldValues[track.labelFieldId],'主題曲');assert.equal(data.fieldValues[track.urlFieldId],'https://example.org/song');assert.equal(track.artist,'演出者');assert.equal(track.coverAssetId,'cover');assert.equal(component.musicAppearance.style,'vinyl');validateCharacterBlocks(data);assert.deepEqual(stabilizeCharacterFields(data),data);
- const {duplicate,data:copy}=duplicateCharacterComponent(data,component);assert.equal(duplicate.music[0].coverAssetId,'cover');assert.equal(copy.fieldValues[duplicate.music[0].labelFieldId],'主題曲');assert.notEqual(duplicate.music[0].labelFieldId,track.labelFieldId);
+ const component=data.sections[0].contents[0],track=component.music[0];assert.equal(data.fieldValues[track.labelFieldId],'主題曲');assert.equal(track.urlFieldId,undefined);assert.equal(track.url,undefined);assert.equal(data.fieldDefinitions['song:url'],undefined);assert.equal(track.mediaSource.fileId,'media');assert.equal(track.artist,'演出者');assert.equal(track.coverAssetId,'cover');assert.equal(component.musicAppearance.style,'vinyl');validateCharacterBlocks(data);assert.deepEqual(stabilizeCharacterFields(data),data);
+ const {duplicate,data:copy}=duplicateCharacterComponent(data,component);assert.equal(duplicate.music[0].coverAssetId,'cover');assert.equal(duplicate.music[0].mediaSource.fileId,'media');assert.equal(copy.fieldValues[duplicate.music[0].labelFieldId],'主題曲');assert.notEqual(duplicate.music[0].labelFieldId,track.labelFieldId);
 });
 
 test("newly created components enable title, border and inner padding except free layout text",()=>{

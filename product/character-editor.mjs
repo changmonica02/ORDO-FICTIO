@@ -545,8 +545,13 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       }));
       break;
     }
-    case 'links':case 'music':{
-      const key=section.type==='music'?'music':'externalLinks';
+    case 'music':{
+      (section.music??[]).forEach((entry,index)=>row([field('名稱',data.fieldValues?.[entry.labelFieldId]??'',value=>fieldActions.onValueChange?.(entry.labelFieldId,value),{disabled:structural})],()=>{fieldActions.onArchiveFields?.([entry.labelFieldId]);remove('music',index);}));
+      if(structural)host.append(button('新增曲目',()=>{const id=crypto.randomUUID(),label=id+':label';fieldActions.onCreateField?.(label,'名稱','text','');add('music',{id,labelFieldId:label,artist:'',coverAssetId:null});}));
+      break;
+    }
+    case 'links':{
+      const key='externalLinks';
       (section[key]??[]).forEach((entry,index)=>row([
         field('名稱',data.fieldValues?.[entry.labelFieldId]??'',value=>fieldActions.onValueChange?.(entry.labelFieldId,value),{disabled:structural}),
         field('網址',data.fieldValues?.[entry.urlFieldId]??'',value=>fieldActions.onValueChange?.(entry.urlFieldId,value),{disabled:structural})
@@ -554,7 +559,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
         fieldActions.onArchiveFields?.([entry.labelFieldId,entry.urlFieldId]);
         remove(key,index);
       }));
-      if(structural)host.append(button(section.type==='music'?'新增音樂連結':'新增連結',()=>{
+      if(structural)host.append(button('新增連結',()=>{
         const id=crypto.randomUUID(),label=id+':label',url=id+':url';
         fieldActions.onCreateField?.(label,'名稱','text','');fieldActions.onCreateField?.(url,'網址','text','');
         add(key,{id,labelFieldId:label,urlFieldId:url});
@@ -1953,7 +1958,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const asset of assets.filter(item=>String(item.mimeType??item.mime_type??item.type??'').startsWith('image/')||/\.(png|jpe?g|webp|gif|avif)$/i.test(item.name??'')))cover.append(node('option',asset.name||'圖片',{value:asset.id}));
                 cover.value=track.coverAssetId??'';cover.onchange=()=>patch({coverAssetId:cover.value||null});
                 const coverLabel=node('label','專輯圖片');coverLabel.append(cover);
-                panel.append(editField('曲目名稱',track.labelFieldId),field('演出者',track.artist??'',artist=>patch({artist})),editField('外部連結',track.urlFieldId),coverLabel);
+                panel.append(editField('曲目名稱',track.labelFieldId),field('演出者',track.artist??'',artist=>patch({artist})),coverLabel);
                 const sourceStatus=node('p',track.mediaSource?.name||'尚未選取音源',{role:'status'});
                 if(onMusicSource){
                   const targetTab=activeTab,componentId=component.id,trackId=track.id;
@@ -1982,7 +1987,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 compactFieldHeader(panel,data.fieldValues?.[track.labelFieldId]||'未命名曲目',prev,next,remove);
               }else compactFieldHeader(panel,'請點擊播放器中的曲目');
               right.append(panel);
-              const add=button('＋',()=>{const id=crypto.randomUUID(),label=id+':label',url=id+':url';const next={...data,fieldDefinitions:{...data.fieldDefinitions,[label]:{id:label,label:'名稱',type:'text'},[url]:{id:url,label:'網址',type:'text'}},fieldValues:{...data.fieldValues,[label]:'新曲目',[url]:''}};commit(updateAt(next,activeTab,component.id,current=>({...current,music:[...(current.music??[]),{id,labelFieldId:label,urlFieldId:url,artist:'',coverAssetId:null}]})));inspectorField=id;inspectorSection='field';render();});
+              const add=button('＋',()=>{const id=crypto.randomUUID(),label=id+':label';const next={...data,fieldDefinitions:{...data.fieldDefinitions,[label]:{id:label,label:'名稱',type:'text'}},fieldValues:{...data.fieldValues,[label]:'新曲目'}};commit(updateAt(next,activeTab,component.id,current=>({...current,music:[...(current.music??[]),{id,labelFieldId:label,artist:'',coverAssetId:null}]})));inspectorField=id;inspectorSection='field';render();});
               add.className='character-inline-add character-field-add';add.title='新增曲目';add.setAttribute('aria-label','新增曲目');controls.append(add);
             }
             {

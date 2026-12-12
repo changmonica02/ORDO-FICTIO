@@ -625,13 +625,12 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    const updatePlayback=()=>{const audio=currentAudio(),track=tracks[index],playing=Boolean(audio&&!audio.paused);play.disabled=!onMusicPlayback||!track?.mediaSource;play.title=playing?"暫停":"播放";play.setAttribute("aria-label",play.title);play.replaceChildren();if(icon)icon(play,playing?"musicPause":"musicPlay");else play.textContent=playing?"Ⅱ":"▶";progress.disabled=!audio||!Number.isFinite(audio.duration)||audio.duration<=0;progress.value=progress.disabled?0:100*audio.currentTime/audio.duration;cover.dataset.rotating=String((playing||previewing)&&options.rotate!==false);status.textContent=audio?(audio.error?"無法播放音源":playing?"播放中":"已暫停"):track?.mediaSource?(onMusicPlayback?"可播放":"私人音源不公開"):"尚未設定音源";};
    const toggleTrack=async()=>{const track=tracks[index];if(!onMusicPlayback||!track?.mediaSource)return;try{await onMusicPlayback({action:"toggle",track,label:fieldValue(track.labelFieldId,track.label)||track.mediaSource.name,options});updatePlayback();}catch(error){status.textContent=error.message;}};
    progress.oninput=()=>{const audio=currentAudio();if(audio&&Number.isFinite(audio.duration))audio.currentTime=Number(progress.value)/100*audio.duration;};
-   const link=node("a","開啟音樂連結","character-music-link");link.target="_blank";link.rel="noopener noreferrer";
    const animation=makeButton("預覽旋轉動畫","musicRotate",()=>{previewing=!previewing;cover.dataset.rotating=String(previewing);animation.setAttribute("aria-pressed",String(previewing));});animation.classList.add("character-music-animation-preview");animation.hidden=!(onFieldSelect&&options.rotate!==false&&options.showCover!==false&&player.dataset.style==="vinyl");
    const refresh=()=>{
     const track=tracks[index],label=track?(fieldValue(track.labelFieldId,track.label)||"未命名曲目"):"尚未新增曲目";
     name.textContent=label;artist.textContent=track?.artist||"";artist.hidden=!artist.textContent;cover.replaceChildren();cover.dataset.rotating=String(previewing&&options.rotate!==false);
     const file=assets.find(item=>item.id===track?.coverAssetId);if(file){const img=node("img");img.alt="專輯圖片";onAssetPreview(img,file);img.onclick=null;img.onkeydown=null;img.removeAttribute("role");img.removeAttribute("tabindex");img.draggable=false;cover.append(img);}else {const placeholder=node("span",null,"character-music-placeholder");icon?.(placeholder,player.dataset.style==="vinyl"?"musicDisc":"score");cover.append(placeholder);}
-    cover.hidden=options.showCover===false;main.dataset.cover=String(!cover.hidden);const url=safeCharacterLink(track?fieldValue(track.urlFieldId,track.url):"");link.hidden=!url;if(url)link.href=url;else link.removeAttribute("href");
+    cover.hidden=options.showCover===false;main.dataset.cover=String(!cover.hidden);
     prev.disabled=index<=0;next.disabled=index>=tracks.length-1;playlist.replaceChildren();
     for(const [i,item] of tracks.entries()){const row=makeButton("選取曲目 "+(fieldValue(item.labelFieldId,item.label)||"未命名曲目"),"",()=>choose(i));row.className="character-music-track";row.setAttribute("aria-pressed",String(i===index));row.append(node("span",String(i+1)),node("span",fieldValue(item.labelFieldId,item.label)||"未命名曲目"));playlist.append(row);}
     playlist.hidden=options.showPlaylist===false||tracks.length===0;
@@ -641,7 +640,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    play.classList.add("character-music-primary");
    const info=node("div",null,"character-music-info"),details=node("div",null,"character-music-details");
    const timeline=node("div",null,"character-music-timeline");
-   info.append(name,artist);details.append(status,link);transport.append(prev,play,next,animation);
+   info.append(name,artist);details.append(status);transport.append(prev,play,next,animation);
    if(options.showProgress!==false)timeline.append(progress);else timeline.hidden=true;
    body.append(info,transport);main.append(cover,body,timeline);player.append(main,details,playlist);
    refresh();

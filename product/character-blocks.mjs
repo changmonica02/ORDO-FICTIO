@@ -169,8 +169,9 @@ export function stabilizeCharacterFields(data){
    next[key]=next[key].map((entry,index)=>{
     const id=String(entry.id||component.id+":"+key+":"+index);
     const labelFieldId=define(entry.labelFieldId||id+":label","名稱","text",entry.labelFieldId?undefined:entry.label??"");
+    if(key==="music")return {id,labelFieldId,...{artist:String(entry.artist??""),coverAssetId:entry.coverAssetId??null,...(normalizeMusicSource(entry.mediaSource)?{mediaSource:normalizeMusicSource(entry.mediaSource)}:{})}};
     const urlFieldId=define(entry.urlFieldId||id+":url","網址","text",entry.urlFieldId?undefined:entry.url??"");
-    return {id,labelFieldId,urlFieldId,...(key==="music"?{artist:String(entry.artist??""),coverAssetId:entry.coverAssetId??null,...(normalizeMusicSource(entry.mediaSource)?{mediaSource:normalizeMusicSource(entry.mediaSource)}:{})}:{})};
+    return {id,labelFieldId,urlFieldId};
    });
   }
   if(component.type==="statistics"){
@@ -297,7 +298,8 @@ export function validateCharacterBlocks(data){
   };
   for(const entry of [...(component.keyValues??[]),...(component.stats??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,["key_value","palette"].includes(component.type)?undefined:"number");}
   for(const entry of [...(component.ratings??[]),...(component.tendency??[])]){check(entry.id,"元件資料");requireField(entry.fieldId,"number");}
-  for(const entry of [...(component.gallery??[]),...(component.externalLinks??[]),...(component.music??[])]){check(entry.id,"元件資料");requireField(entry.labelFieldId,"text");requireField(entry.urlFieldId,"text");}
+  for(const entry of [...(component.gallery??[]),...(component.externalLinks??[])]){check(entry.id,"元件資料");requireField(entry.labelFieldId,"text");requireField(entry.urlFieldId,"text");}
+  for(const entry of component.music??[]){check(entry.id,"元件資料");requireField(entry.labelFieldId,"text");}
   for(const entry of component.quadrants??[]){check(entry.id,"元件資料");requireField(entry.xFieldId,"number");requireField(entry.yFieldId,"number");}
   for(const entry of component.tagGroups??[]){check(entry.id,"標籤分類");requireField(entry.fieldId,"long_text");}
   if(component.richTextFieldId)requireField(component.richTextFieldId,"long_text");
