@@ -836,7 +836,18 @@ async function syncPublicRevision(row,scope){
 
 async function writeQueued(entry,access){
   const scope=store;
-  if(entry.revokePublic&&user){
+  if(entry.visibility&&entry.row.item.deleted){
+    await refresh();
+    if(scope!==store||access!==dataAccess)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
+    const priorRows=records.filter(prior=>prior.item.id===entry.row.item.id);
+    const row=priorRows.find(prior=>prior.id===entry.row.parents[0]);
+    const alreadySaved=priorRows.find(prior=>prior.id===entry.id);
+    if(alreadySaved)return alreadySaved;
+    const parents=new Set(entry.row.parents);
+    if(!row||heads(priorRows).some(prior=>prior.item.purged||!parents.has(prior.id)))
+      throw Object.assign(new Error('作品有新的雲端版本，請重新整理後再次移至垃圾桶'),{code:'revision_conflict'});
+    if(entry.revokePublic&&user)await ensurePrivate(row,access);
+  }else if(entry.revokePublic&&user){
     const row=records.find(row=>row.id===entry.row.parents[0]);
     if(!row||heads(records.filter(prior=>prior.item.id===row.item.id)).some(prior=>prior.id!==row.id&&prior.id!==entry.id))
       throw Object.assign(new Error('作品版本已變更，請先確認版本'),{code:'revision_conflict'});
@@ -961,11 +972,14 @@ async function moveWorkToTrash(id) {
   await mapWorkspace?.flush();
   await flush();
   const rows=current(id);
-  if(rows.length!==1||rows[0].item.deleted)throw new Error('請先確認作品版本');
-  const [row]=rows;
+  if(!rows.length)throw new Error('找不到作品，請重新整理');
+  if(rows.some(row=>row.item.purged))throw new Error('此作品已開始永久刪除');
+  if(rows.every(row=>row.item.deleted)){render();return;}
+  if(rows.length>1&&!confirm('此作品有多個版本。將全部移至垃圾桶，並以最新未刪除版本作為還原內容？原始版本仍會保留。'))return;
+  const row=rows.find(row=>!row.item.deleted);
   if(access!==dataAccess)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
   const item=row.item;
-  edit({...item,deleted:true},[row.id],undefined,{revokePublic:item.kind==='character',visibility:true});
+  edit({...item,deleted:true},[row.id,...rows.filter(other=>other.id!==row.id).map(other=>other.id)],undefined,{revokePublic:item.kind==='character',visibility:true});
   await flush();
   if(access!==dataAccess)return;
   selected=undefined;
