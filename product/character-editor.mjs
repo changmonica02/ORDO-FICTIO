@@ -66,6 +66,7 @@ export function characterReadPanTarget(target){
  return !target?.closest?.('button,a,input,textarea,select,summary,[contenteditable],[role="button"],[role="link"],[role="slider"],audio,video,.work-actions-menu');
 }
 export function characterDefaultZoom(desktop){return desktop?.5:1;}
+export function characterReadZoom(desktop,editingZoom=characterDefaultZoom(desktop)){return desktop?editingZoom:1;}
 // The visual viewport also shrinks on tablets whose layout is too wide for the mobile sheet.
 export function characterKeyboardOpen({baseline,height,typing,wasOpen=false,scale=1}){
  if(Math.abs(scale-1)>.02)return wasOpen;
@@ -680,7 +681,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const desktopCanvas=()=>typeof matchMedia==='function'&&matchMedia('(pointer: fine) and (hover: hover) and (min-width: 651px)').matches;
   const defaultCanvasZoom=()=>characterDefaultZoom(desktopCanvas());
   const pageDecorationExpanded=new Map(),titleOptionsExpanded=new Map();
-  let editCanvasZoom=defaultCanvasZoom(),canvasZoom=editable?editCanvasZoom:1;
+  let editCanvasZoom=defaultCanvasZoom(),canvasZoom=editable?editCanvasZoom:characterReadZoom(desktopCanvas());
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
     const stage=node('div',null,{className:'character-canvas-stage'});
@@ -719,7 +720,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const center=()=>{const rect=host.getBoundingClientRect();return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};};
     host.canvasZoomBy=(factor)=>{const {x,y}=center();apply(canvasZoom*factor,x,y);};
     host.canvasZoomReset=()=>{const {x,y}=center();apply(defaultCanvasZoom(),x,y);};
-    host.canvasZoomFit=({preserveY=false}={})=>{const top=host.scrollTop/canvasZoom;canvasZoom=1;update();host.scrollLeft=0;host.scrollTop=preserveY?top:0;root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent='100%';});};
+    const resetTo=(value,preserveY=false)=>{const top=host.scrollTop/canvasZoom;canvasZoom=value;update();host.scrollLeft=0;host.scrollTop=preserveY?top*canvasZoom:0;root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent=Math.round(canvasZoom*100)+'%';});};
+    host.canvasZoomFit=({preserveY=false}={})=>resetTo(1,preserveY);
+    host.canvasZoomBest=()=>resetTo(defaultCanvasZoom(),true);
     if(mode==='read'){
       let drag,suppressClick=false;
       host.addEventListener('pointerdown',event=>{
@@ -745,7 +748,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       host.addEventListener('click',event=>{if(!suppressClick)return;suppressClick=false;event.preventDefault();event.stopPropagation();},true);
       host.addEventListener('dblclick',event=>{
         if(!characterReadPanTarget(event.target)||event.shiftKey)return;
-        event.preventDefault();window.getSelection?.()?.removeAllRanges();host.canvasZoomFit({preserveY:true});
+        event.preventDefault();window.getSelection?.()?.removeAllRanges();host.canvasZoomBest();
       });
     }
     const observer=new ResizeObserver(update);observer.observe(host);observer.observe(content);observers.push(observer);
@@ -777,7 +780,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(mode!=='read'){editingMode=mode;editCanvasZoom=canvasZoom;}
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
-    canvasZoom=editable?editCanvasZoom:1;
+    canvasZoom=editable?editCanvasZoom:characterReadZoom(desktopCanvas(),editCanvasZoom);
     const previousScroll=logicalScroll*canvasZoom;
     if(!editable){selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;}
     scrollTop=previousScroll;

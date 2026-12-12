@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {renderCharacterEditor,characterKeyboardOpen,characterDefaultZoom,characterCanvasMetrics,characterReadPanTarget,characterShortcut,copyCharacterSelection,pasteCharacterSelection} from './character-editor.mjs';
+import {renderCharacterEditor,characterKeyboardOpen,characterDefaultZoom,characterReadZoom,characterCanvasMetrics,characterReadPanTarget,characterShortcut,copyCharacterSelection,pasteCharacterSelection} from './character-editor.mjs';
 test('角色工作區模組可在無瀏覽器全域環境載入',()=>assert.equal(typeof renderCharacterEditor,'function'));
 
 test('private and public read routes can render an existing component with project assets',()=>{
@@ -33,6 +33,11 @@ test('平板與手機鍵盤遮住分頁欄，收合後恢復；硬體鍵盤與�
 });
 
 test('電腦畫布預設及重設比例為50%，觸控裝置維持100%',()=>{assert.equal(characterDefaultZoom(true),.5);assert.equal(characterDefaultZoom(false),1);});
+test('電腦檢視沿用編輯當下倍率，初次開啟為50%，觸控維持符合寬度',()=>{
+ assert.equal(characterReadZoom(true),.5);
+ for(const zoom of [.5,.72,1,1.5,3])assert.equal(characterReadZoom(true,zoom),zoom);
+ assert.equal(characterReadZoom(false,.72),1);
+});
 
 test('角色畫布快捷鍵保留文字輸入，支援 Windows 與 Mac',()=>{
  const selected={hasSelection:true,hasClipboard:true};
