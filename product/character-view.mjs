@@ -82,7 +82,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
  };
  const numericValue=(id,text)=>{const value=node(onFieldSelect?"button":"span",text,onFieldSelect?"character-content-trigger character-numeric-value":undefined);if(onFieldSelect){value.type="button";value.setAttribute("aria-pressed",String(selectedFieldId===id));value.onclick=event=>{event.stopPropagation();onFieldSelect(id);};}return value;};
  const contentEditor=container=>{
-  if(!onEditRequest||["rich_text","plain_text","key_value","palette","heading","divider","formula"].includes(section.type))return;
+  if(!onEditRequest||["tags","rich_text","plain_text","key_value","palette","heading","divider","formula"].includes(section.type))return;
   const edit=node("button","編輯內容","interface-ghost-button character-content-edit");
   edit.type="button";
   edit.setAttribute("aria-label","編輯 "+section.title);
@@ -145,6 +145,28 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   return true;
  };
  switch(section.type){
+  case "tags": {
+   const host=node("div",null,"character-tags");host.dataset.tagStyle=["filled","plain"].includes(section.appearance?.tagStyle)?section.appearance.tagStyle:"outline";
+   for(const entry of section.tagGroups??[]){
+    const id=entry.fieldId??entry.id,label=fieldDefinitions[id]?.label??entry.label??"",values=String(fieldValue(id,entry.value??"")).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const group=node("div",null,"character-tag-group");group.dataset.fieldSelected=String(selectedFieldId===id);
+    const title=node(onFieldSelect?"button":"div",label,"character-tag-category");if(onFieldSelect){title.type="button";title.onclick=()=>onFieldSelect(id);}
+    group.append(title);const list=node("div",null,"character-tag-list");
+    values.forEach((value,index)=>{
+     const canEdit=Boolean(onFieldChange&&(editable||onFieldSelect));
+     const tag=node(canEdit?"button":"span",value,"character-tag-chip");
+     if(canEdit){tag.type="button";tag.dataset.contentField=id;tag.setAttribute("aria-label","編輯標籤 "+value);
+      tag.onclick=()=>{if(onFieldSelect&&selectedFieldId!==id){onFieldSelect(id);return;}
+       const input=node("input");input.value=value;input.setAttribute("aria-label","標籤文字");fitCharacterInlineInput(input,tag);
+       const finish=cancel=>{input.onblur=null;input.replaceWith(tag);if(cancel)return;const next=[...values];next[index]=input.value.trim();if(next[index]!==value){tag.textContent=next[index];onFieldChange(id,next.filter(Boolean).join("\n"));}};
+       input.onblur=()=>finish(false);input.onkeydown=event=>{if(!event.isComposing&&["Enter","Escape"].includes(event.key)){event.preventDefault();event.stopPropagation();finish(event.key==="Escape");}};tag.replaceWith(input);input.focus({preventScroll:true});input.select();
+      };
+     }list.append(tag);
+    });
+    if(onFieldSelect&&values.length===0){const empty=node("button","新增標籤","character-tag-chip");empty.type="button";empty.onclick=()=>onFieldSelect(id);list.append(empty);}
+    group.append(list);host.append(group);
+   }article.append(host);break;
+  }
   case "heading": break;
   case "plain_text": {
    const appearance=section.appearance??{},text=section.plainText??"";

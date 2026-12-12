@@ -140,3 +140,5 @@ test('排版文字及副標題在唯讀畫面使用純文字，排列密度僅�
   assert.equal(renderCharacterComponent({type:'palette',keyValues:[]}).dataset.fieldDensity,undefined);
  }finally{globalThis.document=previous;}
 });
+
+test('標籤元件依分類呈現獨立標籤並保留文字',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.classList={add(){}};}append(...items){this.children.push(...items);}setAttribute(){}}globalThis.document={createElement:tag=>new Element(tag)};try{const view=renderCharacterComponent({type:'tags',tagGroups:[{id:'a',fieldId:'a'}]},new Map(),{fieldDefinitions:{a:{label:'形象'}},fieldValues:{a:'和煦\n神性'}});const group=view.children[0].children[0];assert.equal(group.children[0].textContent,'形象');assert.deepEqual(group.children[1].children.map(x=>x.textContent),['和煦','神性']);}finally{globalThis.document=previous;}});

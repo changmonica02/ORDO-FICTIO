@@ -55,6 +55,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
    if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{}),...(typeof item.fullRow==='boolean'?{fullRow:item.fullRow}:{}),...(item.alignmentGroupId?{alignmentGroupId:item.alignmentGroupId}:{})}));
   if(section.type==='formula')next.formula=section.formula??'0';
+  if(section.tagGroups)next.tagGroups=section.tagGroups.map(entry=>({id:entry.id,fieldId:entry.fieldId}));
   if(section.richTextFieldId)next.richTextFieldId=section.richTextFieldId;
   if(section.stats)next.stats=section.stats.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.ratings)next.ratings=section.ratings.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
@@ -87,7 +88,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
   const next={...section,id:newId(section.id)};
   if(section.tableId)next.tableId=newId(section.tableId);
   if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column,id:newId(column.id)}));
-  for(const key of ["keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
+  for(const key of ["tagGroups","keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
   for(const key of ["ratings","tendency"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
   for(const key of ["gallery","externalLinks","music"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.labelFieldId?{labelFieldId:newId(entry.labelFieldId)}:{}),...(entry.urlFieldId?{urlFieldId:newId(entry.urlFieldId)}:{})}));
   if(section.richTextFieldId)next.richTextFieldId=newId(section.richTextFieldId);
