@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch,characterLayoutSize,characterPointerDelta,characterGridPaths,characterGroupMove} from './character-grid.mjs';
+
+test('版面保留固定位置並讓不同高度的元件獨立緊密排列', () => {
+  const placed=placeCharacterComponents([
+    {id:'short',span:4,height:16}, {id:'tall',span:4,height:40},
+    {id:'following',span:4,height:16},
+    {id:'fixed',span:4,height:40,position:{fixed:true,x:8,y:0}},
+    {id:'collision',span:4,height:8,position:{x:8,y:3}},
+  ],12);
+  assert.deepEqual(placed.get('fixed'),{x:8,y:0,w:4,h:5});
+  assert.deepEqual(placed.get('collision'),{x:8,y:5,w:4,h:1});
+  assert.deepEqual(placed.get('following'),{x:0,y:2,w:4,h:2});
+});
+
+test('三個縮放控制點固定左上角且只修改指定方向',()=>{
+ const box={x:2,y:4,w:4,h:21};
+ assert.deepEqual(characterGridPatch(box,12,'resize-width',2,9),{x:2,y:4,w:6});
+ assert.deepEqual(characterGridPatch(box,12,'resize-height',3,-2),{x:2,y:4,height:144});
+ assert.deepEqual(characterGridPatch(box,12,'resize',2,3),{x:2,y:4,w:6,height:184});
+ assert.deepEqual(characterGridPatch(box,12,'resize',2,0),{x:2,y:4,w:6});
+ assert.equal(characterGridPatch(box,12,'resize-width',0,3),null);
+ assert.equal(characterGridPatch(box,12,'resize-height',3,0),null);
+ assert.deepEqual(characterGridPatch(box,12,'resize-width',99,0),{x:2,y:4,w:10});
+});
+
+test('等距方格的定位、碰撞與縮放採同一單位',()=>{
+ const items=[{id:'a',span:5,height:48,position:{x:2,y:2,w:5}},{id:'b',span:5,height:32,position:{x:2,y:3,w:5}}];
+ const placed=placeCharacterComponents(items,24,16);
+ assert.deepEqual(placed.get('a'),{x:2,y:2,w:5,h:3});
+ assert.deepEqual(placed.get('b'),{x:2,y:5,w:5,h:2});
+ assert.deepEqual(characterGridPatch(placed.get('a'),24,'resize',2,1,16,true),{x:2,y:2,w:7,h:4,height:null});
+ assert.deepEqual(characterGridPatch(placed.get('a'),24,'move',1,1,16,true),{x:3,y:3,w:5});
+});
+
+test('圖片等比例縮放只儲存寬度，清除手動高度',()=>{
+ const box={x:2,y:4,w:8,h:12};
+ assert.deepEqual(characterGridPatch(box,24,'resize-image',4,6,16,true),{x:2,y:4,w:12,h:null,height:null});
+ assert.deepEqual(characterGridPatch(box,24,'resize-image',0,6,16,true),{x:2,y:4,w:12,h:null,height:null});
+});
+
+test('方格自由縮放僅調整高度仍回傳有效更新',()=>{
+ const box={x:2,y:4,w:5,h:3};
+ assert.deepEqual(characterGridPatch(box,24,'resize',0,2,13.25,true),{x:2,y:4,h:5,height:null});
+ assert.equal(characterGridPatch(box,24,'resize',0,0,13.25,true),null);
+});
+
+test('固定畫布使用 36 格與 16 邏輯像素',()=>{
+ assert.equal(CHARACTER_GRID_COLUMNS,36);
+ assert.equal(CHARACTER_BASE_FONT_SIZE,16);
+ const layout={x:4,y:2,w:16,h:10};
+ for(const unit of [8,16,24]){
+  const placed=placeCharacterComponents([{id:'a',span:16,height:layout.h*unit,position:layout}],CHARACTER_GRID_COLUMNS,unit);
+  assert.deepEqual(placed.get('a'),layout);
+ }
+});
+
+test('版面尺寸以未縮放的小數 CSS 像素量測，排除邊框與內距',()=>{
+ const style={width:'575.5px',height:'47.75px',boxSizing:'border-box',paddingLeft:'3.25px',paddingRight:'3.25px',borderLeftWidth:'1px',borderRightWidth:'1px'};
+ assert.deepEqual(characterLayoutSize(style,'width'),{content:567,border:575.5});
+ assert.deepEqual(characterLayoutSize(style,'height'),{content:47.75,border:47.75});
+ assert.deepEqual(characterLayoutSize({...style,boxSizing:'content-box'},'width'),{content:575.5,border:584});
+});
+test('縮放後的指標位移仍吸附至原始邏輯網格',()=>{
+ for(const scale of [.5,1,1.5,2,3]){
+  assert.equal(characterPointerDelta(3*15.75*scale,15.75,scale),3);
+  assert.equal(characterPointerDelta(-2*15.75*scale,15.75,scale),-2);
+  assert.equal(characterPointerDelta(.49*15.75*scale,15.75,scale),0);
+ }
+});
+
+test('八方向縮放以相反邊或角為錨點，保持網格邊界',()=>{
+ const b={x:8,y:8,w:8,h:4},p=(dir,dx,dy)=>characterGridPatch(b,36,'resize-'+dir,dx,dy,16,true);
+ assert.deepEqual(p('w',-2,0),{x:6,y:8,w:10});
+ assert.deepEqual(p('e',2,0),{x:8,y:8,w:10});
+ assert.deepEqual(p('n',0,-2),{x:8,y:6,h:6,height:null});
+ assert.deepEqual(p('s',0,2),{x:8,y:8,h:6,height:null});
+ assert.deepEqual(p('nw',-4,-2),{x:4,y:6,w:12,h:6,height:null});
+ assert.deepEqual(p('ne',4,-2),{x:8,y:6,w:12,h:6,height:null});
+ assert.deepEqual(p('sw',-4,2),{x:4,y:8,w:12,h:6,height:null});
+ assert.deepEqual(p('se',4,2),{x:8,y:8,w:12,h:6,height:null});
+ assert.deepEqual(p('w',-99,0),{x:0,y:8,w:16});
+ assert.deepEqual(p('n',0,-99),{x:8,y:0,h:12,height:null});
+ assert.deepEqual(p('nw',99,99),{x:14,y:11,w:2,h:1,height:null});
+ assert.equal(p('n',5,0),null);
+});
+
+test('fractional grid paint uses explicit coordinates through the last column and row',()=>{
+ const unit=731/36, {lines,dots}=characterGridPaths(36,5,unit);
+ assert.equal(lines.split('M').length-1,43);
+ assert.equal(dots.split('M').length-1,222);
+ assert.ok(lines.includes('M'+36*unit+' 0V'+5*unit));
+ assert.ok(lines.includes('M0 '+5*unit+'H'+36*unit));
+ assert.ok(dots.includes('M'+36*unit+' '+5*unit+'h0'));
+});
+
+test('群組共同移動保留相對位置、吸附邊界並拒絕碰撞',()=>{
+ const placed=new Map([['a',{x:2,y:2,w:3,h:2}],['b',{x:7,y:3,w:2,h:2}],['locked',{x:12,y:2,w:3,h:4}]]);
+ const moved=characterGroupMove(placed,['a','b'],36,-9,-9);
+ assert.deepEqual(moved.get('a'),{x:0,y:0,w:3,h:2});assert.deepEqual(moved.get('b'),{x:5,y:1,w:2,h:2});
+ assert.equal(characterGroupMove(placed,['a','b'],36,5,0),null);
+ assert.equal(placed.get('a').x,2);
+});
+test('鎖定元件比已定位及未定位元件優先保留位置',()=>{
+ const placed=placeCharacterComponents([{id:'other',span:4,height:32,position:{fixed:true,x:0,y:0}},{id:'locked',span:4,height:32,position:{locked:true,x:0,y:0}}],36,16);
+ assert.deepEqual(placed.get('locked'),{x:0,y:0,w:4,h:2});assert.equal(placed.get('other').y,2);
+});
+
+test('頁面網格保留最下方兩格，不累加且不影響巢狀容器',async()=>{const {characterGridRows}=await import('./character-grid.mjs');const placed=new Map([['a',{y:3,h:5}],['b',{y:12,h:4}]]);assert.equal(characterGridRows(placed),18);assert.equal(characterGridRows(placed),18);assert.equal(characterGridRows(placed,true),16);});

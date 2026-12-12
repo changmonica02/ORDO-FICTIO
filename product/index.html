@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-visual">
+<title>FICTIO</title>
+<link rel="stylesheet" href="/shared-controls.css">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/workspace-header.css">
+<link rel="stylesheet" href="/action-menu.css">
+<script async defer src="https://apis.google.com/js/api.js"></script>
+<body>
+<header class="site-header">
+  <button type="button" id="navigation-toggle" aria-controls="site-navigation" aria-expanded="false" aria-label="選單"></button>
+  <a class="brand" href="#home">FICTIO</a>
+  <button type="button" id="account-menu-toggle" class="account-menu-toggle" aria-controls="account-menu" aria-expanded="false" aria-label="帳號與雲端狀態"></button>
+  <div id="account-menu" class="connection-summary" hidden>
+    <p id="ordo-indicator">ORDO 帳號</p>
+    <p id="drive-indicator">Google Drive</p>
+    <p id="sync-indicator" role="status"></p>
+    <ul id="sync-items" hidden></ul>
+    <button id="sync-export" type="button" hidden>下載未同步草稿</button>
+    <button id="sync-retry" type="button" hidden>重試同步</button>
+    <button id="sync-recover" type="button" hidden>捨棄本機未同步資料並重新載入</button>
+    <a href="#settings">帳號與設定</a>
+  </div>
+</header>
+<div class="shell"><nav id="site-navigation" aria-label="主導覽">
+  <a href="#home">首頁</a>
+  <span class="nav-label">創作</span>
+  <a href="#character">角色卡</a><a href="#world">世界觀</a><a href="#novel">小說</a>
+  <span class="nav-label">資源</span>
+  <a href="#templates">私人模板</a><a href="#template">創作資源庫</a><a href="#assets">FICTIO素材集</a>
+  <span class="nav-label">管理</span>
+  <a href="#trash">垃圾桶</a><a href="#settings">帳號與設定</a>
+</nav><div class="content"><div id="status" role="status" aria-live="polite"></div>
+<main id="app"></main></div></div>
+<div id="notification" role="status" aria-live="polite" aria-atomic="true"></div>
+<script type="module" src="/app.mjs"></script>
+</body>
+</html>
