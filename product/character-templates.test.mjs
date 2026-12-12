@@ -69,12 +69,12 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  assert.deepEqual(tendencies(byTitle(personality,'內在性格')),[["理性","感性"],["樂觀","悲觀"],["自信","自卑"],["謹慎","衝動"],["浪漫","務實"],["健全","病態"],["服從","自主"],["執著","灑脫"],["信任","猜疑"],["大膽","膽怯"],["好奇","淡然"],["利己","利他"],["沉著","急躁"]]);
  assert.deepEqual(tendencies(byTitle(personality,'外在性格')),[["外向","內向"],["主動","被動"],["共情","冷漠"],["直率","含蓄"],["寬容","苛刻"],["誠實","虛偽"],["謙遜","傲慢"],["正經","隨性"],["強勢","順從"],["親近","疏離"],["競爭","合作"],["獨立","依賴"],["低調","張揚"]]);
  assert.deepEqual(tendencies(byTitle(personality,'價值觀')),[["自由","秩序"],["個人","集體"],["原則","結果"],["傳統","創新"],["仁慈","公正"],["理想","現實"],["平等","階序"],["求穩","冒險"],["功勞","需求"],["尊嚴","生存"],["長遠","當下"],["過程","結果"],["動機","行為"],["宿命","自決"],["情義","法理"],["真相","和諧"],["名譽","實利"],["正義","和平"],["義務","意願"],["生命","信念"]]);
- assert.equal(byTitle(personality,'情緒特徵').ratings.length,16);
+ assert.equal(byTitle(personality,'情緒特徵').ratings.length,13);
  assert.equal(byTitle(personality,'生活習慣').tendency.length,16);
  assert.ok(!byTitle(personality,'社會與生活能力'));
- for(const title of ['核心印象','性格構成','人格識別','內在動機','日常偏好','心理狀態備註','行為觀察'])assert.ok(byTitle(personality,title));
- for(const [title,count] of [['身體素質',9],['感官能力',5],['認知能力',10],['人際能力',10],['藝術能力',9],['生存能力',9],['味覺偏好',6],['飲食能力',6]])assert.equal(byTitle(capabilities,title).stats.length,count);
- assert.ok(labels(byTitle(capabilities,'飲食能力'),'stats').includes('貓舌'));
+ for(const title of ['核心印象','人格識別','內在動機','日常偏好','心理狀態備註','行為觀察'])assert.ok(byTitle(personality,title));
+ for(const [title,count] of [['身體素質',10],['感官能力',5],['認知能力',12],['人際能力',13],['藝術能力',11],['生存能力',9],['味覺偏好',8],['飲食耐受',8]])assert.equal(byTitle(capabilities,title).stats.length,count);
+ assert.ok(labels(byTitle(capabilities,'飲食耐受'),'stats').includes('耐燙'));
  assert.ok(labels(byTitle(capabilities,'個人資源'),'ratings').includes('運氣機運'));
  assert.ok(labels(byTitle(capabilities,'人際能力'),'stats').includes('察言觀色'));
  assert.ok(labels(byTitle(capabilities,'生活能力'),'ratings').includes('廚藝能力'));
@@ -88,15 +88,23 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  validateCharacterBlocks(data);
 });
 
-test('OC 雙頁採寬欄雷達圖與雙欄文字、體質配置',()=>{
+test('OC 雙頁採參考圖緊湊網格與雙欄生活能力配置',()=>{
  const data=builtInCharacterData('oc','layout','');
  const [p,c]=data.tabs;
  const get=(page,title)=>page.sections[0].contents.find(x=>x.title===title);
  const rect=(page,title)=>data.componentLayouts[get(page,title).id];
- for(const title of ['身體素質','感官能力','認知能力','人際能力','藝術能力','生存能力'])assert.ok(rect(c,title).w>=17);
+ for(const title of ['身體素質','感官能力','體質特徵'])assert.equal(rect(c,title).y,8);
+ for(const title of ['認知能力','人際能力','藝術能力'])assert.equal(rect(c,title).y,24);
+ for(const title of ['生存能力','味覺偏好','飲食耐受'])assert.equal(rect(c,title).y,38);
+ assert.equal(get(c,'生活能力').columnCount,2);
+ assert.equal(rect(c,'生活能力').w,23);
+ assert.equal(rect(c,'生活能力').y,rect(c,'個人資源').y);
  assert.equal(get(c,'體質特徵').columnCount,2);
  assert.equal(get(p,'內在動機').columnCount,2);
  assert.equal(get(p,'行為觀察').columnCount,2);
- assert.equal(rect(p,'價值觀').w,36);
+ assert.equal(rect(p,'價值觀').y,rect(p,'內在動機').y);
+ assert.equal(rect(p,'內在性格').y,rect(p,'情緒特徵').y);
+ assert.equal(rect(p,'核心印象').y,rect(p,'人格識別').y);
+ assert.ok(rect(p,'日常偏好').y>rect(p,'行為觀察').y);
  assert.equal(rect(p,'內在性格').y,rect(p,'外在性格').y);
 });

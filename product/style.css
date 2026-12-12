@@ -2040,3 +2040,10 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-properties-panel .character-title-setting-options{display:grid;gap:6px;padding:4px 0 4px 20px;min-width:0}
 .character-workspace .character-properties-panel .character-title-setting-options[hidden]{display:none}
 .character-workspace .character-properties-panel .character-title-setting-options .character-editor-field>input{height:28px;min-height:28px}
+
+/* Ratings use the same row-based column layout as multi-field components. */
+.character-rating-component .character-field-grid[data-columns="2"] .character-field-row{gap:var(--field-column-gap,.8rem)}
+.character-rating-component .character-field-grid[data-columns="2"] .character-field-content{gap:.25em;min-width:0}
+.character-rating-component .character-field-grid[data-columns="2"] .character-rating-score{gap:.25em}
+.character-rating-component .character-field-grid[data-columns="2"] .character-rating-number{margin-left:.2em}
+.character-workspace .character-placement-grid[data-page-grid] .character-rating-component .character-field-grid[data-columns="2"] .character-rating-score{gap:calc(var(--character-typeset-unit) * .25)}

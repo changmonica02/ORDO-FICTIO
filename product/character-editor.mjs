@@ -1932,7 +1932,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               if(layout){arrangement.append(...Array.from(layout.children).slice(1));layout.remove();}
               if(component.type==='key_value')arrangement.append(node('span','排列密度'),segmentedControl('排列密度',[['compact','緊湊'],['standard','標準'],['spacious','寬鬆']],component.appearance?.fieldDensity??'standard',fieldDensity=>updateProperty({appearance:{...component.appearance,fieldDensity}})));
               if(component.type==='key_value')arrangement.append(toggle('內容自動換行',component.appearance?.fieldWrap===true,fieldWrap=>updateProperty({appearance:{...component.appearance,fieldWrap}})));if(component.type==='radar')arrangement.append(deferredField('圖表說明',component.appearance?.chartCaption??'',chartCaption=>updateProperty({appearance:{...component.appearance,chartCaption}})));if(component.type==='key_value')arrangement.append(node('span','欄位對齊'),segmentedControl('欄位對齊',[['left','靠左'],['spread','兩端'],['vertical','上下']],component.appearance?.fieldArrangement??'left',fieldArrangement=>updateProperty({appearance:{...component.appearance,fieldArrangement}})));
-              if(component.type==='tendency')arrangement.append(node('span','每排格數'),segmentedControl('每排格數',
+              if(['tendency','rating'].includes(component.type))arrangement.append(node('span','每排格數'),segmentedControl('每排格數',
                 [1,2].map(n=>[String(n),String(n)]),String(component.columnCount??1),value=>{
                   commit(updateAt(data,activeTab,component.id,current=>resizeCharacterFieldColumns(current,Number(value))));render();
                 }));

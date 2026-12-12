@@ -150,3 +150,15 @@ test('標籤空白位置只在編輯模式顯示',async()=>{const {characterTagV
 test('標題編號、分隔線及圖片說明為獨立屬性',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.classList={add(){}};}append(...items){this.children.push(...items);}setAttribute(){}}globalThis.document={createElement:tag=>new Element(tag)};try{const view=renderCharacterComponent({type:'image',title:'參考',titleNumber:'01',subtitle:'FIG',imageCaption:'圖片說明',appearance:{titleLine:true,subtitleSize:80,subtitleSpacing:12}});assert.equal(view.children[0].dataset.titleLine,'true');assert.equal(view.children[0].children[0].textContent,'01');assert.equal(view.children[0].children.at(-1).style.fontSize,'80%');assert.equal(view.children.at(-1).textContent,'圖片說明');}finally{globalThis.document=previous;}});
 
 test('元件副標題預設為網格的55%，保留自訂比例',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.style={};this.classList={add(){}};}append(...items){this.children.push(...items);}setAttribute(){}}globalThis.document={createElement:tag=>new Element(tag)};try{const view=renderCharacterComponent({type:'heading',title:'基本資料',subtitle:'PROFILE'});assert.equal(view.children[0].children.at(-1).style.fontSize,'55%');}finally{globalThis.document=previous;}});
+
+test('評分雙欄逐列排列，最後單數欄位維持半寬',()=>{
+ const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(){}}
+ globalThis.document={createElement:tag=>new Element(tag)};
+ try{const ratings=[{id:'a',label:'甲',value:1},{id:'b',label:'乙',value:2},{id:'c',label:'丙',value:3}];
+ const single=renderCharacterComponent({type:'rating',ratings});const double=renderCharacterComponent({type:'rating',ratings,columnCount:2});
+ const list=element=>element.children.find(x=>x.className==='character-field-grid');
+ assert.equal(list(single).dataset.columns,'1');assert.equal(list(single).children.length,3);
+ assert.equal(list(double).dataset.columns,'2');assert.deepEqual(list(double).children.map(x=>x.children.length),[2,1]);
+ }finally{globalThis.document=previous;}
+});

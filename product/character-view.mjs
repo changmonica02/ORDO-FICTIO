@@ -427,19 +427,21 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     article.classList.add("character-multi-field");
     article.dataset.lineVertical="false";article.classList.add("character-rating-component");
     const list=node("dl",null,"character-field-grid");
-    list.dataset.columns="1";
+    const columns=section.columnCount===2?2:1;
+    list.dataset.columns=String(columns);
     const ratings=(section.ratings??[]).map(rating=>{
      const id=rating.fieldId??rating.id,definition=fieldDefinitions[id]??rating;
      return {id,label:String(definition.label??rating.label??"評分"),value:Math.round(Math.max(0,Math.min(5,Number(fieldValue(id,rating.value))||0)))};
     });
     const width=characterAlignmentWidth(Math.max(2,...ratings.map(({label})=>Array.from(label).reduce((size,char)=>size+(/^[\x00-\x7f]$/.test(char)?.65:1),0))));
-    for(const {id,label,value} of ratings){
-     const row=node("div",null,"character-field-row");row.style.gridTemplateColumns="minmax(0,1fr)";
+    let row;
+    for(const [index,{id,label,value}] of ratings.entries()){
+     if(index%columns===0){row=node("div",null,"character-field-row");row.style.gridTemplateColumns=`repeat(${columns},minmax(0,1fr))`;list.append(row);}
      const pair=node("div",null,"character-field-pair");pair.dataset.fieldPair=id;pair.dataset.alignmentGroup="default";pair.style.setProperty("--character-name-width",width+"em");
      const content=node("div",null,"character-field-content"),term=node("dt"),cell=node("dd");
      term.append(numericLabel(id,label));const score=numericValue(id,"");score.classList.add("character-rating-score");for(let n=1;n<=5;n++){const dot=node("span",null,"character-rating-dot");dot.dataset.filled=String(n<=value);score.append(dot);}score.append(node("span",value+"/5","character-rating-number"));cell.append(score);
      const line=node("span",null,"character-vertical-line");line.setAttribute("aria-hidden","true");
-     content.append(term,cell,line);pair.append(content);row.append(pair);list.append(row);
+     content.append(term,cell,line);pair.append(content);row.append(pair);
      if(onFieldSelect){pair.dataset.fieldSelected=String(selectedFieldId===id);pair.onclick=()=>onFieldSelect(id);}
     }
     article.append(list);break;

@@ -51,7 +51,7 @@ export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has
  if(type==="group"||type==="columns"){value.contents=[];value.size={span:12};}
   if(type==="palette"){value.title="配色參考";value.columnCount=4;value.keyValues=[{id:crypto.randomUUID(),key:"新色票",value:"",span:1}];}if(type==="key_value"){value.columnCount=2;value.appearance={...value.appearance,showBackground:false,background:"#fffdf8",underline:false,divider:false,vertical:false};value.alignmentGroups=[{id:"default",width:2}];value.keyValues=[{id:crypto.randomUUID(),key:"新欄位",value:"",span:1}];}if(type==="rich_text")value.richText="";
  if(type==="stats"||type==="radar")value.stats=type==="radar"?[{id:crypto.randomUUID(),label:"維度一",value:0,max:5},{id:crypto.randomUUID(),label:"維度二",value:0,max:5},{id:crypto.randomUUID(),label:"維度三",value:0,max:5}]:[{id:crypto.randomUUID(),label:"分數",value:0,max:100}];
- if(type==="quadrant"){value.title="四維圖";value.quadrants=[{id:crypto.randomUUID(),left:"左",right:"右",top:"上",bottom:"下",x:0,y:0}];}if(type==="rating")value.ratings=[{label:"評分",value:0}];if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
+ if(type==="quadrant"){value.title="四維圖";value.quadrants=[{id:crypto.randomUUID(),left:"左",right:"右",top:"上",bottom:"下",x:0,y:0}];}if(type==="rating"){value.columnCount=1;value.ratings=[{label:"評分",value:0}];}if(type==="tendency")value.tendency=[{left:"左",right:"右",value:50}];
  if(type==="statistics"){value.tableId=crypto.randomUUID();value.tableColumns=[{id:crypto.randomUUID(),label:"項目",type:"text"},{id:crypto.randomUUID(),label:"介紹",type:"long_text"},{id:crypto.randomUUID(),label:"數值",type:"number"}];value.statistics=[];}if(type==="formula")value.formula="0";if(type==="image"||type==="gallery"){value.gallery=[];value.galleryAssetIds=[]}if(type==="links")value.externalLinks=[];if(type==="music"){value.music=[];value.musicAppearance={style:"album",showCover:true,rotate:true,showProgress:true,showPlaylist:true,loop:false,shuffle:false,volume:70};}if(type==="map"){value.mapId=null;value.mapView={display:"terrain",style:"natural",overlays:{},detailsExpanded:false};value.size={span:12};}return value;
 }
 export const CHARACTER_TABLE_TYPES=Object.freeze([
@@ -239,7 +239,7 @@ export function validateCharacterBlocks(data){
      if(appearance.textColor!==undefined&&appearance.textColor!==""&&!/^#[0-9a-f]{6}$/i.test(appearance.textColor))throw Error("文字顏色不合法");
     }
     if(component.size){const {span,height}=component.size;if(!Number.isInteger(span)||span<4||span>12||(height!==undefined&&(!Number.isFinite(height)||height<120||height>1600)))throw Error("組件尺寸不合法");}
-     if(component.type==="tendency"&&component.columnCount!==undefined&&![1,2].includes(component.columnCount))throw Error("偏向每排格數不合法");
+     if(["tendency","rating"].includes(component.type)&&component.columnCount!==undefined&&![1,2].includes(component.columnCount))throw Error("每排格數不合法");
      if(["key_value","palette"].includes(component.type)){
       if(component.columnCount!==undefined&&(!Number.isInteger(component.columnCount)||component.columnCount<1||component.columnCount>(component.type==="palette"?12:4)))throw Error("欄位排列欄數不合法");
       for(const entry of component.keyValues??[])if(entry.span!==undefined&&(!Number.isInteger(entry.span)||entry.span<1||entry.span>(component.type==="palette"?12:4)))throw Error("欄位跨欄寬度不合法");
@@ -559,8 +559,8 @@ export function evaluateCharacterFormulas(data){
 
 export function characterFieldIsFull(entry,columns){return entry.fullRow??(columns>1&&entry.span===columns);}
 export function resizeCharacterFieldColumns(component,columns){
- if(component.type==="tendency"){
-  if(![1,2].includes(columns))throw Error("偏向每排格數不合法");
+ if(["tendency","rating"].includes(component.type)){
+  if(![1,2].includes(columns))throw Error("每排格數不合法");
   return columns===(component.columnCount??1)?component:{...component,columnCount:columns};
  }
  const old=component.columnCount??2;if(columns===old)return component;

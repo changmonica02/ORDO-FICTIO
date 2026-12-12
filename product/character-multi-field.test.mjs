@@ -80,3 +80,11 @@ test('色票單色分層漸層及三色保留',async()=>{
  const data={fieldDefinitions:{a:{id:'a',type:'palette'}},fieldValues:{a:''}};
  assert.deepEqual(updateCharacterFieldValue(data,'a',value).fieldValues.a,value);
 });
+
+test('評分支援一欄及雙欄且切換不改動資料引用',()=>{
+ const component={type:'rating',ratings:[{id:'a',fieldId:'a'},{id:'b',fieldId:'b'},{id:'c',fieldId:'c'}]};
+ const double=resizeCharacterFieldColumns(component,2);
+ assert.equal(double.columnCount,2);assert.deepEqual(double.ratings,component.ratings);assert.ok(!Object.hasOwn(double,'keyValues'));
+ const single=resizeCharacterFieldColumns(double,1);assert.equal(single.columnCount,1);assert.deepEqual(single.ratings,component.ratings);
+ assert.throws(()=>resizeCharacterFieldColumns(component,3));
+});
