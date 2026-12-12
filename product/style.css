@@ -1899,3 +1899,12 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-editor-content .character-page-decoration{font-size:calc(var(--character-page-unit,16px) * .55)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="small"] .character-field-pair{--character-canvas-text:var(--character-font-support)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-font="large"] .character-field-pair{--character-canvas-text:var(--character-font-heading)}
+
+/* Number, title and subtitle occupy distinct tracks in all components. */
+.character-component-heading:has(>.character-heading-number)[data-subtitle-position=right]{grid-template-columns:auto minmax(0,1fr) fit-content(40%)}
+.character-component-heading:has(>.character-heading-number)[data-subtitle-position=right]>.character-heading-number{grid-column:1;grid-row:1}
+.character-component-heading:has(>.character-heading-number)[data-subtitle-position=right]>:is(.character-heading-main,.character-component-title){grid-column:2;grid-row:1}
+.character-component-heading:has(>.character-heading-number)[data-subtitle-position=right]>.character-component-subtitle{grid-column:3;grid-row:1}
+.character-component-heading:has(>.character-heading-number)[data-subtitle-position=left]{grid-template-columns:fit-content(40%) auto minmax(0,1fr)}
+.character-component-heading:has(>.character-heading-number)[data-subtitle-position=left]>.character-heading-number{grid-column:2;grid-row:1}
+.character-component-heading:has(>.character-heading-number)[data-subtitle-position=left]>:is(.character-heading-main,.character-component-title){grid-column:3;grid-row:1}

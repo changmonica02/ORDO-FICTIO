@@ -34,19 +34,27 @@ test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',()=>{
  assert.ok(data.tabs.some(tab=>tab.title==='團務'));
 });
 
-test('OC 模板依照參考版面配置五個元件並保留空白資料',()=>{
- const data=builtInCharacterData('oc','oc','');
+test('OC 模板使用通用元件、原色、獨立文字與無鎖定初始排版',()=>{
+ const data=builtInCharacterData('oc','oc','實際角色名稱');
  const contents=data.sections[0].contents;
- assert.deepEqual(contents.map(c=>[c.type,c.title]),[['image',''],['key_value','基本資料'],['key_value','外貌'],['rich_text','角色參考'],['palette','配色參考']]);
+ assert.deepEqual(contents.map(c=>c.type),['plain_text','plain_text','plain_text','image','plain_text','plain_text','key_value','key_value','tags','palette','rich_text']);
+ const [title,subtitle,number,image,fig,caption,basic,appearance,reference,palette,notes]=contents;
+ assert.equal(title.plainText,'未命名角色');assert.equal(data.basic.name,'實際角色名稱');
+ assert.equal(subtitle.plainText,'CHARACTER PROFILE');assert.equal(number.plainText,'NO. 001');
+ assert.deepEqual(image.galleryAssetIds,[]);assert.equal(fig.plainText,'FIG. 01');assert.equal(caption.plainText,'角色參考圖');
  const labels=c=>c.keyValues.map(e=>data.fieldDefinitions[e.fieldId].label);
- assert.deepEqual(labels(contents[1]),['姓名','性別','年齡','身高','職業']);
- assert.deepEqual(labels(contents[2]),['髮型','髮色','虹膜','體型']);
- assert.deepEqual(labels(contents[4]),['髮色','虹膜']);
- assert.ok(contents[4].keyValues.every(e=>data.fieldDefinitions[e.fieldId].type==='palette'));
- assert.deepEqual(contents.map(c=>data.componentLayouts[c.id]),[{x:3,y:2,w:12,h:15},{x:17,y:2,w:16,h:7},{x:17,y:10,w:16,h:7},{x:1,y:18,w:18,h:7},{x:20,y:18,w:14,h:7}]);
- assert.ok(contents.slice(1,3).every(c=>c.keyValues.every(e=>data.fieldValues[e.fieldId]==='')));
- assert.equal(data.fieldValues[contents[3].richTextFieldId],'');
- assert.equal(data.wardrobePage,true);
- assert.deepEqual(data.tabs.map(tab=>tab.title),['人物設定','繪師參考']);
+ assert.deepEqual(labels(basic),['姓名','性別','年齡','身高','職業']);
+ assert.deepEqual(labels(appearance),['髮型','髮色','虹膜','體型']);
+ assert.deepEqual(labels(palette),['髮色','虹膜']);
+ assert.ok(palette.keyValues.every(e=>data.fieldDefinitions[e.fieldId].type==='palette'&&data.fieldValues[e.fieldId]===''));
+ assert.deepEqual(reference.tagGroups.map(e=>data.fieldDefinitions[e.fieldId].label),['形象','設計元素']);
+ assert.ok(reference.tagGroups.every(e=>data.fieldValues[e.fieldId]===''));
+ assert.ok([basic,appearance].every(c=>c.keyValues.every(e=>data.fieldValues[e.fieldId]==='')));
+ assert.equal(data.fieldValues[notes.richTextFieldId],'尚無補充事項');
+ assert.deepEqual([basic,appearance,reference,palette,notes].map(c=>c.titleNumber),['01','02','03','04','05']);
+ const boxes=contents.map(c=>data.componentLayouts[c.id]);assert.ok(boxes.every(b=>!b.locked&&b.x>=0&&b.x+b.w<=36));
+ for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];assert.ok(!(a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h));}
+ assert.equal(data.pageAppearance.base.theme,'default');assert.equal(data.pageAppearance.base.header.left,'FICTIO / CHARACTER');assert.equal(data.pageAppearance.base.footer.right,'01 / 01');
+ assert.equal(data.wardrobePage,true);assert.deepEqual(data.tabs.map(tab=>tab.title),['人物設定','繪師參考']);
  validateCharacterBlocks(data);
 });

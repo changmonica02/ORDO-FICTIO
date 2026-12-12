@@ -224,7 +224,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="palette"?null:definition?.type==="checkbox"?(value===true?"已勾選":"未勾選"):(value===""||value==null?"—":value));
     if(definition?.type==="palette"){
       const swatch=node(editable&&onFieldChange?"button":"div",null,"character-palette-swatch");
-      swatch.style.background=paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";if(section.type==="palette"&&Number.isFinite(section.appearance?.paletteHeight)){swatch.style.height=Math.max(24,Math.min(160,section.appearance.paletteHeight))+"px";swatch.style.aspectRatio="auto";}
+      swatch.style.background=value===""||value==null?"transparent":paletteBackground(value);swatch.style.aspectRatio=String(span)+" / 1";if(section.type==="palette"&&Number.isFinite(section.appearance?.paletteHeight)){swatch.style.height=Math.max(24,Math.min(160,section.appearance.paletteHeight))+"px";swatch.style.aspectRatio="auto";}
       if(editable&&onFieldChange){
         swatch.type="button";swatch.dataset.fieldDisplay=id;swatch.dataset.displayType="palette";swatch.setAttribute("aria-label","編輯欄位 "+label);
         swatch.beginCharacterFieldEdit=()=>{const input=node("input");input.type="color";input.value=normalizePaletteValue(value).colors[0];input.setAttribute("aria-label",label+" 主色");input.className="character-palette-picker";cell.append(input);input.onchange=()=>{const palette=normalizePaletteValue(value);palette.colors[0]=input.value;input.remove();onFieldChange(id,palette,definition);};input.onblur=()=>input.remove();input.focus({preventScroll:true});if(typeof input.showPicker==="function"){try{input.showPicker();}catch{input.click();}}else input.click();};
@@ -297,7 +297,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
      pair.style.setProperty("--field-span",String(span));
-     const content=node("div",null,"character-field-content");content.append(term,cell);if(section.type==="palette"&&definition?.type==="palette"&&section.appearance?.paletteCodes===true){const codes=node("div",null,"character-palette-codes");for(const color of normalizePaletteValue(value).colors)codes.append(node("span",color.toUpperCase()));content.append(codes);}pair.append(content);row.append(pair);
+     const content=node("div",null,"character-field-content");content.append(term,cell);if(section.type==="palette"&&definition?.type==="palette"&&section.appearance?.paletteCodes===true){const codes=node("div",null,"character-palette-codes");if(value!==""&&value!=null){const palette=normalizePaletteValue(value);for(const color of palette.colors.slice(0,palette.mode==="solid"?1:palette.count))codes.append(node("span",color.toUpperCase()));}content.append(codes);}pair.append(content);row.append(pair);
      if(definition?.type!=='palette'){
       const group=alignmentGroups.find(group=>group.id===item.alignmentGroupId)??alignmentGroups[0];
       pair.dataset.alignmentGroup=group.id;pair.style.setProperty('--character-name-width',group.width+'em');

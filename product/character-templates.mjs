@@ -26,22 +26,30 @@ const portrait=()=>section("image","",{gallery:[],galleryAssetIds:[],appearance:
 const page=(title,contents)=>({id:crypto.randomUUID(),title,sections:[group("",contents)]});
 // OC layout follows the reference sheet on the 36-column logical grid.
 const OC_BASE_LAYOUT=[
- {x:3,y:2,w:12,h:15},
- {x:17,y:2,w:16,h:7},
- {x:17,y:10,w:16,h:7},
- {x:1,y:18,w:18,h:7},
- {x:20,y:18,w:14,h:7},
+ {x:0,y:0,w:36,h:3}, // independent display title
+ {x:0,y:3,w:24,h:1},
+ {x:26,y:3,w:10,h:1},
+ {x:0,y:5,w:15,h:19},
+ {x:0,y:24,w:6,h:1},
+ {x:7,y:24,w:8,h:1},
+ {x:16,y:5,w:20,h:9},
+ {x:16,y:15,w:20,h:9},
+ {x:0,y:26,w:19,h:10},
+ {x:20,y:26,w:16,h:10},
+ {x:0,y:37,w:36,h:5},
 ];
 export function createOriginalCharacterTemplate(){
- const image=portrait();image.appearance={...image.appearance,border:true};
- const basic=fields("基本資料",["姓名","性別","年齡","身高","職業"],2);
- basic.keyValues[4].fullRow=true;
- const appearance=fields("外貌",["髮型","髮色","虹膜","體型"],2);
- appearance.keyValues[2].fullRow=true;appearance.keyValues[3].fullRow=true;
- const reference=prose("角色參考");
- const palette=section("palette","配色參考",{columnCount:2,appearance:{border:true,showBackground:false,underline:false,divider:false,vertical:false},keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))});
+ const plain=(plainText,textSize,textAlign='left',textWeight=400,textSpacing=0)=>section('plain_text','',{showTitle:false,plainText,appearance:{border:false,padding:false,showBackground:false,textSize,textAlign,textWeight,textSpacing}});
+ const decorate=(component,titleNumber,subtitle,extra={})=>({...component,titleNumber,subtitle,showTitle:true,appearance:{...component.appearance,border:false,padding:false,showBackground:false,titleLine:true,subtitlePosition:'right',subtitleSize:55,subtitleSpacing:10,...extra}});
+ const image=portrait();image.showTitle=false;image.appearance={...image.appearance,border:true,padding:false};
+ const basic=decorate(fields("基本資料",["姓名","性別","年齡","身高","職業"],2),"01","PROFILE",{underline:true,fieldArrangement:'spread'});
+ const appearance=decorate(fields("外貌特徵",["髮型","髮色","虹膜","體型"],2),"02","APPEARANCE",{underline:true,fieldArrangement:'spread'});
+ const reference=decorate(section('tags','角色參考',{tagGroups:['形象','設計元素'].map(label=>({id:crypto.randomUUID(),label,value:''}))}),"03","CONCEPT",{tagStyle:'outline',tagBackground:true});
+ const palette=decorate(section("palette","配色參考",{columnCount:2,keyValues:["髮色","虹膜"].map(key=>({id:crypto.randomUUID(),key,value:"",span:1}))}),"04","PALETTE",{paletteLabel:'bottom',paletteCodes:true});
+ const notes=decorate({...prose("可自由發揮事項"),richText:"尚無補充事項"},"05","NOTES");
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
- sections:[group("",[image,basic,appearance,reference,palette])],
+ pageAppearance:{base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
+ sections:[group("",[plain('未命名角色',200/0.75,'left',700),plain('CHARACTER PROFILE',65/0.75,'left',500,15),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
  tabs:[page("人物設定",[prose("性格與價值觀"),prose("背景故事"),prose("目標與動機"),prose("喜好與厭惡"),prose("人際關係")]),page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
 
@@ -165,7 +173,7 @@ export function builtInCharacterData(templateId,itemId,name) {
       if(component.type==='palette'){
         for(const entry of component.keyValues){
           data.fieldDefinitions[entry.fieldId].type='palette';
-          data.fieldValues[entry.fieldId]={mode:'solid',count:2,colors:['#808080','#ffffff','#000000']};
+          data.fieldValues[entry.fieldId]=templateId==='oc'&&!page.id?'':{mode:'solid',count:2,colors:['#808080','#ffffff','#000000']};
         }
       }
       if(component.type==='key_value'&&component.title!=='角色配色')component.columnCount??=2;
