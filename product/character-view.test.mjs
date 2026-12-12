@@ -117,7 +117,7 @@ test('偏向每排格數獨立於數值及欄位選取，舊資料維持單欄',
  class Element{constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(){}}
  globalThis.document={createElement:tag=>new Element(tag)};
  try{const section={type:'tendency',tendency:[{id:'a',left:'左',right:'右',value:25},{id:'b',left:'上',right:'下',value:75}]};
- for(const count of [undefined,1,2]){const grid=renderCharacterComponent({...section,columnCount:count}).children[0];assert.equal(grid.dataset.columns,String(count??1));assert.equal(grid.children.length,2);assert.equal(grid.children[0].children[1].children[0].style.left,'25%');assert.equal(grid.children[1].children[1].children[0].style.left,'75%');}}
+ for(const count of [undefined,1,2]){const grid=renderCharacterComponent({...section,columnCount:count}).children[0];assert.equal(grid.dataset.columns,String(count??1));assert.equal(grid.children.length,2);assert.equal(grid.children[0].children[1].children[1].style.left,'25%');assert.equal(grid.children[1].children[1].children[1].style.left,'75%');assert.equal(grid.children[0].children[1].children[0].style.width,'25%');assert.equal(grid.children[1].children[1].children[0].style.left,'50%');}}
  finally{globalThis.document=previous;}
 });
 

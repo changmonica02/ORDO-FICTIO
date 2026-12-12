@@ -218,7 +218,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     list.dataset.columns=String(Math.max(1,Math.min(section.type==="palette"?12:4,Number(section.columnCount)||2)));
    for(const entries of characterFieldRows(section)){
      const row=node("div",null,"character-field-row");
-     const totalColumns=Number(list.dataset.columns),used=entries.reduce((sum,{span})=>sum+span,0);row.style.gridTemplateColumns=[...entries.map(({span})=>`minmax(0,${span}fr)`),...(used<totalColumns?[`minmax(0,${totalColumns-used}fr)`]:[])].join(" ");
+     const totalColumns=Number(list.dataset.columns),used=entries.reduce((sum,{span})=>sum+span,0);row.style.gridTemplateColumns=[...entries.map(({span})=>`minmax(0,${span}fr)`),...(section.type==='key_value'&&used<totalColumns?[`minmax(0,${totalColumns-used}fr)`]:[])].join(" ");
      for(const {entry:item,span} of entries){
     const id=item.fieldId??item.id,definition=fieldDefinitions[id],label=definition?.label??item.key??"";
      const value=fieldValue(id,item.value??""),cell=node("dd",definition?.type==="palette"?null:definition?.type==="checkbox"?(value===true?"已勾選":"未勾選"):(value===""||value==null?"—":value));
