@@ -1986,9 +1986,9 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-wrap=true] .character-field-content{white-space:normal;height:auto}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field[data-field-wrap=true] .character-field-content :is(dd,.character-content-trigger){white-space:pre-wrap;overflow-wrap:anywhere;height:auto;min-height:1.5em;overflow:visible}
 
-/* Independent typography scale. Grid coordinates and canvas zoom remain separate. */
+/* Standard typography follows the logical grid unit; canvas zoom is display-only. */
 .character-workspace .character-placement-grid[data-page-grid]{
- --character-typeset-unit:calc(var(--character-row-pitch,16px) * var(--character-typography-scale,1));
+ --character-typeset-unit:var(--character-row-pitch,16px);
  --character-font-main:calc(var(--character-typeset-unit) * 2);
  --character-font-heading:var(--character-typeset-unit);
  --character-font-body:calc(var(--character-typeset-unit) * .75);
@@ -1996,9 +1996,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
  --character-font-note:calc(var(--character-typeset-unit) * .55);
  --character-canvas-text:var(--character-font-body);--character-canvas-title:var(--character-font-heading);
 }
-.character-workspace .character-editor-content .character-page-decoration{font-size:calc(var(--character-page-unit,16px) * var(--character-typography-scale,1) * .55)}
-.character-typography-scale-label{display:flex;justify-content:space-between;align-items:center;font-size:.85rem}
-.character-theme-settings-body>input[type=range]{width:100%;min-width:0;accent-color:var(--accent)}
+.character-workspace .character-editor-content .character-page-decoration{font-size:calc(var(--character-page-unit,16px) * .55)}
 .character-workspace .character-placement-grid[data-page-grid] .character-grid-cell>.character-editor-component[data-inner-padding=true]{padding:calc(var(--character-typeset-unit) * .65)}
 .character-workspace .character-placement-grid[data-page-grid] .character-grid-cell>.character-editor-component[data-inner-padding]{border-radius:calc(var(--character-typeset-unit) * .2)}
 .character-workspace .character-placement-grid[data-page-grid] .character-grid-cell>.character-editor-component[data-inner-padding][data-explicit-border]{border-color:color-mix(in srgb,var(--line) 50%,transparent)}

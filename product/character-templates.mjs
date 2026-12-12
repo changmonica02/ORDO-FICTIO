@@ -77,7 +77,7 @@ export function createOriginalCharacterTemplate(){
  ]);
  const notes=decorate({...prose("可自由發揮事項"),richText:"尚無補充事項"},"05","NOTES");
  return {templateId:"oc",basic:{name:""},wardrobePage:true,
- pageAppearance:{[personality.id]:{theme:'default',lastPreset:'default',typographyScale:100,header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
+ pageAppearance:{[personality.id]:{theme:'default',lastPreset:'default',header:{enabled:true,line:false,left:'FICTIO / CHARACTER ARCHIVE',right:'PERSONALITY PROFILE'},footer:{enabled:true,line:true,left:'FICTIO · CHARACTER DESIGN SYSTEM',right:'02 / 性格與行為'}},base:{theme:'default',lastPreset:'default',header:{enabled:true,line:true,left:'FICTIO / CHARACTER',center:'',right:'DESIGN SHEET'},footer:{enabled:true,line:true,left:'FICTIO — CHARACTER DESIGN',center:'',right:'01 / 01'}}},
  sections:[group("",[plain('未命名角色',200/0.75,'left',500,0,'title'),plain('CHARACTER PROFILE',65/0.75,'left',500,20),plain('NO. 001',55/0.75,'right'),image,plain('FIG. 01',55/0.75),plain('角色參考圖',55/0.75,'right'),basic,appearance,reference,palette,notes])],
  tabs:[personality,page("繪師參考",[section("gallery","參考圖片",{gallery:[],galleryAssetIds:[]}),prose("固定特徵"),prose("服裝與配件"),prose("可自由發揮事項")])]};
 }
