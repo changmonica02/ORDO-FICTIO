@@ -1,3 +1,4 @@
+import {imageDiagnostic as diag,imageDiagnosticError as diagError,imageDiagnosticText,subscribeImageDiagnostics,clearImageDiagnostics} from './image-diagnostics.mjs';
 import config from './config.mjs';
 import {createElement,createRef} from 'react';
 import {flushSync} from 'react-dom';
@@ -1141,10 +1142,12 @@ function startThumbnails(){
         return;
       }
       const url=URL.createObjectURL(blob);
-      image.onload=image.onerror=()=>URL.revokeObjectURL(url);
+      image.onload=()=>{URL.revokeObjectURL(url);diag('圖片解碼','成功');};
+       image.onerror=()=>{URL.revokeObjectURL(url);diag('圖片解碼','失敗');if(image.isConnected)image.replaceWith(el('span','圖片解碼失敗',{className:'asset-empty-thumbnail'}));};
       image.src=url;
-    }).catch(()=>{
-      if(request.image.isConnected)request.image.hidden=true;
+    }).catch(error=>{
+      diagError('圖片顯示',error);
+      if(request.image.isConnected)request.image.replaceWith(el('span','圖片讀取失敗',{className:'asset-empty-thumbnail'}));
     }).finally(()=>{activeThumbnails--;startThumbnails();});
   }
 }
@@ -1174,6 +1177,20 @@ function addImageRelinkControl(image,file){
   });
   control.classList.add('image-relink-action');
   image.after(control);
+}
+function imageDiagnosticsButton(){
+  return button('圖片診斷',()=>{
+    const view=dialog('圖片匯入診斷');
+    const output=el('textarea',null,{readOnly:true,rows:12,ariaLabel:'圖片診斷紀錄'});
+    output.style.width='100%';
+    const refresh=()=>{output.value=imageDiagnosticText()||'尚無紀錄';};
+    const unsubscribe=subscribeImageDiagnostics(refresh);
+    view.addEventListener('close',unsubscribe,{once:true});
+    view.append(el('p','只記錄操作階段、數量及安全錯誤代碼；不含圖片、帳號或權杖。'),output,group(
+      button('複製紀錄',async()=>{await navigator.clipboard.writeText(output.value);say('已複製圖片診斷紀錄');}),
+      button('清除紀錄',clearImageDiagnostics)));
+    refresh();
+  });
 }
 function characterPhotoPreview(image,file,item,publicReader=false,canEdit=false){
   image.dataset.assetId=file.id;
@@ -1387,7 +1404,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
         if((single&&result.files.length!==1)||result.files.some(file=>!accept(file)))
           throw new Error('選取的圖片不符合此欄位的格式或數量要求');
         resolve(result.files.map(file=>libraryAsset(file,scope)));
-      }catch(error){reject(error);}
+      }catch(error){diagError('圖片選取',error);reject(error);}
     });
     picker.textContent='從 Drive 加入';icon(picker,'drive');
     const upload=el('input',null,{type:'file',accept:'image/png,image/jpeg,image/webp,image/avif,image/gif',multiple:!single,hidden:true});
@@ -1402,7 +1419,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       catch(error){if(connected())status.textContent=uploadController.signal.aborted?'已取消；已傳至 Drive 的圖片仍會保留。':error.message;}
       finally{busy=false;upload.value='';progress.hidden=true;cancelUpload.hidden=true;uploadButton.disabled=picker.disabled=false;uploadController=undefined;}
     };
-    const tools=group(icon(up,'closeSidebar'),view,uploadButton,picker,upload);
+    const tools=group(icon(up,'closeSidebar'),view,uploadButton,picker,upload,imageDiagnosticsButton());
     tools.classList.add('image-library-toolbar');
     const content=el('div',null,{className:'image-library-content'});
     content.append(status,progress,cancelUpload,results);
@@ -2421,7 +2438,8 @@ function editor(k) {
       if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');
       images=result.files.map(file=>libraryAsset(file,scope));
     }else images=await selectLibraryImages(access,{single:Boolean(replaced||single)});
-    if(!images.length||client!==drive||!right.isConnected)return;
+    if(!images.length){diag('作品素材加入','無選取');return;}
+     if(client!==drive||!right.isConnected){diag('作品素材加入','中止');throw new Error('編輯介面或帳號已變更，圖片仍保留於雲端，請重新選取。');}
     if((replaced||single)&&images.length!==1)throw new Error('替換圖片時請選取一張圖片');
     let state;
     if(k==='character'&&user){
@@ -2430,11 +2448,12 @@ function editor(k) {
         if(!confirm('目前無法確認角色卡的分享狀態。若角色卡已公開，日後同步時也會公開選取的圖片。要繼續嗎？'))return;
       }
     }
-    if (client!==drive || !right.isConnected) return;
+    if (client!==drive || !right.isConnected){diag('作品素材加入','中止');throw new Error('編輯介面或帳號已變更，請重新選取圖片。');}
     if (state?.published && !confirm('這張角色卡已公開。繼續後，持有連結的人可查看這次選取的圖片。')) return;
     const before=latest().assets;
     const after=replaced ? before.map(file=>file.id===replaced ? images[0] : file) : [...before,...images];
     update({assets:[...new Map(after.map(file=>[file.id,file])).values()]});
+     diag('作品素材引用','已排入儲存',{count:images.length});
     if (state?.published) preserveDraft();
     return images;
   };
@@ -3089,7 +3108,7 @@ async function assetsView(){
     if(client!==drive||!host.isConnected)return;
     const assetByFile=new Map(repaired.assets.map(asset=>[asset.fileId,asset]));
     const rootButton=icon(button('圖片集根目錄',()=>{navigation.path=[];render();}),'home');
-    const controls=[rootButton,button('重新整理',render)];
+    const controls=[rootButton,button('重新整理',render),imageDiagnosticsButton()];
     if(navigation.path.length)controls.unshift(icon(button('上一層',()=>{navigation.path.pop();render();}),'closeSidebar'));
     const addExisting=button('使用 Google Picker 加入既有圖片',async()=>{
       const result=await access.pickImageLibraryImages(config.pickerKey,scope);

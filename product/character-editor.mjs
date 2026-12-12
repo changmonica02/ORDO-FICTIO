@@ -1,3 +1,4 @@
+import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import {characterPages,removeCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
 import {
   CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, CHARACTER_FORMULA_FUNCTIONS, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
@@ -746,13 +747,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       void (async()=>{
         try{
           const imported=await onAddImages(undefined,{category,single,source:'library'});
-          if(!imported?.length||!root.isConnected)return;
-          if(componentId&&!childrenFor(data,targetTab).some(component=>component.id===componentId))return;
+          if(!imported?.length)return;
+          if(!root.isConnected){diag('元件圖片引用','中止');throw new Error('編輯介面已更新，請重新選取圖片。');}
+          if(componentId&&!childrenFor(data,targetTab).some(component=>component.id===componentId)){diag('元件圖片引用','中止');throw new Error('原元件已不存在，請重新選取。');}
           assets=[...new Map([...assets,...imported].map(file=>[file.id,file])).values()];
           attach(imported.map(file=>file.id),targetTab);
+          diag('元件圖片引用','已更新',{count:imported.length});
           if(componentId&&activeTab===targetTab)selectedComponent=componentId;
           render();
-        }catch(error){message.textContent=error.message;return;}
+        }catch(error){diagError('元件圖片引用',error);message.textContent=error.message;return;}
         finally{trigger.disabled=false;if(message.textContent==='正在處理圖片…')message.textContent='';}
       })();
     });

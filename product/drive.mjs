@@ -1,3 +1,4 @@
+import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import { validRevision, revision, workCoverId } from './model.mjs';
 import {wordCount} from './novel-editor.mjs';
 import {createImageIndex,createImageAsset,validateImageIndex,findExactRelink,relinkImageAsset,markImageMissing,updateImageFingerprint,isAuthorizedLibraryImage,sha256Hex} from './image-library.mjs';
@@ -227,6 +228,7 @@ export class Drive {
     const index=validateImageIndex(parsed,binding);
     if(!index)throw new Error('圖片索引格式或帳號綁定不符，已停止讀取以保護素材引用');
     const value={index,file,etag:response.headers.get('ETag')};
+     diag('索引讀取','成功',{count:index.assets.length,etag:!!value.etag,status:response.status});
     if(file.version&&!this.inactive){
       if(this.#imageIndexCache.size>=8)this.#imageIndexCache.delete(this.#imageIndexCache.keys().next().value);
       this.#imageIndexCache.set(key,structuredClone(value));
@@ -239,7 +241,8 @@ export class Drive {
     const meta={name:'FICTIO 圖片集索引.json',parents:['appDataFolder'],
       appProperties:{fictioImageIndex:'1',fictioOwner:scope.ownerId,fictioDrive:scope.driveId}};
     if(file){
-      if(!etag)throw Object.assign(new Error('無法取得圖片索引的安全寫入版本，已保留原索引；請稍後重試'),{code:'index_etag_missing'});
+      diag('索引安全寫入','開始',{etag:!!etag,count:index.assets.length});
+       if(!etag)throw Object.assign(new Error('無法取得圖片索引的安全寫入版本，已保留原索引；請稍後重試'),{code:'index_etag_missing'});
       return this.request('files/'+encodeURIComponent(file.id),{base:upload,method:'PATCH',
         params:{uploadType:'media',fields:'id,version'},headers:{'If-Match':etag},body:content});
     }
@@ -315,6 +318,7 @@ export class Drive {
     if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('圖片集根資料夾已變更');
     const known=new Set(opened.index.assets.map(asset=>asset.fileId));
     const candidates=entries.filter(file=>file.mimeType?.startsWith('image/')&&!known.has(file.id));
+    diag('Drive 資料夾清單','成功',{count:entries.length,indexed:known.size,candidates:candidates.length});
     const added=[];
     for(const file of candidates){
       signal?.throwIfAborted();
@@ -322,6 +326,7 @@ export class Drive {
       try{
         added.push(...await this.addImageReferences({scope,files:[{id:file.id,resourceKey:file.resourceKey,pickerAuthorized:true}],signal}));
       }catch(error){
+        diagError('自動補登',error);
         if(signal?.aborted)throw error;
         if(error.status!==404&&error.status!==403&&error.code!=='permission'&&error.code!=='image_scope')throw error;
       }
@@ -331,7 +336,7 @@ export class Drive {
   async addImageReferences(options={}){
     for(let attempt=0;;attempt++){
       try{return await this.#addImageReferences(options);}
-      catch(error){if(error.code!=='revision_conflict'||attempt>=2)throw error;options.signal?.throwIfAborted();}
+      catch(error){diagError('圖片索引建立',error);if(error.code!=='revision_conflict'||attempt>=2)throw error;options.signal?.throwIfAborted();}
     }
   }
   async #addImageReferences({scope,files=[],signal}={}) {
@@ -342,11 +347,13 @@ export class Drive {
     if(!Array.isArray(files)||files.some(file=>file?.pickerAuthorized!==true))
       throw new Error('請先使用 FICTIO 圖片集選擇器授權圖片');
     const verified=[];
+    diag('檔案授權與歸屬驗證','開始',{count:files.length});
     for(let offset=0;offset<files.length;offset+=4){
       verified.push(...await Promise.all(files.slice(offset,offset+4)
         .map(file=>this.verifyImageSetSelection(file,scope.rootFolderId,{signal}))));
     }
     signal?.throwIfAborted();
+    diag('檔案授權與歸屬驗證','成功',{count:verified.length});
     const current=await this.#readImageIndex(scope,{signal}),nextAssets=[...current.index.assets];
     const byFile=new Map(nextAssets.filter(asset=>asset.state==='active').map(asset=>[asset.fileId,asset]));
     const result=[];
@@ -355,7 +362,9 @@ export class Drive {
       signal?.throwIfAborted();
       let asset=byFile.get(file.id);
       if(!asset){
+        diag('SHA-256','開始');
         const checksum=await this.#imageFingerprint(file);
+        diag('SHA-256','成功');
         const matching=nextAssets.filter(row=>row.state==='missing'&&row.sha256===checksum);
         const sameFile=nextAssets.find(row=>row.state==='missing'&&row.fileId===file.id);
         let prior=sameFile;
@@ -382,7 +391,9 @@ export class Drive {
       signal?.throwIfAborted();
       await this.saveImageLibraryIndex({scope,index:{...current.index,assets:nextAssets},
         expectedRevision:current.index.revision,signal});
+      diag('索引寫入','成功',{count:nextAssets.length});
     }
+    diag('素材引用建立','成功',{count:result.length});
     return result;
   }
   async addImageReference(options={}) {
@@ -483,12 +494,12 @@ export class Drive {
     if(!task){
       task=this.readImageReference({scope:file.libraryScope,assetId:file.libraryAssetId})
         .then(async result=>{
-          if(result.state!=='ready')return {state:result.state,blob:null};
+          if(result.state!=='ready'){diag('圖片引用讀取','無法使用');return {state:result.state,blob:null};}
           const image=result.file;
           const cacheKey=image.version&&JSON.stringify([key,image.fileId,image.version]);
           let blob=cacheKey&&this.#thumbnailCache.get(cacheKey);
-          if(!blob)blob=await this.thumbnail(image).catch(()=>null);
-          if(!blob)blob=await this.original(image);
+          if(!blob)blob=await this.thumbnail(image).catch(error=>{diagError('縮圖下載',error);return null;});
+          if(!blob){diag('原圖下載','開始');blob=await this.original(image);diag('原圖下載','成功',{bytes:blob.size});}
           if(this.inactive)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
           if(cacheKey&&blob&&blob.size<=512_000){
             if(this.#thumbnailCache.size>=24)this.#thumbnailCache.delete(this.#thumbnailCache.keys().next().value);
@@ -496,6 +507,7 @@ export class Drive {
           }
           return {state:result.state,blob};
         })
+        .catch(error=>{diagError('圖片下載',error);throw error;})
         .finally(()=>this.#thumbnailRequests.delete(key));
       this.#thumbnailRequests.set(key,task);
     }
@@ -833,6 +845,7 @@ export class Drive {
     return {...file,ancestorIds:[...ancestorIds,rootFolderId],pickerAuthorized:true};
   }
   async pick(key,{rootFolderId}={}) {
+    diag('Google Picker','開始');
     await this.#validateBinding?.();
     const token=await this.#access();
     return new Promise((resolve,reject) => {
@@ -848,15 +861,16 @@ export class Drive {
             if (result.action === p.Action.PICKED) {
               try{
                 const selected=result.docs.map(({id,name,mimeType,resourceKey})=>({id,name,mimeType,resourceKey}));
+                 diag('Picker 選取回傳','成功',{count:selected.length});
                 if(!rootFolderId){resolve(selected);return;}
                 const verified=[];
                 for(let offset=0;offset<selected.length;offset+=4){
                   verified.push(...await Promise.all(selected.slice(offset,offset+4).map(file=>this.verifyImageSetSelection(file,rootFolderId))));
                 }
                 resolve(verified);
-              }catch(error){reject(error);}
+              }catch(error){diagError('Picker 檔案驗證',error);reject(error);}
             }
-            if (result.action === p.Action.CANCEL) resolve([]);
+            if (result.action === p.Action.CANCEL){diag('Picker','取消');resolve([]);}
           }).build().setVisible(true);
       },onerror:() => reject(new Error('Google Picker 載入失敗')),timeout:10000,ontimeout:() => reject(new Error('Google Picker 載入逾時'))});
     });
