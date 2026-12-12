@@ -1239,7 +1239,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-content-scroll{overflow-anchor:none}
 .character-workspace .character-selection-tools .character-field-add{border:0;box-shadow:none;background:transparent}
 .character-workspace .character-long-component{display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden!important}
-.character-long-preview{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:var(--long-lines,3);overflow:hidden;white-space:pre-wrap;text-align:start;overflow-wrap:anywhere;min-height:0;flex:1;line-height:1.5;align-content:start}
+.character-long-preview{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:var(--long-lines,none);overflow:hidden;white-space:pre-wrap;text-align:start;overflow-wrap:anywhere;min-height:0;flex:1;line-height:1.5;align-content:start}
 .character-long-overlay{position:fixed;inset:0;z-index:10000;background:#0005;display:grid;place-items:center;padding:1rem;overscroll-behavior:contain}
 .character-long-panel{box-sizing:border-box;width:min(42rem,100%);height:min(36rem,80dvh);background:var(--white);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:1rem;display:flex;flex-direction:column;gap:.75rem;overflow:hidden}
 .character-long-panel h3{margin:0;flex:none}
@@ -1415,7 +1415,7 @@ body:has(.character-workspace-shell) #site-navigation{
 /* Match long-text heading spacing to multi-field and palette components. */
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component{padding:0;margin:0;border:0;gap:0;justify-content:flex-start}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component>h3{flex:none;margin:0 0 .25rem;padding:0;line-height:1.4}
-.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component>.character-long-preview{flex:0 1 auto;align-self:stretch;padding:0;margin:0;min-height:0}
+.character-workspace .character-grid-cell>.character-editor-component[data-inner-padding]>.character-long-component>.character-long-preview{flex:1 1 0;align-self:stretch;padding:0;margin:0;min-height:0}
 
 /* Quick add is anchored to the workspace rather than the viewport or scrolling content. */
 .character-workspace .character-workbench>.character-page-add{position:absolute;inset:auto 1rem 1rem auto;z-index:5;place-items:center;width:3.2rem;height:3.2rem;min-height:3.2rem;padding:0;border:0;border-radius:50%;background:var(--accent);color:#fff;font-size:1.55rem;line-height:1;box-shadow:var(--floating-shadow)}

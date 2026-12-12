@@ -361,7 +361,13 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     };
    };
    trigger.onclick=()=>editable&&onFieldActivate?onFieldActivate(id,"content"):trigger.beginCharacterFieldEdit();
-   article.classList.add("character-long-component");article.append(trigger);break;
+   article.classList.add("character-long-component");article.append(trigger);
+   if(typeof ResizeObserver!=="undefined"){
+    const update=()=>{if(!trigger.isConnected||!trigger.clientHeight)return;const style=getComputedStyle(trigger),lineHeight=parseFloat(style.lineHeight);if(!lineHeight)return;const available=trigger.clientHeight-(parseFloat(style.paddingTop)||0)-(parseFloat(style.paddingBottom)||0);trigger.style.setProperty("--long-lines",String(Math.max(1,Math.floor((available+0.5)/lineHeight))));};
+    const observer=new ResizeObserver(update);observer.observe(trigger);
+    requestAnimationFrame(update);
+   }
+   break;
   }
   case "stats": {const list=node("ul",null,section.numericPresentation==="compound"?"character-stats-list character-compound-values":"character-stats-list");for(const stat of section.stats??[]){const id=stat.fieldId??stat.id,definition=fieldDefinitions[id]??stat,max=Number(definition.max)||100,val=Number(fieldValue(id,stat.value??0))||0,label=definition.label??stat.label??"分數";const row=node("li",null,"character-numeric-row");const caption=node("div",null,"character-stat-caption");caption.append(numericLabel(id,label),numericValue(id,val+(definition.unit?" "+definition.unit:"")+" / "+max));row.append(caption);if(onFieldSelect){row.dataset.fieldSelected=String(selectedFieldId===id);row.onclick=()=>onFieldSelect(id);}if(section.numericPresentation==="ring"){
     const ring=node("span",null,"character-stat-ring");
