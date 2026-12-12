@@ -87,3 +87,16 @@ test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
  }
  validateCharacterBlocks(data);
 });
+
+test('OC 雙頁採寬欄雷達圖與雙欄文字、體質配置',()=>{
+ const data=builtInCharacterData('oc','layout','');
+ const [p,c]=data.tabs;
+ const get=(page,title)=>page.sections[0].contents.find(x=>x.title===title);
+ const rect=(page,title)=>data.componentLayouts[get(page,title).id];
+ for(const title of ['身體素質','感官能力','認知能力','人際能力','藝術能力','生存能力'])assert.ok(rect(c,title).w>=17);
+ assert.equal(get(c,'體質特徵').columnCount,2);
+ assert.equal(get(p,'內在動機').columnCount,2);
+ assert.equal(get(p,'行為觀察').columnCount,2);
+ assert.equal(rect(p,'價值觀').w,36);
+ assert.equal(rect(p,'內在性格').y,rect(p,'外在性格').y);
+});
