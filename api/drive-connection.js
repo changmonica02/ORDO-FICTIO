@@ -1,3 +1,4 @@
+import {probeImageIndexEtag} from '../server/image-index-probe.mjs';
 import {createHash, randomBytes} from 'node:crypto';
 import {verifiedOwner} from '../server/ordo-account.mjs';
 import {ConnectionError, callbackPath, configuration, finishBinding, getAccess, googleError, open, profileFor,
@@ -9,7 +10,7 @@ const flowCookie='__Secure-fictio-drive-flow';
 const returnCookie='__Secure-fictio-drive-return';
 const flowContext='fictio-drive-oauth';
 const returnContext='fictio-drive-callback';
-const operations=['status','session','token','begin','finish','remove'];
+const operations=['status','session','token','begin','finish','remove','image_index_probe'];
 const storeOutcomes=['binding_changed','publication_busy','publication_pending','account_in_use','setup_busy','waiting','reauthorize'];
 const databaseCodes=['42501','23505','23514','22P02','42P01','42883','PGRST202','PGRST203','PGRST301','PGRST302'];
 const cookie=(name,value,maxAge=600)=>name+'='+value+'; Max-Age='+maxAge+
@@ -129,7 +130,7 @@ export default async function handler(req,res){
     const row=await rpc('read');
     binding=row?.drive_actor?{id:row.binding_id,profile:profileFor(row)}:null;
     if(operation==='status')return res.status(200).json({binding});
-    if(operation==='token' || operation==='remove'){
+    if(operation==='token' || operation==='remove' || operation==='image_index_probe'){
       if(!binding || bindingId!==binding.id)throw new ConnectionError('binding_changed');
     }
     if(operation==='remove'){
@@ -155,6 +156,11 @@ export default async function handler(req,res){
       return res.status(200).json({ok:true});
     }
     const access=await getAccess({owner,row,cfg,rpc,rejectedToken});
+    if(operation==='image_index_probe'){
+      const current=await rpc('read');
+      if(current?.binding_id!==bindingId||current?.drive_actor!==row.drive_actor)throw new ConnectionError('binding_changed');
+      return res.status(200).json(await probeImageIndexEtag(access.token));
+    }
     return res.status(200).json({binding,access,...(operation==='session'?{owner}:{})});
   }catch(error){
     logFailure(operation??'request',error);

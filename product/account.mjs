@@ -59,7 +59,7 @@ export const account = {
       throw new DriveConnectionError('session','請重新登入 ORDO');
     let response,result;
     const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),connectionTimeout);
+    const timeout=setTimeout(()=>controller.abort(),operation==='image_index_probe'?90_000:connectionTimeout);
     try {
       response=await fetch('/api/drive-connection',{
         method:'POST',cache:'no-store',signal:controller.signal,headers:{'Content-Type':'application/json',
