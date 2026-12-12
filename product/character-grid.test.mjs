@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch,characterLayoutSize,characterPointerDelta,characterGridPaths} from './character-grid.mjs';
+import {CHARACTER_GRID_COLUMNS,CHARACTER_BASE_FONT_SIZE,placeCharacterComponents,characterGridPatch,characterLayoutSize,characterPointerDelta,characterGridPaths,characterGroupMove} from './character-grid.mjs';
 
 test('版面保留固定位置並讓不同高度的元件獨立緊密排列', () => {
   const placed=placeCharacterComponents([
@@ -93,4 +93,16 @@ test('fractional grid paint uses explicit coordinates through the last column an
  assert.ok(lines.includes('M'+36*unit+' 0V'+5*unit));
  assert.ok(lines.includes('M0 '+5*unit+'H'+36*unit));
  assert.ok(dots.includes('M'+36*unit+' '+5*unit+'h0'));
+});
+
+test('群組共同移動保留相對位置、吸附邊界並拒絕碰撞',()=>{
+ const placed=new Map([['a',{x:2,y:2,w:3,h:2}],['b',{x:7,y:3,w:2,h:2}],['locked',{x:12,y:2,w:3,h:4}]]);
+ const moved=characterGroupMove(placed,['a','b'],36,-9,-9);
+ assert.deepEqual(moved.get('a'),{x:0,y:0,w:3,h:2});assert.deepEqual(moved.get('b'),{x:5,y:1,w:2,h:2});
+ assert.equal(characterGroupMove(placed,['a','b'],36,5,0),null);
+ assert.equal(placed.get('a').x,2);
+});
+test('鎖定元件比已定位及未定位元件優先保留位置',()=>{
+ const placed=placeCharacterComponents([{id:'other',span:4,height:32,position:{fixed:true,x:0,y:0}},{id:'locked',span:4,height:32,position:{locked:true,x:0,y:0}}],36,16);
+ assert.deepEqual(placed.get('locked'),{x:0,y:0,w:4,h:2});assert.equal(placed.get('other').y,2);
 });

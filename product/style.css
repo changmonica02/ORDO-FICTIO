@@ -1776,3 +1776,10 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-pair[data-alignment-group] .character-field-content{gap:var(--field-name-gap)}
 .character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-pair[data-alignment-group] .character-field-content{--character-boundary:clamp(0px,var(--character-name-width,2em),calc(100% - 2em - var(--field-name-gap)));--character-line-position:calc(var(--character-boundary) + var(--field-name-gap) / 2)}
 .character-workspace .character-placement-grid[data-page-grid] .character-multi-field:is([data-field-density="compact"],[data-field-density="spacious"]) .character-field-pair[data-alignment-group] :is(.character-vertical-line,.character-alignment-handle){--character-line-position:calc(var(--character-boundary) + var(--field-name-gap) / 2)}
+
+/* Position lock and transient multi-selection. */
+.character-workspace .character-selection-tools>.character-position-lock{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;min-width:36px;height:36px;min-height:36px;margin:0;padding:0;border:0;box-shadow:none;background:transparent;color:var(--muted)}
+.character-workspace .character-selection-tools>.character-position-lock:hover{background:var(--surface-muted)}
+.character-workspace .character-selection-tools>.character-position-lock[aria-pressed=true]{color:var(--accent)}
+.character-workspace[data-design=true] .character-grid-cell[data-position-locked=true]>.character-editor-component{cursor:default}
+.character-workspace[data-design=true] .character-grid-cell[data-position-locked=true][data-selected]>.character-editor-component{outline-style:dashed}

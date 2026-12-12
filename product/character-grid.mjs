@@ -10,8 +10,8 @@ export function placeCharacterComponents(items, columns, unit=rowHeight) {
   const places = new Map();
   const intersects = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w &&
     a.y < b.y + b.h && b.y < a.y + a.h;
-  const ordered = items.filter(item => item.position?.fixed)
-    .concat(items.filter(item => !item.position?.fixed));
+  const ordered = items.filter(item => item.position?.locked)
+    .concat(items.filter(item => !item.position?.locked && item.position?.fixed),items.filter(item => !item.position?.locked && !item.position?.fixed));
   for (const {id, span, height, position} of ordered) {
     const w = Math.min(columns, Math.max(1, position?.w ?? span));
     const h = Math.max(1, Math.ceil(height / unit - 1e-8));
@@ -199,6 +199,17 @@ export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=
   return x!==box.x||y!==box.y?{x,y,w:box.w}:null;
 }
 
+// Translate the selected siblings as one rigid group; reject any overlap or invalid edge.
+export function characterGroupMove(placed,ids,columns,dx,dy){
+ const selected=new Set(ids),boxes=[...selected].map(id=>placed.get(id));
+ if(!boxes.length||boxes.some(box=>!box)||!Number.isInteger(dx)||!Number.isInteger(dy))return null;
+ dx=Math.max(-Math.min(...boxes.map(box=>box.x)),Math.min(columns-Math.max(...boxes.map(box=>box.x+box.w)),dx));
+ dy=Math.max(-Math.min(...boxes.map(box=>box.y)),Math.min(4096-Math.max(...boxes.map(box=>box.y)),dy));
+ if(!dx&&!dy)return null;
+ const patches=new Map([...selected].map(id=>{const box=placed.get(id);return [id,{...box,x:box.x+dx,y:box.y+dy}];}));
+ for(const a of patches.values())for(const [id,b] of placed)if(!selected.has(id)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h)return null;
+ return patches;
+}
 function validPatch(box,patch,placed,id,kind,unit){
   if(!kind.startsWith('resize')||!placed)return true;
   const a={...box,...patch,h:patch.h??(patch.height!=null?Math.ceil(patch.height/unit):box.h)};
@@ -219,7 +230,7 @@ export function fitCharacterImageBox(box, state, componentId, ratio, insetX=0, i
   return best?{x:box.x,y:box.y,w:best.w,h:best.h,height:null}:null;
 }
 
-export function characterGridDrag(handle, grid, componentId, kind, update, {direct=false}={}) {
+export function characterGridDrag(handle, grid, componentId, kind, update, {direct=false,moveIds,updateGroup}={}) {
   const snapshot=()=>{
     const state=grid.characterGrid;
     if(!state?.placed)state?.sync();
@@ -233,10 +244,13 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     event.preventDefault();
     const state=snapshot();
     if(!state)return;
+    if(kind==='move'&&moveIds&&updateGroup){const patches=characterGroupMove(grid.characterGrid.placed,moveIds(),state.columns,...delta);if(patches)updateGroup(patches);return;}
     const patch=characterGridPatch(state.box,state.columns,kind,...delta,state.unit,state.square);
     if(patch&&validPatch(state.box,patch,grid.characterGrid?.placed,componentId,kind,state.unit))update(patch);
   };
   let start,preview,suppressClick=false;
+  const translated=new Set();
+  const clearTranslations=()=>{for(const element of translated){element.style.transform='';element.style.zIndex='';}translated.clear();};
   // Set before the gesture starts: touch-action changes during pointerdown are too late.
   handle.style.touchAction='none';
   if(direct)handle.addEventListener('click',event=>{
@@ -246,6 +260,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
   const card=handle.closest('.character-grid-cell');
   const clear=()=>{
     start=undefined;
+    clearTranslations();
     preview?.remove();preview=undefined;
     if(card){card.style.transform='';card.style.zIndex='';delete card.dataset.directDragging;}
   };
@@ -254,7 +269,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     characterPointerDelta(event.clientY-start.y,start.unit,start.scale),
   ];
   handle.onpointerdown=event=>{
-    if(!event.isPrimary||event.button!==0||!card)return;
+    if(!event.isPrimary||event.button!==0||!card||event.shiftKey)return;
     if(direct&&(event.target.closest('.character-grid-cell')!==card||event.target.closest('input,textarea,select,a,summary,[contenteditable],.work-actions-menu,.character-image-actions,.character-alignment-handle')||(event.target.closest('button')&&!event.target.closest('.character-component-title,[data-field-label],[data-field-display],[data-content-field]'))))return;
     suppressClick=false;
     const state=snapshot();
@@ -263,7 +278,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(!body)return;
     // Preserve the original click target for interactive tendency rows; capture only once a drag starts.
     if(!direct||!event.target.closest('button,[role="button"],[data-field-label],[data-field-display],[data-content-field],.tendency[data-field-selected]'))handle.setPointerCapture(event.pointerId);
-    start={...state,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
+    start={...state,moveSelection:kind==='move'&&moveIds&&updateGroup?moveIds():null,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
       width:state.square?state.box.w*state.pitch:body.getBoundingClientRect().width,height:state.square?state.box.h*state.unit:body.getBoundingClientRect().height,left:state.square?0:body.offsetLeft,top:state.square?0:body.offsetTop,active:!direct};
   };
   handle.onpointermove=event=>{
@@ -275,6 +290,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(event.cancelable)event.preventDefault();
     card.style.zIndex='2';
     if(kind==='move'){
+      if(start.moveSelection){clearTranslations();const patches=characterGroupMove(grid.characterGrid.placed,start.moveSelection,start.columns,...deltaFor(event));if(patches)for(const [id,patch] of patches){const element=Array.from(grid.children).find(child=>child.dataset.componentId===id);const box=grid.characterGrid.placed.get(id);if(element&&box){element.style.transform='translate('+((patch.x-box.x)*start.pitch)+'px,'+((patch.y-box.y)*start.unit)+'px)';element.style.zIndex='2';translated.add(element);}}return;}
       const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event),start.unit,start.square);
       card.style.transform=patch?'translate('+((patch.x-start.box.x)*start.pitch)+'px,'+((patch.y-start.box.y)*start.unit)+'px)':'';
       return;
@@ -296,6 +312,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     const {box,columns,active}=start;
     if(direct&&!active){clear();return;}
     if(direct)suppressClick=true;
+    if(start.moveSelection){const patches=characterGroupMove(grid.characterGrid.placed,start.moveSelection,columns,...deltaFor(event));clear();if(patches)updateGroup(patches);return;}
     const patch=characterGridPatch(box,columns,kind,...deltaFor(event),start.unit,start.square);
     clear();
     if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight))update(patch);
