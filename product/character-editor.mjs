@@ -1,4 +1,4 @@
-import {PAGE_THEMES,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
+import {PAGE_THEMES,pageThemeColors,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import {characterPages,removeCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
 import {
@@ -1083,6 +1083,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const content=node('div',null,{className:'character-editor-content'});
     const appearance=pageAppearance(data,activeTab);
     content.dataset.pageTheme=appearance.theme;
+    for(const [key,value] of Object.entries(pageThemeColors(appearance.theme,appearance.colors)))content.style.setProperty?.('--page-'+key,value);
     const decoration=(kind)=>{const config=appearance[kind];if(!config?.enabled)return null;const bar=node(kind==='header'?'header':'footer',null,{className:'character-page-decoration character-page-'+kind});bar.dataset.line=String(config.line!==false);for(const key of ['left','center','right'])bar.append(node('span',config[key]??''));return bar;};
     if(!supportsDashboard&&page)content.append(node('h2',page.title,{className:'character-page-title'}));
     const blockDrag=dragging=>content.classList.toggle('character-editor-block-drag',dragging);
@@ -1314,7 +1315,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const appearancePageId=activeTab,sideSettings=appearance.side;
         const patchPage=values=>{commit(updatePageAppearance(data,appearancePageId,values));render();};
         const patch=values=>patchPage({side:{...pageAppearance(data,appearancePageId).side,...values}});
-        left.append(node('h3','分頁主題'),segmentedControl('分頁主題',PAGE_THEMES,appearance.theme,theme=>patchPage({theme})));
+        left.append(node('h3','分頁主題'),segmentedControl('分頁主題',PAGE_THEMES,appearance.theme,theme=>patchPage({theme,colors:null})));
+        const colors=pageThemeColors(appearance.theme,appearance.colors),colorSettings=node('div',null,{className:'character-page-theme-colors'});
+        for(const [key,label] of [['background','背景色'],['title','標題色'],['text','文字色'],['line','線條色']]){
+          const row=node('label',label),input=node('input',null,{type:'color',value:colors[key],ariaLabel:label});
+          input.oninput=()=>content.style.setProperty('--page-'+key,input.value);
+          input.onchange=()=>patchPage({colors:{...pageThemeColors(appearance.theme,pageAppearance(data,appearancePageId).colors),[key]:input.value}});
+          row.append(input);colorSettings.append(row);
+        }
+        left.append(colorSettings,button('恢復主題配色',()=>patchPage({colors:null})));
         for(const [kind,label] of [['header','頁首'],['footer','頁尾']]){
           const config=appearance[kind]??{},panel=node('fieldset',null,{className:'character-inspector-group'});panel.append(node('legend',label));
           const change=values=>patchPage({[kind]:{...pageAppearance(data,appearancePageId)[kind],...values}});

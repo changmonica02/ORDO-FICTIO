@@ -1785,10 +1785,21 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace[data-design=true] .character-grid-cell[data-position-locked=true][data-selected]>.character-editor-component{outline-style:dashed}
 
 /* Page themes only override color tokens inside the canvas, never geometry. */
-.character-editor-content[data-page-theme="minimal"]{--paper:#faf9f5;--white:#faf9f5;--ink:#34362f;--muted:#73756a;--line:#c8c9bd;--line-strong:#a9aa9f;--accent:#777b60;--accent-soft:#e6e7dc;--surface-muted:#eeeee7;--cover:#d6dbcf}
-.character-editor-content[data-page-theme="archive"]{--paper:#e6eae4;--white:#eef0eb;--ink:#38574b;--muted:#62776b;--line:#91a899;--line-strong:#758e80;--accent:#3b6654;--accent-soft:#d1dfd4;--surface-muted:#dce5dc;--cover:#b9c6ba}
-.character-editor-content[data-page-theme="art"]{--paper:#272631;--white:#302e3b;--ink:#e5dbea;--muted:#b4a9bf;--line:#847498;--line-strong:#a294b2;--accent:#c9b5ef;--accent-soft:#494057;--surface-muted:#383544;--cover:#655e79}
-.character-editor-content[data-page-theme]:not([data-page-theme="default"]){background-color:var(--paper);color:var(--ink)}
+.character-editor-content[data-page-theme]{
+ --paper:var(--page-background);--white:var(--page-background);
+ --ink:var(--page-text);--muted:var(--page-text);
+ --line:var(--page-line);--line-strong:var(--page-line);
+ --surface-muted:color-mix(in srgb,var(--page-background) 90%,var(--page-text));
+ --cover:var(--surface-muted);
+ background-color:var(--page-background);color:var(--page-text)
+}
+.character-editor-content[data-page-theme] .character-component h3,
+.character-editor-content[data-page-theme] .character-component-title,
+.character-editor-content[data-page-theme] .character-editor-block-title h3{color:var(--page-title)}
+.character-editor-content[data-page-theme] .character-component-subtitle{color:var(--page-text)}
+.character-page-theme-colors{display:grid;gap:6px}
+.character-page-theme-colors>label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.character-page-theme-colors input[type=color]{width:48px;height:28px;padding:2px;min-height:0}
 .character-page-decoration{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;color:var(--muted);font-size:.72rem;letter-spacing:.08em;padding:.5rem 0;min-width:0}
 .character-page-decoration>span{overflow-wrap:anywhere;white-space:pre-wrap}
 .character-page-decoration>span:nth-child(2){text-align:center}
