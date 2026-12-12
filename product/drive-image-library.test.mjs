@@ -125,3 +125,23 @@ test('concurrent missing previews share one reference check and expose the same 
  assert.deepEqual(left,{state:'missing',blob:null});
  assert.deepEqual(right,left);
 });
+
+test('thumbnail failure falls back to the authorized original',async()=>{
+ const client=new Drive('token');
+ const blob=new Blob(['image'],{type:'image/png'});
+ client.readImageReference=async()=>({state:'ready',file:{fileId:'image'}});
+ client.thumbnail=async()=>{throw new Error('thumbnail unavailable');};
+ client.original=async()=>blob;
+ const result=await client.readImageThumbnail({libraryAssetId:'asset',libraryScope:{ownerId:'ordo',driveId:'drive',rootFolderId:root}},{withStatus:true});
+ assert.equal(result.blob,blob);
+});
+test('reconciliation only registers accessible unindexed images in the bound folder',async()=>{
+ const client=new Drive('token');
+ const scope={ownerId:'ordo',driveId:'drive',rootFolderId:root};
+ client.verifyImageSetFolder=async()=>({id:root});
+ client.children=async()=>[{id:'known',mimeType:'image/png'},{id:'new',mimeType:'image/png'},{id:'text',mimeType:'text/plain'}];
+ client.openImageLibrary=async()=>({state:'ready',root:{id:root},index:{assets:[{fileId:'known',assetId:'existing'}]}});
+ client.addImageReferences=async({files})=>{assert.deepEqual(files.map(f=>f.id),['new']);return [{fileId:'new',assetId:'new-asset'}];};
+ const result=await client.reconcileImageLibrary({scope});
+ assert.deepEqual(result.assets.map(a=>a.assetId),['existing','new-asset']);
+});

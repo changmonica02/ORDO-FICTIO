@@ -1,5 +1,5 @@
 const METHODS={openImageLibrary:"openImageLibrary",saveImageLibraryIndex:"saveImageLibraryIndex",
- addImageReference:"addImageReference",addImageReferences:"addImageReferences",
+ reconcileImageLibrary:"reconcileImageLibrary",addImageReference:"addImageReference",addImageReferences:"addImageReferences",
  pickImageLibraryImages:"pickImageLibraryImages",uploadImageLibraryImage:"uploadImageLibraryImage",
  uploadImageLibraryImages:"uploadImageLibraryImages",relinkImageReference:"relinkImageReference",
  markImageReferenceMissing:"markImageReferenceMissing",readImageReference:"readImageReference",

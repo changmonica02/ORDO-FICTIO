@@ -308,7 +308,33 @@ export class Drive {
     const bytes=await this.original(file).then(blob=>blob.arrayBuffer());
     return sha256Hex(bytes);
   }
-  async addImageReferences({scope,files=[],signal}={}) {
+  async reconcileImageLibrary({scope,parentFolderId=scope.rootFolderId,signal}={}){
+    await this.verifyImageSetFolder(parentFolderId,scope.rootFolderId);
+    const entries=await this.children(parentFolderId);
+    const opened=await this.openImageLibrary(scope);
+    if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)throw new Error('圖片集根資料夾已變更');
+    const known=new Set(opened.index.assets.map(asset=>asset.fileId));
+    const candidates=entries.filter(file=>file.mimeType?.startsWith('image/')&&!known.has(file.id));
+    const added=[];
+    for(const file of candidates){
+      signal?.throwIfAborted();
+      // Drive API access plus verified ancestry is required; never broaden OAuth scope.
+      try{
+        added.push(...await this.addImageReferences({scope,files:[{id:file.id,resourceKey:file.resourceKey,pickerAuthorized:true}],signal}));
+      }catch(error){
+        if(signal?.aborted)throw error;
+        if(error.status!==404&&error.status!==403&&error.code!=='permission'&&error.code!=='image_scope')throw error;
+      }
+    }
+    return {entries,assets:[...opened.index.assets,...added.map(file=>({assetId:file.assetId,fileId:file.fileId,size:file.size}))]};
+  }
+  async addImageReferences(options={}){
+    for(let attempt=0;;attempt++){
+      try{return await this.#addImageReferences(options);}
+      catch(error){if(error.code!=='revision_conflict'||attempt>=2)throw error;options.signal?.throwIfAborted();}
+    }
+  }
+  async #addImageReferences({scope,files=[],signal}={}) {
     signal?.throwIfAborted();
     const opened=await this.openImageLibrary(scope);
     if(opened.state!=='ready'||opened.root.id!==scope.rootFolderId)
@@ -462,6 +488,7 @@ export class Drive {
           const cacheKey=image.version&&JSON.stringify([key,image.fileId,image.version]);
           let blob=cacheKey&&this.#thumbnailCache.get(cacheKey);
           if(!blob)blob=await this.thumbnail(image).catch(()=>null);
+          if(!blob)blob=await this.original(image);
           if(this.inactive)throw new DriveConnectionError('binding_changed','Google Drive 綁定已變更');
           if(cacheKey&&blob&&blob.size<=512_000){
             if(this.#thumbnailCache.size>=24)this.#thumbnailCache.delete(this.#thumbnailCache.keys().next().value);

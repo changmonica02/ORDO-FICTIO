@@ -1357,8 +1357,10 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       const destination=next.at(-1)?.id??scope.rootFolderId;
       try{
         await access.verifyImageSetFolder(destination,scope.rootFolderId);
-        const rows=await access.listAssets(destination);
+        const repaired=await access.reconcileImageLibrary({scope,parentFolderId:destination});
+        const rows=repaired.entries;
         if(!connected())return;
+        index.clear();for(const asset of repaired.assets)index.set(asset.fileId,asset);
         path=next;
         locationLabel.textContent=['圖片集',...path.map(folder=>folder.name)].join(' ／ ');
         up.disabled=!path.length;
@@ -3082,10 +3084,10 @@ async function assetsView(){
     const currentFolder=navigation.path.at(-1);
     const destination=currentFolder?.id??scope.rootFolderId;
     await access.verifyImageSetFolder(destination,scope.rootFolderId);
-    const entries=await access.listAssets(destination);
+    const repaired=await access.reconcileImageLibrary({scope,parentFolderId:destination});
+    const entries=repaired.entries;
     if(client!==drive||!host.isConnected)return;
-    const index=scope.index;
-    const assetByFile=new Map((index?.assets??[]).map(asset=>[asset.fileId,asset]));
+    const assetByFile=new Map(repaired.assets.map(asset=>[asset.fileId,asset]));
     const rootButton=icon(button('圖片集根目錄',()=>{navigation.path=[];render();}),'home');
     const controls=[rootButton,button('重新整理',render)];
     if(navigation.path.length)controls.unshift(icon(button('上一層',()=>{navigation.path.pop();render();}),'closeSidebar'));
