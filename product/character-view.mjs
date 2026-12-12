@@ -303,7 +303,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     }else term.dataset.fieldLabel=id;
      const pair=node("div",null,"character-field-pair");
      pair.dataset.fieldPair=id;
-     if(section.type==="key_value")pair.dataset.fieldArrangement=section.appearance?.fieldBelowTitle===true?"vertical":characterFieldArrangement(section,item);
+     if(section.type==="key_value")pair.dataset.fieldArrangement=characterFieldArrangement(section,item);
      if(definition?.type==="palette")pair.dataset.fieldKind="palette";
      if(onFieldSelect)pair.onclick=event=>{if(!event.target.closest('dd,button,input,textarea,select,a'))onFieldSelect(id);};
      if(selectedFieldId===id)pair.dataset.fieldSelected="true";
