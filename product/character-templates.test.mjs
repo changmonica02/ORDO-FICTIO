@@ -7,7 +7,7 @@ import {evaluateCharacterFormulas,updateCharacterFieldValue,validateCharacterBlo
 test('空白卡與三種系統模板建立可獨立儲存、重開的通用角色卡',()=>{
  assert.deepEqual(characterTemplateOptions.map(([id])=>id),['blank','oc','dnd5e','coc7e']);
  assert.deepEqual(characterTemplateOptions.slice(1).map(([,label])=>label),['OC角卡','D&D 5e','CoC 7e']);
- const tabCounts=[0,2,4,3];
+ const tabCounts=[0,3,4,3];
  characterTemplateOptions.forEach(([templateId],index)=>{
   const first=builtInCharacterData(templateId,'first','第一張');
   const second=builtInCharacterData(templateId,'second','第二張');
@@ -55,8 +55,35 @@ test('OC 模板使用通用元件、原色、獨立文字與無鎖定初始排�
  const boxes=contents.map(c=>data.componentLayouts[c.id]);assert.ok(boxes.every(b=>!b.locked&&b.x>=0&&b.x+b.w<=36));
  for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];assert.ok(!(a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h));}
  assert.equal(data.pageAppearance.base.theme,'default');assert.equal(data.pageAppearance.base.header.left,'FICTIO / CHARACTER');assert.equal(data.pageAppearance.base.footer.right,'01 / 01');
- assert.equal(data.wardrobePage,true);assert.deepEqual(data.tabs.map(tab=>tab.title),['人物設定','繪師參考']);
+ assert.equal(data.wardrobePage,true);assert.deepEqual(data.tabs.map(tab=>tab.title),['人物設定','能力與素質','繪師參考']);
  validateCharacterBlocks(data);
 });
 
-test('OC 人物設定頁使用四章節與完整性格分類，無預填角色資料',()=>{const data=builtInCharacterData('oc','oc-personality','');const page=data.tabs[0],items=page.sections[0].contents;assert.equal(items.length,31);assert.equal(data.pageAppearance[page.id].theme,'default');assert.ok(!Object.hasOwn(data.pageAppearance[page.id],'typographyScale'));const byTitle=title=>items.find(c=>c.title===title);assert.deepEqual(byTitle('心理與個性').tendency.map(row=>{const definition=data.fieldDefinitions[row.fieldId];return [definition.left,definition.right];}),[['聰明','愚笨'],['外向','內向'],['理性','感性'],['主動','被動'],['樂觀','悲觀'],['共情','冷漠'],['自信','自卑'],['坦率','含蓄'],['謹慎','衝動'],['寬容','苛刻'],['沉著','急躁'],['誠實','虛偽'],['獨立','依賴'],['謙遜','傲慢'],['健全','病態'],['正經','隨性']]);assert.equal(byTitle('價值觀').tendency.length,8);assert.equal(byTitle('情緒特徵').ratings.length,7);assert.equal(byTitle('社會與生活能力').ratings.length,7);for(const title of ['核心印象','性格構成','人格識別','內在動機','日常偏好','心理狀態備註'])assert.ok(byTitle(title));const boxes=items.map(c=>data.componentLayouts[c.id]);assert.ok(boxes.every(b=>!b.locked&&b.x>=0&&b.x+b.w<=36&&b.h>0));for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y);}for(const c of items){for(const row of c.tendency??[])assert.equal(data.fieldValues[row.fieldId],50);for(const row of [...(c.stats??[]),...(c.ratings??[])])assert.equal(data.fieldValues[row.fieldId],0);}validateCharacterBlocks(data);});
+test('OC 雙頁模板保留原屬性、拆分能力並使用可變軸數',()=>{
+ const data=builtInCharacterData('oc','oc-personality','');
+ const [personality,capabilities]=data.tabs;
+ const items=page=>page.sections[0].contents;
+ const byTitle=(page,title)=>items(page).find(c=>c.title===title);
+ const labels=(component,key)=>component[key].map(row=>data.fieldDefinitions[row.fieldId].label);
+ const tendencies=component=>component.tendency.map(row=>{const d=data.fieldDefinitions[row.fieldId];return [d.left,d.right];});
+ assert.deepEqual(tendencies(byTitle(personality,'內在性格')),[["理性","感性"],["樂觀","悲觀"],["自信","自卑"],["謹慎","衝動"],["合群","孤僻"],["浪漫","務實"],["健全","病態"],["服從","自主"],["執著","灑脫"],["果斷","猶豫"],["信任","猜疑"],["大膽","膽怯"],["念舊","喜新"],["記恨","釋懷"],["好奇","淡然"],["利己","利他"],["沉著","急躁"]]);
+ assert.deepEqual(tendencies(byTitle(personality,'外在性格')),[["外向","內向"],["主動","被動"],["共情","冷漠"],["直率","含蓄"],["寬容","苛刻"],["誠實","虛偽"],["謙遜","傲慢"],["正經","隨性"],["強勢","順從"],["親近","疏離"],["競爭","合作"],["獨立","依賴"],["低調","張揚"]]);
+ assert.deepEqual(tendencies(byTitle(personality,'價值觀')),[["自由","秩序"],["個人","集體"],["原則","結果"],["傳統","創新"],["仁慈","公正"],["理想","現實"],["平等","階序"],["求穩","冒險"],["功勞","需求"],["尊嚴","生存"],["長遠","當下"],["過程","結果"],["動機","行為"],["宿命","自決"],["情義","法理"],["真相","和諧"],["名譽","實利"],["正義","和平"],["義務","意願"],["生命","信念"]]);
+ assert.equal(byTitle(personality,'情緒特徵').ratings.length,16);
+ assert.equal(byTitle(personality,'生活習慣').tendency.length,16);
+ assert.ok(!byTitle(personality,'社會與生活能力'));
+ for(const title of ['核心印象','性格構成','人格識別','內在動機','日常偏好','心理狀態備註','行為觀察'])assert.ok(byTitle(personality,title));
+ for(const [title,count] of [['身體素質',9],['感官能力',5],['認知能力',10],['人際能力',10],['藝術能力',9],['生存能力',9],['味覺偏好',6],['飲食能力',6]])assert.equal(byTitle(capabilities,title).stats.length,count);
+ assert.ok(labels(byTitle(capabilities,'飲食能力'),'stats').includes('貓舌'));
+ assert.ok(labels(byTitle(capabilities,'個人資源'),'ratings').includes('運氣機運'));
+ assert.ok(labels(byTitle(capabilities,'人際能力'),'stats').includes('察言觀色'));
+ assert.ok(labels(byTitle(capabilities,'生活能力'),'ratings').includes('廚藝能力'));
+ for(const page of [personality,capabilities]){
+  assert.equal(data.pageAppearance[page.id].theme,'default');
+  const boxes=items(page).map(c=>data.componentLayouts[c.id]);
+  assert.ok(boxes.every(b=>!b.locked&&b.x>=0&&b.x+b.w<=36&&b.h>0));
+  for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y);}
+  for(const c of items(page)){for(const row of c.tendency??[])assert.equal(data.fieldValues[row.fieldId],50);for(const row of [...(c.stats??[]),...(c.ratings??[])])assert.equal(data.fieldValues[row.fieldId],0);}
+ }
+ validateCharacterBlocks(data);
+});
