@@ -1178,6 +1178,18 @@ function addImageRelinkControl(image,file){
   control.classList.add('image-relink-action');
   image.after(control);
 }
+function imageIndexProbeButton(){
+  return button('索引安全寫入測試',async()=>{
+        if(!user||!driveBinding?.id)throw new Error('請先確認 ORDO 與 Google Drive 綁定');
+        if(!confirm('建立獨立的暫時 JSON 檔案，測試後清除；不修改正式圖片索引。確定執行？'))return;
+        const owner=user.id,bindingId=driveBinding.id;
+        const resultView=dialog('索引安全寫入測試');
+        const resultText=el('textarea',null,{readOnly:true,rows:14,ariaLabel:'索引測試結果'});resultText.style.width='100%';resultText.value='正在執行測試…';
+        resultView.append(resultText,button('複製結果',async()=>navigator.clipboard.writeText(resultText.value)));
+        try{const result=await account.drive('image_index_probe',owner,{bindingId});if(user?.id!==owner||driveBinding?.id!==bindingId){resultText.value='帳號綁定已變更，請重新測試。';return;}resultText.value=JSON.stringify(result,null,2);}
+        catch(error){resultText.value='測試未完成：'+error.message;}
+      });
+}
 function imageDiagnosticsButton(){
   return button('圖片診斷',()=>{
     const view=dialog('圖片匯入診斷');
@@ -1188,16 +1200,7 @@ function imageDiagnosticsButton(){
     view.addEventListener('close',unsubscribe,{once:true});
     view.append(el('p','只記錄操作階段、數量及安全錯誤代碼；不含圖片、帳號或權杖。'),output,group(
       button('複製紀錄',async()=>{await navigator.clipboard.writeText(output.value);say('已複製圖片診斷紀錄');}),
-      button('清除紀錄',clearImageDiagnostics),button('索引安全寫入測試',async()=>{
-        if(!user||!driveBinding?.id)throw new Error('請先確認 ORDO 與 Google Drive 綁定');
-        if(!confirm('建立獨立的暫時 JSON 檔案，測試後清除；不修改正式圖片索引。確定執行？'))return;
-        const owner=user.id,bindingId=driveBinding.id;
-        const resultView=dialog('索引安全寫入測試');
-        const resultText=el('textarea',null,{readOnly:true,rows:14,ariaLabel:'索引測試結果'});resultText.style.width='100%';resultText.value='正在執行測試…';
-        resultView.append(resultText,button('複製結果',async()=>navigator.clipboard.writeText(resultText.value)));
-        try{const result=await account.drive('image_index_probe',owner,{bindingId});if(user?.id!==owner||driveBinding?.id!==bindingId){resultText.value='帳號綁定已變更，請重新測試。';return;}resultText.value=JSON.stringify(result,null,2);}
-        catch(error){resultText.value='測試未完成：'+error.message;}
-      })));
+      button('清除紀錄',clearImageDiagnostics),imageIndexProbeButton()));
     refresh();
   });
 }
@@ -3099,7 +3102,10 @@ const imageLibraryNavigation=new WeakMap();
 async function assetsView(){
   let host=panel(el('p','正在開啟 FICTIO 圖片集…',{role:'status'}));
   let currentContent=host;
-  app.append(host);
+  const diagnostics=group(imageDiagnosticsButton(),imageIndexProbeButton(),el('small','Build：'+(config.buildVersion??'unknown')));
+  diagnostics.classList.add('shared-overview-controls');
+  diagnostics.dataset.imageTools='true';
+  app.append(diagnostics,host);
   try{
     const client=drive,access=dataAccess;
     const scope=await openSharedImageLibrary(access,{includeIndex:true});
@@ -3117,7 +3123,7 @@ async function assetsView(){
     if(client!==drive||!host.isConnected)return;
     const assetByFile=new Map(repaired.assets.map(asset=>[asset.fileId,asset]));
     const rootButton=icon(button('圖片集根目錄',()=>{navigation.path=[];render();}),'home');
-    const controls=[rootButton,button('重新整理',render),imageDiagnosticsButton()];
+    const controls=[rootButton,button('重新整理',render)];
     if(navigation.path.length)controls.unshift(icon(button('上一層',()=>{navigation.path.pop();render();}),'closeSidebar'));
     const addExisting=button('使用 Google Picker 加入既有圖片',async()=>{
       const result=await access.pickImageLibraryImages(config.pickerKey,scope);
@@ -3148,6 +3154,7 @@ async function assetsView(){
     const page=createOverviewPage('FICTIO圖片集',{search:searchField(search,{icon}),
       toolbar:createOverviewToolbar({primary:controls,view:switchView}),content,className:'asset-library-overview'});
     host.replaceWith(page);host=page;currentContent=content;
+    page.insertBefore(diagnostics,page.children[1]??null);
     const show=()=>{
       const term=navigation.query.trim();
       list.dataset.view=navigation.view;

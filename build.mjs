@@ -18,6 +18,7 @@ await writeFile('product/config.mjs','export default '+JSON.stringify({
   centralAuthKey:process.env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY??'',
   authKey:process.env.FICTIO_SUPABASE_PUBLISHABLE_KEY??'',
   drivePreview:process.env.FICTIO_DRIVE_PREVIEW==='1',
+  buildVersion:(process.env.VERCEL_GIT_COMMIT_SHA??process.env.GITHUB_SHA??'local').slice(0,12),
 })+';');
 await import('./scripts/build-azgaar-command-tools.mjs');
 const lock=JSON.parse(await readFile('package-lock.json','utf8'));
@@ -33,6 +34,11 @@ for(const [path,info] of Object.entries(lock.packages??{})){
 }
 const notices=(await Promise.all(['vendor/azgaar/LICENSE'].map(path=>readFile(path,'utf8')))).join('\n\n')+'\n\n'+packageNotices.join('\n\n---\n\n');
 await writeFile('dist/world-map-notices.txt',notices);
-await build({entryPoints:['product/app.mjs'],outdir:'dist',outExtension:{'.js':'.mjs'},bundle:true,splitting:true,format:'esm',jsx:'automatic',target:'es2022',minify:true});
+const appBuild=await build({entryPoints:['product/app.mjs'],outdir:'dist',entryNames:'app-[hash]',chunkNames:'chunk-[hash]',outExtension:{'.js':'.mjs'},bundle:true,splitting:true,format:'esm',jsx:'automatic',target:'es2022',minify:true,metafile:true});
+const entry=Object.entries(appBuild.metafile.outputs).find(([,value])=>value.entryPoint==='product/app.mjs')?.[0];
+if(!entry||!/^dist\/app-[A-Za-z0-9]+\.mjs$/.test(entry))throw new Error('Missing hashed application entry');
+const html=await readFile('dist/index.html','utf8');
+if(!html.includes('src="/app.mjs"'))throw new Error('Missing application script placeholder');
+await writeFile('dist/index.html',html.replace('src="/app.mjs"','src="/'+entry.slice(5)+'"'));
 await build({entryPoints:['src/features/worldMap/globalMapWorker.ts'],outfile:'dist/global-map-worker.js',
   bundle:true,format:'iife',minify:true,logOverride:{'empty-import-meta':'silent'},target:'es2022',define:{'process.argv':'undefined'},banner:{js:'/*! 第三方授權文字：/world-map-notices.txt */'}});

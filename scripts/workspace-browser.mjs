@@ -605,7 +605,7 @@ async function checkPublicInfo(dir){
     assert.equal(await page.title(),titles[i]+'｜FICTIO');
     assert.equal(await page.getByRole('navigation',{name:'公開資訊導覽'}).getByRole('link').count(),6);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    assert.equal(await page.locator('script[src*="app.mjs"]').count(),0);
+    assert.equal(await page.locator('script[src*="/app-"]').count(),0);
     await page.reload();await page.getByRole('heading',{level:1,name:titles[i],exact:true}).waitFor();
   }
   assert.deepEqual(errors,[]);
