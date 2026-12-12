@@ -174,6 +174,9 @@ function imageSetScope(drive,rootId,ownerId,driveId) {
 }
 
 async function authorizedImageIndex(drive,ownerId,driveId,rootId,files){
+  // Direct references need no app-data index; all files still undergo live root and MIME validation.
+  files=files.filter(file=>file.id!==file.fileId);
+  if(!files.length)return;
   const query="appProperties has { key = 'fictioImageIndex' and value = '1' } and appProperties has { key = 'fictioOwner' and value = '"+ownerId+"' } and appProperties has { key = 'fictioDrive' and value = '"+driveId+"' }";
   const matches=await drive('files',{params:{q:query,spaces:'appDataFolder',pageSize:10,
     fields:'files(id,appProperties)'}});

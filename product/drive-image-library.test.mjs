@@ -139,9 +139,20 @@ test('reconciliation only registers accessible unindexed images in the bound fol
  const client=new Drive('token');
  const scope={ownerId:'ordo',driveId:'drive',rootFolderId:root};
  client.verifyImageSetFolder=async()=>({id:root});
- client.children=async()=>[{id:'known',mimeType:'image/png'},{id:'new',mimeType:'image/png'},{id:'text',mimeType:'text/plain'}];
+ client.children=async()=>[{id:'known',mimeType:'image/png',parents:[root]},{id:'new',mimeType:'image/png',parents:[root]},{id:'text',mimeType:'text/plain',parents:[root]}];
  client.openImageLibrary=async()=>({state:'ready',root:{id:root},index:{assets:[{fileId:'known',assetId:'existing'}]}});
- client.addImageReferences=async({files})=>{assert.deepEqual(files.map(f=>f.id),['new']);return [{fileId:'new',assetId:'new-asset'}];};
+ client.addImageReferences=async()=>{throw new Error('listing must not register images');};
  const result=await client.reconcileImageLibrary({scope});
- assert.deepEqual(result.assets.map(a=>a.assetId),['existing','new-asset']);
+ assert.deepEqual(result.assets.map(a=>a.assetId),['existing','new']);
+});
+
+test('new Picker references use File ID with no centralized write',async()=>{
+ const client=new Drive('token'),scope={ownerId:'ordo',driveId:'drive',rootFolderId:root};
+ client.openImageLibrary=async()=>({state:'ready',root:{id:root},index:{assets:[]}});
+ client.verifyImageSetSelection=async file=>({...file,name:'x.png',mimeType:'image/png',parents:[root],ancestorIds:[root]});
+ client.saveImageLibraryIndex=async()=>{throw new Error('unexpected index write');};
+ const files=await client.addImageReferences({scope,files:[{id:'direct-file',pickerAuthorized:true}]});
+ assert.equal(files[0].assetId,'direct-file');assert.equal(files[0].fileId,'direct-file');
+ const result=await client.readImageReference({scope,assetId:'direct-file'});
+ assert.equal(result.state,'ready');assert.equal(result.file.fileId,'direct-file');
 });

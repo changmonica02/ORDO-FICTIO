@@ -1164,6 +1164,7 @@ const thumbnailObserver=new IntersectionObserver(entries=>{
 const thumbnailRequests=new WeakMap();
 function addImageRelinkControl(image,file){
   if(!image.isConnected||image.nextElementSibling?.classList.contains('image-relink-action'))return;
+  if(file.fileId&&file.libraryAssetId===file.fileId){image.after(el('small','原圖已遺失，請使用元件的替換圖片功能。'));return;}
   const control=button('重新連結圖片',async()=>{
     const access=dataAccess;
     const scope=await openSharedImageLibrary(access);
@@ -1333,7 +1334,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       try{
         const files=[];
         for(let offset=0;offset<ids.length;offset+=4){
-          const batch=await Promise.all(ids.slice(offset,offset+4).map(assetId=>access.readImageReference({scope,assetId})));
+          const batch=await Promise.all(ids.slice(offset,offset+4).map(assetId=>{const row=[...index.values()].find(asset=>asset.assetId===assetId);const entry=entries.find(file=>file.id===row?.fileId);return access.readImageReference({scope,assetId,resourceKey:entry?.resourceKey});}));
           for(const result of batch){
             if(result.state!=='ready'||!result.file.ancestorIds.includes(scope.rootFolderId)||!accept(result.file))
               throw new Error('有圖片已無法選用，請重新選擇。');
@@ -1427,7 +1428,7 @@ async function selectLibraryImages(access,{single=false,accept=()=>true}={}){
       if(!connected()||busy||!upload.files.length)return;
       uploadController=new AbortController();progress.hidden=false;cancelUpload.hidden=false;uploadButton.disabled=picker.disabled=true;
       busy=true;status.textContent='正在上傳圖片…';
-      try{const result=await access.uploadImageLibraryImages([...upload.files],scope,{parentFolderId:path.at(-1)?.id??scope.rootFolderId,signal:uploadController.signal,onProgress:({stage,completed,total})=>{if(!connected())return;status.textContent=stage==='verify'?'正在確認圖片集與索引…':stage==='upload'?`已上傳 ${completed} / ${total} 張圖片`:stage==='index'?'正在建立圖片引用…':'圖片處理完成';if(stage==='upload'&&total){progress.max=total;progress.value=completed;}else progress.removeAttribute('value');}});if(!connected())return;if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');const files=result.files.map(file=>libraryAsset(file,scope));if((single&&files.length!==1)||files.some(file=>!accept(file)))throw new Error('圖片不符合格式或數量要求');finish(files);}
+      try{const result=await access.uploadImageLibraryImages([...upload.files],scope,{parentFolderId:path.at(-1)?.id??scope.rootFolderId,signal:uploadController.signal,onProgress:({stage,completed,total})=>{if(!connected())return;status.textContent=stage==='verify'?'正在確認圖片集…':stage==='upload'?`已上傳 ${completed} / ${total} 張圖片`:stage==='index'?'正在建立圖片引用…':'圖片處理完成';if(stage==='upload'&&total){progress.max=total;progress.value=completed;}else progress.removeAttribute('value');}});if(!connected())return;if(result.state!=='ready')throw new Error('FICTIO 圖片集尚未就緒');const files=result.files.map(file=>libraryAsset(file,scope));if((single&&files.length!==1)||files.some(file=>!accept(file)))throw new Error('圖片不符合格式或數量要求');finish(files);}
       catch(error){if(connected())status.textContent=uploadController.signal.aborted?'已取消；已傳至 Drive 的圖片仍會保留。':error.message;}
       finally{busy=false;upload.value='';progress.hidden=true;cancelUpload.hidden=true;uploadButton.disabled=picker.disabled=false;uploadController=undefined;}
     };
@@ -3145,12 +3146,12 @@ async function assetsView(){
       }catch(error){say(error.message);}finally{fileInput.value='';}
     })();
     const uploadLabel=el('label','從裝置上傳');uploadLabel.append(fileInput);
-    host.append(group(addExisting,folderName,createFolder,uploadLabel));
+    const libraryActions=group(addExisting,folderName,createFolder,uploadLabel);
     const list=el('div',null,{className:'list asset-gallery'});
     const search=input('搜尋目前資料夾',navigation.query,term=>{navigation.query=term;show();});
     const switchView=segmentedControl('檢視方式',[['grid','網格','overview'],['list','清單','list']],navigation.view,value=>{navigation.view=value;show();},{icon});
     const content=el('div',null,{className:'asset-library-content'});
-    content.append(el('p',['圖片集',...navigation.path.map(folder=>folder.name)].join(' ／ ')),list);
+    content.append(libraryActions,el('p',['圖片集',...navigation.path.map(folder=>folder.name)].join(' ／ ')),list);
     const page=createOverviewPage('FICTIO圖片集',{search:searchField(search,{icon}),
       toolbar:createOverviewToolbar({primary:controls,view:switchView}),content,className:'asset-library-overview'});
     host.replaceWith(page);host=page;currentContent=content;

@@ -19,7 +19,7 @@ async function setup({rootMissing=false}={}){
   const url=new URL(input),method=init.method??'GET',path=url.pathname;
   if(path.endsWith('/files')&&method==='GET'){
    const spaces=url.searchParams.get('spaces');
-   return response({files:spaces==='appDataFolder'&&state.indexFile?[state.indexFile]:[]});
+   return response({files:spaces==='appDataFolder'&&state.indexFile?[state.indexFile]:spaces==='drive'&&state.rootCreates&&!state.rootMissing&&url.searchParams.get('q').includes('fictioImageLibraryRoot')?[state.root]:[]});
   }
   if(path.endsWith('/files')&&method==='POST'){
    const raw=await init.body.text();
@@ -49,12 +49,12 @@ async function setup({rootMissing=false}={}){
  };
  return {state,drive:new Drive('token'),close(){globalThis.fetch=original;}};
 }
-test('first image-library open creates one marked root and a scoped app-data index',async()=>{
+test('first image-library open creates one marked root without writing a centralized index',async()=>{
  const env=await setup();
  try{
   const first=await env.drive.openImageLibrary({...scope});
   assert.equal(first.state,'ready');assert.match(first.root.id,/^library-root/);
-  assert.equal(first.index.rootFolderId,first.root.id);assert.equal(first.index.ownerId,scope.ownerId);
+  assert.equal(first.index.rootFolderId,first.root.id);assert.equal(first.index.ownerId,scope.ownerId);assert.equal(env.state.indexFile,null);
   const second=await env.drive.openImageLibrary({...scope});
   assert.equal(second.root.id,first.root.id);assert.equal(env.state.rootCreates,1);
  }finally{env.close();}
@@ -75,11 +75,12 @@ test('reading a trashed then restored original keeps its stable reference',async
   const opened=await env.drive.openImageLibrary(scope);
   const binding={...scope,rootFolderId:opened.root.id};
   const sha256='a'.repeat(64);
+  env.state.index={...opened.index,assets:[]};env.state.indexFile={id:'index-file',version:'1'};
   env.state.index.assets=[{assetId:'asset-1',fileId:'original',name:'x.png',mimeType:'image/png',sha256,state:'active'}];
   env.state.images.original={id:'original',name:'x.png',mimeType:'image/png',
    parents:[opened.root.id],sha256Checksum:sha256,trashed:true};
   assert.equal((await env.drive.readImageReference({scope:binding,assetId:'asset-1'})).state,'missing');
-  assert.equal(env.state.index.assets[0].state,'missing');
+  assert.equal(env.state.index.assets[0].state,'active');assert.equal(env.state.updates,0);
   env.state.images.original.trashed=false;
   const restored=await env.drive.readImageReference({scope:binding,assetId:'asset-1'});
   assert.equal(restored.state,'ready');
@@ -92,6 +93,7 @@ test('missing root is not rebuilt until explicitly confirmed and keeps reference
  const env=await setup();
  try{
   const first=await env.drive.openImageLibrary({...scope});
+  env.state.index={...first.index,assets:[]};env.state.indexFile={id:'index-file',version:'1'};
   env.state.index.assets=[{assetId:'asset-1',fileId:'old-file',name:'x.png',mimeType:'image/png',sha256:'a'.repeat(64),state:'active'}];
   env.state.rootMissing=true;
   const blocked=await env.drive.openImageLibrary({...scope,rootFolderId:first.root.id});
