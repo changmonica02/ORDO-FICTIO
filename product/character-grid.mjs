@@ -1,3 +1,4 @@
+import {noteAutoSpan} from './note-paragraphs.mjs';
 const rowHeight = 8;
 export const CHARACTER_GRID_COLUMNS=36;
 export const NOTE_GRID_COLUMNS=72;
@@ -112,12 +113,14 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
     Object.assign(state,{columns,unit,columnPitch,width,square});
     // Assign width before measuring intrinsic height, even on first render.
     const entriesWithSizes = entries.map(({component, card, body}) => {
-      const position = layouts?.[component.id];
+      let position = layouts?.[component.id];
       const defaultWidth = component.type==='group'||component.type==='columns'?columns:Math.min(columns,layered?24:12);
       const span = position?.w??defaultWidth;
-      const w=Math.min(columns,Math.max(1,position?.w??span));
+      let w=Math.min(columns,Math.max(1,position?.w??span));
       if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
       if(square){card.style.position='absolute';card.style.width=w*unit+'px';card.style.left='0px';card.style.top='0px';}
+      const noteRoot=layered&&component.type==='note_text'?body.querySelector('.note-component'):null;
+      if(noteRoot?.dataset.noteAutoWidth==='true'&&!position?.locked){if(noteRoot.dataset.noteEditing==='true'){w=state.placed?.get(component.id)?.w??w;}else{const view=noteRoot.querySelector('.note-runs');if(view){view.style.width='max-content';view.style.maxWidth='none';const measured=characterLayoutSize(getComputedStyle(view),'width').border;view.style.width='';view.style.maxWidth='';if(Number.isFinite(measured))w=noteAutoSpan(measured,unit,columns,position?.x??0);}}card.style.width=w*unit+'px';position={...position,w};}
       const image=component.type==='image'&&component.galleryAssetIds?.length?body.querySelector('img.gallery-image'):null;
       const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
       if(image&&!ratio&&!image.dataset.gridLoadBound){image.dataset.gridLoadBound='true';image.addEventListener('load',sync,{once:true});}
@@ -127,7 +130,7 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       body.style.height=fixed?requested+'px':'';
       body.classList.toggle('character-grid-fixed-height',fixed);
       const height=fixed?requested:characterLayoutSize(getComputedStyle(body),'height').border;
-      return {id:component.id, position, span,layer:state.layers?.get(component.id), imageHeight:naturalImageHeight,height:Math.max(unit,height)};
+      return {id:component.id, position, span:w,layer:state.layers?.get(component.id), imageHeight:naturalImageHeight,height:Math.max(unit,height)};
     });
     const placed = placeCharacterComponents(entriesWithSizes, columns,unit);
     for (const {component, card,body} of entries) {
