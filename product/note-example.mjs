@@ -6,7 +6,7 @@ export function buildNoteExample(itemId){
  const blue='#247bb5',red='#b83b35',green='#528c49',ink='#303030';
  const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y:Math.round(y*0.74),w,fixed:true};return c;};
  const r=(text,color='',role='body',bold=false)=>({text:legacyNoteMathSource(text),color,role,bold});
- const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,role==='title')]:content},x,y,w);
+ const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,false)]:content},x,y,w);
  const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_text',{runs:[r('\u0024\u0024'+tex+'\u0024\u0024',color,role)],textAlign:'left'},x,y,w);
  const title=(l,s,x,y,w)=>text(l,s,x,y,w,'title');
  const note=(l,s,x,y,w,color=red)=>text(l,s,x,y,w,'note',color);
@@ -17,7 +17,7 @@ export function buildNoteExample(itemId){
  const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*0.74)])}));};
  // Page 1: the compact pyramid sketch, with the rest of the paper deliberately empty.
  const pyramid=[];
- text(pyramid,[r('角錐  ','','title',true),r('\\(V=\\frac13\\times\\) 底面積 × 高')],3,5,64);
+ text(pyramid,[r('角錐  ','','title',false),r('\\(V=\\frac13\\times\\) 底面積 × 高')],3,5,64);
  geometry(pyramid,[shape('polygon',[[50,5],[10,88],[90,88]]),shape('line',[[50,5],[50,67]]),shape('line',[[10,88],[50,67]]),shape('line',[[90,88],[50,67]]),shape('polygon',[[38,30],[62,30],[50,35]]),shape('line',[[50,35],[50,67]]),shape('line',[[10,88],[29,70]]),shape('line',[[90,88],[71,70]])],4,13,17);
  math(pyramid,'\\frac18',24,16,12,ink);pageAnnotations.base=[shape('arrow',[[19,13],[24,13]])];
  // Page 2: polynomial identities and inequalities.

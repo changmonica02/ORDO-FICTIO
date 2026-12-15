@@ -144,7 +144,9 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       const height=Math.max(rows,visibleRows,state.dragRows??0)*unit;
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';
-      paint?.(columns,Math.max(rows,visibleRows,state.dragRows??0),unit);
+      const paintRows=Math.max(rows,visibleRows,state.dragRows??0);
+      const paintStep=layered?2:1;
+      paint?.(Math.floor(columns/paintStep),Math.floor(paintRows/paintStep),unit*paintStep);
     }
     Object.assign(state, {columns, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}
