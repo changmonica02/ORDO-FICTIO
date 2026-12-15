@@ -1512,22 +1512,30 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         left.append(node('h3','側幅圖片'),previews,segmentedControl('圖片呈現方式',[['cover','填滿側幅'],['contain','完整顯示']],sideSettings.fit==='contain'?'contain':'cover',fit=>patch({fit})),node('p','僅於寬版檢視模式顯示。',{className:'character-inspector-context'}));
       }
       if(panelTab==='components'&&independentNote){
-        const layers=node('div',null,{className:'note-layer-tools'});
+        const quick=node('div',null,{className:'character-quick-tools note-quick-tools'});
         for(const [key,label,items] of NOTE_TOOL_GROUPS){
-          const section=node('section',null,{className:'note-layer-section'});section.dataset.active=String(activeNoteLayer===key);
-          const heading=button(label,()=>{activeNoteLayer=key;activeNoteTool=items[0][0];selectedComponent=undefined;additionalSelection.clear();render();});heading.className='note-layer-heading';heading.setAttribute('aria-pressed',String(activeNoteLayer===key));section.append(heading);
+          const heading=button(label,()=>{activeNoteLayer=key;activeNoteTool=undefined;selectedComponent=undefined;additionalSelection.clear();render();});
+          heading.className='character-tool-category note-layer-heading';heading.setAttribute('aria-pressed',String(activeNoteLayer===key));quick.append(heading);
           for(const [type,name] of items){
             const tool=button(name,()=>{
               activeNoteLayer=key;activeNoteTool=type;hiddenNoteLayers.delete(key);
               if(key==='mark'){selectedComponent=undefined;additionalSelection.clear();render();editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();},type);return;}
               const {component,next}=addComponent(type,pageRoot.id);commit(next);if(narrowTools())leftOpen=false;selectComponent(component.id);
-              if(['note_text','note_math'].includes(type))findComponent(component.id)?.querySelector('.note-component')?.beginNoteEdit?.();
+              if(type==='note_text')findComponent(component.id)?.querySelector('.note-component')?.beginNoteEdit?.();
             });
-            tool.className='note-layer-tool';tool.setAttribute('aria-pressed',String(activeNoteTool===type&&activeNoteLayer===key));if(key!=='mark')icon?.(tool,typeIcons[type]);section.append(tool);
+            tool.setAttribute('aria-pressed',String(activeNoteTool===type&&activeNoteLayer===key));
+            if(key==='mark'){
+              const glyph=node('span',({arrow:'↗',line:'╱',rect:'□',ellipse:'○',brace:'}',curve:'∿',text:'T'})[type]??'•',{className:'note-mark-tool-icon'});glyph.setAttribute('aria-hidden','true');tool.prepend(glyph);
+            }else{
+              icon?.(tool,typeIcons[type]);
+              tool.draggable=true;
+              tool.ondragstart=event=>{event.dataTransfer.setData(dragNewType,type);root.dataset.dragging='true';};
+              tool.ondragend=()=>{delete root.dataset.dragging;};
+            }
+            quick.append(tool);
           }
-          layers.append(section);
         }
-        left.append(layers);
+        left.append(quick);
       }
       if(panelTab==='components'&&!independentNote){
         const quick=node('div',null,{className:'character-quick-tools'});

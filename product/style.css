@@ -2121,15 +2121,8 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-layer-section{display:flex;flex-direction:column;gap:.15rem;padding:.35rem;border-bottom:1px solid var(--line)}.note-layer-section[data-active=true]{background:var(--accent-soft)}.note-layer-heading{font-weight:700;text-align:left}.note-layer-tool{display:flex;align-items:center;justify-content:flex-start;gap:.45rem;min-height:32px}.note-layer-tool[aria-pressed=true]{outline:1px solid var(--accent)}.note-context-toolbar{display:flex;align-items:center;gap:.35rem;min-height:40px;max-height:44px;overflow-x:auto;overflow-y:hidden;flex-shrink:0;white-space:nowrap;padding:.25rem .5rem;border-bottom:1px solid var(--line)}.note-context-toolbar>*{flex-shrink:0}.note-context-toolbar input[type=color]{width:32px;height:30px;padding:2px}.note-inline-editor{width:100%;min-height:28px;box-sizing:border-box;resize:none;font:inherit;color:inherit;background:transparent;border:1px solid var(--accent);padding:0;touch-action:auto;white-space:pre-wrap}.note-context-label{font-size:.8rem;color:var(--muted)}
 
 /* Flat note-specific tools: headings remain selectable, not boxed controls. */
-.character-workspace .note-layer-tools{gap:0;margin:0;padding:0}
-.character-workspace .note-layer-section{display:flex;flex-direction:column;gap:0;padding:5px 0;border:0;border-bottom:1px solid var(--line);background:transparent}
-.character-workspace .note-layer-section[data-active=true]{background:transparent}
-.character-workspace .note-layer-section>button,.character-workspace .note-context-toolbar>button{border:0;box-shadow:none;background:transparent;border-radius:3px;margin:0;min-height:30px;padding:4px 8px}
-.character-workspace .note-layer-heading{font-size:.78rem;text-align:left;color:var(--muted);font-weight:600}
-.character-workspace .note-layer-heading[aria-pressed=true]{color:var(--accent);background:transparent}
-.character-workspace .note-layer-tool{font-size:.86rem;justify-content:flex-start;text-align:left}
-.character-workspace .note-layer-tool[aria-pressed=true]{outline:0;background:var(--accent-soft)}
-.character-workspace .note-layer-tool:hover,.character-workspace .note-context-toolbar>button:hover{background:var(--surface-muted)}
+.character-workspace .note-context-toolbar>button{border:0;box-shadow:none;background:transparent;border-radius:3px;margin:0;min-height:30px;padding:4px 8px}
+.character-workspace .note-context-toolbar>button:hover{background:var(--surface-muted)}
 .note-context-toolbar{gap:2px;padding:2px 6px;min-height:36px;max-height:38px}
 .note-align-left,.note-align-center,.note-align-right{font-size:0!important;width:30px;position:relative}
 .note-align-left:after,.note-align-center:after,.note-align-right:after{content:"";display:block;width:16px;height:12px;margin:auto;background:linear-gradient(currentColor,currentColor) 0 0/16px 1px,linear-gradient(currentColor,currentColor) 0 5px/10px 1px,linear-gradient(currentColor,currentColor) 0 10px/16px 1px;background-repeat:no-repeat}
@@ -2142,3 +2135,9 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-equation .katex-display{margin:0}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-component>.note-equation{overflow:visible}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-component h3{margin:0;padding:0}
+
+/* Notes reuse the role-card two-column quick tools layout. Only the layer headings are interactive. */
+.character-workspace .character-tools-panel .note-quick-tools>button.character-tool-category{grid-column:1/-1;min-height:0;font-size:.78rem;font-weight:600;text-align:left;color:var(--muted);padding:4px 0;margin:6px 0 2px;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent}
+.character-workspace .character-tools-panel .note-quick-tools>button.character-tool-category[aria-pressed=true]{color:var(--accent)}
+.character-workspace .character-tools-panel .note-quick-tools>button:not(.character-tool-category)[aria-pressed=true]{background:var(--surface-muted);color:var(--accent)}
+.note-mark-tool-icon{display:inline-grid;place-items:center;flex:0 0 16px;width:16px;height:16px;color:var(--accent);font-size:16px;line-height:1}
