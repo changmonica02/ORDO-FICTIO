@@ -663,7 +663,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const independentNote=item.kind==='note';
   let activeNoteLayer='text',activeNoteTool='note_text';const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
   const noteTypes=['note_text','note_table','note_math','note_graph','note_geometry'];
-  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes:[]),...types.filter(t=>!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
+  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
   const canShowWardrobe=Boolean(onWardrobe)||supportsDashboard&&item.kind==='template';
   const getPages=()=>characterPages(data,{wardrobe:canShowWardrobe});
@@ -1390,7 +1390,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       delete root.dataset.dragging;
       const type=event.dataTransfer?.getData(dragNewType);
       const source=event.dataTransfer?.getData('application/x-fictio-component');
-      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&(!independentNote||!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
+      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&type!=='note_math'&&(!independentNote||!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
         const {component,next}=addComponent(type,targetId,beforeId);
         commit(next);selectComponent(component.id);return;
       }
@@ -2621,7 +2621,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const bold=button('B',()=>invoke('bold'));bold.title='粗體';bold.setAttribute('aria-label','粗體');bar.append(bold);
           const color=node('input',null,{type:'color',value:chosen.mathStyle?.color||chosen.runs?.[0]?.color||'#333333',ariaLabel:'文字顏色'});color.onchange=()=>invoke('color',color.value);bar.append(color);
           for(const [key,label,glyph] of [['left','靠左','≡'],['center','置中','≡'],['right','靠右','≡']]){const control=button(glyph,()=>invoke('align',key));control.className='note-align-'+key;control.title=label;control.setAttribute('aria-label',label);bar.append(control);}
-          if(chosen.type==='note_text'){bar.append(button('項目',()=>invoke('bullet')),button('編號',()=>invoke('number')),button('行內公式',()=>invoke('inline')));}
+          if(chosen.type==='note_text'){bar.append(button('項目',()=>invoke('bullet')),button('編號',()=>invoke('number')),button('公式',()=>invoke('inline')));}
           else bar.append(button('LaTeX',()=>findComponent(selectedComponent)?.querySelector('.note-component')?.beginNoteEdit?.()));
         }else if(chosen){bar.append(button('編輯內容',()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');const edit=[...(host?.querySelectorAll('button')??[])].find(b=>b.textContent.startsWith('編輯'));if(edit)edit.click();else showProperties(),render();}));}
         else if(activeNoteLayer==='mark')bar.append(button('編輯標記',()=>editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();},activeNoteTool)));

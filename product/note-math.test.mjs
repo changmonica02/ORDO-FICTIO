@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {noteMathTokens} from './note-math.mjs';
+const math=s=>noteMathTokens(s).filter(t=>t.type==='math').map(t=>t.text);
+test('only paired double dollars on the same source line are formulas',()=>{assert.deepEqual(math('文字 $$x^2$$ 與 $$y$$'),['x^2','y']);assert.deepEqual(math('$$x\n+y$$'),[]);assert.deepEqual(math('$$x\r\n+y$$'),[]);assert.deepEqual(math('$x$'),[]);assert.deepEqual(math('$$$$'),[]);assert.deepEqual(math('$$x'),[]);assert.deepEqual(math('$$x$$\n$$y$$'),['x','y']);assert.deepEqual(math(String.raw`$$\begin{matrix}a\\b\end{matrix}$$`),[String.raw`\begin{matrix}a\\b\end{matrix}`]);});

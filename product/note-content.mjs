@@ -1,3 +1,4 @@
+import {migrateNoteMathComponent} from './note-math.mjs';
 import {legacyNoteTable,noteText} from './note-format.mjs';
 import {stabilizeCharacterFields,validateCharacterBlocks,materializeCharacterTable} from './character-blocks.mjs';
 
@@ -14,7 +15,7 @@ export function noteEditorData(source){
  if(data.noteContentVersion!==1)return stabilizeCharacterFields({...data,noteIndependent:true});
  const fieldDefinitions={},fieldValues={};
  const visit=component=>{
-  const next={...component};
+  const next=migrateNoteMathComponent({...component},data.noteMathSyntaxVersion!==1);
   const slots=next.localFields??{};delete next.localFields;
   for(const [id,slot] of Object.entries(slots)){
    fieldDefinitions[id]={...slot.definition,id,sourceComponentId:undefined,sourceEntryId:undefined};
@@ -24,7 +25,7 @@ export function noteEditorData(source){
   return next;
  };
  const {noteContentVersion,...rest}=data;
- return stabilizeCharacterFields({...rest,noteIndependent:true,fieldDefinitions,fieldValues,tableCollections:{},sections:(data.sections??[]).map(visit),tabs:(data.tabs??[]).map(tab=>({...tab,sections:(tab.sections??[]).map(visit)}))});
+ return stabilizeCharacterFields({...rest,noteMathSyntaxVersion:1,noteIndependent:true,fieldDefinitions,fieldValues,tableCollections:{},sections:(data.sections??[]).map(visit),tabs:(data.tabs??[]).map(tab=>({...tab,sections:(tab.sections??[]).map(visit)}))});
 }
 export function serializeNoteContent(source){
  const data=source.noteContentVersion===1?noteEditorData(source):stabilizeCharacterFields(upgradeNoteGrid(structuredClone(source)));
@@ -33,7 +34,7 @@ export function serializeNoteContent(source){
   // Legacy reference tables are materialized as independent copies.
   let next=component.type==='table_view'?materializeCharacterTable(data,component):component;
   if(!next)return {...component,type:'plain_text',plainText:'原表格來源已不存在',tableId:undefined};
-  next={...next};
+  next=migrateNoteMathComponent({...next},data.noteMathSyntaxVersion!==1);
   if(next.type==='statistics'){const {tableColumns,statistics,tableId,localFields,...rest}=next;return {...rest,type:'note_table',noteTable:legacyNoteTable(next,data.fieldValues)};}
   if(['plain_text','rich_text','heading'].includes(next.type)){const {plainText,richTextFieldId,richText,localFields,...rest}=next;const value=next.type==='heading'?next.title:next.type==='rich_text'?data.fieldValues[richTextFieldId]??richText??'':plainText??'';return {...rest,type:'note_text',showTitle:next.type==='rich_text'&&next.showTitle!==false,runs:noteText(value,{role:next.type==='heading'?'title':'body',bold:next.appearance?.textWeight===700,color:next.appearance?.textColor})};}
   if(next.type==='formula')return {...next,type:'plain_text',plainText:next.formula??'',formula:undefined};
@@ -81,7 +82,7 @@ export function serializeNoteContent(source){
   return next;
  };
  const {fieldDefinitions,fieldValues,tableCollections,noteIndependent,noteContentVersion,wardrobe,media,...rest}=data;
- return {...rest,noteContentVersion:1,wardrobePage:false,sections:(data.sections??[]).map(visit),tabs:(data.tabs??[]).map(tab=>({...tab,sections:(tab.sections??[]).map(visit)}))};
+ return {...rest,noteContentVersion:1,noteMathSyntaxVersion:1,wardrobePage:false,sections:(data.sections??[]).map(visit),tabs:(data.tabs??[]).map(tab=>({...tab,sections:(tab.sections??[]).map(visit)}))};
 }
 export function independentNoteEditorData(data){
  // Normalize only at load/persistence boundary; preserve live selection IDs.

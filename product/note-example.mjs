@@ -1,12 +1,13 @@
+import {legacyNoteMathSource} from './note-math.mjs';
 import {newCharacterComponent} from './character-blocks.mjs';
 import {defaultGraph} from './note-diagrams.mjs';
 export function buildNoteExample(itemId){
  const layouts={},pageAnnotations={},tabs=[];const id=()=>crypto.randomUUID();
  const blue='#247bb5',red='#b83b35',green='#528c49',ink='#303030';
  const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y:Math.round(y*0.74),w,fixed:true};return c;};
- const r=(text,color='',role='body',bold=false)=>({text,color,role,bold});
+ const r=(text,color='',role='body',bold=false)=>({text:legacyNoteMathSource(text),color,role,bold});
  const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,role==='title')]:content},x,y,w);
- const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_math',{tex,mathAlign:'left',mathStyle:{role,color,bold:false}},x,y,w);
+ const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_text',{runs:[r('$'+tex+'$',color,role)],textAlign:'left'},x,y,w);
  const title=(l,s,x,y,w)=>text(l,s,x,y,w,'title');
  const note=(l,s,x,y,w,color=red)=>text(l,s,x,y,w,'note',color);
  const shape=(type,points,color=ink,extra={})=>({type,points,color,...extra});
@@ -119,5 +120,5 @@ export function buildNoteExample(itemId){
  math(logs,'9^a=2,\\quad 9^b=3',29,109,40);
  math(logs,'f(2a)=\\frac53,\\quad f(a+b)=\\frac75',29,116,40);
  page('指數與對數',logs,[shape('brace',[[1,11],[1,25]],blue)]);
- return {blocks_version:3,pagesVersion:1,noteGridColumns:72,basic:{name:'數學筆記｜元件展示'},basePageTitle:'角錐',wardrobePage:false,basicBlock:{id:'basic:'+itemId,enabled:false},sections:[{id:'page-root:'+itemId,type:'group',pageRoot:true,title:'',showTitle:false,contents:pyramid}],tabs,componentLayouts:layouts,pageAnnotations,fieldDefinitions:{},fieldValues:{},tableCollections:{},noteIndependent:true};
+ return {blocks_version:3,pagesVersion:1,noteGridColumns:72,noteMathSyntaxVersion:1,basic:{name:'數學筆記｜元件展示'},basePageTitle:'角錐',wardrobePage:false,basicBlock:{id:'basic:'+itemId,enabled:false},sections:[{id:'page-root:'+itemId,type:'group',pageRoot:true,title:'',showTitle:false,contents:pyramid}],tabs,componentLayouts:layouts,pageAnnotations,fieldDefinitions:{},fieldValues:{},tableCollections:{},noteIndependent:true};
 }
