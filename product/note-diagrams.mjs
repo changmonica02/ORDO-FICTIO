@@ -31,3 +31,5 @@ export function noteShapeFromDrag(type,start,end,style={}){
 export function notePointOnGrid(clientX,clientY,rect,columns,rows){
  return [Math.max(0,Math.min(columns,(clientX-rect.left)/rect.width*columns)),Math.max(0,Math.min(rows,(clientY-rect.top)/rect.height*rows))].map(v=>Math.round(v*4)/4);
 }
+
+export function noteAnnotationPoints(shape,placed){const ids=shape.componentIds;if(shape.type!=='rect'||!Array.isArray(ids)||!ids.length||!placed)return shape.points;const boxes=ids.map(id=>placed.get(id));if(boxes.some(b=>!b))return shape.points;const pad=Number.isFinite(shape.padding)?Math.max(0,shape.padding):.5;return [[Math.max(0,Math.min(...boxes.map(b=>b.x))-pad),Math.max(0,Math.min(...boxes.map(b=>b.y))-pad)],[Math.min(72,Math.max(...boxes.map(b=>b.x+b.w))+pad),Math.max(...boxes.map(b=>b.y+b.h))+pad]];}

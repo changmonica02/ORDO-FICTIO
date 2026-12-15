@@ -9,6 +9,8 @@ export function buildNoteExample(itemId){
  const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,false)]:content},x,y,w);
  const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_text',{runs:[r('\u0024\u0024'+tex+'\u0024\u0024',color,role)],textAlign:'left'},x,y,w);
  const title=(l,s,x,y,w)=>text(l,s,x,y,w,'title');
+ const formulaRun=(tex,color=blue,role='body')=>r('\u0024\u0024'+tex+'\u0024\u0024',color,role);
+ const block=(l,x,y,w,rows)=>text(l,rows.flatMap((row,i)=>[...(i?[r('\n')]:[]),...row]),x,y,w);
  const note=(l,s,x,y,w,color=red)=>text(l,s,x,y,w,'note',color);
  const shape=(type,points,color=ink,extra={})=>({type,points,color,...extra});
  const geometry=(l,shapes,x,y,w)=>add(l,'note_geometry',{geometry:{shapes}},x,y,w);
@@ -22,17 +24,11 @@ export function buildNoteExample(itemId){
  math(pyramid,'\\frac18',26,15,12,ink);pageAnnotations.base=[shape('arrow',[[22,9],[26,9]])];
  // Page 2: polynomial identities and inequalities.
  const algebra=[];
- title(algebra,'乘法公式',3,3,66);
- math(algebra,'(a\\pm b)^3=a^3\\pm3a^2b+3ab^2\\pm b^3',3,7,66,ink);
- math(algebra,'a^3\\pm b^3=(a\\pm b)(a^2\\mp ab+b^2)',3,10,66,ink);
- title(algebra,'算幾不等式',3,17,66);
- math(algebra,'\\frac{x+y}{2}\\ge\\sqrt{xy}',3,22,35);
- title(algebra,'柯西不等式',3,30,66);
- math(algebra,'(x^2+y^2+z^2)(a^2+b^2+c^2)\\ge(ax+by+cz)^2',3,35,66);
- text(algebra,[r('等號成立：'),r('\\(x:y:z=a:b:c\\)',red)],3,41,66);
- title(algebra,'二次函數',3,51,31);title(algebra,'三次函數',37,51,32);
- text(algebra,[r('一般式：',''),r('\\(y=ax^2+bx+c\\)',blue),r('\n標準式：'),r('\\(y=a(x-h)^2+k\\)',blue),r('\n對稱軸：'),r('\\(x=h=-\\frac b{2a}\\)',red)],3,56,32);
- text(algebra,[r('一般式：'),r('\\(y=ax^3+bx^2+cx+d\\)',blue),r('\n標準式：'),r('\\(y=a(x-h)^3+p(x-h)+k\\)',blue),r('\n對稱中心：'),r('\\((h,k),\\ h=-\\frac b{3a}\\)',red)],37,56,32);
+ block(algebra,3,3,39,[[r('乘法公式：',ink,'title')],[formulaRun('(a\\pm b)^3=a^3\\pm3a^2b+3ab^2\\pm b^3',ink)],[formulaRun('a^3\\pm b^3=(a\\pm b)(a^2\\mp ab+b^2)',ink)]]);
+ block(algebra,3,19,35,[[r('算幾不等式',ink,'title')],[formulaRun('\\frac{x+y}{2}\\ge\\sqrt{xy}') ]]);
+ block(algebra,3,32,47,[[r('柯西不等式',ink,'title')],[formulaRun('(x^2+y^2+z^2)(a^2+b^2+c^2)\\ge(ax+by+cz)^2')],[r('等號成立：'),formulaRun('x:y:z=a:b:c',red)]]);
+ block(algebra,3,51,21,[[r('二次函數：',ink,'title')],[r('一般式：',blue),formulaRun('y=ax^2+bx+c')],[r('標準式：',blue),formulaRun('y=a(x-h)^2+k')],[r('對稱軸：'),formulaRun('x=h=-\\frac b{2a}',red)]]);
+ block(algebra,25,51,32,[[r('三次函數：',ink,'title')],[r('一般式：',blue),formulaRun('y=ax^3+bx^2+cx+d')],[r('標準式：',blue),formulaRun('y=a(x-h)^3+p(x-h)+k')],[r('對稱中心：'),formulaRun('(h,k),\\ h=-\\frac b{3a}',red)]]);
  page('多項式與不等式',algebra);
  // Page 3: line/circle/vector/space geometry, separated by full-width rules.
  const lines=[];
@@ -73,7 +69,7 @@ export function buildNoteExample(itemId){
  text(dense,'和差角',2,122,33,'body',blue);
  math(dense,'\\begin{aligned}\\sin(\\alpha\\pm\\beta)&=\\sin\\alpha\\cos\\beta\\pm\\cos\\alpha\\sin\\beta\\\\\\cos(\\alpha\\pm\\beta)&=\\cos\\alpha\\cos\\beta\\mp\\sin\\alpha\\sin\\beta\\\\\\tan(\\alpha\\pm\\beta)&=\\frac{\\tan\\alpha\\pm\\tan\\beta}{1\\mp\\tan\\alpha\\tan\\beta}\\end{aligned}',2,126,33,blue,'note');
  text(dense,'倍角',2,143,33,'body',red);math(dense,'\\begin{aligned}\\sin2\\theta&=2\\sin\\theta\\cos\\theta\\\\\\cos2\\theta&=\\cos^2\\theta-\\sin^2\\theta\\\\&=2\\cos^2\\theta-1=1-2\\sin^2\\theta\\\\\\tan2\\theta&=\\frac{2\\tan\\theta}{1-\\tan^2\\theta}\\end{aligned}',2,147,33,red,'note');
- text(dense,'半角',2,170,33,'body',blue);math(dense,'\\begin{aligned}\\sin\\frac\\theta2&=\\pm\\sqrt{\\frac{1-\\cos\\theta}{2}}\\\\\\cos\\frac\\theta2&=\\pm\\sqrt{\\frac{1+\\cos\\theta}{2}}\\\\\\tan\\frac\\theta2&=\\frac{\\sin\\theta}{1+\\cos\\theta}\\end{aligned}',2,174,33,blue,'note');
+ text(dense,'半角',2,184,16,'body',blue);math(dense,'\\begin{aligned}\\sin\\frac\\theta2&=\\pm\\sqrt{\\frac{1-\\cos\\theta}{2}}\\\\\\cos\\frac\\theta2&=\\pm\\sqrt{\\frac{1+\\cos\\theta}{2}}\\\\\\tan\\frac\\theta2&=\\frac{\\sin\\theta}{1+\\cos\\theta}\\end{aligned}',2,189,33,blue,'note');
  text(dense,'① 2×3 矩陣　② 單位矩陣　③ 零矩陣',38,8,32,'note',blue);
  math(dense,'A=\\begin{bmatrix}1&2&3\\\\4&5&6\\end{bmatrix}',38,14,32,ink);
  math(dense,'I=\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}\\quad O=\\begin{bmatrix}0&0\\\\0&0\\end{bmatrix}',38,23,32,ink);
@@ -88,11 +84,10 @@ export function buildNoteExample(itemId){
  text(dense,'結合律、分配律',38,117,32);math(dense,'\\begin{aligned}(AB)C&=A(BC)\\\\A(B+C)&=AB+AC\\end{aligned}',38,122,32);
  text(dense,'4. 反矩陣',38,135,32);note(dense,'相當於數字的倒數（須可逆）',38,140,32,red);
  math(dense,'AA^{-1}=A^{-1}A=I',38,145,32);
- math(dense,'A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}',38,151,32);
- math(dense,'A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}',38,161,32);
+ const inverse=block(dense,44,151,20,[[formulaRun('A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}')],[formulaRun('A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}')]]);
  text(dense,'5. 轉移矩陣',38,175,32);math(dense,'A_n\\cdots A_2A_1\\begin{bmatrix}x\\\\y\\end{bmatrix}',38,181,32);
- text(dense,'三倍角',2,196,33);math(dense,'\\begin{aligned}\\sin3\\theta&=3\\sin\\theta-4\\sin^3\\theta\\\\\\cos3\\theta&=4\\cos^3\\theta-3\\cos\\theta\\end{aligned}',2,201,33,ink,'note');
- page('距離、三角函數與矩陣',dense,[shape('rect',[[37,150],[71,173]],red),shape('line',[[36,2],[36,190]],ink,{dashed:true}),shape('rect',[[1,194],[36,214]],ink),shape('wave',[[9,94],[34,94]],blue),shape('rect',[[37,1],[46,6]],ink)]);
+ const triple=block(dense,19,165,17,[[r('三倍角：',ink)],[formulaRun('\\sin3\\theta=3\\sin\\theta-4\\sin^3\\theta',ink,'note')],[formulaRun('\\cos3\\theta=4\\cos^3\\theta-3\\cos\\theta',ink,'note')]]);
+ page('距離、三角函數與矩陣',dense,[shape('rect',[[43,150],[65,173]],red,{componentIds:[inverse.id],padding:.4}),shape('line',[[36,2],[36,190]],ink,{dashed:true}),shape('rect',[[18,164],[37,184]],ink,{componentIds:[triple.id],padding:.4}),shape('wave',[[9,94],[34,94]],blue),shape('rect',[[37,1],[46,6]],ink)]);
  // Page 5: labels and formulas share baselines, as in the handwritten reference.
  const logs=[];
  const pair=(label,tex,y)=>text(logs,[r(label+' ',blue,'note'),r('\u0024\u0024'+tex+'\u0024\u0024',ink,'note')],1,y,25);
