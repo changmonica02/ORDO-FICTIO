@@ -21,9 +21,9 @@ export function buildNoteExample(itemId){
  // Page 1: compact pyramid and subdivision, all native editable shapes.
  const pyramid=[];
  text(pyramid,[r('角錐 ＝ ',ink,'title'),formulaRun('\\frac13',ink),r(' 底面積 × 高',ink)],5,5,40);
- geometry(pyramid,[shape('polygon',[[50,4],[7,92],[93,92]]),shape('line',[[50,4],[50,53]]),shape('line',[[7,92],[50,53]]),shape('line',[[93,92],[50,53]]),shape('line',[[35,35],[65,35]]),shape('line',[[35,35],[35,92]]),shape('line',[[65,35],[65,92]]),shape('line',[[23,60],[50,80],[77,60]]),shape('polygon',[[50,53],[39,66],[61,66]])],6,12,10);
- math(pyramid,'\\frac18',19,13,6,ink);
- pageAnnotations.base=[shape('arrow',[[15,9],[18,9]])];
+ geometry(pyramid,[shape('polygon',[[50,4],[7,92],[93,92]]),shape('line',[[50,4],[50,53]]),shape('line',[[7,92],[50,53]]),shape('line',[[93,92],[50,53]]),shape('line',[[35,35],[65,35]]),shape('line',[[35,35],[35,92]]),shape('line',[[65,35],[65,92]]),shape('line',[[23,60],[50,80],[77,60]]),shape('polygon',[[50,53],[39,66],[61,66]])],6,12,7);
+ math(pyramid,'\\frac18',15,12,6,ink);
+ pageAnnotations.base=[shape('arrow',[[12,9],[14,9]])];
  // Page 2: chapter positions follow the original paper rather than uniform compression.
  const algebra=[];
  title(algebra,'乘法公式：',3,4,20);
@@ -56,7 +56,7 @@ export function buildNoteExample(itemId){
  title(lines,'外積',36,71,8);note(lines,'垂直於兩向量所在平面\\n大小為平行四邊形面積',44,71,26,blue);
  text(lines,[formulaRun('\\vec a\\times\\vec b',red),r('　'),formulaRun('\\vec a=(a_1,a_2,a_3),\\ \\vec b=(b_1,b_2,b_3)',blue,'note')],36,83,35);
  math(lines,'|\\vec a\\times\\vec b|=|a||b|\\sin\\theta',36,89,34,ink);
- math(lines,'\\left|\\begin{matrix}a_2&a_3&a_1&a_2\\\\b_2&b_3&b_1&b_2\\end{matrix}\\right|',39,94,28,blue);
+ const cross=math(lines,'\\left|\\begin{matrix}a_2&a_3&a_1&a_2\\\\b_2&b_3&b_1&b_2\\end{matrix}\\right|',39,94,17,blue);cross.noteAutoWidth=true;
  math(lines,'(a_2b_3-a_3b_2,\\ a_3b_1-a_1b_3,\\ a_1b_2-a_2b_1)',36,103,35,ink,'note');
  const spaceTitle=title(lines,'空間中的',2,112,10);
  text(lines,[r('直線：',ink,'title'),r('過點 ',blue),formulaRun('A(x_0,y_0,z_0)'),r(' 方向向量 ',blue),formulaRun('(l,m,n)')],13,112,29);
@@ -67,7 +67,7 @@ export function buildNoteExample(itemId){
  text(lines,[r('平面：',ink,'title'),r('法向量垂直於此平面',red)],44,112,27);
  text(lines,[r('① 一般式　',ink),formulaRun('ax+by+cz=d')],44,120,27);
  text(lines,[r('② 截距式　',ink),formulaRun('\\frac xa+\\frac yb+\\frac zc=1')],44,130,27);
- page('直線、圓與向量',lines,[shape('rect',[[1,2],[10,9]],ink,{componentIds:[lineTitle.id],padding:.3}),shape('rect',[[2,45],[8,51]],ink,{componentIds:[circleTitle.id],padding:.3}),shape('rect',[[1,111],[12,118]],ink,{componentIds:[spaceTitle.id],padding:.3}),shape('line',[[0,43],[72,43]]),shape('line',[[1,68],[71,68]]),shape('line',[[1,109],[71,109]]),shape('line',[[43,112],[43,151]],ink,{dashed:true}),shape('curve',[[17,83],[23,79],[28,83]],red),shape('curve',[[16,87],[22,91],[26,87]],red),shape('line',[[41,95],[45,101]],red),shape('line',[[45,95],[41,101]],red),shape('wave',[[21,150],[40,150]],red)]);
+ page('直線、圓與向量',lines,[shape('rect',[[1,2],[10,9]],ink,{componentIds:[lineTitle.id],padding:.3}),shape('rect',[[2,45],[8,51]],ink,{componentIds:[circleTitle.id],padding:.3}),shape('rect',[[1,111],[12,118]],ink,{componentIds:[spaceTitle.id],padding:.3}),shape('line',[[0,43],[72,43]]),shape('line',[[1,68],[71,68]]),shape('line',[[1,109],[71,109]]),shape('line',[[43,112],[43,151]],ink,{dashed:true}),shape('curve',[[17,83],[23,79],[28,83]],red),shape('curve',[[16,87],[22,91],[26,87]],red),shape('line',[[41,95],[45,101]],red,{anchor:{componentId:cross.id,points:[[.2,.28],[.44,.78]]}}),shape('line',[[45,95],[41,101]],red,{anchor:{componentId:cross.id,points:[[.44,.28],[.2,.78]]}}),shape('wave',[[21,150],[40,150]],red)]);
  // Page 4: compact left-hand geometry and right-hand matrix operations.
  const dense=[];
  title(dense,'距離公式 d',2,3,22);
@@ -85,7 +85,7 @@ export function buildNoteExample(itemId){
  block(dense,3,96,32,[[r('和差角：',blue)],[formulaRun('\\sin(\\alpha\\pm\\beta)=\\sin\\alpha\\cos\\beta\\pm\\cos\\alpha\\sin\\beta',blue,'note')],[formulaRun('\\cos(\\alpha\\pm\\beta)=\\cos\\alpha\\cos\\beta\\mp\\sin\\alpha\\sin\\beta',blue,'note')],[formulaRun('\\tan(\\alpha\\pm\\beta)=\\frac{\\tan\\alpha\\pm\\tan\\beta}{1\\mp\\tan\\alpha\\tan\\beta}',blue,'note')]]);
  block(dense,3,115,32,[[r('倍角：',red),r('　由和差角公式得',blue,'note')],[formulaRun('\\sin2\\theta=2\\sin\\theta\\cos\\theta=\\frac{2\\tan\\theta}{1+\\tan^2\\theta}',red,'note')],[formulaRun('\\cos2\\theta=\\cos^2\\theta-\\sin^2\\theta',red,'note')],[formulaRun('=2\\cos^2\\theta-1=1-2\\sin^2\\theta',red,'note')],[formulaRun('\\tan2\\theta=\\frac{2\\tan\\theta}{1-\\tan^2\\theta}',red,'note')]]);
  block(dense,3,137,16,[[r('半角：',blue)],[formulaRun('\\sin\\frac\\theta2=\\pm\\sqrt{\\frac{1-\\cos\\theta}{2}}',blue,'note')],[formulaRun('\\cos\\frac\\theta2=\\pm\\sqrt{\\frac{1+\\cos\\theta}{2}}',blue,'note')],[formulaRun('\\tan\\frac\\theta2=\\frac{\\sin\\theta}{1+\\cos\\theta}',blue,'note')]]);
- const triple=block(dense,20,132,15,[[r('三倍角：',ink),r('一正一負',blue,'note')],[formulaRun('\\sin3\\theta=3\\sin\\theta-4\\sin^3\\theta',ink,'note')],[formulaRun('\\cos3\\theta=4\\cos^3\\theta-3\\cos\\theta',ink,'note')]]);
+ const triple=block(dense,20,132,16,[[r('三倍角：',ink),r('一正一負',blue,'note')],[formulaRun('\\sin3\\theta=3\\sin\\theta-4\\sin^3\\theta',ink,'note')],[formulaRun('\\cos3\\theta=4\\cos^3\\theta-3\\cos\\theta',ink,'note')]]);
  const matrixTitle=title(dense,'矩陣',38,7,7);
  block(dense,38,12,10,[[r('① 2×3 矩陣',blue,'note')],[formulaRun('A=\\begin{bmatrix}1&2&3\\\\4&5&6\\end{bmatrix}',ink,'note')]]);
  block(dense,49,12,10,[[r('② 單位矩陣',blue,'note')],[formulaRun('I=\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}',ink,'note')]]);
@@ -94,14 +94,12 @@ export function buildNoteExample(itemId){
  text(dense,[r('2. 矩陣純量乘法：',ink),r('每個元素乘以該數字',blue,'note')],38,34,33);
  math(dense,'2\\begin{bmatrix}1&2\\\\3&4\\end{bmatrix}=\\begin{bmatrix}2&4\\\\6&8\\end{bmatrix},\\quad(kA)B=A(kB)',39,40,32,green,'note');
  block(dense,42,49,29,[[r('3. 矩陣乘法：',ink)],[r('　→ 內維度',blue,'note'),r('必須一致',red,'note')],[r('ex: ',green,'note'),formulaRun('AB',green,'note')]]);
- math(dense,'\\begin{bmatrix}\\textcolor{red}{1}&\\textcolor{red}{2}\\\\3&4\\end{bmatrix}\\begin{bmatrix}\\textcolor{blue}{5}&6\\\\\\textcolor{blue}{7}&8\\end{bmatrix}',39,60,11,green,'note');
- math(dense,'=\\begin{bmatrix}\\textcolor{red}{1\\cdot5+2\\cdot7}&1\\cdot6+2\\cdot8\\\\3\\cdot5+4\\cdot7&3\\cdot6+4\\cdot8\\end{bmatrix}',50,60,14,green,'note');
- math(dense,'=\\begin{bmatrix}19&22\\\\43&50\\end{bmatrix}',64,60,7,green,'note');
+ const product=math(dense,'\\begin{bmatrix}\\textcolor{red}{1}&\\textcolor{red}{2}\\\\3&4\\end{bmatrix}\\begin{bmatrix}\\textcolor{blue}{5}&6\\\\\\textcolor{blue}{7}&8\\end{bmatrix}=\\begin{bmatrix}\\textcolor{red}{1\\cdot5+2\\cdot7}&1\\cdot6+2\\cdot8\\\\3\\cdot5+4\\cdot7&3\\cdot6+4\\cdot8\\end{bmatrix}=\\begin{bmatrix}19&22\\\\43&50\\end{bmatrix}',38,60,34,green,'note');
  block(dense,42,69,29,[[r('※ 結合律　',blue),formulaRun('(AB)C=A(BC)')],[r('　 分配律　',blue),formulaRun('A(B+C)=AB+AC')]]);
  block(dense,42,80,29,[[r('4. 反矩陣：',ink),r('相當於數字的倒數',red,'note')],[formulaRun('AA^{-1}=A^{-1}A=I')],[r('※ 公式',ink)]]);
- const inverse=block(dense,44,91,15,[[formulaRun('A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}')],[formulaRun('A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}')]]);
+ const inverse=block(dense,44,91,21,[[formulaRun('A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}')],[formulaRun('A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}')]]);
  title(dense,'5. 轉移矩陣',42,108,28);math(dense,'A_n\\cdots A_2A_1\\begin{bmatrix}x\\\\y\\end{bmatrix}',42,114,29);
- page('距離、三角函數與矩陣',dense,[shape('rect',[[37,6],[46,11]],ink,{componentIds:[matrixTitle.id],padding:.3}),shape('brace',[[12,9],[12,17]],ink),shape('rect',[[20,71],[36,93]],ink,{componentIds:[radians.id],padding:.4}),shape('rect',[[43,90],[60,105]],red,{componentIds:[inverse.id],padding:.4}),shape('rect',[[19,131],[36,149]],ink,{componentIds:[triple.id],padding:.4})]);
+ page('距離、三角函數與矩陣',dense,[shape('rect',[[37,6],[46,11]],ink,{componentIds:[matrixTitle.id],padding:.3}),shape('brace',[[12,9],[12,17]],ink),shape('rect',[[20,71],[36,93]],ink,{componentIds:[radians.id],padding:.4}),shape('rect',[[43,90],[60,105]],red,{componentIds:[inverse.id],padding:.4}),shape('rect',[[38,43],[40,45]],red,{anchor:{componentId:product.id,points:[[.015,.05],[.12,.48]]}}),shape('rect',[[19,131],[36,149]],ink,{componentIds:[triple.id],padding:.4})]);
  // Page 5: labels and formulas share baselines, as in the handwritten reference.
  layoutScale=.64;const logs=[];
  const pair=(label,tex,y)=>text(logs,[r(label+' ',blue,'note'),r('\u0024\u0024'+tex+'\u0024\u0024',ink,'note')],1,y,25);

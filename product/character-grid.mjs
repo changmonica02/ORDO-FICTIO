@@ -1,4 +1,8 @@
 export function noteAutoSpan(pixels,unit,columns,x=0){return Math.max(1,Math.min(Math.max(1,columns-Math.max(0,x)),Math.ceil((Math.max(0,pixels)+.5)/unit)));}
+// Intrinsic note content is measured in layout pixels, independent of canvas zoom.
+// Fixed widths remain preferred widths; an indivisible formula may enlarge its box.
+export function noteMeasuredSpan({natural,minimum,preferred,unit,columns,x=0,auto=false}){const limit=Math.max(1,columns-Math.max(0,x));const wanted=noteAutoSpan(auto?natural:minimum,unit,columns,x);return Math.min(limit,Math.max(auto?1:preferred,wanted));}
+function measureNoteWidth(view,mode){const oldWidth=view.style.width,oldMax=view.style.maxWidth;view.style.width=mode;view.style.maxWidth='none';const px=Math.max(view.scrollWidth,characterLayoutSize(getComputedStyle(view),'width').border||0);view.style.width=oldWidth;view.style.maxWidth=oldMax;return px;}
 const rowHeight = 8;
 export const CHARACTER_GRID_COLUMNS=36;
 export const NOTE_GRID_COLUMNS=72;
@@ -120,7 +124,29 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
       if(square){card.style.position='absolute';card.style.width=w*unit+'px';card.style.left='0px';card.style.top='0px';}
       const noteRoot=layered&&component.type==='note_text'?body.querySelector('.note-component'):null;
-      if(noteRoot?.dataset.noteAutoWidth==='true'&&!position?.locked){if(noteRoot.dataset.noteEditing==='true'){w=state.placed?.get(component.id)?.w??w;}else{const view=noteRoot.querySelector('.note-runs');if(view){view.style.width='max-content';view.style.maxWidth='none';const measured=characterLayoutSize(getComputedStyle(view),'width').border;view.style.width='';view.style.maxWidth='';if(Number.isFinite(measured))w=noteAutoSpan(measured,unit,columns,position?.x??0);}}card.style.width=w*unit+'px';position={...position,w};}
+      if(noteRoot){
+        const view=noteRoot.querySelector('.note-runs');
+        if(noteRoot.dataset.noteEditing==='true'){w=state.placed?.get(component.id)?.w??w;}
+        else if(view){
+          // Clear the previous fit before measuring; otherwise a shrunken formula cannot recover.
+          for(const atom of view.querySelectorAll('.note-math-atom'))atom.style.removeProperty('--note-math-fit');
+          if(!position?.locked){
+            const auto=noteRoot.dataset.noteAutoWidth==='true';
+            const minimum=measureNoteWidth(view,'min-content'),natural=auto?measureNoteWidth(view,'max-content'):minimum;
+            w=noteMeasuredSpan({natural,minimum,preferred:w,unit,columns,x:position?.x??0,auto});
+          }
+        }
+        card.style.width=w*unit+'px';
+        if(position)position={...position,w};
+        if(view&&noteRoot.dataset.noteEditing!=='true'){
+          // At the page boundary, fit only indivisible formulas wider than the available box.
+          const available=Math.max(1,view.clientWidth);
+          for(const atom of view.querySelectorAll('.note-math-atom')){
+            const intrinsic=atom.offsetWidth;
+            if(intrinsic>available)atom.style.setProperty('--note-math-fit',String(available/intrinsic*.99));
+          }
+        }
+      }
       const image=component.type==='image'&&component.galleryAssetIds?.length?body.querySelector('img.gallery-image'):null;
       const ratio=image?.naturalWidth&&image?.naturalHeight?image.naturalWidth/image.naturalHeight:0;
       if(image&&!ratio&&!image.dataset.gridLoadBound){image.dataset.gridLoadBound='true';image.addEventListener('load',sync,{once:true});}
@@ -129,7 +155,8 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       const requested=(position?.h!=null?position.h*unit:undefined)??(naturalImageHeight||undefined);
       body.style.height=fixed?requested+'px':'';
       body.classList.toggle('character-grid-fixed-height',fixed);
-      const height=fixed?requested:characterLayoutSize(getComputedStyle(body),'height').border;
+      const naturalHeight=characterLayoutSize(getComputedStyle(body),'height').border;
+      const height=noteRoot?Math.max(requested??0,naturalHeight,body.scrollHeight):fixed?requested:naturalHeight;
       return {id:component.id, position, span:w,layer:state.layers?.get(component.id), imageHeight:naturalImageHeight,height:Math.max(unit,height)};
     });
     const placed = placeCharacterComponents(entriesWithSizes, columns,unit);
@@ -148,15 +175,17 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';
       const paintRows=Math.max(rows,visibleRows,state.dragRows??0);
-      const paintStep=layered?2:1;
-      paint?.(Math.floor(columns/paintStep),Math.floor(paintRows/paintStep),unit*paintStep);
+      const paintStep=layered?2.5:1;
+      paint?.(Math.ceil(columns/paintStep),Math.ceil(paintRows/paintStep),unit*paintStep);
     }
     Object.assign(state, {columns, placed, width, columnPitch,unit,square});
+    if(layered)grid.dispatchEvent(new Event('note-layout'));
     } finally {syncing=false;}
   };
   const observer = new ResizeObserver(sync);
   observer.observe(grid);
   for (const {body} of entries) observer.observe(body);
+  if(layered&&grid.ownerDocument.fonts?.ready)grid.ownerDocument.fonts.ready.then(()=>{if(grid.isConnected)sync();});
   grid.characterGrid = state;
   sync();
   return observer;

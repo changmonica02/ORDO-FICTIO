@@ -10,3 +10,5 @@ test('canvas mark coordinates are zoom independent and drag creates normal shape
 test('component-bound rectangles follow actual measured positions without changing free marks',()=>{const shape={type:'rect',points:[[0,0],[1,1]],componentIds:['a'],padding:.5};assert.deepEqual(noteAnnotationPoints(shape,new Map([['a',{x:3,y:7,w:12,h:4}]])),[[2.5,6.5],[15.5,11.5]]);assert.deepEqual(noteAnnotationPoints(shape,new Map()),shape.points);assert.deepEqual(noteAnnotationPoints({type:'line',points:[[0,0],[1,1]]},new Map()),[[0,0],[1,1]]);});
 
 test('vertical braces have lateral depth',()=>{const path=noteBracePath([10,0],[10,20]);assert.ok(path.includes('Q'));assert.notEqual(path,noteBracePath([0,10],[20,10]));assert.ok(path.includes('13.6'));});
+
+test('local annotation anchors follow moved and resized component boxes',()=>{const shape={type:'line',points:[[0,0],[1,1]],anchor:{componentId:'a',points:[[.25,0],[.75,1]]}};assert.deepEqual(noteAnnotationPoints(shape,new Map([['a',{x:8,y:4,w:12,h:6}]])),[[11,4],[17,10]]);assert.deepEqual(noteAnnotationPoints(shape,new Map()),shape.points);});

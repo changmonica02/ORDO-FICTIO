@@ -12,7 +12,7 @@ export function renderNoteRuns(host,runs){
  const spans=[];let offset=0;for(const run of runs??[]){const end=offset+String(run.text??'').length;spans.push({start:offset,end,style:noteStyle(run)});offset=end;}
  const styled=style=>{const n=el('span');n.className='note-role-'+style.role;n.style.fontWeight=style.bold?'700':'400';if(style.color)n.style.color=style.color;return n;};
  for(const token of noteMathTokens(source)){
-  if(token.type==='math'){const n=styled(spans.find(s=>s.start<=token.start&&s.end>token.start)?.style??noteStyle());renderNoteMath(n,token.text,false);host.append(n);}
+  if(token.type==='math'){const n=styled(spans.find(s=>s.start<=token.start&&s.end>token.start)?.style??noteStyle());n.classList.add('note-math-atom');renderNoteMath(n,token.text,false);host.append(n);}
   else for(const span of spans){const a=Math.max(span.start,token.start),b=Math.min(span.end,token.end);if(a<b){const n=styled(span.style);n.textContent=source.slice(a,b);host.append(n);}}
  }
 }

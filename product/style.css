@@ -1130,7 +1130,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-grid-paint{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;fill:none}
 .character-workspace[data-design="true"] .character-placement-grid[data-page-grid]>.character-grid-paint{display:block}
 .character-grid-lines{stroke:color-mix(in srgb,var(--line) 55%,transparent);stroke-width:1}
-.character-grid-dots{display:none;stroke:color-mix(in srgb,var(--line) 85%,transparent);stroke-width:2;stroke-linecap:round}
+.character-grid-dots{display:none;stroke:color-mix(in srgb,var(--line) 65%,transparent);stroke-width:2;stroke-linecap:round}
 .character-workspace[data-grid-style="dot"] .character-grid-lines{display:none}
 .character-workspace[data-grid-style="dot"] .character-grid-dots{display:inline}
 .character-workspace .character-placement-grid[data-page-grid]>.character-grid-cell>.character-editor-component{box-sizing:border-box;width:100%;margin:0}
@@ -2165,9 +2165,13 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-inline-editor{min-height:0}
 .character-workspace .character-placement-grid[data-note-grid=true] .character-grid-lines{stroke:color-mix(in srgb,var(--line) 85%,transparent)}
 
-.character-workspace .character-placement-grid[data-note-grid=true] .note-runs{color:#222;line-height:1.35;overflow-wrap:anywhere}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs{color:var(--text,#222);line-height:1.35;overflow-wrap:break-word;word-break:normal}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-runs .katex{font-size:1.1em}
-.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .katex .base{max-width:100%}
+/* Formula atoms retain their intrinsic width and only fit when the page boundary requires it. */
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .note-math-atom{display:inline-block;white-space:nowrap;overflow-wrap:normal;font-size:calc(var(--note-body-size)*var(--note-math-fit,1));vertical-align:baseline}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .note-math-atom.note-role-title{font-size:calc(var(--note-title-size)*var(--note-math-fit,1))}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .note-math-atom.note-role-note{font-size:calc(var(--note-caption-size)*var(--note-math-fit,1))}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .katex .base{max-width:none}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-runs :is(.note-role-body,.note-role-title,.note-role-note){line-height:1.35}
 
 .note-color-control{display:inline-flex;align-items:center;gap:3px;flex:none;vertical-align:middle}.note-color-quick{display:flex;gap:3px;align-items:center}.note-color-swatch{width:25px!important;height:25px!important;min-width:25px!important;min-height:25px!important;padding:0!important;border:1px solid color-mix(in srgb,var(--line) 60%,transparent)!important;border-radius:50%!important;background:var(--swatch)!important;position:relative}.note-color-swatch[aria-pressed=true]::after{content:'✓';color:white;position:absolute;inset:0;display:grid;place-items:center;font-size:15px;text-shadow:0 1px 2px #222}.note-color-more{min-width:28px!important;padding:0!important}.note-color-popover{position:fixed;z-index:9999;width:200px;white-space:normal;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0002;display:grid;gap:8px}.note-color-popover[hidden]{display:none}.note-color-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}.note-color-popover small{color:var(--muted)}
