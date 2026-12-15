@@ -3,8 +3,14 @@ import {stabilizeCharacterFields,validateCharacterBlocks,materializeCharacterTab
 
 // Persist only component-owned content. The existing renderer receives a temporary
 // normalized projection; its field IDs are private to each component/entry.
+export function upgradeNoteGrid(source){
+ if(source.noteGridColumns===72)return source;
+ const componentLayouts=Object.fromEntries(Object.entries(source.componentLayouts??{}).map(([id,position])=>[id,{...position,...Object.fromEntries(['x','y','w','h'].filter(key=>Number.isFinite(position[key])).map(key=>[key,position[key]*2]))}]));
+ const pageAnnotations=Object.fromEntries(Object.entries(source.pageAnnotations??{}).map(([id,shapes])=>[id,shapes.map(shape=>({...shape,points:shape.points.map(([x,y])=>[x*2,y*2])}))]));
+ return {...source,noteGridColumns:72,componentLayouts,pageAnnotations};
+}
 export function noteEditorData(source){
- const data=structuredClone(source);
+ const data=upgradeNoteGrid(structuredClone(source));
  if(data.noteContentVersion!==1)return stabilizeCharacterFields({...data,noteIndependent:true});
  const fieldDefinitions={},fieldValues={};
  const visit=component=>{
@@ -21,7 +27,7 @@ export function noteEditorData(source){
  return stabilizeCharacterFields({...rest,noteIndependent:true,fieldDefinitions,fieldValues,tableCollections:{},sections:(data.sections??[]).map(visit),tabs:(data.tabs??[]).map(tab=>({...tab,sections:(tab.sections??[]).map(visit)}))});
 }
 export function serializeNoteContent(source){
- const data=source.noteContentVersion===1?noteEditorData(source):stabilizeCharacterFields(structuredClone(source));
+ const data=source.noteContentVersion===1?noteEditorData(source):stabilizeCharacterFields(upgradeNoteGrid(structuredClone(source)));
  const results=new Set();
  const visit=component=>{
   // Legacy reference tables are materialized as independent copies.

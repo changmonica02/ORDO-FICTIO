@@ -11,7 +11,7 @@ import {
   newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields, planCharacterDeletion,
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldArrangement, characterFieldArrangementChange, characterFieldLines,
 } from './character-blocks.mjs';
-import {noteComponentLayer,sameGridLayer,mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
+import {NOTE_GRID_COLUMNS,noteComponentLayer,sameGridLayer,mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu,bindActionMenu} from './action-menu.mjs';
 import {dialogHeader,searchField,segmentedControl,showInterfaceDialog,choiceContent} from './interface.mjs';
 import {renderCharacterComponent,fitCharacterInlineInput} from './character-view.mjs';
@@ -1552,6 +1552,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const columnCount=nested&&layoutMode==='grid'?Math.max(1,Math.min(4,Number(block.columnCount)|| (block.type==='columns'?4:2))):nested?1:4;
       const grid=node('div',null,{className:supportsDashboard?'character-placement-grid':'character-editor-grid'});
       if(block.pageRoot)grid.dataset.pageGrid='true';
+      if(independentNote)grid.dataset.noteGrid='true';
       if(nested){
         grid.dataset.containerLayout=layoutMode;
         if(supportsDashboard)grid.dataset.pageGrid='true';
@@ -2578,7 +2579,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const destinationGrid=siblingCards[0]?.parentElement;
           const state=destinationGrid?.characterGrid;
           const occupied=state?.placed?[...state.placed.values()]:(parent.contents??[]).map(component=>data.componentLayouts?.[component.id]).filter(box=>box&&box.h!=null);
-          const result=pasteCharacterSelection(data,clipboard,activeTab,parent.id,{columns:state?.columns??36,occupied});
+          const result=pasteCharacterSelection(data,clipboard,activeTab,parent.id,{columns:state?.columns??(independentNote?NOTE_GRID_COLUMNS:36),occupied});
           if(!result.ids.length)return;
           commit(result.data);selectedComponent=result.ids[0];additionalSelection=new Set(result.ids.slice(1));inspectorField=undefined;inspectorSection='component';render();focusCanvas();
           findComponent(selectedComponent)?.scrollIntoView?.({block:'nearest',inline:'nearest'});

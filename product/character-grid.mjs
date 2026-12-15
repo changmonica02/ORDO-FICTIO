@@ -1,5 +1,6 @@
 const rowHeight = 8;
 export const CHARACTER_GRID_COLUMNS=36;
+export const NOTE_GRID_COLUMNS=72;
 export const CHARACTER_BASE_FONT_SIZE=16;
 export const CHARACTER_GRID_STYLE_KEY='fictio-character-grid-style';
 export function readCharacterGridStyle(){try{return localStorage.getItem(CHARACTER_GRID_STYLE_KEY)==='dot'?'dot':'square';}catch{return 'square';}}
@@ -96,21 +97,23 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
     if(!nested&&scrollHost&&observedHost!==scrollHost){if(observedHost)observer.unobserve(observedHost);observer.observe(scrollHost);observedHost=scrollHost;}
     const parentGrid=grid.parentElement?.closest?.('.character-placement-grid[data-page-grid]');
     const inherited=parentGrid?.characterGrid?.unit;
-    const unit=nested&&inherited>0?inherited:width/CHARACTER_GRID_COLUMNS;
+    const pageColumns=layered?NOTE_GRID_COLUMNS:CHARACTER_GRID_COLUMNS;
+    const unit=nested&&inherited>0?inherited:width/pageColumns;
     if(!Number.isFinite(width)||!Number.isFinite(unit)||width<=0||unit<=0)return;
-    const columns=nested?Math.max(1,Math.min(CHARACTER_GRID_COLUMNS,Math.floor(width/unit+1e-6))):CHARACTER_GRID_COLUMNS;
+    const columns=nested?Math.max(1,Math.min(pageColumns,Math.floor(width/unit+1e-6))):pageColumns;
     const square=true, gap=0, columnPitch=unit;
     grid.style.setProperty('--character-columns',columns);
-    grid.style.fontSize=unit+'px';
+    grid.style.fontSize=(layered?unit*2:unit)+'px';
+    grid.style.setProperty('--note-visual-unit',(layered?unit*2:unit)+'px');
     grid.style.setProperty('--character-column-pitch',unit+'px');
     grid.style.setProperty('--character-column-gap','0px');
     grid.style.setProperty('--character-row-pitch',unit+'px');
-    if(!nested)grid.closest('.character-editor-content')?.style.setProperty('--character-page-unit',unit+'px');
+    if(!nested)grid.closest('.character-editor-content')?.style.setProperty('--character-page-unit',(layered?unit*2:unit)+'px');
     Object.assign(state,{columns,unit,columnPitch,width,square});
     // Assign width before measuring intrinsic height, even on first render.
     const entriesWithSizes = entries.map(({component, card, body}) => {
       const position = layouts?.[component.id];
-      const defaultWidth = component.type==='group'||component.type==='columns'?columns:Math.min(columns,12);
+      const defaultWidth = component.type==='group'||component.type==='columns'?columns:Math.min(columns,layered?24:12);
       const span = position?.w??defaultWidth;
       const w=Math.min(columns,Math.max(1,position?.w??span));
       if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
@@ -141,7 +144,7 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       const height=Math.max(rows,visibleRows,state.dragRows??0)*unit;
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';
-      paint?.(columns,Math.max(rows,visibleRows),unit);
+      paint?.(columns,Math.max(rows,visibleRows,state.dragRows??0),unit);
     }
     Object.assign(state, {columns, placed, width, columnPitch,unit,square});
     } finally {syncing=false;}

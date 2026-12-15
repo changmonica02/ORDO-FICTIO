@@ -354,7 +354,7 @@ export function validateCharacterBlocks(data){
   }
  }
  for(const position of Object.values(data.componentLayouts??{})){
-   const columns=36;
+   const columns=data.noteGridColumns===72?72:36;
    if(position?.locked!==undefined&&typeof position.locked!=='boolean')throw Error('元件位置鎖定格式不合法');
    if(typeof columns!=="number"||!position||!Number.isInteger(position.x)||position.x<0||
       !Number.isInteger(position.y)||position.y<0||position.y>4096||!Number.isInteger(position.w)||position.w<1||
