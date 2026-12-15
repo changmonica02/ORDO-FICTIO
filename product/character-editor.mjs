@@ -1726,6 +1726,19 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           target.dataset.componentSelected=String(selected);card.dataset.positionLocked=String(locked);
           if(selected&&selectedComponent!==component.id){card.dataset.selected='true';target.classList.add('character-selected-component');}
           target.addEventListener('click',event=>{if(!event.shiftKey||event.target.closest('[data-component-id]')!==card||event.target.closest('input,textarea,select,[contenteditable]'))return;event.preventDefault();event.stopImmediatePropagation();toggleComponentSelection(component.id,grid);},true);
+          if(independentNote&&component.type==='note_text'){
+            target.addEventListener('click',event=>{
+              if(event.shiftKey||event.target.closest('textarea,input,button,select,[contenteditable]')||event.target.closest('[data-component-id]')!==card)return;
+              const now=performance.now(),last=root.noteLastTap;
+              root.noteLastTap={id:component.id,time:now,x:event.clientX,y:event.clientY};
+              if(last?.id===component.id&&now-last.time<450&&Math.hypot(event.clientX-last.x,event.clientY-last.y)<30){
+                event.preventDefault();event.stopImmediatePropagation();root.noteLastTap=null;
+                if(selectedComponent!==component.id)selectComponent(component.id);
+                findComponent(component.id)?.querySelector('.note-component')?.beginNoteEdit?.();
+              }
+            },true);
+            target.addEventListener('dblclick',event=>{if(event.target.closest('textarea,input,[contenteditable]'))return;event.preventDefault();event.stopPropagation();findComponent(component.id)?.querySelector('.note-component')?.beginNoteEdit?.();});
+          }
           // A click on an unselected component is selection only, even on an inline editor.
           // Capture before title, field, image or text handlers; preserve Shift multi-selection.
           target.addEventListener('click',event=>{
@@ -1738,6 +1751,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             event.preventDefault();if(event.shiftKey)toggleComponentSelection(component.id,grid);else selectComponent(component.id);
           });
           target.addEventListener('click',event=>{
+            if(independentNote&&component.type==='note_text'&&selectedComponent===component.id)return;
             if(event.target.closest('[data-component-id]')!==card||
               event.target.closest('button,input,textarea,select,summary,a,[contenteditable],.work-actions-menu,.character-field-pair')||
               window.getSelection()?.toString())return;
@@ -2626,14 +2640,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const invoke=(command,value)=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');if(host?.noteCommand)host.noteCommand(command,value);};
         if(chosen&&['note_text','note_math'].includes(chosen.type)){
           const roles=node('select',null,{ariaLabel:'字級'});for(const [value,label] of [['title','標題'],['body','文字'],['note','註記']])roles.append(node('option',label,{value}));roles.value=chosen.mathStyle?.role??chosen.runs?.[0]?.role??'body';roles.onchange=()=>invoke('role',roles.value);bar.append(roles);
-          const bold=button('B',()=>invoke('bold'));bold.title='粗體';bold.setAttribute('aria-label','粗體');bar.append(bold);
+          const bold=button('B',()=>invoke('bold'));bold.classList.add('note-toolbar-bold');bold.title='粗體';bold.setAttribute('aria-label','粗體');bar.append(bold);
           const color=node('input',null,{type:'color',value:chosen.mathStyle?.color||chosen.runs?.[0]?.color||'#333333',ariaLabel:'文字顏色'});color.onchange=()=>invoke('color',color.value);bar.append(color);
           for(const [key,label,glyph] of [['left','靠左','≡'],['center','置中','≡'],['right','靠右','≡']]){const control=button(glyph,()=>invoke('align',key));control.className='note-align-'+key;control.title=label;control.setAttribute('aria-label',label);bar.append(control);}
-          if(chosen.type==='note_text'){bar.append(button('項目',()=>invoke('bullet')),button('編號',()=>invoke('number')),button('公式',()=>invoke('inline')));}
+          if(chosen.type==='note_text'){for(const [glyph,label,cmd] of [['☷','項目','bullet'],['≣','編號','number'],['∑','公式','inline']]){const control=button(glyph,()=>invoke(cmd));control.title=label;control.setAttribute('aria-label',label);bar.append(control);}}
           else bar.append(button('LaTeX',()=>findComponent(selectedComponent)?.querySelector('.note-component')?.beginNoteEdit?.()));
         }else if(chosen){bar.append(button('編輯內容',()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');const edit=[...(host?.querySelectorAll('button')??[])].find(b=>b.textContent.startsWith('編輯'));if(edit)edit.click();else showProperties(),render();}));}
         else if(activeNoteLayer==='mark')bar.append(button('編輯標記',()=>editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();},activeNoteTool)));
-        bar.append(button('進階屬性',()=>{rightOpen=!rightOpen;render();}));
+        const advanced=button('⋯',()=>{rightOpen=!rightOpen;render();});advanced.title='進階屬性';advanced.setAttribute('aria-label','進階屬性');bar.append(advanced);
         bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
         nextChildren.push(bar);
       }

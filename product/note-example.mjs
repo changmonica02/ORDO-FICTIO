@@ -7,7 +7,7 @@ export function buildNoteExample(itemId){
  const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y:Math.round(y*0.74),w,fixed:true};return c;};
  const r=(text,color='',role='body',bold=false)=>({text:legacyNoteMathSource(text),color,role,bold});
  const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,role==='title')]:content},x,y,w);
- const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_text',{runs:[r('$'+tex+'$',color,role)],textAlign:'left'},x,y,w);
+ const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_text',{runs:[r('\u0024\u0024'+tex+'\u0024\u0024',color,role)],textAlign:'left'},x,y,w);
  const title=(l,s,x,y,w)=>text(l,s,x,y,w,'title');
  const note=(l,s,x,y,w,color=red)=>text(l,s,x,y,w,'note',color);
  const shape=(type,points,color=ink,extra={})=>({type,points,color,...extra});
