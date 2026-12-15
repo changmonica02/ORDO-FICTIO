@@ -15,6 +15,10 @@ export function compileNoteFunction(source){
 }
 export const defaultGraph=()=>({xmin:-5,xmax:5,ymin:-5,ymax:5,grid:true,curves:[{expression:'x^2',color:'#287cb5',label:'y = x²'}]});
 export const defaultGeometry=()=>({shapes:[{type:'polygon',points:[[15,80],[50,15],[85,80]],color:'#333333'},{type:'line',points:[[50,15],[50,80]],color:'#c34c42',dashed:true},{type:'text',points:[[53,48]],text:'h',color:'#c34c42'}]});
-export const noteShapeTypes=['line','arrow','rect','ellipse','polygon','point','text','curve','brace'];
+export const noteShapeTypes=['line','arrow','rect','ellipse','polygon','point','text','curve','brace','polyline','wave','angle'];
 export function validateNoteShape(s){if(!noteShapeTypes.includes(s?.type)||!Array.isArray(s.points)||!s.points.length||s.points.length>100||s.points.some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isFinite(n)||Math.abs(n)>10000)))throw Error('圖形座標不合法');return s;}
 export function graphSegments(expression,bounds,n=600){const fn=compileNoteFunction(expression),parts=[];let part=[],prev;for(let i=0;i<=n;i++){const x=bounds.xmin+(bounds.xmax-bounds.xmin)*i/n,y=fn(x);if(!Number.isFinite(y)||Math.abs(y)>1e8||(prev!==undefined&&Math.abs(y-prev)>(bounds.ymax-bounds.ymin)*2)){if(part.length>1)parts.push(part);part=[];}if(Number.isFinite(y)&&Math.abs(y)<1e8)part.push([x,y]);prev=y;}if(part.length>1)parts.push(part);return parts;}
+
+export function noteGraphTicks(min,max,step){if(!Number.isFinite(step)||step<=0)return [];const first=Math.ceil(min/step),last=Math.floor(max/step);if(last-first>100)return [];return Array.from({length:Math.max(0,last-first+1)},(_,i)=>(first+i)*step);}
+export function noteCurveLabelPoint(parts,bounds,side='right'){const pts=parts.flat().filter(([x,y])=>x>=bounds.xmin&&x<=bounds.xmax&&y>=bounds.ymin&&y<=bounds.ymax);return side==='left'?pts[0]:pts.at(-1);}
+export function noteWavePoints(a,b,amplitude=1,count=8){const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy)||1;return Array.from({length:count*8+1},(_,i)=>{const t=i/(count*8),offset=Math.sin(t*count*Math.PI*2)*amplitude;return [a[0]+dx*t-dy/length*offset,a[1]+dy*t+dx/length*offset];});}

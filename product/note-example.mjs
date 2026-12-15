@@ -12,7 +12,7 @@ export function buildNoteExample(itemId){
  const note=(l,s,x,y,w,color=red)=>text(l,s,x,y,w,'note',color);
  const shape=(type,points,color=ink,extra={})=>({type,points,color,...extra});
  const geometry=(l,shapes,x,y,w)=>add(l,'note_geometry',{geometry:{shapes}},x,y,w);
- const graph=(l,curves,x,y,w,bounds={})=>add(l,'note_graph',{graph:{...defaultGraph(),grid:false,xmin:-4,xmax:5,ymin:-4,ymax:5,...bounds,curves}},x,y,w);
+ const graph=(l,curves,x,y,w,bounds={})=>add(l,'note_graph',{graph:{...defaultGraph(),grid:false,compact:true,arrows:true,ticks:true,tickLabels:false,labelMode:'end',xmin:-4,xmax:5,ymin:-4,ymax:5,...bounds,curves}},x,y,w);
  const curve=(expression,label,color=blue,dashed=false)=>({expression,label,color,dashed});
  const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*0.64)])}));};
  // Page 1: the compact pyramid sketch, with the rest of the paper deliberately empty.
@@ -53,7 +53,7 @@ export function buildNoteExample(itemId){
  math(lines,'\\begin{cases}x=x_0+lt\\\\y=y_0+mt\\\\z=z_0+nt\\end{cases}',3,128,34,ink);
  text(lines,'兩面式',3,142,34);math(lines,'\\begin{cases}a_1x+b_1y+c_1z=d_1\\\\a_2x+b_2y+c_2z=d_2\\end{cases}',3,146,34);note(lines,'方向向量為兩平面法向量的外積',3,158,34);
  text(lines,'平面：法向量垂直於平面',39,113,31);text(lines,'① 一般式',39,119,31);math(lines,'ax+by+cz=d',39,123,31);text(lines,'② 截距式',39,131,31);math(lines,'\\frac xa+\\frac yb+\\frac zc=1',39,136,31);
- page('直線、圓與向量',lines,[shape('line',[[1,41],[71,41]]),shape('line',[[1,66],[71,66]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true})]);
+ page('直線、圓與向量',lines,[shape('line',[[1,41],[71,41]]),shape('line',[[1,66],[71,66]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true}),shape('rect',[[1,1],[9,6]],ink),shape('rect',[[1,42],[7,47]],ink),shape('wave',[[3,155],[32,155]],red),shape('curve',[[12,91],[19,85],[27,91]],red)]);
  // Page 4: dense two-column distance/trigonometry and matrix notes.
  const dense=[];
  title(dense,'距離公式 d',2,2,33);title(dense,'矩陣',38,2,32);
@@ -92,7 +92,7 @@ export function buildNoteExample(itemId){
  math(dense,'A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}',38,161,32);
  text(dense,'5. 轉移矩陣',38,175,32);math(dense,'A_n\\cdots A_2A_1\\begin{bmatrix}x\\\\y\\end{bmatrix}',38,181,32);
  text(dense,'三倍角',2,196,33);math(dense,'\\begin{aligned}\\sin3\\theta&=3\\sin\\theta-4\\sin^3\\theta\\\\\\cos3\\theta&=4\\cos^3\\theta-3\\cos\\theta\\end{aligned}',2,201,33,ink,'note');
- page('距離、三角函數與矩陣',dense,[shape('rect',[[37,150],[71,173]],red),shape('line',[[36,2],[36,190]],ink,{dashed:true}),shape('rect',[[1,194],[36,214]],ink)]);
+ page('距離、三角函數與矩陣',dense,[shape('rect',[[37,150],[71,173]],red),shape('line',[[36,2],[36,190]],ink,{dashed:true}),shape('rect',[[1,194],[36,214]],ink),shape('wave',[[9,94],[34,94]],blue),shape('rect',[[37,1],[46,6]],ink)]);
  // Page 5: logarithms and five independently editable graphs.
  const logs=[];
  title(logs,'對數公式',2,2,24);title(logs,'圖形',28,2,42);
@@ -107,7 +107,7 @@ export function buildNoteExample(itemId){
  text(logs,'正整數位數',2,88,24);math(logs,'\\lfloor\\log_{10}N\\rfloor+1',2,93,24,ink);
  note(logs,'例：2¹⁰⁰ 是幾位數？',2,101,24,blue);math(logs,'100\\log_{10}2\\approx30.10',2,106,24,blue,'note');note(logs,'答案：31 位數',2,113,24,blue);
  graph(logs,[curve('logb(x,2)','log₂ x'),curve('logb(x,3)','log₃ x',red),curve('logb(x,5)','log₅ x',green),curve('logb(x,0.5)','log₀.₅ x','#845bb1'),curve('logb(x,0.333333333333)','log₁⁄₃ x',red),curve('logb(x,0.2)','log₁⁄₅ x',green)],28,8,20,{xmin:-1,xmax:6,ymin:-4,ymax:4});
- graph(logs,[curve('2^x','2ˣ'),curve('logb(x,2)','log₂ x',blue),curve('x','y=x',red,true)],50,8,20);
+ graph(logs,[{...curve('2^x','2ˣ'),labelPoint:[1.7,3.2],labelDx:10},{...curve('logb(x,2)','log₂ x',blue),labelPoint:[4,2]},{...curve('x','y=x',red,true),labelPoint:[3,3]}],50,8,20);
  note(logs,'指數與對數關於 y=x 對稱',50,4,20,red);
  title(logs,'變形',28,35,42);
  graph(logs,[curve('logb(x,2)','y=log₂ x')],28,42,13);

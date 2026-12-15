@@ -1525,7 +1525,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             });
             tool.setAttribute('aria-pressed',String(activeNoteTool===type&&activeNoteLayer===key));
             if(key==='mark'){
-              const glyph=node('span',({arrow:'↗',line:'╱',rect:'□',ellipse:'○',brace:'}',curve:'∿',text:'T'})[type]??'•',{className:'note-mark-tool-icon'});glyph.setAttribute('aria-hidden','true');tool.prepend(glyph);
+              const glyph=node('span',({arrow:'↗',line:'╱',rect:'□',ellipse:'○',brace:'}',curve:'∿',wave:'〰',text:'T'})[type]??'•',{className:'note-mark-tool-icon'});glyph.setAttribute('aria-hidden','true');tool.prepend(glyph);
             }else{
               icon?.(tool,typeIcons[type]);
               tool.draggable=true;
