@@ -1,4 +1,4 @@
-import {noteAutoSpan} from './note-paragraphs.mjs';
+export function noteAutoSpan(pixels,unit,columns,x=0){return Math.max(1,Math.min(Math.max(1,columns-Math.max(0,x)),Math.ceil((Math.max(0,pixels)+.5)/unit)));}
 const rowHeight = 8;
 export const CHARACTER_GRID_COLUMNS=36;
 export const NOTE_GRID_COLUMNS=72;
