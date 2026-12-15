@@ -2,11 +2,11 @@ import {isCardWork,kinds} from './model.mjs';
 import {characterTagValues,characterTagValue,characterReferenceFields,characterSupportsReferences} from './character-blocks.mjs';
 import {PAGE_THEMES,pageThemeColors,activePageThemeColors,pageComponentBackground,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
-import {characterPages,removeCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
+import {characterPages,removeCharacterPage,deleteCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
 import {
   CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, CHARACTER_FORMULA_FUNCTIONS, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent, updateCharacterNode, characterHierarchy,
-  newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields,
+  newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields, planCharacterDeletion,
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldArrangement, characterFieldArrangementChange, characterFieldLines,
 } from './character-blocks.mjs';
 import {mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
@@ -225,7 +225,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
   const archiveField=fieldId=>fieldActions.onArchiveFields?.([fieldId]);
   const confirmReferences=ids=>{
     const dependencies=[...new Set(ids.flatMap(id=>characterFieldDependents(data,id,section.id)))];
-    return !dependencies.length||confirm('仍有元件或公式使用這些欄位（'+dependencies.join('、')+'）。移除後，原值會保留，但相依公式會標示引用錯誤。要繼續嗎？');
+    return true;
   };
   const binding=(id,type,change)=>{
     const select=node('select',null,{ariaLabel:'連結既有欄位'});
@@ -828,13 +828,21 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(undo.length>40)undo.shift();
     redo.length=0;
   };
+  const prepareDeletion=next=>{
+    if(item.kind!=='character')return next;
+    const plan=planCharacterDeletion(data,next);
+    if(plan.impacts.length&&!confirm('以下資料將失去來源，相關引用與公式可能無法使用：\n'+plan.impacts.map(impact=>impact.label+'：'+impact.locations.join('、')).join('\n')+'\n確認刪除？'))return null;
+    return plan.data;
+  };
   const commit=(next,rename=false)=>{
-    if(next===data)return;
+    if(next===data)return true;
+    next=prepareDeletion(next);if(!next)return false;
     rememberChange();
     data=stabilizeCharacterFields(next);onChange(data,rename);refreshValues();
     const undoButton=root.querySelector('[data-undo]')??toolbar?.querySelector('[data-undo]'),redoButton=root.querySelector('[data-redo]')??toolbar?.querySelector('[data-redo]');
     if(undoButton)undoButton.disabled=!undo.length;
     if(redoButton)redoButton.disabled=!redo.length;
+    return true;
   };
   const imageActions=(attach,remove,{category,single=false,label='加入圖片',componentId}={})=>{
     const controls=node('div',null,{className:'character-image-actions'});
@@ -922,6 +930,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             if(JSON.stringify(base[key]?.[id])!==JSON.stringify(updated))next[key][id]=updated;
           }
         }
+        next=prepareDeletion(next);if(!next){message.textContent='已取消刪除';return;}
         next=stabilizeCharacterFields(next);
         validateCharacterBlocks(next);
         if(onSave){await onSave(next,false);rememberChange();data=next;}
@@ -1066,6 +1075,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(activeTab===tab.id){const remaining=characterPages(next,{wardrobe:canShowWardrobe});selectPage(remaining[Math.min(tabs.findIndex(t=>t.id===tab.id),remaining.length-1)]?.id??'base');}
       commit({...next,pageOrder:allPages().map(t=>t.id)});render();
     };
+    const deletePage=tab=>{
+      const next=deleteCharacterPage(data,tab.id);if(next===data)return;
+      if(!commit(next))return;
+      if(activeTab===tab.id)selectPage(getPages().find(t=>!t.special)?.id??'base');
+      render();
+    };
     const restorePage=tab=>{
       const next=tab.id==='wardrobe'?{...data,wardrobePage:true}:tab.id==='base'?{...data,basePageHidden:false}:{...data,hiddenPageIds:(data.hiddenPageIds??[]).filter(id=>id!==tab.id)};
       commit({...next,pageOrder:allPages().map(t=>t.id)});selectPage(tab.id);render();
@@ -1138,7 +1153,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             }));
           }
           const hide=button('隱藏頁面',()=>hidePage(tab));hide.disabled=!tab.special&&tabs.filter(t=>!t.special).length<=1;menu.append(hide);
-          if(!tab.special){const del=button('刪除頁面',()=>{if(confirm('刪除頁面？原始素材與套裝會保留。'))hidePage(tab);});del.dataset.danger='true';del.disabled=hide.disabled;menu.append(del);}
+          if(!tab.special){const del=button('刪除頁面',()=>{if(confirm('刪除頁面及內容？原始素材與套裝會保留。'))deletePage(tab);});del.dataset.danger='true';del.disabled=hide.disabled;menu.append(del);}
         }
       }
       if(tab.special)control.classList.add('character-special-page');
@@ -1847,8 +1862,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               if(component.keyValues.length>1){
                 const removeField=button('從元件移除欄位',()=>{
                   if(!entry)return;
-                  const related=characterFieldDependents(data,fieldId,component.id);
-                  if(!confirm(related.length?'此欄位仍被 '+related.join('、')+' 引用；移除顯示後原值會保留。要繼續嗎？':'從元件移除欄位？原始資料會保留。'))return;
+                  if(!confirm('從元件移除欄位？'))return;
                   commit(updateAt(data,activeTab,component.id,current=>({...current,keyValues:current.keyValues.filter(value=>value.id!==entry.id)})));
                   inspectorField=undefined;render();
                 });removeField.dataset.danger='true';removeField.dataset.fieldRemove='true';individual.append(removeField);
@@ -1888,7 +1902,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const reorder=delta=>{const to=index+delta;if(to<0||to>=items.length)return;commit(updateAt(data,activeTab,component.id,current=>{const list=[...current[key]];[list[index],list[to]]=[list[to],list[index]];return {...current,[key]:list};}));render();};
                 const prev=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));prev.disabled=index===0;next.disabled=index===items.length-1;
                 if(type==='stats'||type==='rating'){const linked=node('select',null,{ariaLabel:'資料引用'});linked.append(node('option','目前資料：'+definition.label,{value:''}));for(const d of characterReferenceFields(data))if(d.type==='number'&&!d.orphaned&&!items.some(item=>item.fieldId===d.id))linked.append(node('option',d.label,{value:d.id}));linked.onchange=()=>{if(!linked.value)return;const fieldId=linked.value;commit(updateAt(data,activeTab,component.id,current=>({...current,[key]:current[key].map(item=>item.id===entry.id?{...item,fieldId}:item)})));inspectorField=fieldId;render();};const ref=node('label','資料引用');ref.append(linked);panel.append(ref);}
-                const remove=button('從元件移除欄位',()=>{if(items.length<=1||!confirm('移除欄位？原始資料會保留。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,[key]:current[key].filter(item=>item.id!==entry.id)})));inspectorField=undefined;render();});remove.disabled=items.length<=1;remove.dataset.danger='true';compactFieldHeader(panel,type==='tendency'?(definition.left??'左')+'／'+(definition.right??'右'):definition.label,prev,next,remove);
+                const remove=button('從元件移除欄位',()=>{if(items.length<=1||!confirm('移除欄位？其他元件不會被刪除。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,[key]:current[key].filter(item=>item.id!==entry.id)})));inspectorField=undefined;render();});remove.disabled=items.length<=1;remove.dataset.danger='true';compactFieldHeader(panel,type==='tendency'?(definition.left??'左')+'／'+(definition.right??'右'):definition.label,prev,next,remove);
               }
               if(!definition)compactFieldHeader(panel,'請點擊編輯區的欄位');
               const add=()=>{const id=crypto.randomUUID(),definition={id,type:'number',label:type==='tendency'?'左／右':type==='rating'?'新評分':'新分數',max:type==='rating'?5:100,...(type==='tendency'?{left:'左',right:'右'}:{})};const next={...data,fieldDefinitions:{...data.fieldDefinitions,[id]:definition},fieldValues:{...data.fieldValues,[id]:type==='tendency'?50:0}};commit(updateAt(next,activeTab,component.id,current=>({...current,[key]:[...(current[key]??[]),{id,fieldId:id}]})));inspectorField=id;inspectorSection='field';render();};
@@ -1919,7 +1933,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const candidate of characterReferenceFields(data))if(candidate.type==='number'&&!candidate.orphaned&&!stats.some(s=>s.fieldId===candidate.id))linked.append(node('option',candidate.label,{value:candidate.id}));
                 linked.onchange=()=>{if(!linked.value)return;const fieldId=linked.value;commit(updateAt(data,activeTab,component.id,current=>({...current,stats:current.stats.map(s=>s.id===stat.id?{...s,fieldId}:s)})));inspectorField=fieldId;render();};
                 const reference=node('label','資料引用');reference.append(linked);panel.append(reference);
-                const remove=button('從元件移除欄位',()=>{if(stats.length<=3||!confirm('移除欄位？原始資料會保留。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,stats:current.stats.filter(s=>s.id!==stat.id)})));inspectorField=undefined;render();});remove.disabled=stats.length<=3;remove.dataset.danger='true';compactFieldHeader(panel,definition.label,previous,next,remove);
+                const remove=button('從元件移除欄位',()=>{if(stats.length<=3||!confirm('移除欄位？其他元件不會被刪除。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,stats:current.stats.filter(s=>s.id!==stat.id)})));inspectorField=undefined;render();});remove.disabled=stats.length<=3;remove.dataset.danger='true';compactFieldHeader(panel,definition.label,previous,next,remove);
               }
               if(index<0)compactFieldHeader(panel,'請點擊圖中的維度');
               const add=()=>{const id=crypto.randomUUID(),next={...data,fieldDefinitions:{...data.fieldDefinitions,[id]:{id,label:'維度 '+(stats.length+1),type:'number',max:5,unit:''}},fieldValues:{...data.fieldValues,[id]:0}};commit(updateAt(next,activeTab,component.id,current=>({...current,stats:[...(current.stats??[]),{id,fieldId:id}]})));inspectorField=id;inspectorSection='field';render();};
@@ -1935,7 +1949,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const id=entry.fieldId,definition=data.fieldDefinitions[id],values=characterTagValues(data.fieldValues[id]);
                 const reorder=delta=>{const list=[...groups],to=index+delta;if(to<0||to>=list.length)return;[list[index],list[to]]=[list[to],list[index]];changeGroups(list);};
                 const prev=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));prev.disabled=index===0;next.disabled=index===groups.length-1;
-                const remove=button('移除分類',()=>{if(!confirm('移除分類？原始資料會保留。'))return;inspectorField=undefined;changeGroups(groups.filter(x=>x.id!==entry.id));});remove.dataset.danger='true';
+                const remove=button('移除分類',()=>{if(!confirm('移除分類？其他元件不會被刪除。'))return;inspectorField=undefined;changeGroups(groups.filter(x=>x.id!==entry.id));});remove.dataset.danger='true';
                 compactFieldHeader(panel,definition?.label??'分類',prev,next,remove);
                 const name=field('分類名稱',definition?.label??'',()=>{});const nameInput=name.querySelector('input');nameInput.oninput=null;nameInput.onchange=()=>{commit(updateCharacterFieldDefinition(data,id,{label:nameInput.value}));render();};panel.append(name);
                 values.forEach((value,i)=>{const row=node('div',null,{className:'character-tag-inspector-row'});const input=node('input',null,{value,placeholder:'未命名標籤',ariaLabel:'標籤 '+(i+1)});input.oninput=()=>{const next=characterTagValues(data.fieldValues[id]);next[i]=input.value.trim();commit(updateCharacterFieldValue(data,id,characterTagValue(next)));};input.onchange=null;input.oninput=()=>{const next=characterTagValues(data.fieldValues[id]);next[i]=input.value.trim();commit(updateCharacterFieldValue(data,id,characterTagValue(next)));const chips=target.querySelectorAll('.character-tag-chip[data-tag-group]');for(const chip of chips)if(chip.dataset.tagGroup===id&&Number(chip.dataset.tagIndex)===i){chip.textContent=next[i]||'未命名標籤';chip.dataset.empty=String(!next[i]);chip.setAttribute('aria-label','編輯標籤 '+(next[i]||'未命名標籤'));}};
@@ -2129,7 +2143,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             }
             const advancedSettings=!isContainer(component)&&!['plain_text','heading','tags','key_value','palette','radar','stats','rating','tendency','quadrant','music'].includes(component.type)&&!singleImage?button(characterSupportsReferences(component.type)?'進階設定與資料引用':'進階設定',()=>openComponentForm(component,'layout')):null;
             const remove=button('刪除元件',()=>{
-              if(!confirm(isContainer(component)?'刪除容器及其中元件？角色資料會保留。':'刪除元件？角色資料會保留。'))return;
+              if(!confirm(isContainer(component)?'刪除容器及其中元件？共用素材不會被刪除。':'刪除元件？共用素材不會被刪除。'))return;
               commit(updateCharacterNode(data,component.id,()=>null,activeTab));
               selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;render();
             });
@@ -2364,7 +2378,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         fold.setAttribute('aria-expanded',String(!collapsed));
         fold.classList.add('character-section-fold');
         const remove=button('刪除區塊',()=>{
-          if(block.contents?.length&&!confirm('刪除區塊及其中的元件？角色資料會保留。'))return;
+          if(block.contents?.length&&!confirm('刪除區塊及其中的元件？共用素材不會被刪除。'))return;
           commit(withBlocks(data,blocks.filter(value=>value.id!==block.id),activeTab));render();
         });
         remove.dataset.danger='true';
@@ -2523,10 +2537,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             focusCanvas();return;
           }
           const remove=()=>{
-            if(!confirm(components.length>1?'刪除選取的 '+components.length+' 個元件？角色資料會保留。':'刪除元件？角色資料會保留。'))return false;
+            if(!confirm(components.length>1?'刪除選取的 '+components.length+' 個元件？共用素材不會被刪除。':'刪除元件？共用素材不會被刪除。'))return false;
             let next=data;
             for(const component of components)next=updateCharacterNode(next,component.id,()=>null,activeTab);
-            commit(next);selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;render();focusCanvas();return true;
+            if(!commit(next))return false;selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;render();focusCanvas();return true;
           };
           if(command==='delete'){remove();return;}
           const snapshot=()=>{

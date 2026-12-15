@@ -226,8 +226,81 @@ export function stabilizeCharacterFields(data){
  for(const component of componentsIn(normalized))if(component.type==="statistics"){
   tableCollections[component.tableId]={tableColumns:component.tableColumns,statistics:component.statistics,title:component.title};
  }
- return normalized;
+ return assignCharacterFieldSources(normalized);
 }
+
+// Field ownership is independent from the order in which pages are displayed.
+export function characterFieldUsages(data){
+ const result=[];
+ const visit=(blocks,pageId,pageTitle)=>{for(const component of characterHierarchy(blocks)){
+  const add=(id,entryId)=>{if(id)result.push({id,entryId,componentId:component.id,pageId,pageTitle,title:component.title||'未命名元件'});};
+  for(const key of ['keyValues','stats','ratings','tendency','tagGroups','quadrants','gallery','externalLinks','music'])
+   for(const entry of component[key]??[])for(const [name,id] of Object.entries(entry))if(name==='fieldId'||name.endsWith('FieldId'))add(id,entry.id);
+  if(component.richTextFieldId)add(component.richTextFieldId,component.id+':rich-text');
+  if(component.type==='statistics')for(const row of component.statistics??[])for(const [column,id] of Object.entries(row.cells??{}))add(id,row.id+':'+column);
+ }};
+ visit(data.sections,'base',data.basePageTitle??'基本頁');
+ for(const tab of data.tabs??[])visit(tab.sections,tab.id,tab.title);
+ return result;
+}
+export function assignCharacterFieldSources(data){
+ const byId=new Map();
+ for(const use of characterFieldUsages(data)){if(!byId.has(use.id))byId.set(use.id,[]);byId.get(use.id).push(use);}
+ for(const [id,uses] of byId){
+  const definition=data.fieldDefinitions[id];if(!definition||definition.orphaned||definition.sourceComponentId)continue;
+  const source=uses.find(use=>use.entryId===id)||uses.find(use=>id.startsWith(use.componentId+':'))||uses[0];
+  data.fieldDefinitions[id]={...definition,sourceComponentId:source.componentId,sourceEntryId:source.entryId};
+ }
+ return data;
+}
+export function planCharacterDeletion(before,after){
+ const prior=assignCharacterFieldSources({...before,fieldDefinitions:{...before.fieldDefinitions}});
+ const nextUses=characterFieldUsages(after),oldUses=characterFieldUsages(prior);
+ const nodes=data=>[...(data.sections??[]),...(data.tabs??[]).flatMap(t=>t.sections??[])].flatMap(root=>characterHierarchy([root]));
+ const oldNodes=nodes(prior),newNodes=nodes(after),newIds=new Set(newNodes.map(c=>c.id));
+ const oldTables=new Map(oldNodes.filter(c=>c.type==='statistics').map(c=>[c.tableId,c]));
+ const newTables=new Map(newNodes.filter(c=>c.type==='statistics').map(c=>[c.tableId,c]));
+ const removedTables=[...oldTables.keys()].filter(id=>!newTables.has(id));
+ const missingColumns=[];
+ for(const [id,table] of oldTables)if(newTables.has(id))for(const col of table.tableColumns??[])if(!newTables.get(id).tableColumns?.some(c=>c.id===col.id))missingColumns.push([id,col.id]);
+ const removed=[];
+ for(const [id,def] of Object.entries(prior.fieldDefinitions??{})){
+  if(def.orphaned||!def.sourceComponentId)continue;
+  const owns=u=>u.id===id&&u.componentId===def.sourceComponentId&&(!def.sourceEntryId||u.entryId===def.sourceEntryId);
+  if(oldUses.some(owns)&&!nextUses.some(owns))removed.push(id);
+ }
+ const lost=new Set([...removed,...removedTables]);
+ const formulaRefs=source=>typeof source==='string'?[...source.matchAll(/@\{([^{}]+)\}|@([A-Za-z0-9_:-]+)|\$\{([^{}|]+)\|([^{}|]+)\}/g)].map(([,a,b,t,c])=>t?[t,c]:[a??b]):[];
+ const affected=new Map();
+ const add=(id,c)=>{if(!affected.has(id))affected.set(id,new Set());affected.get(id).add(c);};
+ for(const use of nextUses)if(lost.has(use.id))add(use.id,use.componentId);
+ let changed=true;
+ while(changed){changed=false;for(const c of newNodes){
+  if(c.type==='table_view'&&removedTables.includes(c.tableId))add(c.tableId,c.id);
+  for(const [tableId,columnId] of missingColumns)if(c.type==='table_view'&&c.tableId===tableId)add(columnId,c.id);
+  for(const formula of [c.formula,...(c.tableColumns??[]).map(col=>col.formula)]){
+   for(const refs of formulaRefs(formula)){
+    const hit=refs.filter(id=>lost.has(id));
+    if(refs.length===2&&missingColumns.some(([t,col])=>t===refs[0]&&col===refs[1]))hit.push(refs[1]);
+    for(const id of hit){add(id,c.id);if(c.type==='formula'&&!lost.has(c.id)){lost.add(c.id);changed=true;}}
+   }
+  }
+ }}
+ const locations=new Map();
+ for(const [pageId,title,blocks] of [['base',after.basePageTitle??'基本頁',after.sections],...(after.tabs??[]).map(t=>[t.id,t.title,t.sections])])for(const c of characterHierarchy(blocks))locations.set(c.id,title+' › '+(c.title||'未命名元件'));
+ const impacts=[...affected].map(([id,ids])=>({id,label:prior.fieldDefinitions?.[id]?.label??oldTables.get(id)?.title??oldNodes.find(c=>c.id===id)?.title??[...oldTables.values()].flatMap(t=>t.tableColumns??[]).find(c=>c.id===id)?.label??'資料欄位',locations:[...ids].map(cid=>locations.get(cid)??cid)}));
+ const fieldDefinitions={...after.fieldDefinitions},fieldValues={...after.fieldValues},tableCollections={...after.tableCollections},componentLayouts={...after.componentLayouts};
+ for(const id of removed){
+  if(affected.has(id)){fieldDefinitions[id]={...prior.fieldDefinitions[id],orphaned:true};delete fieldValues[id];}
+  else{delete fieldDefinitions[id];delete fieldValues[id];}
+ }
+ // Removing a reference must not archive its still-existing owner.
+ for(const [id,def] of Object.entries(prior.fieldDefinitions??{}))if(!def.orphaned&&!removed.includes(id)&&fieldDefinitions[id]?.orphaned&&nextUses.some(u=>u.id===id&&u.componentId===def.sourceComponentId))fieldDefinitions[id]={...fieldDefinitions[id],orphaned:false};
+ for(const id of removedTables)delete tableCollections[id];
+ for(const c of oldNodes)if(!newIds.has(c.id))delete componentLayouts[c.id];
+ return {impacts,data:{...after,fieldDefinitions,fieldValues,tableCollections,componentLayouts}};
+}
+
 function componentsIn(data){
  const result=[];
  const visit=blocks=>{for(const block of blocks??[])for(const component of block.contents??[]){result.push(component);if(component.contents)visit([{contents:component.contents}]);}};
@@ -345,7 +418,7 @@ export function characterReferenceFields(data){
 export function characterFieldDefinition(data,id){return data.fieldDefinitions?.[id]??null}
 export function characterFieldValue(data,id){return Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:undefined}
 export function updateCharacterFieldValue(data,id,value){
- const definition=characterFieldDefinition(data,id);if(!definition)throw Error("找不到欄位定義；原資料已保留。");
+ const definition=characterFieldDefinition(data,id);if(definition?.orphaned)return data;if(!definition)throw Error("找不到欄位定義；原資料已保留。");
  if(definition.type==="number"&&value!==""&&(!Number.isFinite(Number(value))))throw Error("數值欄位只接受有效數值。");
  const normalized=definition.type==="palette"?normalizePaletteValue(value):definition.type==="number"&&value!==""?Number(value):value;
  return {...data,fieldValues:{...(data.fieldValues??{}),[id]:normalized}};
@@ -367,7 +440,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
   if((shareValues&&allowShare&&!data.fieldDefinitions?.[source]?.tableId)||!data.fieldDefinitions?.[source])return source;
   const next=copyId(source);
   const definition=data.fieldDefinitions[source];
-  definitions[next]={...definition,id:next,...Object.fromEntries(
+  definitions[next]={...definition,id:next,sourceComponentId:undefined,sourceEntryId:undefined,...Object.fromEntries(
    ["tableId","rowId","columnId"].filter(key=>definition[key]).map(key=>[key,copyId(definition[key])]))};
   if(Object.hasOwn(data.fieldValues??{},source))values[next]=structuredClone(data.fieldValues[source]);
   return next;

@@ -81,6 +81,12 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
   if(subtitle){const sub=node("span",subtitle,"character-component-subtitle");sub.style.fontSize=Math.max(50,Math.min(150,Number(section.appearance?.subtitleSize??55)))+"%";sub.style.letterSpacing=Math.max(0,Math.min(30,Number(section.appearance?.subtitleSpacing??10)))/100+"em";styleRole(sub,"subtitle");heading.append(sub);}
   article.append(heading);
  }
+ const lostFields=new Set();
+ for(const [key,entries] of Object.entries(section))if(Array.isArray(entries)&&key!=='contents')for(const entry of entries){if(!entry||typeof entry!=='object')continue;for(const [name,id] of Object.entries(entry))if((name==='fieldId'||name.endsWith('FieldId'))&&fieldDefinitions[id]?.orphaned)lostFields.add(id);for(const id of Object.values(entry.cells??{}))if(fieldDefinitions[id]?.orphaned)lostFields.add(id);}
+ if(lostFields.size){
+  for(const id of lostFields){const notice=node(onFieldSelect?'button':'p',(fieldDefinitions[id]?.label??'欄位')+'：來源已刪除','character-content-trigger');if(onFieldSelect){notice.type='button';notice.onclick=()=>onFieldSelect(id);}article.append(notice);}
+  return article;
+ }
  const addPairs=items=>{const list=node("dl");for(const item of items??[]){list.append(node("dt",item.key??item.label??""),node("dd",item.value??""))}article.append(list)};
  const fieldValue=(id,fallback)=>Object.hasOwn(fieldValues,id)?fieldValues[id]:fallback;
  const numericLabel=(id,text,rename=onFieldRename)=>{

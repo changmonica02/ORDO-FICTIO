@@ -21,7 +21,7 @@ export function normalizeCharacterPages(data, itemId) {
 
 export function characterPages(data, {wardrobe = true} = {}) {
   const pages = [
-    ...(data.basePageHidden ? [] : [{id:'base',title:data.basePageTitle ?? '基本頁'}]),
+    ...(data.basePageDeleted||data.basePageHidden ? [] : [{id:'base',title:data.basePageTitle ?? '基本頁'}]),
     ...(data.tabs ?? []).filter(tab=>!data.hiddenPageIds?.includes(tab.id)),
     ...(wardrobe && data.wardrobePage !== false ? [{id:'wardrobe',title:'衣櫃',special:true}] : []),
   ];
@@ -38,4 +38,12 @@ export function removeCharacterPage(data, id) {
   if (pages.filter(page=>!page.special).length<=1) return data;
   if (id==='base') return {...data,basePageHidden:true,pageOrder};
   return {...data,hiddenPageIds:[...new Set([...(data.hiddenPageIds??[]),id])],pageOrder};
+}
+
+export function deleteCharacterPage(data,id){
+ const pages=characterPages(data,{wardrobe:false});
+ if(!pages.some(page=>page.id===id)||pages.length<=1)return data;
+ const pageAppearance={...data.pageAppearance};delete pageAppearance[id];
+ const common={...data,pageAppearance,pageOrder:(data.pageOrder??[]).filter(x=>x!==id),hiddenPageIds:(data.hiddenPageIds??[]).filter(x=>x!==id)};
+ return id==='base'?{...common,basePageDeleted:true,basePageHidden:false,sections:[],basicBlock:{...data.basicBlock,enabled:false}}:{...common,tabs:(data.tabs??[]).filter(t=>t.id!==id)};
 }
