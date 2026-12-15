@@ -2153,3 +2153,5 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-note-grid=true] .character-grid-dots,.character-workspace[data-grid-style=dot] .character-placement-grid[data-note-grid=true] .character-grid-dots{display:none}
 
 .note-diagram{overflow:hidden}.note-diagram text{font-family:inherit}.note-dialog .note-tools{align-items:center}
+
+.note-annotation-layer[data-drawing=true]{pointer-events:auto;touch-action:none;cursor:crosshair}

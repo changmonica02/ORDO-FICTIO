@@ -22,3 +22,12 @@ export function graphSegments(expression,bounds,n=600){const fn=compileNoteFunct
 export function noteGraphTicks(min,max,step){if(!Number.isFinite(step)||step<=0)return [];const first=Math.ceil(min/step),last=Math.floor(max/step);if(last-first>100)return [];return Array.from({length:Math.max(0,last-first+1)},(_,i)=>(first+i)*step);}
 export function noteCurveLabelPoint(parts,bounds,side='right'){const pts=parts.flat().filter(([x,y])=>x>=bounds.xmin&&x<=bounds.xmax&&y>=bounds.ymin&&y<=bounds.ymax);return side==='left'?pts[0]:pts.at(-1);}
 export function noteWavePoints(a,b,amplitude=1,count=8){const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy)||1;return Array.from({length:count*8+1},(_,i)=>{const t=i/(count*8),offset=Math.sin(t*count*Math.PI*2)*amplitude;return [a[0]+dx*t-dy/length*offset,a[1]+dy*t+dx/length*offset];});}
+
+export function noteShapeFromDrag(type,start,end,style={}){
+ const [x,y]=start,[u,v]=end;
+ const points=type==='curve'?[[x,y],[(x+u)/2,Math.min(y,v)-Math.max(1,Math.abs(u-x)*.18)],[u,v]]:type==='point'||type==='text'?[start]:[start,end];
+ return {type,points,color:'#333333',...style};
+}
+export function notePointOnGrid(clientX,clientY,rect,columns,rows){
+ return [Math.max(0,Math.min(columns,(clientX-rect.left)/rect.width*columns)),Math.max(0,Math.min(rows,(clientY-rect.top)/rect.height*rows))].map(v=>Math.round(v*4)/4);
+}
