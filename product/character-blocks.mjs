@@ -404,6 +404,7 @@ export function characterFieldDependents(data,id,owningComponent){
 // Only calculation-oriented components expose their fields for new references.
 export const characterSupportsReferences=type=>['stats','rating','radar','statistics','table_view','formula'].includes(type);
 export function characterReferenceFields(data){
+ if(data.noteIndependent)return [];
  const ids=new Set();
  for(const page of [data.sections,...(data.tabs??[]).map(tab=>tab.sections)]){
   for(const component of characterHierarchy(page)){

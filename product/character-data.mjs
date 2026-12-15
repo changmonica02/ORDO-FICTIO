@@ -1,3 +1,4 @@
+import {noteEditorData,serializeNoteContent,independentNoteEditorData} from './note-content.mjs';
 import {isCardWork} from './model.mjs';
 import {snapshotPageAppearance} from './character-appearance.mjs';
 import {normalizeCharacterBlocks,validateCharacterBlocks,remapCharacterFormula} from "./character-blocks.mjs";
@@ -20,6 +21,10 @@ function profilePayload(item, key) {
 /** Read structured character data or initialize the current blank page model. */
 export function characterDataForItem(item){
  if(!item||!isCardWork(item.kind)&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
+ if(item.kind==='note'){
+  const source=item.character_data?profilePayload(item,"character_data"):createBlankCharacterData(item);
+  return independentNoteEditorData(source);
+ }
  if(item.character_data){
   const blocks=normalizeCharacterBlocks(profilePayload(item,"character_data"),item.id);
    const data=item.templateCategory==="world"?blocks:normalizeCharacterPages(blocks,item.id);
@@ -31,7 +36,7 @@ export function characterDataForItem(item){
 export function withCharacterData(item,data){
  if(!isCardWork(item?.kind)&&item?.kind!=="template")throw new TypeError("此作品不能儲存角色卡資料");
  validateCharacterBlocks(data);
- return {...item,character_data:structuredClone(data)};
+ return {...item,character_data:item.kind==='note'?serializeNoteContent(data):structuredClone(data)};
 }
 
 export function snapshotCharacterTemplate(source,{defaultFields}={}){
@@ -184,5 +189,6 @@ export function remapWorkAssets(item,{files,outfits}){
     coverAssetId:outfit.coverAssetId&&files.has(outfit.coverAssetId)?files.get(outfit.coverAssetId).id:null,
    }))};
  }
+ if(item.kind==='note')copy[key]=serializeNoteContent(copy[key]);
  return copy;
 }

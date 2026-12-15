@@ -43,7 +43,7 @@ test("separates key-value definitions and values without exposing them to formul
  const source={blocks_version:1,basic:{name:""},sections:[{id:"block",type:"group",contents:[{id:"fields",type:"key_value",keyValues:[{id:"hp",key:"生命",value:"75"}]},{id:"formula",type:"formula",formula:"@hp / 3"}]}]};
  const data=stabilizeCharacterFields(source);
  assert.deepEqual(data.sections[0].contents[0].keyValues,[{id:"hp",fieldId:"hp",alignmentGroupId:"default"}]);
- assert.deepEqual(data.fieldDefinitions.hp,{id:"hp",label:"生命",type:"number"});
+ assert.deepEqual(data.fieldDefinitions.hp,{id:"hp",label:"生命",type:"number",sourceComponentId:"fields",sourceEntryId:"hp"});
  assert.equal(data.fieldValues.hp,"75");
  assert.match(evaluateCharacterFormulas(data).get("formula").error,/找不到欄位識別碼/);
  const renamed=updateCharacterFieldDefinition(data,"hp",{label:"體力"});

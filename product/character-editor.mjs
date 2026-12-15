@@ -303,7 +303,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
         const id=stat.fieldId??stat.id,definition=data.fieldDefinitions?.[id]??{label:stat.label??'項目',max:stat.max??100};
         row([
           field('項目',definition.label,v=>fieldActions.onDefinitionChange?.(id,{label:v}),{disabled:!structural}),
-          ...(structural?[node('code',id??'未設定識別碼'),binding(id,'number',fieldId=>updateList('stats',i,{fieldId}))]:[]),
+          ...(structural&&!data.noteIndependent?[node('code',id??'未設定識別碼'),binding(id,'number',fieldId=>updateList('stats',i,{fieldId}))]:[]),
           field(definition.label,Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:stat.value,
             value=>fieldActions.onValueChange?.(id,value),{
               type:section.numericPresentation==='slider'&&!structural?'range':'number',
@@ -373,7 +373,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
         host.append(node('h4','表格欄位'));
         columns.forEach((column,index)=>{
           const typeSelect=node('select',null,{ariaLabel:'表格欄位類型'});
-          for(const [value,label] of CHARACTER_TABLE_TYPES)typeSelect.append(node('option',label,{value}));
+          for(const [value,label] of CHARACTER_TABLE_TYPES.filter(([type])=>!data.noteIndependent||type!=='formula'))typeSelect.append(node('option',label,{value}));
           typeSelect.value=column.type;typeSelect.onchange=()=>{
             const nextType=typeSelect.value;
             if(nextType==="number"&&rows.some(row=>{const id=row.cells?.[column.id],value=data.fieldValues?.[id];return value!==undefined&&value!==""&&!Number.isFinite(Number(value));})){
@@ -415,7 +415,7 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
         });
         const addColumn=node('select',null,{ariaLabel:'新增表格欄類型'});
         addColumn.append(node('option','選擇欄位類型',{value:''}));
-        for(const [value,label] of CHARACTER_TABLE_TYPES)addColumn.append(node('option',label,{value}));
+        for(const [value,label] of CHARACTER_TABLE_TYPES.filter(([type])=>!data.noteIndependent||type!=='formula'))addColumn.append(node('option',label,{value}));
         host.append(group(addColumn,button('新增欄',()=>{
           if(!addColumn.value)return;
           const id=crypto.randomUUID(),column={id,label:CHARACTER_TABLE_TYPES.find(([type])=>type===addColumn.value)[1],type:addColumn.value},statistics=rows.map(tableRow=>{
@@ -657,6 +657,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   };
   data=stabilizeCharacterFields(data);
   let assets=item.assets??[];
+  const independentNote=item.kind==='note';
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
   const canShowWardrobe=Boolean(onWardrobe)||supportsDashboard&&item.kind==='template';
   const getPages=()=>characterPages(data,{wardrobe:canShowWardrobe});
@@ -829,6 +830,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     redo.length=0;
   };
   const prepareDeletion=next=>{
+    if(item.kind==='note'){
+      const plan=planCharacterDeletion(data,next);return plan.data;
+    }
     if(item.kind!=='character')return next;
     const plan=planCharacterDeletion(data,next);
     if(plan.impacts.length&&!confirm('以下資料將失去來源，相關引用與公式可能無法使用：\n'+plan.impacts.map(impact=>impact.label+'：'+impact.locations.join('、')).join('\n')+'\n確認刪除？'))return null;
@@ -1148,7 +1152,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               fitCharacterInlineInput(input,control);control.replaceWith(input);input.focus({preventScroll:true});input.select();
             }),button('複製頁面',()=>{
               const id=crypto.randomUUID();let next=data;
-              const sections=tabSections(data,tab.id).map(block=>{const result=duplicateCharacterComponent(next,block,{shareValues:true});next=result.data;return result.duplicate;});
+              const sections=tabSections(data,tab.id).map(block=>{const result=duplicateCharacterComponent(next,block,{shareValues:!independentNote});next=result.data;return result.duplicate;});
               appendPage({...next,tabs:[...(next.tabs??[]),{id,title:tab.title+'副本',sections}]},id);
             }));
           }
@@ -1320,7 +1324,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const [groupTitle,,types,descriptions] of groups){
           const section=node('section');section.append(node('h3',groupTitle));
           types.forEach((type,index)=>{
-            const name=labels.get(type),description=descriptions[index];
+            if(independentNote&&['table_view','formula'].includes(type))return;
+            const name=labels.get(type),description=independentNote?undefined:descriptions[index];
             if(![name,description,groupTitle].join(' ').toLocaleLowerCase().includes(matches))return;
             const row=button(null,()=>add(type,name));
             const mark=node('span',null,{className:'interface-choice-icon'});
@@ -1405,7 +1410,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       right.id='character-properties-'+item.id;
       closeLeft.setAttribute('aria-controls',left.id);closeRight.setAttribute('aria-controls',right.id);
       left.append(leftTitle);right.append(rightTitle);
-      const tools=segmentedControl('創作工具',[['components','元件'],['data','資料'],['appearance','外觀']],
+      const tools=segmentedControl('創作工具',[['components','元件'],...(!independentNote?[['data','資料']]:[]),['appearance','外觀']],
         panelTab,key=>{panelTab=key;render();});
       tools.classList.add('character-tool-tabs');
       left.append(tools);
@@ -1502,6 +1507,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const [category,,types] of componentGroups){
         quick.append(node('h3',category,{className:'character-tool-category'}));
         for(const type of types){
+          if(independentNote&&['table_view','formula'].includes(type))continue;
           const label=type==='table_view'?'表格引用':CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===type).label;
           const tool=button(label,()=>{
             const {component,next}=addComponent(type,supportsDashboard?pageRoot.id:undefined);
@@ -1901,7 +1907,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 if(type==='stats'){edit('上限',max,value=>{if(Number(value)>0&&Number.isFinite(Number(value)))patch({max:Number(value)});},{type:'number',min:1});}
                 const reorder=delta=>{const to=index+delta;if(to<0||to>=items.length)return;commit(updateAt(data,activeTab,component.id,current=>{const list=[...current[key]];[list[index],list[to]]=[list[to],list[index]];return {...current,[key]:list};}));render();};
                 const prev=button('欄位前移',()=>reorder(-1)),next=button('欄位後移',()=>reorder(1));prev.disabled=index===0;next.disabled=index===items.length-1;
-                if(type==='stats'||type==='rating'){const linked=node('select',null,{ariaLabel:'資料引用'});linked.append(node('option','目前資料：'+definition.label,{value:''}));for(const d of characterReferenceFields(data))if(d.type==='number'&&!d.orphaned&&!items.some(item=>item.fieldId===d.id))linked.append(node('option',d.label,{value:d.id}));linked.onchange=()=>{if(!linked.value)return;const fieldId=linked.value;commit(updateAt(data,activeTab,component.id,current=>({...current,[key]:current[key].map(item=>item.id===entry.id?{...item,fieldId}:item)})));inspectorField=fieldId;render();};const ref=node('label','資料引用');ref.append(linked);panel.append(ref);}
+                if(!independentNote&&(type==='stats'||type==='rating')){const linked=node('select',null,{ariaLabel:'資料引用'});linked.append(node('option','目前資料：'+definition.label,{value:''}));for(const d of characterReferenceFields(data))if(d.type==='number'&&!d.orphaned&&!items.some(item=>item.fieldId===d.id))linked.append(node('option',d.label,{value:d.id}));linked.onchange=()=>{if(!linked.value)return;const fieldId=linked.value;commit(updateAt(data,activeTab,component.id,current=>({...current,[key]:current[key].map(item=>item.id===entry.id?{...item,fieldId}:item)})));inspectorField=fieldId;render();};const ref=node('label','資料引用');ref.append(linked);panel.append(ref);}
                 const remove=button('從元件移除欄位',()=>{if(items.length<=1||!confirm('移除欄位？其他元件不會被刪除。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,[key]:current[key].filter(item=>item.id!==entry.id)})));inspectorField=undefined;render();});remove.disabled=items.length<=1;remove.dataset.danger='true';compactFieldHeader(panel,type==='tendency'?(definition.left??'左')+'／'+(definition.right??'右'):definition.label,prev,next,remove);
               }
               if(!definition)compactFieldHeader(panel,'請點擊編輯區的欄位');
@@ -1932,7 +1938,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const linked=node('select',null,{ariaLabel:'資料引用'});linked.append(node('option','目前資料：'+definition.label,{value:''}));
                 for(const candidate of characterReferenceFields(data))if(candidate.type==='number'&&!candidate.orphaned&&!stats.some(s=>s.fieldId===candidate.id))linked.append(node('option',candidate.label,{value:candidate.id}));
                 linked.onchange=()=>{if(!linked.value)return;const fieldId=linked.value;commit(updateAt(data,activeTab,component.id,current=>({...current,stats:current.stats.map(s=>s.id===stat.id?{...s,fieldId}:s)})));inspectorField=fieldId;render();};
-                const reference=node('label','資料引用');reference.append(linked);panel.append(reference);
+                if(!independentNote){const reference=node('label','資料引用');reference.append(linked);panel.append(reference);}
                 const remove=button('從元件移除欄位',()=>{if(stats.length<=3||!confirm('移除欄位？其他元件不會被刪除。'))return;commit(updateAt(data,activeTab,component.id,current=>({...current,stats:current.stats.filter(s=>s.id!==stat.id)})));inspectorField=undefined;render();});remove.disabled=stats.length<=3;remove.dataset.danger='true';compactFieldHeader(panel,definition.label,previous,next,remove);
               }
               if(index<0)compactFieldHeader(panel,'請點擊圖中的維度');
@@ -2141,7 +2147,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 propertyHeading.after(tabs);queueMicrotask(()=>show(inspectorSection));
               }
             }
-            const advancedSettings=!isContainer(component)&&!['plain_text','heading','tags','key_value','palette','radar','stats','rating','tendency','quadrant','music'].includes(component.type)&&!singleImage?button(characterSupportsReferences(component.type)?'進階設定與資料引用':'進階設定',()=>openComponentForm(component,'layout')):null;
+            const advancedSettings=!isContainer(component)&&!['plain_text','heading','tags','key_value','palette','radar','stats','rating','tendency','quadrant','music'].includes(component.type)&&!singleImage?button(!independentNote&&characterSupportsReferences(component.type)?'進階設定與資料引用':'進階設定',()=>openComponentForm(component,'layout')):null;
             const remove=button('刪除元件',()=>{
               if(!confirm(isContainer(component)?'刪除容器及其中元件？共用素材不會被刪除。':'刪除元件？共用素材不會被刪除。'))return;
               commit(updateCharacterNode(data,component.id,()=>null,activeTab));
@@ -2217,7 +2223,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               right.append(settings);
             }
             function copySelected(shareValues){
-              const {duplicate,data:copy}=duplicateCharacterComponent(data,component,{shareValues});
+              const {duplicate,data:copy}=duplicateCharacterComponent(data,component,{shareValues:!independentNote&&shareValues});
               const layouts={...copy.componentLayouts};const original=data.componentLayouts?.[component.id];if(original)layouts[duplicate.id]={...original,fixed:false,locked:false};
               commit(appendTo({...copy,componentLayouts:layouts},activeTab,block.id,duplicate));
               selectedComponent=duplicate.id;additionalSelection.clear();inspectorField=undefined;render();
