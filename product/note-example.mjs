@@ -3,7 +3,7 @@ import {newCharacterComponent} from './character-blocks.mjs';
 import {defaultGraph} from './note-diagrams.mjs';
 export function buildNoteExample(itemId){
  const layouts={},pageAnnotations={},tabs=[];const id=()=>crypto.randomUUID();
- const blue='#247bb5',red='#b83b35',green='#528c49',ink='#303030';
+ const blue='#1675b9',red='#b32926',green='#448039',ink='#202020';
  const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y:Math.round(y*0.64),w,fixed:true};return c;};
  const r=(text,color='',role='body',bold=false)=>({text:legacyNoteMathSource(text),color,role,bold});
  const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,false)]:content},x,y,w);
@@ -38,7 +38,7 @@ export function buildNoteExample(itemId){
  text(lines,'③ 截距式\n已知 x 截距 a、y 截距 b',3,21,32);math(lines,'\\frac xa+\\frac yb=1\\quad(a,b\\ne0)',3,28,32);
  text(lines,'④ 一般式',37,21,33);math(lines,'L_1:ax+by+c=0',37,25,33);math(lines,'L_2:bx-ay+t=0',37,29,33);math(lines,'m_1=-\\frac ab,\\quad m_2=\\frac ba',37,33,33,red,'note');
  title(lines,'圓',2,43,18);text(lines,'圓心 (h,k)，半徑 r',3,48,24);math(lines,'(x-h)^2+(y-k)^2=r^2',3,53,32);
- text(lines,'點與圓的關係',37,44,33);math(lines,'(x_0-h)^2+(y_0-k)^2\\begin{cases}>r^2\\\\=r^2\\\\<r^2\\end{cases}',37,49,33);note(lines,'依序為圓外、圓上、圓內',37,60,33,ink);
+ text(lines,'點與圓的關係',23,44,47);math(lines,'(x_0-h)^2+(y_0-k)^2\\begin{cases}>r^2&\\text{圓外}\\\\=r^2&\\text{圓上}\\\\<r^2&\\text{圓內}\\end{cases}',23,49,47);
  title(lines,'內積',3,68,32);title(lines,'外積',37,68,33);
  note(lines,'一向量在另一向量方向上的投影關係',3,73,32,blue);note(lines,'垂直於兩向量所在平面，大小為平行四邊形面積',37,73,33,blue);
  math(lines,'\\begin{aligned}\\vec a\\cdot\\vec b&=|a||b|\\cos\\theta\\\\&=a_1b_1+a_2b_2\\end{aligned}',3,82,32,ink);
@@ -49,7 +49,7 @@ export function buildNoteExample(itemId){
  math(lines,'\\begin{cases}x=x_0+lt\\\\y=y_0+mt\\\\z=z_0+nt\\end{cases}',3,128,34,ink);
  text(lines,'兩面式',3,142,34);math(lines,'\\begin{cases}a_1x+b_1y+c_1z=d_1\\\\a_2x+b_2y+c_2z=d_2\\end{cases}',3,146,34);note(lines,'方向向量為兩平面法向量的外積',3,158,34);
  text(lines,'平面：法向量垂直於平面',39,113,31);text(lines,'① 一般式',39,119,31);math(lines,'ax+by+cz=d',39,123,31);text(lines,'② 截距式',39,131,31);math(lines,'\\frac xa+\\frac yb+\\frac zc=1',39,136,31);
- page('直線、圓與向量',lines,[shape('line',[[1,41],[71,41]]),shape('line',[[1,66],[71,66]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true}),shape('rect',[[1,1],[9,6]],ink),shape('rect',[[1,42],[7,47]],ink),shape('wave',[[3,155],[32,155]],red),shape('curve',[[12,91],[19,85],[27,91]],red)]);
+ page('直線、圓與向量',lines,[shape('line',[[1,41],[71,41]]),shape('line',[[1,66],[71,66]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true}),shape('rect',[[1,1],[9,6]],ink),shape('rect',[[1,42],[7,47]],ink),shape('wave',[[3,155],[32,155]],red),shape('curve',[[10,93],[14,89],[18,93]],red),shape('curve',[[15,94],[19,98],[23,94]],red)]);
  // Page 4: dense two-column distance/trigonometry and matrix notes.
  const dense=[];
  title(dense,'距離公式 d',2,2,33);title(dense,'矩陣',38,2,32);
@@ -62,10 +62,9 @@ export function buildNoteExample(itemId){
  math(dense,'\\begin{aligned}①\\quad&S=\\frac12bc\\sin A\\\\②\\quad&S=\\frac{abc}{4R}\\\\③\\quad&S=rs\\\\④\\quad&S=\\sqrt{s(s-a)(s-b)(s-c)}\\\\⑤\\quad&S=\\frac12cd\\end{aligned}',2,57,21,ink,'note');
  geometry(dense,[shape('polygon',[[12,76],[50,12],[85,76]]),shape('line',[[50,12],[35,76]],red,{dashed:true}),shape('text',[[21,39]],ink,{text:'a'}),shape('text',[[70,40]],blue,{text:'b'}),shape('text',[[46,90]],ink,{text:'c'})],24,60,10);
  title(dense,'正弦、餘弦定理',2,83,33);
- math(dense,'\\frac a{\\sin A}=\\frac b{\\sin B}=\\frac c{\\sin C}=2R',2,88,33,ink);
- math(dense,'a^2=b^2+c^2-2bc\\cos A',2,96,33,ink);
- text(dense,'弧度',2,103,33,'body',red);math(dense,'180^\\circ=\\pi,\\quad 360^\\circ=2\\pi',2,107,33);
- math(dense,'\\text{弧度}\\times\\frac{180}{\\pi}=\\text{角度}',2,114,33,red,'note');math(dense,'\\text{角度}\\times\\frac{\\pi}{180}=\\text{弧度}',2,118,33,red,'note');
+ math(dense,'\\frac a{\\sin A}=\\frac b{\\sin B}=\\frac c{\\sin C}=2R',2,88,18,ink);
+ math(dense,'a^2=b^2+c^2-2bc\\cos A',2,96,18,ink);
+ const radians=block(dense,20,92,15,[[r('弧度',red)],[formulaRun('180^\\circ=\\pi',blue,'note')],[formulaRun('360^\\circ=2\\pi',blue,'note')],[r('弧度×',red,'note'),formulaRun('\\frac{180}{\\pi}',red,'note'),r('＝角度',red,'note')],[r('角度×',red,'note'),formulaRun('\\frac{\\pi}{180}',red,'note'),r('＝弧度',red,'note')]]);
  text(dense,'和差角',2,122,33,'body',blue);
  math(dense,'\\begin{aligned}\\sin(\\alpha\\pm\\beta)&=\\sin\\alpha\\cos\\beta\\pm\\cos\\alpha\\sin\\beta\\\\\\cos(\\alpha\\pm\\beta)&=\\cos\\alpha\\cos\\beta\\mp\\sin\\alpha\\sin\\beta\\\\\\tan(\\alpha\\pm\\beta)&=\\frac{\\tan\\alpha\\pm\\tan\\beta}{1\\mp\\tan\\alpha\\tan\\beta}\\end{aligned}',2,126,33,blue,'note');
  text(dense,'倍角',2,143,33,'body',red);math(dense,'\\begin{aligned}\\sin2\\theta&=2\\sin\\theta\\cos\\theta\\\\\\cos2\\theta&=\\cos^2\\theta-\\sin^2\\theta\\\\&=2\\cos^2\\theta-1=1-2\\sin^2\\theta\\\\\\tan2\\theta&=\\frac{2\\tan\\theta}{1-\\tan^2\\theta}\\end{aligned}',2,147,33,red,'note');
@@ -87,7 +86,7 @@ export function buildNoteExample(itemId){
  const inverse=block(dense,44,151,20,[[formulaRun('A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}')],[formulaRun('A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}')]]);
  text(dense,'5. 轉移矩陣',38,175,32);math(dense,'A_n\\cdots A_2A_1\\begin{bmatrix}x\\\\y\\end{bmatrix}',38,181,32);
  const triple=block(dense,19,165,17,[[r('三倍角：',ink)],[formulaRun('\\sin3\\theta=3\\sin\\theta-4\\sin^3\\theta',ink,'note')],[formulaRun('\\cos3\\theta=4\\cos^3\\theta-3\\cos\\theta',ink,'note')]]);
- page('距離、三角函數與矩陣',dense,[shape('rect',[[43,150],[65,173]],red,{componentIds:[inverse.id],padding:.4}),shape('line',[[36,2],[36,190]],ink,{dashed:true}),shape('rect',[[18,164],[37,184]],ink,{componentIds:[triple.id],padding:.4}),shape('wave',[[9,94],[34,94]],blue),shape('rect',[[37,1],[46,6]],ink)]);
+ page('距離、三角函數與矩陣',dense,[shape('rect',[[43,150],[65,173]],red,{componentIds:[inverse.id],padding:.4}),shape('rect',[[19,91],[36,118]],ink,{componentIds:[radians.id],padding:.4}),shape('rect',[[18,164],[37,184]],ink,{componentIds:[triple.id],padding:.4}),shape('rect',[[37,1],[46,6]],ink)]);
  // Page 5: labels and formulas share baselines, as in the handwritten reference.
  const logs=[];
  const pair=(label,tex,y)=>text(logs,[r(label+' ',blue,'note'),r('\u0024\u0024'+tex+'\u0024\u0024',ink,'note')],1,y,25);
@@ -113,12 +112,10 @@ export function buildNoteExample(itemId){
  graph(logs,[curve('logb(x,2)','')],26,39,13,{xmin:-3,xmax:4,ymin:-3,ymax:3,labelMode:'none',ticks:false});
  graph(logs,[curve('abs(logb(x,2))','',ink)],40,39,13,{xmin:-3,xmax:4,ymin:-3,ymax:3,labelMode:'none',ticks:false});
  graph(logs,[curve('logb(abs(x),2)','',ink)],54,39,13,{xmin:-4,xmax:4,ymin:-3,ymax:3,labelMode:'none',ticks:false});
- text(logs,'例題',42,72,27,'note');
- math(logs,'f(x)=\\frac{3^x+3^{-x}}{3^x-3^{-x}},\\quad f(a)=3,\\ f(b)=2',42,77,28,ink,'note');
- text(logs,'① 求 f(2a)　② 求 f(a+b)',42,85,28,'note');
- math(logs,'f(x)=\\frac{9^x+1}{9^x-1}',42,90,27,blue,'note');
- math(logs,'9^a=2,\\quad 9^b=3',42,97,27,blue,'note');
- math(logs,'f(2a)=\\frac53,\\quad f(a+b)=\\frac75',42,103,27,blue,'note');
- page('指數與對數',logs,[shape('brace',[[4,4],[4,14]],blue)]);
+ text(logs,'例題',36,72,34,'note');
+ math(logs,'f(x)=\\frac{3^x+3^{-x}}{3^x-3^{-x}},\\quad f(a)=3,\\ f(b)=2',36,76,34,ink,'note');
+ text(logs,'① 求 f(2a)　② 求 f(a+b)',36,82,34,'note');
+ block(logs,36,87,34,[[formulaRun('f(x)=\\frac{9^x+1}{9^x-1}',blue,'note')],[formulaRun('9^a=2,\\quad 9^b=3',blue,'note')],[formulaRun('f(2a)=\\frac53,\\quad f(a+b)=\\frac75',blue,'note')]]);
+ page('指數與對數',logs,[shape('brace',[[3,4],[3,14]],blue)]);
  return {blocks_version:3,pagesVersion:1,noteGridColumns:72,noteMathSyntaxVersion:1,basic:{name:'數學筆記｜元件展示'},basePageTitle:'角錐',wardrobePage:false,basicBlock:{id:'basic:'+itemId,enabled:false},sections:[{id:'page-root:'+itemId,type:'group',pageRoot:true,title:'',showTitle:false,contents:pyramid}],tabs,componentLayouts:layouts,pageAnnotations,fieldDefinitions:{},fieldValues:{},tableCollections:{},noteIndependent:true};
 }

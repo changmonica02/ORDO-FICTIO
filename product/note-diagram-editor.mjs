@@ -1,4 +1,4 @@
-import {defaultGraph,defaultGeometry,graphSegments,validateNoteShape,noteShapeTypes,noteGraphTicks,noteCurveLabelPoint,noteWavePoints,noteShapeFromDrag,notePointOnGrid,noteAnnotationPoints} from './note-diagrams.mjs';
+import {defaultGraph,defaultGeometry,graphSegments,validateNoteShape,noteShapeTypes,noteGraphTicks,noteCurveLabelPoint,noteWavePoints,noteShapeFromDrag,notePointOnGrid,noteAnnotationPoints,noteBracePath} from './note-diagrams.mjs';
 const ns='http://www.w3.org/2000/svg';
 const svg=(tag,attrs={})=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -6,7 +6,7 @@ const btn=(text,fn)=>{const n=el('button',text);n.type='button';n.onclick=fn;ret
 const input=(label,value,type='text')=>{const l=el('label',label),n=el('input');n.type=type;n.value=value;l.append(n);return [l,n];};
 const color=s=>/^#[0-9a-f]{6}$/i.test(s??'')?s:'#333333';
 function dialog(title,body,save){const d=el('dialog');d.className='interface-dialog note-dialog';const error=el('p');d.append(el('h2',title),body,error,btn('取消',()=>d.close()),btn('儲存',()=>{try{save();d.close();}catch(e){error.textContent=e.message;}}));d.onclose=()=>d.remove();document.body.append(d);d.showModal();}
-function drawShape(root,s,scale=1){try{validateNoteShape(s);}catch{return;}const p=s.points.map(([x,y])=>[x*scale,y*scale]),[a,b=a,c=b]=p,stroke=color(s.color),attrs={stroke,'stroke-width':s.width??1.4,fill:'none','vector-effect':'non-scaling-stroke',...(s.dashed?{'stroke-dasharray':'5 4'}:{})};let n;
+function drawShape(root,s,scale=1){try{validateNoteShape(s);}catch{return;}const p=s.points.map(([x,y])=>[x*scale,y*scale]),[a,b=a,c=b]=p,stroke=color(s.color),attrs={stroke,'stroke-width':(s.width??1.4)*(scale===1?.65:scale/11*.55),fill:'none',...(s.dashed?{'stroke-dasharray':scale===1?'3 3':`${scale*.4} ${scale*.35}`}:{})};let n;
  if(s.type==='text'){n=svg('text',{x:a[0],y:a[1],fill:stroke,'font-size':s.fontSize??12});n.textContent=s.text??'';}
  else if(s.type==='point')n=svg('circle',{cx:a[0],cy:a[1],r:2.5,fill:stroke});
  else if(s.type==='rect')n=svg('rect',{...attrs,x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),width:Math.abs(b[0]-a[0]),height:Math.abs(b[1]-a[1])});
@@ -14,8 +14,8 @@ function drawShape(root,s,scale=1){try{validateNoteShape(s);}catch{return;}const
  else if(s.type==='polyline'||s.type==='wave')n=svg('polyline',{...attrs,points:(s.type==='wave'?noteWavePoints(a,b,Math.max(.7,scale*.15),Math.max(2,Math.min(24,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/8)))):p).map(x=>x.join(',')).join(' ')});
  else if(s.type==='angle'){const u=Math.atan2(a[1]-b[1],a[0]-b[0]),v=Math.atan2(c[1]-b[1],c[0]-b[0]),delta=((v-u+3*Math.PI)%(2*Math.PI))-Math.PI,r=Math.min(Math.hypot(a[0]-b[0],a[1]-b[1]),Math.hypot(c[0]-b[0],c[1]-b[1]))*.3;n=svg('path',{...attrs,d:'M'+[b[0]+r*Math.cos(u),b[1]+r*Math.sin(u)].join(' ')+' A'+r+' '+r+' 0 0 '+(delta>0?1:0)+' '+[b[0]+r*Math.cos(u+delta),b[1]+r*Math.sin(u+delta)].join(' ')});}
  else if(s.type==='polygon')n=svg('polygon',{...attrs,points:p.map(x=>x.join(',')).join(' ')});
- else if(s.type==='curve'||s.type==='brace')n=svg('path',{...attrs,d:s.type==='curve'?'M'+a.join(' ')+' Q'+b.join(' ')+' '+c.join(' '):'M'+a.join(' ')+' Q'+a[0]+' '+b[1]+' '+((a[0]+b[0])/2)+' '+((a[1]+b[1])/2)+' Q'+b[0]+' '+a[1]+' '+b.join(' ')});
- else{n=svg('line',{...attrs,x1:a[0],y1:a[1],x2:b[0],y2:b[1]});if(s.type==='arrow'){const angle=Math.atan2(b[1]-a[1],b[0]-a[0]),size=7;root.append(svg('path',{...attrs,d:'M'+(b[0]-size*Math.cos(angle-.5))+' '+(b[1]-size*Math.sin(angle-.5))+' L'+b.join(' ')+' L'+(b[0]-size*Math.cos(angle+.5))+' '+(b[1]-size*Math.sin(angle+.5))}));}}
+ else if(s.type==='curve'||s.type==='brace')n=svg('path',{...attrs,d:s.type==='curve'?'M'+a.join(' ')+' Q'+b.join(' ')+' '+c.join(' '):noteBracePath(a,b)});
+ else{n=svg('line',{...attrs,x1:a[0],y1:a[1],x2:b[0],y2:b[1]});if(s.type==='arrow'){const angle=Math.atan2(b[1]-a[1],b[0]-a[0]),size=scale===1?4:scale*.55;root.append(svg('path',{...attrs,d:'M'+(b[0]-size*Math.cos(angle-.5))+' '+(b[1]-size*Math.sin(angle-.5))+' L'+b.join(' ')+' L'+(b[0]-size*Math.cos(angle+.5))+' '+(b[1]-size*Math.sin(angle+.5))}));}}
  root.append(n);
 }
 function graphView(g){

@@ -692,9 +692,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let scrollHost;
   let keyboardBaseline=0,keyboardOpen=false;
   const desktopCanvas=()=>typeof matchMedia==='function'&&matchMedia('(pointer: fine) and (hover: hover) and (min-width: 651px)').matches;
-  const defaultCanvasZoom=()=>characterDefaultZoom(desktopCanvas());
+  const defaultCanvasZoom=()=>independentNote?1:characterDefaultZoom(desktopCanvas());
   const pageDecorationExpanded=new Map(),titleOptionsExpanded=new Map();
-  let editCanvasZoom=defaultCanvasZoom(),canvasZoom=editable?editCanvasZoom:characterReadZoom(desktopCanvas());
+  let editCanvasZoom=defaultCanvasZoom(),canvasZoom=editable?editCanvasZoom:independentNote?1:characterReadZoom(desktopCanvas());
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
     const stage=node('div',null,{className:'character-canvas-stage'});
@@ -793,7 +793,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(mode!=='read'){editingMode=mode;editCanvasZoom=canvasZoom;}
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
-    canvasZoom=editable?editCanvasZoom:characterReadZoom(desktopCanvas(),editCanvasZoom);
+    canvasZoom=editable?editCanvasZoom:independentNote?1:characterReadZoom(desktopCanvas(),editCanvasZoom);
     const previousScroll=logicalScroll*canvasZoom;
     if(!editable){selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;}
     scrollTop=previousScroll;

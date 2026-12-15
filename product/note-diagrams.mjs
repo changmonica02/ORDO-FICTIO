@@ -33,3 +33,6 @@ export function notePointOnGrid(clientX,clientY,rect,columns,rows){
 }
 
 export function noteAnnotationPoints(shape,placed){const ids=shape.componentIds;if(shape.type!=='rect'||!Array.isArray(ids)||!ids.length||!placed)return shape.points;const boxes=ids.map(id=>placed.get(id));if(boxes.some(b=>!b))return shape.points;const pad=Number.isFinite(shape.padding)?Math.max(0,shape.padding):.5;return [[Math.max(0,Math.min(...boxes.map(b=>b.x))-pad),Math.max(0,Math.min(...boxes.map(b=>b.y))-pad)],[Math.min(72,Math.max(...boxes.map(b=>b.x+b.w))+pad),Math.max(...boxes.map(b=>b.y+b.h))+pad]];}
+
+// Braces are offset perpendicular to their baseline, including vertical braces.
+export function noteBracePath(a,b){const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,depth=Math.min(len*.22,Math.max(1,len*.09)),nx=dy/len*depth,ny=-dx/len*depth;const p=(t,o=0)=>[a[0]+dx*t+nx*o,a[1]+dy*t+ny*o].join(' ');return 'M'+p(0)+' Q'+p(0,1)+' '+p(.13,1)+' L'+p(.36,1)+' Q'+p(.5,1)+' '+p(.5,2)+' Q'+p(.5,1)+' '+p(.64,1)+' L'+p(.87,1)+' Q'+p(1,1)+' '+p(1);}

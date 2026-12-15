@@ -2157,10 +2157,15 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-annotation-layer[data-drawing=true]{pointer-events:auto;touch-action:none;cursor:crosshair}
 
 /* Note text scales with the logical 794px-wide reference canvas, not the viewport. */
-.character-workspace .character-placement-grid[data-note-grid=true] {--note-body-size:calc(var(--note-visual-unit,22.0556px)*.58942);--note-title-size:calc(var(--note-visual-unit,22.0556px)*.81612);--note-caption-size:calc(var(--note-visual-unit,22.0556px)*.4534)}
+.character-workspace .character-placement-grid[data-note-grid=true] {--note-body-size:calc(var(--note-visual-unit,22.0556px)*.81612);--note-title-size:calc(var(--note-visual-unit,22.0556px)* .99748);--note-caption-size:calc(var(--note-visual-unit,22.0556px)*.63476)}
 .character-workspace .character-placement-grid[data-note-grid=true] :is(.note-runs,.note-equation,.note-inline-editor,.note-table td){font-size:var(--note-body-size);line-height:1.25}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-role-title{font-size:var(--note-title-size);line-height:1.25}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-role-body{font-size:var(--note-body-size);line-height:1.25}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-role-note{font-size:var(--note-caption-size);line-height:1.25}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-inline-editor{min-height:0}
 .character-workspace .character-placement-grid[data-note-grid=true] .character-grid-lines{stroke:color-mix(in srgb,var(--line) 85%,transparent)}
+
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs{color:#222;line-height:1.35;overflow-wrap:anywhere}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .katex{font-size:1.1em}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .katex .base{max-width:100%}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs :is(.note-role-body,.note-role-title,.note-role-note){line-height:1.35}
