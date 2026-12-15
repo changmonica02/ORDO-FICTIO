@@ -699,7 +699,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
     const stage=node('div',null,{className:'character-canvas-stage'});
-    const pan=node('div',null,{className:'character-canvas-pan'});
+    const pan=node('div',null,{className:'character-canvas-pan'});if(independentNote)host.dataset.noteCanvas='true';
     Object.assign(pan.style,{boxSizing:'border-box',width:'max-content',minWidth:'100%',display:'grid',justifyItems:'center'});
     stage.append(content);pan.append(stage);host.append(pan);
     let initialized=false;
@@ -711,7 +711,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       content.style.width=width+'px';
       content.style.maxWidth='none';
       content.style.setProperty('--character-sheet-margin',characterCanvasMetrics(width,0,canvasZoom).margin+'px');
-      content.style.transform='scale('+canvasZoom+')';
+      content.style.transform='scale('+canvasZoom+')';if(independentNote){pan.style.width=Math.max(width,width*canvasZoom)+'px';pan.style.minWidth='0';}
       const size=characterCanvasMetrics(width,content.offsetHeight,canvasZoom);
       stage.style.width=size.width+'px';
       stage.style.height=size.height+'px';
