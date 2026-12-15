@@ -19,9 +19,9 @@ export function buildNoteExample(itemId){
  const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*0.64)])}));};
  // Page 1: the compact pyramid sketch, with the rest of the paper deliberately empty.
  const pyramid=[];
- text(pyramid,[r('角錐  ','','title',false),r('\\(V=\\frac13\\times\\) 底面積 × 高')],5,5,64);
- geometry(pyramid,[shape('polygon',[[50,5],[10,88],[90,88]]),shape('line',[[50,5],[50,67]]),shape('line',[[10,88],[50,67]]),shape('line',[[90,88],[50,67]]),shape('polygon',[[38,30],[62,30],[50,35]]),shape('line',[[50,35],[50,67]]),shape('line',[[10,88],[29,70]]),shape('line',[[90,88],[71,70]])],6,12,17);
- math(pyramid,'\\frac18',26,15,12,ink);pageAnnotations.base=[shape('arrow',[[22,9],[26,9]])];
+ text(pyramid,[r('角錐 ＝ ',ink,'title',false),r('\\(\\frac13\\) 底面積 × 高',ink)],5,5,64);
+ geometry(pyramid,[shape('polygon',[[50,5],[10,88],[90,88]]),shape('line',[[50,5],[50,67]]),shape('line',[[10,88],[50,67]]),shape('line',[[90,88],[50,67]]),shape('polygon',[[38,30],[62,30],[50,35]]),shape('line',[[50,35],[50,67]]),shape('line',[[10,88],[29,70]]),shape('line',[[90,88],[71,70]])],6,12,10);
+ math(pyramid,'\\frac18',17,14,8,ink);pageAnnotations.base=[shape('arrow',[[15,9],[17,9]])];
  // Page 2: polynomial identities and inequalities.
  const algebra=[];
  block(algebra,3,3,39,[[r('乘法公式：',ink,'title')],[formulaRun('(a\\pm b)^3=a^3\\pm3a^2b+3ab^2\\pm b^3',ink)],[formulaRun('a^3\\pm b^3=(a\\pm b)(a^2\\mp ab+b^2)',ink)]]);
@@ -42,14 +42,14 @@ export function buildNoteExample(itemId){
  title(lines,'內積',3,68,32);title(lines,'外積',37,68,33);
  note(lines,'一向量在另一向量方向上的投影關係',3,73,32,blue);note(lines,'垂直於兩向量所在平面，大小為平行四邊形面積',37,73,33,blue);
  math(lines,'\\begin{aligned}\\vec a\\cdot\\vec b&=|a||b|\\cos\\theta\\\\&=a_1b_1+a_2b_2\\end{aligned}',3,82,32,ink);
- math(lines,'\\begin{aligned}|\\vec a\\times\\vec b|&=|a||b|\\sin\\theta\\\\\\vec a\\times\\vec b&=(a_2b_3-a_3b_2,\\\\&\\quad a_3b_1-a_1b_3,\\\\&\\quad a_1b_2-a_2b_1)\\end{aligned}',37,82,33,ink);
+ block(lines,37,81,33,[[formulaRun('|\\vec a\\times\\vec b|=|a||b|\\sin\\theta',ink)],[formulaRun('\\begin{matrix}a_2&a_3&a_1&a_2\\\\b_2&b_3&b_1&b_2\\end{matrix}',blue)],[formulaRun('(a_2b_3-a_3b_2,\\ a_3b_1-a_1b_3,\\ a_1b_2-a_2b_1)',ink,'note')]]);
  note(lines,'純量',3,96,32,red);math(lines,'\\vec a=(a_1,a_2),\\quad\\vec b=(b_1,b_2)',3,91,32,blue,'note');note(lines,'向量',37,101,33,red);
  title(lines,'空間中的直線與平面',2,107,68);
  text(lines,'直線：過點 A，方向向量 (l,m,n)',3,113,34);math(lines,'\\frac{x-x_0}{l}=\\frac{y-y_0}{m}=\\frac{z-z_0}{n}',3,119,34);
  math(lines,'\\begin{cases}x=x_0+lt\\\\y=y_0+mt\\\\z=z_0+nt\\end{cases}',3,128,34,ink);
  text(lines,'兩面式',3,142,34);math(lines,'\\begin{cases}a_1x+b_1y+c_1z=d_1\\\\a_2x+b_2y+c_2z=d_2\\end{cases}',3,146,34);note(lines,'方向向量為兩平面法向量的外積',3,158,34);
  text(lines,'平面：法向量垂直於平面',39,113,31);text(lines,'① 一般式',39,119,31);math(lines,'ax+by+cz=d',39,123,31);text(lines,'② 截距式',39,131,31);math(lines,'\\frac xa+\\frac yb+\\frac zc=1',39,136,31);
- page('直線、圓與向量',lines,[shape('line',[[1,41],[71,41]]),shape('line',[[1,66],[71,66]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true}),shape('rect',[[1,1],[9,6]],ink),shape('rect',[[1,42],[7,47]],ink),shape('wave',[[3,155],[32,155]],red),shape('curve',[[10,93],[14,89],[18,93]],red),shape('curve',[[15,94],[19,98],[23,94]],red)]);
+ page('直線、圓與向量',lines,[shape('line',[[1,41],[71,41]]),shape('line',[[1,66],[71,66]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true}),shape('rect',[[1,1],[9,6]],ink),shape('rect',[[1,42],[7,47]],ink),shape('wave',[[3,155],[32,155]],red),shape('curve',[[10,93],[14,89],[18,93]],red),shape('curve',[[15,94],[19,98],[23,94]],red),shape('line',[[39,91],[43,96]],red),shape('line',[[43,91],[39,96]],red)]);
  // Page 4: dense two-column distance/trigonometry and matrix notes.
  const dense=[];
  title(dense,'距離公式 d',2,2,33);title(dense,'矩陣',38,2,32);
@@ -60,7 +60,7 @@ export function buildNoteExample(itemId){
  title(dense,'三角形面積',2,46,33);
  note(dense,'R：外接圓半徑；r：內切圓半徑；s：半周長',2,51,33,blue);math(dense,'s=\\frac{a+b+c}{2}',24,55,11,blue,'note');
  math(dense,'\\begin{aligned}①\\quad&S=\\frac12bc\\sin A\\\\②\\quad&S=\\frac{abc}{4R}\\\\③\\quad&S=rs\\\\④\\quad&S=\\sqrt{s(s-a)(s-b)(s-c)}\\\\⑤\\quad&S=\\frac12cd\\end{aligned}',2,57,21,ink,'note');
- geometry(dense,[shape('polygon',[[12,76],[50,12],[85,76]]),shape('line',[[50,12],[35,76]],red,{dashed:true}),shape('text',[[21,39]],ink,{text:'a'}),shape('text',[[70,40]],blue,{text:'b'}),shape('text',[[46,90]],ink,{text:'c'})],24,60,10);
+ geometry(dense,[shape('polygon',[[12,76],[50,12],[85,76]]),shape('line',[[50,12],[35,76]],red,{dashed:true}),shape('line',[[50,12],[95,40]],blue,{dashed:true}),shape('line',[[85,76],[95,40]],red,{dashed:true}),shape('line',[[12,76],[95,40]],red,{dashed:true}),shape('text',[[21,39]],ink,{text:'a'}),shape('text',[[70,40]],blue,{text:'b'}),shape('text',[[46,90]],ink,{text:'c'})],24,60,10);
  title(dense,'正弦、餘弦定理',2,83,33);
  math(dense,'\\frac a{\\sin A}=\\frac b{\\sin B}=\\frac c{\\sin C}=2R',2,88,18,ink);
  math(dense,'a^2=b^2+c^2-2bc\\cos A',2,96,18,ink);
@@ -77,10 +77,9 @@ export function buildNoteExample(itemId){
  math(dense,'2\\begin{bmatrix}1&2\\\\3&4\\end{bmatrix}=\\begin{bmatrix}2&4\\\\6&8\\end{bmatrix}',38,55,32,green);
  math(dense,'(kA)B=A(kB)',38,65,32,green);
  text(dense,'3. 矩陣乘法',38,73,32);note(dense,'內維度必須一致',38,78,32,red);
- math(dense,'\\begin{bmatrix}\\textcolor{red}{1}&\\textcolor{red}{2}\\\\3&4\\end{bmatrix}\\begin{bmatrix}\\textcolor{blue}{5}&6\\\\\\textcolor{blue}{7}&8\\end{bmatrix}',38,83,32,green);
- math(dense,'=\\begin{bmatrix}1\\cdot5+2\\cdot7&1\\cdot6+2\\cdot8\\\\3\\cdot5+4\\cdot7&3\\cdot6+4\\cdot8\\end{bmatrix}',38,94,32,green,'note');
- math(dense,'=\\begin{bmatrix}19&22\\\\43&50\\end{bmatrix}',38,106,32,green);
- text(dense,'結合律、分配律',38,117,32);math(dense,'\\begin{aligned}(AB)C&=A(BC)\\\\A(B+C)&=AB+AC\\end{aligned}',38,122,32);
+ const matrixProduct=block(dense,38,83,33,[[formulaRun('\\begin{bmatrix}\\textcolor{red}{1}&\\textcolor{red}{2}\\\\3&4\\end{bmatrix}\\begin{bmatrix}\\textcolor{blue}{5}&6\\\\\\textcolor{blue}{7}&8\\end{bmatrix}=\\begin{bmatrix}\\textcolor{red}{1}\\cdot\\textcolor{blue}{5}+\\textcolor{red}{2}\\cdot\\textcolor{blue}{7}&1\\cdot6+2\\cdot8\\\\3\\cdot5+4\\cdot7&3\\cdot6+4\\cdot8\\end{bmatrix}',green,'note')],[formulaRun('=\\begin{bmatrix}19&22\\\\43&50\\end{bmatrix}',green)]]);
+
+ block(dense,38,105,32,[[r('結合律 ',blue,'note'),formulaRun('(AB)C=A(BC)')],[r('分配律 ',blue,'note'),formulaRun('A(B+C)=AB+AC')]]);
  text(dense,'4. 反矩陣',38,135,32);note(dense,'相當於數字的倒數（須可逆）',38,140,32,red);
  math(dense,'AA^{-1}=A^{-1}A=I',38,145,32);
  const inverse=block(dense,44,151,20,[[formulaRun('A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}')],[formulaRun('A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}')]]);
