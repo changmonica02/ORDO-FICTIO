@@ -1,6 +1,7 @@
+import {defaultGraph,defaultGeometry} from './note-diagrams.mjs';
 import {createNoteTable,validateNoteTable} from './note-format.mjs';
 import {normalizeMusicSource} from './media-playback.mjs';
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:'note_text',label:'文字'},{type:'note_table',label:'表格'},{type:'note_math',label:'數學公式'},{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"plain_text",label:"文字"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:'note_graph',label:'函數圖形'},{type:'note_geometry',label:'幾何繪圖'},{type:'note_text',label:'文字'},{type:'note_table',label:'表格'},{type:'note_math',label:'數學公式'},{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"plain_text",label:"文字"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 // Current constructors supply group sections and stable component IDs; no historical migration.
 export function normalizeCharacterBlocks(source){
@@ -48,6 +49,8 @@ export function updateCharacterComponent(data,id,value,tabId="base"){
  return updateCharacterNode(data,id,()=>value,tabId);
 }
 export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:"",showTitle:true,appearance:{border:true,padding:true},size:{span:4}};
+ if(type==='note_graph'){value.graph=defaultGraph();value.showTitle=false;}
+ if(type==='note_geometry'){value.geometry=defaultGeometry();value.showTitle=false;}
  if(type==='note_text'){value.runs=[{text:'',role:'body',bold:false,color:''}];value.showTitle=false;}
  if(type==='note_math'){value.tex='x^2';value.mathAlign='center';value.showTitle=false;}
  if(type==='note_table'){value.noteTable=createNoteTable();value.showTitle=false;value.size.span=12;}

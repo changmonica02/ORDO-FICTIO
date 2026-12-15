@@ -44,6 +44,7 @@ export function deleteCharacterPage(data,id){
  const pages=characterPages(data,{wardrobe:false});
  if(!pages.some(page=>page.id===id)||pages.length<=1)return data;
  const pageAppearance={...data.pageAppearance};delete pageAppearance[id];
- const common={...data,pageAppearance,pageOrder:(data.pageOrder??[]).filter(x=>x!==id),hiddenPageIds:(data.hiddenPageIds??[]).filter(x=>x!==id)};
+ const pageAnnotations={...data.pageAnnotations};delete pageAnnotations[id];
+ const common={...data,pageAnnotations,pageAppearance,pageOrder:(data.pageOrder??[]).filter(x=>x!==id),hiddenPageIds:(data.hiddenPageIds??[]).filter(x=>x!==id)};
  return id==='base'?{...common,basePageDeleted:true,basePageHidden:false,sections:[],basicBlock:{...data.basicBlock,enabled:false}}:{...common,tabs:(data.tabs??[]).filter(t=>t.id!==id)};
 }

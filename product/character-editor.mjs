@@ -1,3 +1,4 @@
+import {renderNoteDiagram,mountNoteAnnotations,editNoteAnnotations} from './note-diagram-editor.mjs';
 import {renderNoteComponent} from './note-editor.mjs';
 import {isCardWork,kinds} from './model.mjs';
 import {characterTagValues,characterTagValue,characterReferenceFields,characterSupportsReferences} from './character-blocks.mjs';
@@ -93,7 +94,7 @@ const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=fals
 };
 const button=(label,onClick)=>{const value=node('button',label,{type:'button'});value.onclick=onClick;return value};
 const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
-const typeIcons={note_text:'text',note_table:'overview',note_math:'counter',
+const typeIcons={note_graph:'radarChart',note_geometry:'draw',note_text:'text',note_table:'overview',note_math:'counter',
   key_value:'text',rich_text:'longText',tags:'tag',statistics:'overview',
   table_view:'list',formula:'counter',stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
   radar:'radarChart',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
@@ -659,7 +660,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   data=stabilizeCharacterFields(data);
   let assets=item.assets??[];
   const independentNote=item.kind==='note';
-  const noteTypes=['note_text','note_table','note_math'];
+  const noteTypes=['note_text','note_table','note_math','note_graph','note_geometry'];
   const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes:[]),...types.filter(t=>!['statistics','table_view','formula','heading','plain_text','rich_text'].includes(t))],descriptions]):componentGroups;
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
   const canShowWardrobe=Boolean(onWardrobe)||supportsDashboard&&item.kind==='template';
@@ -1417,6 +1418,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         panelTab,key=>{panelTab=key;render();});
       tools.classList.add('character-tool-tabs');
       left.append(tools);
+      if(independentNote)left.append(button('頁面標記與連線',()=>editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();})));
       if(!toolbar)left.append(group(undoButton,redoButton));
       if(onResources){
         const resources=button('圖片與素材',onResources);icon?.(resources,'gallery');left.append(resources);
@@ -1604,7 +1606,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
            }
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
-         }else if(independentNote&&noteTypes.includes(component.type))target.append(renderNoteComponent(component,{editable:dashboard&&selectedComponent===component.id,onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
+         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{editable:dashboard&&selectedComponent===component.id,onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
@@ -2329,6 +2331,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const pageGrid=renderGrid(block);
         const empty=content.querySelector?.('.character-page-empty');
         if(empty)pageGrid.append(empty);
+        if(independentNote){const observer=mountNoteAnnotations(pageGrid,data.pageAnnotations?.[activeTab]??[]);if(observer)observers.push(observer);}
         content.append(pageGrid);
         continue;
       }
@@ -2438,7 +2441,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const grid=renderGrid(block);
       if(mode==='layout'&&!supportsDashboard){
         const add=node('select',null,{ariaLabel:'元件類型'});add.append(node('option','選擇元件類型',{value:''}));
-        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>(isWorld||type.type!=='map')))add.append(node('option',type.label,{value:type.type}));
+        for(const type of CHARACTER_COMPONENT_TYPES.filter(type=>!type.type.startsWith('note_')&&(isWorld||type.type!=='map')))add.append(node('option',type.label,{value:type.type}));
         section.append(group(add,button('新增元件',()=>{if(!add.value)return;const component=newCharacterComponent(add.value);const target=blocks.find(value=>value.id===block.id);const next=withBlocks(data,blocks.map(value=>value.id===block.id?{...value,contents:[...(value.contents??[]),component]}:value),activeTab);commit(next);render();})));
       }
       section.append(grid);

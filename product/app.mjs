@@ -1,3 +1,4 @@
+import {buildNoteExample} from './note-example.mjs';
 import {isCardWork} from './model.mjs';
 import {normalizeMusicSource} from './media-playback.mjs';
 import {openMediaStream} from './media-stream-client.mjs';
@@ -2189,6 +2190,7 @@ function editor(k) {
     const item = createItem(kind,parent);
     item.title = '未命名'+kinds[kind];
     if(kind==='character'&&templateId) item.character_data=builtInCharacterData(templateId,item.id,item.title);
+    if(kind==='note'&&templateId==='example'){item.title='數學筆記｜元件展示';item.character_data=withCharacterData(item,buildNoteExample(item.id)).character_data;}
     if(kind==='world'){mapSetup=item;selected=item.id;}
     else edit(item,[]);
     mode = 'edit';
@@ -2286,6 +2288,7 @@ function editor(k) {
     left.setAttribute('aria-label','私人模板清單');
   } else {
     const create=()=>{
+      if(k==='note'){const modal=dialog('建立筆記');modal.append(button('建立空白筆記',async()=>{await newEntry('note');modal.close();},true),el('h3','範例展示'),el('p','以現有元件製作的數學筆記，建立後可自由編輯。不是模板，也不會影響其他筆記。'),button('建立範例筆記',async()=>{await newEntry('note',null,'example');modal.close();}));return;}
       if(k!=='character')return newEntry(k);
       const modal=dialog('建立角色卡');
       const description=el('p','從單一空白頁開始，自行加入所需內容。');

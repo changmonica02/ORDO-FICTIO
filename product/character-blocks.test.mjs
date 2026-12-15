@@ -192,7 +192,7 @@ test("newly created components enable title, border and inner padding except fre
  for(const {type} of CHARACTER_COMPONENT_TYPES){
   const component=newCharacterComponent(type);
   const framed=type!=="plain_text";
-  assert.equal(component.showTitle,framed,type);
+  assert.equal(component.showTitle,framed&&!type.startsWith("note_"),type);
   assert.equal(component.appearance.border,framed,type);
   assert.equal(component.appearance.padding,framed,type);
   if(!framed)assert.equal(component.plainText,"");

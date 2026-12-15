@@ -1,0 +1,20 @@
+// Restricted mathematical expressions: no JavaScript evaluation or global access.
+const funcs={sin:Math.sin,cos:Math.cos,tan:Math.tan,abs:Math.abs,sqrt:Math.sqrt,ln:Math.log,log:Math.log10,exp:Math.exp,log2:Math.log2};
+export function compileNoteFunction(source){
+ const s=String(source).replace(/−/g,'-').replace(/π/g,'pi').replace(/^\s*y\s*=\s*/,'');
+ if(s.length>256)throw Error('函數過長');
+ const tokens=[];const re=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z][a-z0-9]*|[()+\-*/^,]/giy;let pos=0;
+ while(pos<s.length){re.lastIndex=pos;const m=re.exec(s);if(!m)throw Error('無法辨識的符號：'+s.slice(pos));pos=re.lastIndex;if(m[0].trim())tokens.push(m[0].toLowerCase());}
+ let i=0;const eat=t=>tokens[i]===t?(i++,true):false;
+ const atom=()=>{const t=tokens[i++];if(t==='('){const a=sum();if(!eat(')'))throw Error('缺少右括號');return a;}if(t==='x')return x=>x;if(t==='pi')return ()=>Math.PI;if(t==='e')return ()=>Math.E;if(t&&/^[\d.]/.test(t)){const v=Number(t);return ()=>v;}if(t==='logb'){if(!eat('('))throw Error('請輸入 logb(x,底數)');const a=sum();if(!eat(','))throw Error('缺少底數');const b=sum();if(!eat(')'))throw Error('缺少右括號');return x=>Math.log(a(x))/Math.log(b(x));}if(Object.hasOwn(funcs,t)){if(!eat('('))throw Error('缺少左括號');const a=sum();if(!eat(')'))throw Error('缺少右括號');return x=>funcs[t](a(x));}throw Error('未知函數或數值：'+(t??''));};
+ const power=()=>{const a=atom();if(eat('^')){const b=unary();return x=>a(x)**b(x);}return a;};
+ const unary=()=>eat('-')?((a)=>x=>-a(x))(unary()):eat('+')?unary():power();
+ const product=()=>{let a=unary();while(tokens[i]==='*'||tokens[i]==='/'){const op=tokens[i++],left=a,b=unary();a=x=>op==='*'?left(x)*b(x):left(x)/b(x);}return a;};
+ const sum=()=>{let a=product();while(tokens[i]==='+'||tokens[i]==='-'){const op=tokens[i++],left=a,b=product();a=x=>op==='+'?left(x)+b(x):left(x)-b(x);}return a;};
+ const fn=sum();if(i!==tokens.length)throw Error('請使用明確乘號 *');return fn;
+}
+export const defaultGraph=()=>({xmin:-5,xmax:5,ymin:-5,ymax:5,grid:true,curves:[{expression:'x^2',color:'#287cb5',label:'y = x²'}]});
+export const defaultGeometry=()=>({shapes:[{type:'polygon',points:[[15,80],[50,15],[85,80]],color:'#333333'},{type:'line',points:[[50,15],[50,80]],color:'#c34c42',dashed:true},{type:'text',points:[[53,48]],text:'h',color:'#c34c42'}]});
+export const noteShapeTypes=['line','arrow','rect','ellipse','polygon','point','text','curve','brace'];
+export function validateNoteShape(s){if(!noteShapeTypes.includes(s?.type)||!Array.isArray(s.points)||!s.points.length||s.points.length>100||s.points.some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isFinite(n)||Math.abs(n)>10000)))throw Error('圖形座標不合法');return s;}
+export function graphSegments(expression,bounds,n=600){const fn=compileNoteFunction(expression),parts=[];let part=[],prev;for(let i=0;i<=n;i++){const x=bounds.xmin+(bounds.xmax-bounds.xmin)*i/n,y=fn(x);if(!Number.isFinite(y)||Math.abs(y)>1e8||(prev!==undefined&&Math.abs(y-prev)>(bounds.ymax-bounds.ymin)*2)){if(part.length>1)parts.push(part);part=[];}if(Number.isFinite(y)&&Math.abs(y)<1e8)part.push([x,y]);prev=y;}if(part.length>1)parts.push(part);return parts;}
