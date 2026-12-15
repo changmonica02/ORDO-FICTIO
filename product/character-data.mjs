@@ -1,3 +1,4 @@
+import {isCardWork} from './model.mjs';
 import {snapshotPageAppearance} from './character-appearance.mjs';
 import {normalizeCharacterBlocks,validateCharacterBlocks,remapCharacterFormula} from "./character-blocks.mjs";
 
@@ -18,7 +19,7 @@ function profilePayload(item, key) {
 
 /** Read structured character data or initialize the current blank page model. */
 export function characterDataForItem(item){
- if(!item||item.kind!=="character"&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
+ if(!item||!isCardWork(item.kind)&&item.kind!=="template")throw new TypeError("此作品不是角色卡或角色模板");
  if(item.character_data){
   const blocks=normalizeCharacterBlocks(profilePayload(item,"character_data"),item.id);
    const data=item.templateCategory==="world"?blocks:normalizeCharacterPages(blocks,item.id);
@@ -28,7 +29,7 @@ export function characterDataForItem(item){
  return createBlankCharacterData(item);
 }
 export function withCharacterData(item,data){
- if(item?.kind!=="character"&&item?.kind!=="template")throw new TypeError("此作品不能儲存角色卡資料");
+ if(!isCardWork(item?.kind)&&item?.kind!=="template")throw new TypeError("此作品不能儲存角色卡資料");
  validateCharacterBlocks(data);
  return {...item,character_data:structuredClone(data)};
 }
@@ -152,10 +153,10 @@ export function withWorldData(item,data){
 /** Rewrite only the structured Drive references when creating an independent work. */
 export function remapWorkAssets(item,{files,outfits}){
  const copy={...item,assets:item.assets.flatMap(file=>files.has(file.id)?[files.get(file.id)]:[])};
- if(item.kind==='character'&&Object.hasOwn(item,'coverAssetId'))copy.coverAssetId=files.get(item.coverAssetId)?.id??null;
+ if(isCardWork(item.kind)&&Object.hasOwn(item,'coverAssetId'))copy.coverAssetId=files.get(item.coverAssetId)?.id??null;
  if(item.kind==='novel'&&item.novel_settings?.coverAssetId)
   copy.novel_settings={...item.novel_settings,coverAssetId:files.get(item.novel_settings.coverAssetId)?.id??null};
- const key=item.kind==='world'?'world_data':item.kind==='character'?'character_data':null;
+ const key=item.kind==='world'?'world_data':isCardWork(item.kind)?'character_data':null;
  if(!key||!item[key])return copy;
  const data=key==='world_data'?worldDataForItem(item):characterDataForItem(item);
  const remap=block=>({...block,

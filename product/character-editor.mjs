@@ -1,3 +1,4 @@
+import {isCardWork,kinds} from './model.mjs';
 import {characterTagValues,characterTagValue,characterReferenceFields,characterSupportsReferences} from './character-blocks.mjs';
 import {PAGE_THEMES,pageThemeColors,activePageThemeColors,pageComponentBackground,pageAppearance,updatePageAppearance} from './character-appearance.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
@@ -656,7 +657,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   };
   data=stabilizeCharacterFields(data);
   let assets=item.assets??[];
-  const supportsDashboard=item.kind==='character'||(item.kind==='template'&&item.templateCategory!=='world');
+  const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
   const canShowWardrobe=Boolean(onWardrobe)||supportsDashboard&&item.kind==='template';
   const getPages=()=>characterPages(data,{wardrobe:canShowWardrobe});
   const previousTab=selectedTabs.get(item.id);
@@ -1053,7 +1054,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     if(!toolbar&&!supportsDashboard)nextChildren.push(header);
     const pageBar=node('div',null,{className:'character-page-bar'});
-    const tabbar=node('nav',null,{className:'character-tabbar',ariaLabel:'角色卡分頁'});
+    const tabbar=node('nav',null,{className:'character-tabbar',ariaLabel:(kinds[item.kind]??'角色卡')+'分頁'});
     const canManage=editable&&(supportsDashboard||mode==='layout');
     const allPages=()=>characterPages({...data,basePageHidden:false,hiddenPageIds:[],wardrobePage:true},{wardrobe:canShowWardrobe});
     const appendPage=(next,id)=>{
@@ -1137,7 +1138,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             }));
           }
           const hide=button('隱藏頁面',()=>hidePage(tab));hide.disabled=!tab.special&&tabs.filter(t=>!t.special).length<=1;menu.append(hide);
-          if(!tab.special){const del=button('刪除頁面',()=>{if(confirm('刪除頁面？頁面將從角色卡移除，原始素材與套裝會保留。'))hidePage(tab);});del.dataset.danger='true';del.disabled=hide.disabled;menu.append(del);}
+          if(!tab.special){const del=button('刪除頁面',()=>{if(confirm('刪除頁面？原始素材與套裝會保留。'))hidePage(tab);});del.dataset.danger='true';del.disabled=hide.disabled;menu.append(del);}
         }
       }
       if(tab.special)control.classList.add('character-special-page');
@@ -1404,7 +1405,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           fieldRow.append(node('p',dependencies.length?'使用於 '+dependencies.join('、'):'尚未連結元件或公式'));
           left.append(fieldRow);
         }
-        if(!characterReferenceFields(data).length)left.append(node('p','此角色卡尚無可引用資料'));
+        if(!characterReferenceFields(data).length)left.append(node('p','此作品尚無可引用資料'));
       }
       if(panelTab==='appearance'){
         const appearancePageId=activeTab,sideSettings=appearance.side;
@@ -1581,7 +1582,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
         }else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
-            editable:editable&&item.kind==='character',
+            editable:editable&&isCardWork(item.kind),
             onTextChange:editable&&component.type==='plain_text'?plainText=>{commit(updateAt(data,activeTab,component.id,current=>({...current,plainText})));const input=right.querySelector?.('[data-plain-text-inspector]');if(input)input.value=plainText;}:undefined,
             onTextActivate:dashboard&&component.type==='plain_text'?()=>{if(selectedComponent!==component.id){selectComponent(component.id);return;}findComponent(component.id)?.querySelector('.character-plain-text-value')?.beginCharacterFieldEdit?.();}:undefined,
             onEditRequest:dashboard&&selectedComponent===component.id&&
@@ -1628,7 +1629,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                commit(renamed?{...changed,basic:{...changed.basic,name:String(value)}}:changed,renamed);
               if(column?.type==='image'||column?.type==='palette'||['tags','rating'].includes(component.type))render();
             },
-            onRemoveImage:dashboard&&selectedComponent===component.id&&item.kind==='character'&&component.type==='gallery'?id=>{
+            onRemoveImage:dashboard&&selectedComponent===component.id&&isCardWork(item.kind)&&component.type==='gallery'?id=>{
               commit(updateAt(data,activeTab,component.id,value=>({...value,
                 galleryAssetIds:value.galleryAssetIds.filter(assetId=>assetId!==id),
               })));
@@ -2425,7 +2426,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
-      const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:'角色卡內容'});
+      const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:(kinds[item.kind]??'角色卡')+'內容'});
       const headerDecoration=decoration('header'),footerDecoration=decoration('footer');if(headerDecoration)content.prepend(headerDecoration);if(footerDecoration)content.append(footerDecoration);
       const zoomable=!special&&typeof ResizeObserver!=='undefined';
       if(zoomable){mountCanvasZoom(contentScroll,content);}else contentScroll.append(content);
