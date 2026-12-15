@@ -4,7 +4,7 @@ import {defaultGraph} from './note-diagrams.mjs';
 export function buildNoteExample(itemId){
  const layouts={},pageAnnotations={},tabs=[];const id=()=>crypto.randomUUID();
  const blue='#247bb5',red='#b83b35',green='#528c49',ink='#303030';
- const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y:Math.round(y*0.74),w,fixed:true};return c;};
+ const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y:Math.round(y*0.64),w,fixed:true};return c;};
  const r=(text,color='',role='body',bold=false)=>({text:legacyNoteMathSource(text),color,role,bold});
  const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,false)]:content},x,y,w);
  const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_text',{runs:[r('\u0024\u0024'+tex+'\u0024\u0024',color,role)],textAlign:'left'},x,y,w);
@@ -14,25 +14,25 @@ export function buildNoteExample(itemId){
  const geometry=(l,shapes,x,y,w)=>add(l,'note_geometry',{geometry:{shapes}},x,y,w);
  const graph=(l,curves,x,y,w,bounds={})=>add(l,'note_graph',{graph:{...defaultGraph(),grid:false,xmin:-4,xmax:5,ymin:-4,ymax:5,...bounds,curves}},x,y,w);
  const curve=(expression,label,color=blue,dashed=false)=>({expression,label,color,dashed});
- const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*0.74)])}));};
+ const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*0.64)])}));};
  // Page 1: the compact pyramid sketch, with the rest of the paper deliberately empty.
  const pyramid=[];
- text(pyramid,[r('角錐  ','','title',false),r('\\(V=\\frac13\\times\\) 底面積 × 高')],3,5,64);
- geometry(pyramid,[shape('polygon',[[50,5],[10,88],[90,88]]),shape('line',[[50,5],[50,67]]),shape('line',[[10,88],[50,67]]),shape('line',[[90,88],[50,67]]),shape('polygon',[[38,30],[62,30],[50,35]]),shape('line',[[50,35],[50,67]]),shape('line',[[10,88],[29,70]]),shape('line',[[90,88],[71,70]])],4,13,17);
- math(pyramid,'\\frac18',24,16,12,ink);pageAnnotations.base=[shape('arrow',[[19,13],[24,13]])];
+ text(pyramid,[r('角錐  ','','title',false),r('\\(V=\\frac13\\times\\) 底面積 × 高')],5,5,64);
+ geometry(pyramid,[shape('polygon',[[50,5],[10,88],[90,88]]),shape('line',[[50,5],[50,67]]),shape('line',[[10,88],[50,67]]),shape('line',[[90,88],[50,67]]),shape('polygon',[[38,30],[62,30],[50,35]]),shape('line',[[50,35],[50,67]]),shape('line',[[10,88],[29,70]]),shape('line',[[90,88],[71,70]])],6,12,17);
+ math(pyramid,'\\frac18',26,15,12,ink);pageAnnotations.base=[shape('arrow',[[22,9],[26,9]])];
  // Page 2: polynomial identities and inequalities.
  const algebra=[];
  title(algebra,'乘法公式',3,3,66);
- math(algebra,'(a\\pm b)^3=a^3\\pm3a^2b+3ab^2\\pm b^3',3,8,66,ink);
- math(algebra,'a^3\\pm b^3=(a\\pm b)(a^2\\mp ab+b^2)',3,13,66,ink);
- title(algebra,'算幾不等式',3,20,66);
- math(algebra,'\\frac{x+y}{2}\\ge\\sqrt{xy}',3,25,35);
- title(algebra,'柯西不等式',3,34,66);
- math(algebra,'(x^2+y^2+z^2)(a^2+b^2+c^2)\\ge(ax+by+cz)^2',3,39,66);
- text(algebra,[r('等號成立：'),r('\\(x:y:z=a:b:c\\)',red)],3,46,66);
- title(algebra,'二次函數',3,55,31);title(algebra,'三次函數',37,55,32);
- text(algebra,[r('一般式：',''),r('\\(y=ax^2+bx+c\\)',blue),r('\n標準式：'),r('\\(y=a(x-h)^2+k\\)',blue),r('\n對稱軸：'),r('\\(x=h=-\\frac b{2a}\\)',red)],3,60,32);
- text(algebra,[r('一般式：'),r('\\(y=ax^3+bx^2+cx+d\\)',blue),r('\n標準式：'),r('\\(y=a(x-h)^3+p(x-h)+k\\)',blue),r('\n對稱中心：'),r('\\((h,k),\\ h=-\\frac b{3a}\\)',red)],37,60,32);
+ math(algebra,'(a\\pm b)^3=a^3\\pm3a^2b+3ab^2\\pm b^3',3,7,66,ink);
+ math(algebra,'a^3\\pm b^3=(a\\pm b)(a^2\\mp ab+b^2)',3,10,66,ink);
+ title(algebra,'算幾不等式',3,17,66);
+ math(algebra,'\\frac{x+y}{2}\\ge\\sqrt{xy}',3,22,35);
+ title(algebra,'柯西不等式',3,30,66);
+ math(algebra,'(x^2+y^2+z^2)(a^2+b^2+c^2)\\ge(ax+by+cz)^2',3,35,66);
+ text(algebra,[r('等號成立：'),r('\\(x:y:z=a:b:c\\)',red)],3,41,66);
+ title(algebra,'二次函數',3,51,31);title(algebra,'三次函數',37,51,32);
+ text(algebra,[r('一般式：',''),r('\\(y=ax^2+bx+c\\)',blue),r('\n標準式：'),r('\\(y=a(x-h)^2+k\\)',blue),r('\n對稱軸：'),r('\\(x=h=-\\frac b{2a}\\)',red)],3,56,32);
+ text(algebra,[r('一般式：'),r('\\(y=ax^3+bx^2+cx+d\\)',blue),r('\n標準式：'),r('\\(y=a(x-h)^3+p(x-h)+k\\)',blue),r('\n對稱中心：'),r('\\((h,k),\\ h=-\\frac b{3a}\\)',red)],37,56,32);
  page('多項式與不等式',algebra);
  // Page 3: line/circle/vector/space geometry, separated by full-width rules.
  const lines=[];
@@ -40,20 +40,20 @@ export function buildNoteExample(itemId){
  text(lines,'① 點斜式\n已知線上一點與斜率',3,7,32);math(lines,'y-y_0=m(x-x_0)',3,14,32);
  text(lines,'② 斜截式\n已知 y 截距與斜率',37,7,33);math(lines,'y=mx+b',37,14,33);
  text(lines,'③ 截距式\n已知 x 截距 a、y 截距 b',3,21,32);math(lines,'\\frac xa+\\frac yb=1\\quad(a,b\\ne0)',3,28,32);
- text(lines,'④ 一般式',37,21,33);math(lines,'ax+by+c=0',37,25,33);math(lines,'m_1=-\\frac ab,\\quad m_2=\\frac ba',37,30,33,red);
- title(lines,'圓',2,39,18);text(lines,'圓心 (h,k)，半徑 r',3,44,24);math(lines,'(x-h)^2+(y-k)^2=r^2',3,49,32);
- text(lines,'點與圓的關係',37,40,33);math(lines,'(x_0-h)^2+(y_0-k)^2\\begin{cases}>r^2\\\\=r^2\\\\<r^2\\end{cases}',37,46,33);note(lines,'依序為圓外、圓上、圓內',37,58,33,ink);
- title(lines,'內積',3,65,32);title(lines,'外積',37,65,33);
- note(lines,'一向量在另一向量方向上的投影關係',3,70,32,blue);note(lines,'垂直於兩向量所在平面，大小為平行四邊形面積',37,70,33,blue);
- math(lines,'\\begin{aligned}\\vec a\\cdot\\vec b&=|a||b|\\cos\\theta\\\\&=a_1b_1+a_2b_2\\end{aligned}',3,78,32,ink);
- math(lines,'\\begin{aligned}|\\vec a\\times\\vec b|&=|a||b|\\sin\\theta\\\\\\vec a\\times\\vec b&=(a_2b_3-a_3b_2,\\\\&\\quad a_3b_1-a_1b_3,\\\\&\\quad a_1b_2-a_2b_1)\\end{aligned}',37,78,33,ink);
- note(lines,'純量',3,93,32,red);note(lines,'向量',37,98,33,red);
+ text(lines,'④ 一般式',37,21,33);math(lines,'L_1:ax+by+c=0',37,25,33);math(lines,'L_2:bx-ay+t=0',37,29,33);math(lines,'m_1=-\\frac ab,\\quad m_2=\\frac ba',37,33,33,red,'note');
+ title(lines,'圓',2,43,18);text(lines,'圓心 (h,k)，半徑 r',3,48,24);math(lines,'(x-h)^2+(y-k)^2=r^2',3,53,32);
+ text(lines,'點與圓的關係',37,44,33);math(lines,'(x_0-h)^2+(y_0-k)^2\\begin{cases}>r^2\\\\=r^2\\\\<r^2\\end{cases}',37,49,33);note(lines,'依序為圓外、圓上、圓內',37,60,33,ink);
+ title(lines,'內積',3,68,32);title(lines,'外積',37,68,33);
+ note(lines,'一向量在另一向量方向上的投影關係',3,73,32,blue);note(lines,'垂直於兩向量所在平面，大小為平行四邊形面積',37,73,33,blue);
+ math(lines,'\\begin{aligned}\\vec a\\cdot\\vec b&=|a||b|\\cos\\theta\\\\&=a_1b_1+a_2b_2\\end{aligned}',3,82,32,ink);
+ math(lines,'\\begin{aligned}|\\vec a\\times\\vec b|&=|a||b|\\sin\\theta\\\\\\vec a\\times\\vec b&=(a_2b_3-a_3b_2,\\\\&\\quad a_3b_1-a_1b_3,\\\\&\\quad a_1b_2-a_2b_1)\\end{aligned}',37,82,33,ink);
+ note(lines,'純量',3,96,32,red);math(lines,'\\vec a=(a_1,a_2),\\quad\\vec b=(b_1,b_2)',3,91,32,blue,'note');note(lines,'向量',37,101,33,red);
  title(lines,'空間中的直線與平面',2,107,68);
  text(lines,'直線：過點 A，方向向量 (l,m,n)',3,113,34);math(lines,'\\frac{x-x_0}{l}=\\frac{y-y_0}{m}=\\frac{z-z_0}{n}',3,119,34);
  math(lines,'\\begin{cases}x=x_0+lt\\\\y=y_0+mt\\\\z=z_0+nt\\end{cases}',3,128,34,ink);
  text(lines,'兩面式',3,142,34);math(lines,'\\begin{cases}a_1x+b_1y+c_1z=d_1\\\\a_2x+b_2y+c_2z=d_2\\end{cases}',3,146,34);note(lines,'方向向量為兩平面法向量的外積',3,158,34);
  text(lines,'平面：法向量垂直於平面',39,113,31);text(lines,'① 一般式',39,119,31);math(lines,'ax+by+cz=d',39,123,31);text(lines,'② 截距式',39,131,31);math(lines,'\\frac xa+\\frac yb+\\frac zc=1',39,136,31);
- page('直線、圓與向量',lines,[shape('line',[[1,37],[71,37]]),shape('line',[[1,63],[71,63]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true})]);
+ page('直線、圓與向量',lines,[shape('line',[[1,41],[71,41]]),shape('line',[[1,66],[71,66]]),shape('line',[[1,104],[71,104]]),shape('line',[[37,112],[37,163]],ink,{dashed:true})]);
  // Page 4: dense two-column distance/trigonometry and matrix notes.
  const dense=[];
  title(dense,'距離公式 d',2,2,33);title(dense,'矩陣',38,2,32);
@@ -62,14 +62,14 @@ export function buildNoteExample(itemId){
  text(dense,'③ 點到點',2,26,33);math(dense,'\\sqrt{(x-a)^2+(y-b)^2+(z-c)^2}',2,30,33,ink,'note');
  text(dense,'④ 平行面：取一點，用點到面公式\n⑤ 平行線：取一點，用點到線公式',2,36,33);
  title(dense,'三角形面積',2,46,33);
- note(dense,'R：外接圓半徑；r：內切圓半徑；s：半周長',2,51,33,blue);
- math(dense,'\\begin{aligned}①\\quad&S=\\frac12bc\\sin A\\\\②\\quad&S=\\frac{abc}{4R}\\\\③\\quad&S=rs\\\\④\\quad&S=\\sqrt{s(s-a)(s-b)(s-c)}\\\\⑤\\quad&S=\\frac12cd\\end{aligned}',2,57,33,ink,'note');
- geometry(dense,[shape('polygon',[[12,76],[50,12],[85,76]]),shape('line',[[50,12],[35,76]],red,{dashed:true}),shape('text',[[21,39]],ink,{text:'a'}),shape('text',[[70,40]],blue,{text:'b'}),shape('text',[[46,90]],ink,{text:'c'})],23,52,12);
+ note(dense,'R：外接圓半徑；r：內切圓半徑；s：半周長',2,51,33,blue);math(dense,'s=\\frac{a+b+c}{2}',24,55,11,blue,'note');
+ math(dense,'\\begin{aligned}①\\quad&S=\\frac12bc\\sin A\\\\②\\quad&S=\\frac{abc}{4R}\\\\③\\quad&S=rs\\\\④\\quad&S=\\sqrt{s(s-a)(s-b)(s-c)}\\\\⑤\\quad&S=\\frac12cd\\end{aligned}',2,57,21,ink,'note');
+ geometry(dense,[shape('polygon',[[12,76],[50,12],[85,76]]),shape('line',[[50,12],[35,76]],red,{dashed:true}),shape('text',[[21,39]],ink,{text:'a'}),shape('text',[[70,40]],blue,{text:'b'}),shape('text',[[46,90]],ink,{text:'c'})],24,60,10);
  title(dense,'正弦、餘弦定理',2,83,33);
  math(dense,'\\frac a{\\sin A}=\\frac b{\\sin B}=\\frac c{\\sin C}=2R',2,88,33,ink);
  math(dense,'a^2=b^2+c^2-2bc\\cos A',2,96,33,ink);
  text(dense,'弧度',2,103,33,'body',red);math(dense,'180^\\circ=\\pi,\\quad 360^\\circ=2\\pi',2,107,33);
- math(dense,'\\text{弧度}\\times\\frac{180}{\\pi}=\\text{角度}',2,114,33,red,'note');
+ math(dense,'\\text{弧度}\\times\\frac{180}{\\pi}=\\text{角度}',2,114,33,red,'note');math(dense,'\\text{角度}\\times\\frac{\\pi}{180}=\\text{弧度}',2,118,33,red,'note');
  text(dense,'和差角',2,122,33,'body',blue);
  math(dense,'\\begin{aligned}\\sin(\\alpha\\pm\\beta)&=\\sin\\alpha\\cos\\beta\\pm\\cos\\alpha\\sin\\beta\\\\\\cos(\\alpha\\pm\\beta)&=\\cos\\alpha\\cos\\beta\\mp\\sin\\alpha\\sin\\beta\\\\\\tan(\\alpha\\pm\\beta)&=\\frac{\\tan\\alpha\\pm\\tan\\beta}{1\\mp\\tan\\alpha\\tan\\beta}\\end{aligned}',2,126,33,blue,'note');
  text(dense,'倍角',2,143,33,'body',red);math(dense,'\\begin{aligned}\\sin2\\theta&=2\\sin\\theta\\cos\\theta\\\\\\cos2\\theta&=\\cos^2\\theta-\\sin^2\\theta\\\\&=2\\cos^2\\theta-1=1-2\\sin^2\\theta\\\\\\tan2\\theta&=\\frac{2\\tan\\theta}{1-\\tan^2\\theta}\\end{aligned}',2,147,33,red,'note');
@@ -91,8 +91,8 @@ export function buildNoteExample(itemId){
  math(dense,'A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}',38,151,32);
  math(dense,'A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}',38,161,32);
  text(dense,'5. 轉移矩陣',38,175,32);math(dense,'A_n\\cdots A_2A_1\\begin{bmatrix}x\\\\y\\end{bmatrix}',38,181,32);
- text(dense,'三倍角',38,193,32);math(dense,'\\begin{aligned}\\sin3\\theta&=3\\sin\\theta-4\\sin^3\\theta\\\\\\cos3\\theta&=4\\cos^3\\theta-3\\cos\\theta\\end{aligned}',38,198,32,ink,'note');
- page('距離、三角函數與矩陣',dense,[shape('rect',[[37,150],[71,173]],red),shape('line',[[36,2],[36,190]],ink,{dashed:true}),shape('rect',[[37,192],[71,211]],ink)]);
+ text(dense,'三倍角',2,196,33);math(dense,'\\begin{aligned}\\sin3\\theta&=3\\sin\\theta-4\\sin^3\\theta\\\\\\cos3\\theta&=4\\cos^3\\theta-3\\cos\\theta\\end{aligned}',2,201,33,ink,'note');
+ page('距離、三角函數與矩陣',dense,[shape('rect',[[37,150],[71,173]],red),shape('line',[[36,2],[36,190]],ink,{dashed:true}),shape('rect',[[1,194],[36,214]],ink)]);
  // Page 5: logarithms and five independently editable graphs.
  const logs=[];
  title(logs,'對數公式',2,2,24);title(logs,'圖形',28,2,42);
@@ -106,9 +106,9 @@ export function buildNoteExample(itemId){
  text(logs,'底數對調',2,76,24,'note',blue);math(logs,'x^{\\log_a y}=y^{\\log_a x}',2,80,24,ink,'note');
  text(logs,'正整數位數',2,88,24);math(logs,'\\lfloor\\log_{10}N\\rfloor+1',2,93,24,ink);
  note(logs,'例：2¹⁰⁰ 是幾位數？',2,101,24,blue);math(logs,'100\\log_{10}2\\approx30.10',2,106,24,blue,'note');note(logs,'答案：31 位數',2,113,24,blue);
- graph(logs,[curve('logb(x,2)','log₂ x'),curve('logb(x,3)','log₃ x',red),curve('logb(x,5)','log₅ x',green),curve('logb(x,0.5)','log₀.₅ x','#845bb1')],28,8,20,{xmin:-1,xmax:6,ymin:-4,ymax:4});
+ graph(logs,[curve('logb(x,2)','log₂ x'),curve('logb(x,3)','log₃ x',red),curve('logb(x,5)','log₅ x',green),curve('logb(x,0.5)','log₀.₅ x','#845bb1'),curve('logb(x,0.333333333333)','log₁⁄₃ x',red),curve('logb(x,0.2)','log₁⁄₅ x',green)],28,8,20,{xmin:-1,xmax:6,ymin:-4,ymax:4});
  graph(logs,[curve('2^x','2ˣ'),curve('logb(x,2)','log₂ x',blue),curve('x','y=x',red,true)],50,8,20);
- note(logs,'指數與對數關於 y=x 對稱',50,28,20,red);
+ note(logs,'指數與對數關於 y=x 對稱',50,4,20,red);
  title(logs,'變形',28,35,42);
  graph(logs,[curve('logb(x,2)','y=log₂ x')],28,42,13);
  graph(logs,[curve('abs(logb(x,2))','y=|log₂ x|')],42,42,13);
@@ -118,7 +118,7 @@ export function buildNoteExample(itemId){
  text(logs,'① 求 f(2a)　② 求 f(a+b)',29,95,40);
  math(logs,'f(x)=\\frac{9^x+1}{9^x-1}',29,101,40);
  math(logs,'9^a=2,\\quad 9^b=3',29,109,40);
- math(logs,'f(2a)=\\frac53,\\quad f(a+b)=\\frac75',29,116,40);
+ math(logs,'f(2a)=\\frac{(9^a)^2+1}{(9^a)^2-1}=\\frac53',29,116,40);math(logs,'f(a+b)=\\frac{9^a9^b+1}{9^a9^b-1}=\\frac75',29,124,40);
  page('指數與對數',logs,[shape('brace',[[1,11],[1,25]],blue)]);
  return {blocks_version:3,pagesVersion:1,noteGridColumns:72,noteMathSyntaxVersion:1,basic:{name:'數學筆記｜元件展示'},basePageTitle:'角錐',wardrobePage:false,basicBlock:{id:'basic:'+itemId,enabled:false},sections:[{id:'page-root:'+itemId,type:'group',pageRoot:true,title:'',showTitle:false,contents:pyramid}],tabs,componentLayouts:layouts,pageAnnotations,fieldDefinitions:{},fieldValues:{},tableCollections:{},noteIndependent:true};
 }
