@@ -108,3 +108,6 @@ test('鎖定元件比已定位及未定位元件優先保留位置',()=>{
 });
 
 test('頁面網格保留最下方兩格，不累加且不影響巢狀容器',async()=>{const {characterGridRows}=await import('./character-grid.mjs');const placed=new Map([['a',{y:3,h:5}],['b',{y:12,h:4}]]);assert.equal(characterGridRows(placed),18);assert.equal(characterGridRows(placed),18);assert.equal(characterGridRows(placed,true),16);});
+
+ test('拖曳預覽可穿越障礙，放開時才拒絕碰撞',()=>{const p=new Map([['large',{x:0,y:0,w:12,h:6}],['obstacle',{x:0,y:8,w:12,h:6}]]);assert.equal(characterGroupMove(p,['large'],36,0,8),null);assert.equal(characterGroupMove(p,['large'],36,0,8,{preview:true}).get('large').y,8);assert.equal(characterGroupMove(p,['large'],36,0,16).get('large').y,16);});
+ test('筆記不同圖層可重疊，同層仍避讓',()=>{const p=placeCharacterComponents([{id:'picture',layer:'graphic',span:12,height:16,position:{x:0,y:0}},{id:'text',layer:'text',span:12,height:16,position:{x:0,y:0}},{id:'other',layer:'text',span:12,height:16,position:{x:0,y:0}}],36,8);assert.equal(p.get('picture').y,0);assert.equal(p.get('text').y,0);assert.equal(p.get('other').y,2);const layers=new Map([['picture','graphic'],['text','text'],['other','text']]);assert.equal(characterGroupMove(p,['other'],36,0,-2,{layers}),null);assert.equal(characterGroupMove(p,['picture'],36,0,2,{layers}).get('picture').y,2);});

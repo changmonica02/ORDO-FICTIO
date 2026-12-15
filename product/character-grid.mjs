@@ -5,6 +5,8 @@ export const CHARACTER_GRID_STYLE_KEY='fictio-character-grid-style';
 export function readCharacterGridStyle(){try{return localStorage.getItem(CHARACTER_GRID_STYLE_KEY)==='dot'?'dot':'square';}catch{return 'square';}}
 export function writeCharacterGridStyle(style){const value=style==='dot'?'dot':'square';try{localStorage.setItem(CHARACTER_GRID_STYLE_KEY,value);}catch{}return value;}
 
+export const noteComponentLayer=type=>['image','gallery','note_graph','note_geometry','map'].includes(type)?'graphic':'text';
+export function sameGridLayer(layers,a,b){return !layers||layers.get(a)===layers.get(b);}
 export function placeCharacterComponents(items, columns, unit=rowHeight) {
   const occupied = [];
   const places = new Map();
@@ -12,18 +14,18 @@ export function placeCharacterComponents(items, columns, unit=rowHeight) {
     a.y < b.y + b.h && b.y < a.y + a.h;
   const ordered = items.filter(item => item.position?.locked)
     .concat(items.filter(item => !item.position?.locked && item.position?.fixed),items.filter(item => !item.position?.locked && !item.position?.fixed));
-  for (const {id, span, height, position} of ordered) {
+  for (const {id, span, height, position,layer} of ordered) {
     const w = Math.min(columns, Math.max(1, position?.w ?? span));
     const h = Math.max(1, Math.ceil(height / unit - 1e-8));
     const preferredX = Math.max(0, Math.min(columns - w, position?.x ?? 0));
     const rect = {x: preferredX, y: Math.max(0, position?.y ?? 0), w, h};
     if (position) {
-      while (occupied.some(other => intersects(rect, other))) rect.y++;
+      while (occupied.some(other => other.layer===layer&&intersects(rect, other))) rect.y++;
     } else {
       while (true) {
         let found = false;
         for (rect.x = 0; rect.x <= columns - w; rect.x++) {
-          if (occupied.some(other => intersects(rect, other))) continue;
+          if (occupied.some(other => other.layer===layer&&intersects(rect, other))) continue;
           found = true;
           break;
         }
@@ -31,7 +33,7 @@ export function placeCharacterComponents(items, columns, unit=rowHeight) {
         rect.y++;
       }
     }
-    occupied.push(rect);
+    occupied.push({...rect,layer});
     places.set(id, rect);
   }
   return places;
@@ -78,9 +80,9 @@ function mountGridPaint(grid){
     lines.setAttribute('d',linePath);dots.setAttribute('d',dotPath);
   };
 }
-export function mountCharacterGrid(grid, entries, layouts) {
+export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
   if (typeof ResizeObserver === 'undefined') return;
-  const state = {sync:()=>sync()};
+  const state = {sync:()=>sync(),layers:layered?new Map(entries.map(({component})=>[component.id,noteComponentLayer(component.type)])):undefined};
   let syncing=false,observedHost;
   const paint=grid.dataset.pageGrid==='true'&&!grid.dataset.containerLayout?mountGridPaint(grid):null;
   const sync = () => {
@@ -122,7 +124,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       body.style.height=fixed?requested+'px':'';
       body.classList.toggle('character-grid-fixed-height',fixed);
       const height=fixed?requested:characterLayoutSize(getComputedStyle(body),'height').border;
-      return {id:component.id, position, span, imageHeight:naturalImageHeight,height:Math.max(unit,height)};
+      return {id:component.id, position, span,layer:state.layers?.get(component.id), imageHeight:naturalImageHeight,height:Math.max(unit,height)};
     });
     const placed = placeCharacterComponents(entriesWithSizes, columns,unit);
     for (const {component, card,body} of entries) {
@@ -136,7 +138,7 @@ export function mountCharacterGrid(grid, entries, layouts) {
       const host=grid.closest('.character-content-scroll');
       const reading=grid.closest('.character-workspace[data-mode="read"]');
       const visibleRows=nested||reading?0:Math.ceil((host?.clientHeight??0)/unit);
-      const height=Math.max(rows,visibleRows)*unit;
+      const height=Math.max(rows,visibleRows,state.dragRows??0)*unit;
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';
       paint?.(columns,Math.max(rows,visibleRows),unit);
@@ -202,20 +204,23 @@ export function characterGridPatch(box,columns,kind,dx,dy,unit=rowHeight,square=
 }
 
 // Translate the selected siblings as one rigid group; reject any overlap or invalid edge.
-export function characterGroupMove(placed,ids,columns,dx,dy){
+export function characterGroupMove(placed,ids,columns,dx,dy,{preview=false,layers}={}){
  const selected=new Set(ids),boxes=[...selected].map(id=>placed.get(id));
  if(!boxes.length||boxes.some(box=>!box)||!Number.isInteger(dx)||!Number.isInteger(dy))return null;
  dx=Math.max(-Math.min(...boxes.map(box=>box.x)),Math.min(columns-Math.max(...boxes.map(box=>box.x+box.w)),dx));
  dy=Math.max(-Math.min(...boxes.map(box=>box.y)),Math.min(4096-Math.max(...boxes.map(box=>box.y)),dy));
  if(!dx&&!dy)return null;
  const patches=new Map([...selected].map(id=>{const box=placed.get(id);return [id,{...box,x:box.x+dx,y:box.y+dy}];}));
- for(const a of patches.values())for(const [id,b] of placed)if(!selected.has(id)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h)return null;
+ if(!preview&&!validGroupDestination(patches,placed,layers))return null;
  return patches;
 }
-function validPatch(box,patch,placed,id,kind,unit){
-  if(!kind.startsWith('resize')||!placed)return true;
+export function validGroupDestination(patches,placed,layers){
+ const ids=new Set(patches.keys());for(const [moving,a] of patches)for(const [id,b] of placed)if(!ids.has(id)&&sameGridLayer(layers,moving,id)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h)return false;return true;
+}
+export function validPatch(box,patch,placed,id,kind,unit,layers){
+  if(!placed)return true;
   const a={...box,...patch,h:patch.h??(patch.height!=null?Math.ceil(patch.height/unit):box.h)};
-  return ![...placed].some(([other,b])=>other!==id&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h);
+  return ![...placed].some(([other,b])=>other!==id&&sameGridLayer(layers,id,other)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h);
 }
 
 export function fitCharacterImageBox(box, state, componentId, ratio, insetX=0, insetY=0){
@@ -224,7 +229,7 @@ export function fitCharacterImageBox(box, state, componentId, ratio, insetX=0, i
   let best=null;
   for(let w=1;w<=maxW;w++)for(let h=1;h<=maxH;h++){
     const width=w*state.columnPitch-insetX,height=h*state.unit-insetY;
-    if(width<=0||height<=0||!validPatch(box,{w,h},state.placed,componentId,'resize',state.unit))continue;
+    if(width<=0||height<=0||!validPatch(box,{w,h},state.placed,componentId,'resize',state.unit,state.layers))continue;
     const error=Math.abs(Math.log(width/height/ratio));
     const distance=Math.hypot((w-box.w)/box.w,(h-box.h)/box.h);
     if(!best||error<best.error-1e-9||Math.abs(error-best.error)<1e-9&&distance<best.distance)best={w,h,error,distance};
@@ -246,13 +251,14 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     event.preventDefault();
     const state=snapshot();
     if(!state)return;
-    if(kind==='move'&&moveIds&&updateGroup){const patches=characterGroupMove(grid.characterGrid.placed,moveIds(),state.columns,...delta);if(patches)updateGroup(patches);return;}
+    if(kind==='move'&&moveIds&&updateGroup){const patches=characterGroupMove(grid.characterGrid.placed,moveIds(),state.columns,...delta,{layers:grid.characterGrid.layers});if(patches)updateGroup(patches);return;}
     const patch=characterGridPatch(state.box,state.columns,kind,...delta,state.unit,state.square);
-    if(patch&&validPatch(state.box,patch,grid.characterGrid?.placed,componentId,kind,state.unit))update(patch);
+    if(patch&&validPatch(state.box,patch,grid.characterGrid?.placed,componentId,kind,state.unit,grid.characterGrid.layers))update(patch);
   };
-  let start,preview,suppressClick=false;
+  let start,preview,suppressClick=false,frame=0,lastPointer;
+  const scrollHost=grid.closest('.character-content-scroll');
   const translated=new Set();
-  const clearTranslations=()=>{for(const element of translated){element.style.transform='';element.style.zIndex='';}translated.clear();};
+  const clearTranslations=()=>{for(const element of translated){element.style.transform='';element.style.zIndex='';delete element.dataset.invalidDrop;}translated.clear();};
   // Set before the gesture starts: touch-action changes during pointerdown are too late.
   handle.style.touchAction='none';
   if(direct)handle.addEventListener('click',event=>{
@@ -261,14 +267,15 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
   },true);
   const card=handle.closest('.character-grid-cell');
   const clear=()=>{
-    start=undefined;
+    start=undefined;lastPointer=undefined;if(frame)cancelAnimationFrame(frame);frame=0;
+    if(grid.characterGrid){delete grid.characterGrid.dragRows;grid.characterGrid.sync();}
     clearTranslations();
     preview?.remove();preview=undefined;
-    if(card){card.style.transform='';card.style.zIndex='';delete card.dataset.directDragging;}
+    if(card){card.style.transform='';card.style.zIndex='';delete card.dataset.directDragging;delete card.dataset.invalidDrop;}
   };
   const deltaFor=event=>[
-    characterPointerDelta(event.clientX-start.x,start.pitch,start.scale),
-    characterPointerDelta(event.clientY-start.y,start.unit,start.scale),
+    characterPointerDelta(event.clientX-start.x+((scrollHost?.scrollLeft??0)-start.scrollX),start.pitch,start.scale),
+    characterPointerDelta(event.clientY-start.y+((scrollHost?.scrollTop??0)-start.scrollY),start.unit,start.scale),
   ];
   handle.onpointerdown=event=>{
     if(!event.isPrimary||event.button!==0||!card||event.shiftKey)return;
@@ -280,25 +287,26 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(!body)return;
     // Preserve the original click target for interactive tendency rows; capture only once a drag starts.
     if(!direct||!event.target.closest('button,[role="button"],[data-field-label],[data-field-display],[data-content-field],.tendency[data-field-selected]'))handle.setPointerCapture(event.pointerId);
-    start={...state,moveSelection:kind==='move'&&moveIds&&updateGroup?moveIds():null,x:event.clientX,y:event.clientY,pointerId:event.pointerId,
+    start={...state,moveSelection:kind==='move'&&moveIds&&updateGroup?moveIds():null,x:event.clientX,y:event.clientY,scrollX:scrollHost?.scrollLeft??0,scrollY:scrollHost?.scrollTop??0,pointerId:event.pointerId,
       width:state.square?state.box.w*state.pitch:body.getBoundingClientRect().width,height:state.square?state.box.h*state.unit:body.getBoundingClientRect().height,left:state.square?0:body.offsetLeft,top:state.square?0:body.offsetTop,active:!direct};
   };
-  handle.onpointermove=event=>{
+  const movePreview=event=>{
     if(!start||event.pointerId!==start.pointerId)return;
     if(direct&&!start.active){
       if(Math.hypot(event.clientX-start.x,event.clientY-start.y)<5)return;
       start.active=true;handle.setPointerCapture(event.pointerId);card.dataset.directDragging='true';
     }
     if(event.cancelable)event.preventDefault();
-    card.style.zIndex='2';
+    card.style.zIndex='20';
     if(kind==='move'){
-      if(start.moveSelection){clearTranslations();const patches=characterGroupMove(grid.characterGrid.placed,start.moveSelection,start.columns,...deltaFor(event));if(patches)for(const [id,patch] of patches){const element=Array.from(grid.children).find(child=>child.dataset.componentId===id);const box=grid.characterGrid.placed.get(id);if(element&&box){element.style.transform='translate('+((patch.x-box.x)*start.pitch)+'px,'+((patch.y-box.y)*start.unit)+'px)';element.style.zIndex='2';translated.add(element);}}return;}
+      if(start.moveSelection){clearTranslations();const patches=characterGroupMove(grid.characterGrid.placed,start.moveSelection,start.columns,...deltaFor(event),{preview:true,layers:grid.characterGrid.layers});const valid=patches&&validGroupDestination(patches,grid.characterGrid.placed,grid.characterGrid.layers);if(patches)for(const [id,patch] of patches){const element=Array.from(grid.children).find(child=>child.dataset.componentId===id);const box=grid.characterGrid.placed.get(id);if(element&&box){element.style.transform='translate('+((patch.x-box.x)*start.pitch)+'px,'+((patch.y-box.y)*start.unit)+'px)';element.style.zIndex='20';element.dataset.invalidDrop=String(!valid);translated.add(element);}}return;}
       const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event),start.unit,start.square);
       card.style.transform=patch?'translate('+((patch.x-start.box.x)*start.pitch)+'px,'+((patch.y-start.box.y)*start.unit)+'px)':'';
+      card.dataset.invalidDrop=String(Boolean(patch&&!validPatch(start.box,patch,grid.characterGrid.placed,componentId,kind,start.unit,grid.characterGrid.layers)));
       return;
     }
     const patch=characterGridPatch(start.box,start.columns,kind,...deltaFor(event),start.unit,start.square);
-    if(!patch||!validPatch(start.box,patch,grid.characterGrid?.placed,componentId,kind,start.unit)){preview?.remove();preview=undefined;return;}
+    if(!patch||!validPatch(start.box,patch,grid.characterGrid?.placed,componentId,kind,start.unit,grid.characterGrid.layers)){preview?.remove();preview=undefined;return;}
     if(!preview){
       preview=document.createElement('div');
       preview.className='character-resize-preview';
@@ -309,15 +317,17 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
       width:(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)+'px',
       height:(kind==='resize-image'?start.height*(start.width+((patch.w??start.box.w)-start.box.w)*start.pitch)/start.width:patch.h!=null?patch.h*start.unit:patch.height??start.height)+'px'});
   };
+  const autoScroll=()=>{frame=0;if(!start?.active||!lastPointer||kind!=='move'||!scrollHost)return;const rect=scrollHost.getBoundingClientRect(),edge=48,y=lastPointer.clientY;const speed=y>rect.bottom-edge?Math.min(25,Math.max(0,(y-rect.bottom+edge)/2)):y<rect.top+edge?-Math.min(25,Math.max(0,(rect.top+edge-y)/2)):0;if(speed){if(speed>0){const state=grid.characterGrid;state.dragRows=Math.min(4098,Math.max(state.dragRows??0,Math.ceil(grid.clientHeight/state.unit)+4));state.sync();}scrollHost.scrollTop+=speed;movePreview(lastPointer);}frame=requestAnimationFrame(autoScroll);};
+  handle.onpointermove=event=>{movePreview(event);if(start?.active&&kind==='move'){lastPointer=event;if(!frame)frame=requestAnimationFrame(autoScroll);}};
   handle.onpointerup=event=>{
     if(!start||event.pointerId!==start.pointerId)return;
     const {box,columns,active}=start;
     if(direct&&!active){clear();return;}
     if(direct)suppressClick=true;
-    if(start.moveSelection){const patches=characterGroupMove(grid.characterGrid.placed,start.moveSelection,columns,...deltaFor(event));clear();if(patches)updateGroup(patches);return;}
+    if(start.moveSelection){const patches=characterGroupMove(grid.characterGrid.placed,start.moveSelection,columns,...deltaFor(event),{layers:grid.characterGrid.layers});clear();if(patches)updateGroup(patches);return;}
     const patch=characterGridPatch(box,columns,kind,...deltaFor(event),start.unit,start.square);
     clear();
-    if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight))update(patch);
+    if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight,grid.characterGrid?.layers))update(patch);
   };
   if(direct){
     handle.onpointerleave=()=>{if(start&&!start.active&&!handle.hasPointerCapture?.(start.pointerId))clear();};
