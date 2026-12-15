@@ -1,3 +1,4 @@
+import {noteFormatRange} from './note-tools.mjs';
 import katex from 'katex';
 import {noteStyle,noteText,createNoteTable,changeNoteTable} from './note-format.mjs';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -10,13 +11,20 @@ function modal(title,body,save){const d=el('dialog');d.className='interface-dial
 export function renderNoteComponent(component,{editable=false,onChange=()=>{}}={}){
  const root=el('section');root.className='character-component note-component';
  if(component.showTitle!==false&&component.title){const h=el('h3',component.title);h.className='note-role-title';root.append(h);}
- if(component.type==='note_math'){
-  const preview=el('div');preview.className='note-equation';preview.style.textAlign=component.mathAlign??'center';renderNoteMath(preview,component.tex??'',true);root.append(preview);
-  if(editable)root.append(btn('編輯公式',()=>{const box=el('div'),input=el('textarea'),live=el('div');input.value=component.tex??'';input.setAttribute('aria-label','LaTeX 原始碼');let align=component.mathAlign??'center';const draw=()=>{live.replaceChildren();live.style.textAlign=align;renderNoteMath(live,input.value,true);};input.oninput=draw;box.append(input,choice('公式對齊',[['left','靠左'],['center','置中'],['right','靠右']],align,v=>{align=v;draw();}),live);draw();modal('數學公式',box,()=>onChange({tex:input.value,mathAlign:align}));}));return root;
- }
- if(component.type==='note_text'){
-  const view=el('div');view.className='note-runs';renderNoteRuns(view,component.runs);root.append(view);
-  if(editable)root.append(btn('編輯文字',()=>{const editor=runEditor(component.runs);modal('文字',editor.box,()=>onChange({runs:editor.get()}));}));return root;
+ if(['note_math','note_text'].includes(component.type)){
+  const math=component.type==='note_math',view=el('div');view.className=math?'note-equation':'note-runs';root.append(view);
+  let runs=structuredClone(component.runs?.length?component.runs:noteText()),tex=component.tex??'',style=noteStyle(component.mathStyle),align=component.mathAlign??component.textAlign??(math?'center':'left'),input,range=[0,0],original='';
+  const source=()=>math?tex:runs.map(r=>r.text).join('');
+  const paint=()=>{view.replaceChildren();view.style.textAlign=align;if(math){view.className='note-equation note-role-'+style.role;view.style.color=style.color;view.style.fontWeight=style.bold?'700':'400';renderNoteMath(view,tex,true);}else renderNoteRuns(view,runs);};
+  const patch=()=>math?{tex,mathStyle:style,mathAlign:align}:{runs,textAlign:align};
+  const sync=()=>{if(!input)return;const value=input.value;range=[input.selectionStart,input.selectionEnd];if(math)tex=value;else if(value!==original){let a=0,b=original.length,z=value.length;while(a<b&&a<z&&original[a]===value[a])a++;while(b>a&&z>a&&original[b-1]===value[z-1]){b--;z--;}let offset=0;const before=[],after=[];let inherited=noteStyle(runs[0]);for(const r of runs){const len=r.text.length;if(offset<=a&&a<=offset+len)inherited=noteStyle(r);if(offset<a)before.push({...r,text:r.text.slice(0,Math.min(len,a-offset))});if(offset+len>b)after.push({...r,text:r.text.slice(Math.max(0,b-offset))});offset+=len;}runs=[...before,...(z>a?[{text:value.slice(a,z),...inherited}]:[]),...after].filter(r=>r.text.length);original=value;}};
+  const finish=()=>{if(!input)return;sync();input=null;paint();onChange(patch(),false);};
+  root.beginNoteEdit=()=>{if(!editable||input)return;original=source();input=el('textarea');input.className='note-inline-editor';input.value=original;input.setAttribute('aria-label',math?'LaTeX 原始碼':'筆記文字');view.replaceChildren(input);input.oninput=()=>{sync();input.style.height='auto';input.style.height=Math.max(28,input.scrollHeight)+'px';};input.onselect=()=>range=[input.selectionStart,input.selectionEnd];input.onblur=event=>{if(event.relatedTarget?.closest('.note-context-toolbar'))return;finish();};input.onkeydown=event=>{if(event.key==='Escape'){event.stopPropagation();finish();}};input.focus({preventScroll:true});input.setSelectionRange(original.length,original.length);input.style.height=Math.max(28,input.scrollHeight)+'px';};
+  root.noteCommand=(command,value)=>{sync();if(command==='align'){align=value;}else if(math){if(command==='bold')style.bold=!style.bold;else if(['role','color'].includes(command))style[command]=value;}else if(['role','color','bold'].includes(command)){const [a,b]=input?range:[0,source().length];const change=command==='bold'?{bold:!runs.find(r=>r.text)?.bold}:{[command]:value};if(a!==b)runs=noteFormatRange(runs,a,b,change);else if(!source())runs=[{text:'',...noteStyle(runs[0]),...change}];else runs=runs.map(r=>({...r,...change}));}else if(['bullet','number','inline'].includes(command)){if(!input)root.beginNoteEdit();if(!input)return;const [a,b]=range,selected=input.value.slice(a,b),value=command==='inline'?'\\('+(selected||'x^2')+'\\)':(selected||input.value).split('\n').map((line,i)=>(command==='bullet'?'• ':(i+1)+'. ')+line).join('\n');input.setRangeText(value,a===b&&command!=='inline'?0:a,a===b&&command!=='inline'?input.value.length:b,'end');sync();}
+   if(input){input.focus({preventScroll:true});input.setSelectionRange(...range);view.style.textAlign=align;}else paint();onChange(patch(),false);
+  };
+  if(editable){view.tabIndex=0;view.ondblclick=()=>root.beginNoteEdit();view.onkeydown=event=>{if(event.target===view&&event.key==='Enter'){event.preventDefault();root.beginNoteEdit();}};}
+  paint();return root;
  }
  let table=component.noteTable??createNoteTable(),selected=null,anchor=null;const wrap=el('div');wrap.className='note-table-wrap';const tools=el('div');tools.className='note-tools';const status=el('p');const grid=el('table');grid.className='note-table';root.append(tools,status,wrap);wrap.append(grid);
  const apply=action=>{try{table=changeNoteTable(table,action);onChange({noteTable:table},false);draw();}catch(e){status.textContent=e.message;}};

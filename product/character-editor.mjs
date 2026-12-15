@@ -1,3 +1,4 @@
+import {NOTE_TOOL_GROUPS,noteToolLayer} from './note-tools.mjs';
 import {renderNoteDiagram,mountNoteAnnotations,editNoteAnnotations} from './note-diagram-editor.mjs';
 import {renderNoteComponent} from './note-editor.mjs';
 import {isCardWork,kinds} from './model.mjs';
@@ -660,7 +661,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   data=stabilizeCharacterFields(data);
   let assets=item.assets??[];
   const independentNote=item.kind==='note';
-  let activeNoteLayer='text';const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
+  let activeNoteLayer='text',activeNoteTool='note_text';const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
   const noteTypes=['note_text','note_table','note_math','note_graph','note_geometry'];
   const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes:[]),...types.filter(t=>!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
@@ -674,8 +675,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   };
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
-  const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
-  let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!narrowTools(), observers=[];
+  const narrowTools=()=>typeof matchMedia==='function'&&matchMedia(independentNote?'(max-width: 599px)':'(max-width: 899px)').matches;
+  let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!independentNote&&!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick,componentClipboard;
   const undo=[],redo=[];
@@ -1239,7 +1240,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       additionalSelection.clear();
       if(selectedComponent!==id||!fieldId)inspectorSection='component';selectedComponent=id;inspectorField=fieldId;if(fieldId&&['tags','radar','stats','rating','tendency','quadrant','palette'].includes(characterHierarchy(blocks).find(item=>item.id===id)?.type))inspectorSection='field';
       if(!id)lastValueClick=undefined;
-      if(properties||(id&&narrowTools()))showProperties();
+      if(independentNote&&id){const found=characterHierarchy(blocks).find(c=>c.id===id);if(found){activeNoteLayer=noteComponentLayer(found.type);activeNoteTool=found.type;}}
+      if(properties||(!independentNote&&id&&narrowTools()))showProperties();
       render();
       if(properties&&!narrowTools())root.querySelector('.character-properties-heading')?.focus({preventScroll:true});
       else if(id&&!fieldId)focusSelection();
@@ -1257,7 +1259,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     };
     const addComponent=(type,targetId,beforeId)=>{
       const component=newCharacterComponent(type);
-      if(independentNote){activeNoteLayer=noteComponentLayer(type);hiddenNoteLayers.delete(activeNoteLayer);}
+      if(independentNote){activeNoteLayer=noteToolLayer(type);activeNoteTool=type;hiddenNoteLayers.delete(activeNoteLayer);}
       const next=!supportsDashboard
         ?targetId?updateAt(data,activeTab,targetId,container=>{
           const siblings=container.contents??[];
@@ -1420,7 +1422,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         panelTab,key=>{panelTab=key;render();});
       tools.classList.add('character-tool-tabs');
       left.append(tools);
-      if(independentNote){const layers=node('div',null,{className:'note-layer-tools'});layers.append(node('strong','圖層'));for(const [key,label] of [['mark','標記'],['text','文字'],['graphic','圖形']]){const row=node('div',null,{className:'note-layer-row'}),choose=button(label,()=>{activeNoteLayer=key;selectedComponent=undefined;additionalSelection.clear();render();});choose.setAttribute('aria-pressed',String(activeNoteLayer===key));row.append(choose,button(hiddenNoteLayers.has(key)?'顯示':'隱藏',()=>{hiddenNoteLayers.has(key)?hiddenNoteLayers.delete(key):hiddenNoteLayers.add(key);selectedComponent=undefined;additionalSelection.clear();render();}),button(lockedNoteLayers.has(key)?'解鎖':'鎖定',()=>{lockedNoteLayers.has(key)?lockedNoteLayers.delete(key):lockedNoteLayers.add(key);selectedComponent=undefined;additionalSelection.clear();render();}));layers.append(row);}const marks=button('頁面標記與連線',()=>editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();}));marks.disabled=lockedNoteLayers.has('mark')||hiddenNoteLayers.has('mark');layers.append(marks);left.append(layers);}
+
       if(!toolbar)left.append(group(undoButton,redoButton));
       if(onResources){
         const resources=button('圖片與素材',onResources);icon?.(resources,'gallery');left.append(resources);
@@ -1509,7 +1511,25 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         left.append(node('h3','側幅圖片'),previews,segmentedControl('圖片呈現方式',[['cover','填滿側幅'],['contain','完整顯示']],sideSettings.fit==='contain'?'contain':'cover',fit=>patch({fit})),node('p','僅於寬版檢視模式顯示。',{className:'character-inspector-context'}));
       }
-      if(panelTab==='components'){
+      if(panelTab==='components'&&independentNote){
+        const layers=node('div',null,{className:'note-layer-tools'});
+        for(const [key,label,items] of NOTE_TOOL_GROUPS){
+          const section=node('section',null,{className:'note-layer-section'});section.dataset.active=String(activeNoteLayer===key);
+          const heading=button(label,()=>{activeNoteLayer=key;activeNoteTool=items[0][0];selectedComponent=undefined;additionalSelection.clear();render();});heading.className='note-layer-heading';heading.setAttribute('aria-pressed',String(activeNoteLayer===key));section.append(heading);
+          for(const [type,name] of items){
+            const tool=button(name,()=>{
+              activeNoteLayer=key;activeNoteTool=type;hiddenNoteLayers.delete(key);
+              if(key==='mark'){selectedComponent=undefined;additionalSelection.clear();render();editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();},type);return;}
+              const {component,next}=addComponent(type,pageRoot.id);commit(next);if(narrowTools())leftOpen=false;selectComponent(component.id);
+              if(['note_text','note_math'].includes(type))findComponent(component.id)?.querySelector('.note-component')?.beginNoteEdit?.();
+            });
+            tool.className='note-layer-tool';tool.setAttribute('aria-pressed',String(activeNoteTool===type&&activeNoteLayer===key));if(key!=='mark')icon?.(tool,typeIcons[type]);section.append(tool);
+          }
+          layers.append(section);
+        }
+        left.append(layers);
+      }
+      if(panelTab==='components'&&!independentNote){
         const quick=node('div',null,{className:'character-quick-tools'});
         for(const [category,,types] of workGroups){
         quick.append(node('h3',category,{className:'character-tool-category'}));
@@ -2590,6 +2610,24 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           else if(rightOpen&&narrowTools()){event.preventDefault();rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});}
           else if(selectedComponent){event.preventDefault();selectComponent(undefined);}
         });
+      }
+      if(independentNote&&dashboard){
+        const bar=node('div',null,{className:'note-context-toolbar',ariaLabel:'筆記屬性'});
+        const chosen=characterHierarchy(blocks).find(c=>c.id===selectedComponent);
+        bar.append(node('span',NOTE_TOOL_GROUPS.find(([key])=>key===activeNoteLayer)?.[1]??'文字層',{className:'note-context-label'}));
+        const invoke=(command,value)=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');if(host?.noteCommand)host.noteCommand(command,value);};
+        if(chosen&&['note_text','note_math'].includes(chosen.type)){
+          const roles=node('select',null,{ariaLabel:'字級'});for(const [value,label] of [['title','標題'],['body','文字'],['note','註記']])roles.append(node('option',label,{value}));roles.value=chosen.mathStyle?.role??chosen.runs?.[0]?.role??'body';roles.onchange=()=>invoke('role',roles.value);bar.append(roles);
+          const bold=button('粗體',()=>invoke('bold'));bar.append(bold);
+          const color=node('input',null,{type:'color',value:chosen.mathStyle?.color||chosen.runs?.[0]?.color||'#333333',ariaLabel:'文字顏色'});color.onchange=()=>invoke('color',color.value);bar.append(color);
+          for(const [key,label] of [['left','靠左'],['center','置中'],['right','靠右']])bar.append(button(label,()=>invoke('align',key)));
+          if(chosen.type==='note_text'){bar.append(button('項目',()=>invoke('bullet')),button('編號',()=>invoke('number')),button('行內公式',()=>invoke('inline')));}
+          else bar.append(button('LaTeX',()=>findComponent(selectedComponent)?.querySelector('.note-component')?.beginNoteEdit?.()));
+        }else if(chosen){bar.append(button('編輯內容',()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');const edit=[...(host?.querySelectorAll('button')??[])].find(b=>b.textContent.startsWith('編輯'));if(edit)edit.click();else showProperties(),render();}));}
+        else if(activeNoteLayer==='mark')bar.append(button('編輯標記',()=>editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();},activeNoteTool)));
+        bar.append(button('進階屬性',()=>{rightOpen=!rightOpen;render();}));
+        bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
+        nextChildren.push(bar);
       }
       nextChildren.push(workbench,pageBar);
     }else nextChildren.push(content,pageBar);
