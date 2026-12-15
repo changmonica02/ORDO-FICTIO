@@ -3,7 +3,7 @@ import {defaultGraph} from './note-diagrams.mjs';
 export function buildNoteExample(itemId){
  const layouts={},pageAnnotations={},tabs=[];const id=()=>crypto.randomUUID();
  const blue='#247bb5',red='#b83b35',green='#528c49',ink='#303030';
- const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y,w,fixed:true};return c;};
+ const add=(list,type,props,x,y,w)=>{const c={...newCharacterComponent(type),...props,showTitle:false,appearance:{border:false,padding:false,showBackground:false}};list.push(c);layouts[c.id]={x,y:Math.round(y*0.74),w,fixed:true};return c;};
  const r=(text,color='',role='body',bold=false)=>({text,color,role,bold});
  const text=(list,content,x,y,w,role='body',color='')=>add(list,'note_text',{runs:typeof content==='string'?[r(content,color,role,role==='title')]:content},x,y,w);
  const math=(list,tex,x,y,w,color=blue,role='body')=>add(list,'note_math',{tex,mathAlign:'left',mathStyle:{role,color,bold:false}},x,y,w);
@@ -13,12 +13,12 @@ export function buildNoteExample(itemId){
  const geometry=(l,shapes,x,y,w)=>add(l,'note_geometry',{geometry:{shapes}},x,y,w);
  const graph=(l,curves,x,y,w,bounds={})=>add(l,'note_graph',{graph:{...defaultGraph(),grid:false,xmin:-4,xmax:5,ymin:-4,ymax:5,...bounds,curves}},x,y,w);
  const curve=(expression,label,color=blue,dashed=false)=>({expression,label,color,dashed});
- const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks;};
+ const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*0.74)])}));};
  // Page 1: the compact pyramid sketch, with the rest of the paper deliberately empty.
  const pyramid=[];
  text(pyramid,[r('角錐  ','','title',true),r('\\(V=\\frac13\\times\\) 底面積 × 高')],3,5,64);
  geometry(pyramid,[shape('polygon',[[50,5],[10,88],[90,88]]),shape('line',[[50,5],[50,67]]),shape('line',[[10,88],[50,67]]),shape('line',[[90,88],[50,67]]),shape('polygon',[[38,30],[62,30],[50,35]]),shape('line',[[50,35],[50,67]]),shape('line',[[10,88],[29,70]]),shape('line',[[90,88],[71,70]])],4,13,17);
- math(pyramid,'\\frac18',24,16,12,ink);pageAnnotations.base=[shape('arrow',[[19,17],[24,17]])];
+ math(pyramid,'\\frac18',24,16,12,ink);pageAnnotations.base=[shape('arrow',[[19,13],[24,13]])];
  // Page 2: polynomial identities and inequalities.
  const algebra=[];
  title(algebra,'乘法公式',3,3,66);

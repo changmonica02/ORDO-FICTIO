@@ -1259,7 +1259,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     };
     const addComponent=(type,targetId,beforeId)=>{
       const component=newCharacterComponent(type);
-      if(independentNote){activeNoteLayer=noteToolLayer(type);activeNoteTool=type;hiddenNoteLayers.delete(activeNoteLayer);}
+      if(independentNote){activeNoteLayer=noteToolLayer(type);activeNoteTool=type;hiddenNoteLayers.delete(activeNoteLayer);component.appearance={...component.appearance,border:false,padding:false,showBackground:false};component.showTitle=false;}
       const next=!supportsDashboard
         ?targetId?updateAt(data,activeTab,targetId,container=>{
           const siblings=container.contents??[];
@@ -1611,11 +1611,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const nestedSpan=nested?Math.max(1,Math.min(columnCount,Math.ceil(span/12*columnCount))):span;
           card.style.gridColumn='span '+nestedSpan;
         }
-        if(component.size?.height)target.style.minHeight=component.size.height+'px';
+        if(component.size?.height&&!independentNote)target.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
         const viewComponent=materializeCharacterTable(data,component);
         if(component.appearance?.border===true||['key_value','palette'].includes(component.type)&&component.appearance?.border!==false)surface.dataset.explicitBorder='true';
-        if(supportsDashboard)surface.dataset.innerPadding=String(component.appearance?.padding??!singleImage);
+        if(supportsDashboard)surface.dataset.innerPadding=String(component.appearance?.padding??(!independentNote&&!singleImage));
         const renameTitle=dashboard?title=>{
            commit(updateAt(data,activeTab,component.id,current=>({...current,title})));
            target.setAttribute('aria-label','元件 '+title);
@@ -2511,7 +2511,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         workbench.append(handle);
 
       }
-      if(editable&&pageContents.length){
+      if(editable&&pageContents.length&&!independentNote){
         const add=button('＋',()=>openPicker());add.className='character-inline-add character-page-add';add.setAttribute('aria-label','快捷新增元件');add.title='新增元件';workbench.append(add);
       }
       for(const [side,key] of [['left','leftAssetId'],['right','rightAssetId']]){
@@ -2618,9 +2618,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const invoke=(command,value)=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');if(host?.noteCommand)host.noteCommand(command,value);};
         if(chosen&&['note_text','note_math'].includes(chosen.type)){
           const roles=node('select',null,{ariaLabel:'字級'});for(const [value,label] of [['title','標題'],['body','文字'],['note','註記']])roles.append(node('option',label,{value}));roles.value=chosen.mathStyle?.role??chosen.runs?.[0]?.role??'body';roles.onchange=()=>invoke('role',roles.value);bar.append(roles);
-          const bold=button('粗體',()=>invoke('bold'));bar.append(bold);
+          const bold=button('B',()=>invoke('bold'));bold.title='粗體';bold.setAttribute('aria-label','粗體');bar.append(bold);
           const color=node('input',null,{type:'color',value:chosen.mathStyle?.color||chosen.runs?.[0]?.color||'#333333',ariaLabel:'文字顏色'});color.onchange=()=>invoke('color',color.value);bar.append(color);
-          for(const [key,label] of [['left','靠左'],['center','置中'],['right','靠右']])bar.append(button(label,()=>invoke('align',key)));
+          for(const [key,label,glyph] of [['left','靠左','≡'],['center','置中','≡'],['right','靠右','≡']]){const control=button(glyph,()=>invoke('align',key));control.className='note-align-'+key;control.title=label;control.setAttribute('aria-label',label);bar.append(control);}
           if(chosen.type==='note_text'){bar.append(button('項目',()=>invoke('bullet')),button('編號',()=>invoke('number')),button('行內公式',()=>invoke('inline')));}
           else bar.append(button('LaTeX',()=>findComponent(selectedComponent)?.querySelector('.note-component')?.beginNoteEdit?.()));
         }else if(chosen){bar.append(button('編輯內容',()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');const edit=[...(host?.querySelectorAll('button')??[])].find(b=>b.textContent.startsWith('編輯'));if(edit)edit.click();else showProperties(),render();}));}
