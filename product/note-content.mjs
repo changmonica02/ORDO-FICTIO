@@ -1,3 +1,4 @@
+import {legacyNoteTable,noteText} from './note-format.mjs';
 import {stabilizeCharacterFields,validateCharacterBlocks,materializeCharacterTable} from './character-blocks.mjs';
 
 // Persist only component-owned content. The existing renderer receives a temporary
@@ -27,6 +28,8 @@ export function serializeNoteContent(source){
   let next=component.type==='table_view'?materializeCharacterTable(data,component):component;
   if(!next)return {...component,type:'plain_text',plainText:'原表格來源已不存在',tableId:undefined};
   next={...next};
+  if(next.type==='statistics'){const {tableColumns,statistics,tableId,localFields,...rest}=next;return {...rest,type:'note_table',noteTable:legacyNoteTable(next,data.fieldValues)};}
+  if(['plain_text','rich_text','heading'].includes(next.type)){const {plainText,richTextFieldId,richText,localFields,...rest}=next;const value=next.type==='heading'?next.title:next.type==='rich_text'?data.fieldValues[richTextFieldId]??richText??'':plainText??'';return {...rest,type:'note_text',showTitle:next.type==='rich_text'&&next.showTitle!==false,runs:noteText(value,{role:next.type==='heading'?'title':'body',bold:next.appearance?.textWeight===700,color:next.appearance?.textColor})};}
   if(next.type==='formula')return {...next,type:'plain_text',plainText:next.formula??'',formula:undefined};
   const localFields={};
   const slot=(old,entry,key)=>{

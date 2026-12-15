@@ -1,5 +1,6 @@
+import {createNoteTable,validateNoteTable} from './note-format.mjs';
 import {normalizeMusicSource} from './media-playback.mjs';
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"plain_text",label:"文字"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:'note_text',label:'文字'},{type:'note_table',label:'表格'},{type:'note_math',label:'數學公式'},{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"plain_text",label:"文字"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
 const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
 // Current constructors supply group sections and stable component IDs; no historical migration.
 export function normalizeCharacterBlocks(source){
@@ -47,6 +48,9 @@ export function updateCharacterComponent(data,id,value,tabId="base"){
  return updateCharacterNode(data,id,()=>value,tabId);
 }
 export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:"",showTitle:true,appearance:{border:true,padding:true},size:{span:4}};
+ if(type==='note_text'){value.runs=[{text:'',role:'body',bold:false,color:''}];value.showTitle=false;}
+ if(type==='note_math'){value.tex='x^2';value.mathAlign='center';value.showTitle=false;}
+ if(type==='note_table'){value.noteTable=createNoteTable();value.showTitle=false;value.size.span=12;}
  if(type==="tags"){value.title="標籤";value.tagGroups=[{id:crypto.randomUUID(),label:"新分類",value:"新標籤"}];}
  if(type==="heading"){value.title="新標題";value.appearance={...value.appearance,showBackground:false,titleFontRole:"main"};}
  if(type==="plain_text"){value.plainText="";value.showTitle=false;value.appearance={border:false,padding:false,showBackground:false};}
@@ -330,6 +334,7 @@ export function validateCharacterBlocks(data){
     for(const key of ["showTitleNumber","showSubtitle","titleLine","tagBackground","paletteCodes","fieldWrap","fieldBelowTitle"])if(appearance[key]!==undefined&&typeof appearance[key]!=="boolean")throw Error("元件外觀設定不合法");
     for(const key of ["titleNumber","imageCaption"])if(component[key]!==undefined&&typeof component[key]!=="string")throw Error("元件文字設定不合法");
     for(const [key,choices] of [["titleFontRole",["main","heading","body","support","note"]],["subtitleFontRole",["main","heading","body","support","note"]],["prefixFontRole",["main","heading","body","support","note"]],["titleColorRole",["background","title","text","line","accent"]],["subtitleColorRole",["background","title","text","line","accent"]],["prefixColorRole",["background","title","text","line","accent"]],["titleWeight",[400,500,700]],["titleAlign",["left","center","right"]],["subtitlePosition",["left","right","bottom"]],["fieldDensity",["compact","standard","spacious"]],["fieldArrangement",["left","spread","vertical"]],["fieldArrangementMode",["uniform","custom"]],["paletteLabel",["top","bottom","none"]],["textAlign",["left","center","right"]],["textVerticalAlign",["top","center","bottom"]],["textWeight",[400,500,700]],["textColorSource",["title","text","custom"]],["tagLayout",["stack","inline"]]])if(appearance[key]!==undefined&&!choices.includes(appearance[key]))throw Error("元件外觀設定不合法");
+    if(component.type==="note_table")validateNoteTable(component.noteTable);
     if(component.type==="plain_text"){
      if(typeof component.plainText!=="string")throw Error("文字元件內容不合法");
      for(const [key,min,max] of [["textSize",50,300],["textSpacing",0,20]])if(appearance[key]!==undefined&&(!Number.isFinite(appearance[key])||appearance[key]<min||appearance[key]>max))throw Error("文字樣式不合法");
