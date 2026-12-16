@@ -368,7 +368,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     if(start.moveSelection){const patches=characterGroupMove(grid.characterGrid.placed,start.moveSelection,columns,...deltaFor(event),{layers:grid.characterGrid.layers,free:grid.characterGrid.free});clear();if(patches)updateGroup(patches);return;}
     const patch=characterGridPatch(box,columns,kind,...deltaFor(event),start.unit,start.square);
     clear();
-    if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight,grid.characterGrid?.layers))update(patch);
+    if(patch&&validPatch(box,patch,grid.characterGrid?.placed,componentId,kind,grid.characterGrid?.unit??rowHeight,grid.characterGrid?.layers,grid.characterGrid?.free))update(patch);
   };
   if(direct){
     handle.onpointerleave=()=>{if(start&&!start.active&&!handle.hasPointerCapture?.(start.pointerId))clear();};

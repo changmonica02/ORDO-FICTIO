@@ -36,3 +36,7 @@ export function noteAnnotationPoints(shape,placed,formulaBoxes){if(shape.type===
 
 // Braces are offset perpendicular to their baseline, including vertical braces.
 export function noteBracePath(a,b){const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,depth=Math.min(len*.22,Math.max(1,len*.09)),nx=dy/len*depth,ny=-dx/len*depth;const p=(t,o=0)=>[a[0]+dx*t+nx*o,a[1]+dy*t+ny*o].join(' ');return 'M'+p(0)+' Q'+p(0,1)+' '+p(.13,1)+' L'+p(.36,1)+' Q'+p(.5,1)+' '+p(.5,2)+' Q'+p(.5,1)+' '+p(.64,1)+' L'+p(.87,1)+' Q'+p(1,1)+' '+p(1);}
+
+// Legacy associations are resolved once; new shapes always own their coordinates.
+export function independentNoteShape(shape,placed,formulaBoxes){const {anchor,componentIds,belowComponents,padding,...rest}=shape;return {...rest,points:noteAnnotationPoints(shape,placed,formulaBoxes).map(p=>[...p])};}
+export function moveNoteShapePoint(shape,index,point){if(!Number.isInteger(index)||index<0||index>=shape.points.length)return shape;return validateNoteShape({...shape,points:shape.points.map((p,i)=>i===index?[...point]:[...p])});}
