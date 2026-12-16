@@ -16,7 +16,7 @@ export function buildNoteExample(itemId){
  const geometry=(l,shapes,x,y,w)=>add(l,'note_geometry',{geometry:{shapes}},x,y,w);
  const graph=(l,curves,x,y,w,bounds={})=>add(l,'note_graph',{graph:{...defaultGraph(),grid:false,compact:true,arrows:true,ticks:true,tickLabels:false,labelMode:'end',xmin:-4,xmax:5,ymin:-4,ymax:5,...bounds,curves}},x,y,w);
  const curve=(expression,label,color=blue,dashed=false)=>({expression,label,color,dashed});
- const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*layoutScale)])}));};
+ const page=(title,contents,marks=[])=>{const pageId=id();tabs.push({id:pageId,title,sections:[{id:id(),type:'group',pageRoot:true,title:'',showTitle:false,contents}]});pageAnnotations[pageId]=marks.map(mark=>({...mark,points:mark.points.map(([x,y])=>[x,Math.round(y*layoutScale*4)/4])}));};
  // Source-relative positions: 72 logical columns; no fixed paper height.
  // Page 1: compact pyramid and subdivision, all native editable shapes.
  const pyramid=[];
@@ -37,7 +37,7 @@ export function buildNoteExample(itemId){
   shape('line',[[61,70],[72,82]],ink,{width:1.2})
  ],6,12,6);
  math(pyramid,'\\frac18',12,12.5,3,ink,'body');
- pageAnnotations.base=[shape('arrow',[[10.35,9.6],[11.5,9.6]],ink,{width:1.3})];
+ pageAnnotations.base=[shape('arrow',[[11.05,9.9],[11.8,9.9]],ink,{width:1.3})];
  // Page 2: chapter positions follow the original paper rather than uniform compression.
  const algebra=[];
  title(algebra,'乘法公式：',3,4,20);
@@ -79,7 +79,13 @@ export function buildNoteExample(itemId){
  text(lines,[r('平面：',ink,'title'),r('法向量垂直於此平面',red)],44,112,27);
  text(lines,[r('① 一般式　',ink),formulaRun('ax+by+cz=d')],44,120,27);
  text(lines,[r('② 截距式　',ink),formulaRun('\\frac xa+\\frac yb+\\frac zc=1')],44,130,27);
- page('直線、圓與向量',lines,[shape('rect',[[1,2],[10,9]],ink),shape('rect',[[2,45],[8,51]],ink),shape('rect',[[1,111],[12,118]],ink),shape('line',[[0,43],[72,43]],ink),shape('line',[[1,68],[71,68]],ink),shape('line',[[1,109],[71,109]],ink),shape('line',[[43,112],[43,151]],ink,{dashed:true}),shape('curve',[[17,83],[23,79],[28,83]],red),shape('curve',[[16,87],[22,91],[26,87]],red),shape('line',[[41,95],[45,101]],red),shape('line',[[45,95],[41,101]],red),shape('wave',[[21,150],[40,150]],red)]);
+ page('直線、圓與向量',lines,[
+  shape('rect',[[1.8,2],[8.6,9.4]],ink),shape('rect',[[2.5,45],[6.9,52]],ink),shape('rect',[[1.8,111],[12,119]],ink),
+  shape('line',[[0,43],[72,43]],ink,{width:1}),shape('line',[[1,68],[71,68]],ink,{width:1}),shape('line',[[1,109],[71,109]],ink,{width:1}),shape('line',[[43,112],[43,151]],ink,{dashed:true,width:1}),
+  shape('curve',[[16.4,82.7],[23,77.8],[25.8,82.1]],red,{width:1.2}),shape('curve',[[16.2,85.8],[22,90.8],[24.7,85.6]],red,{width:1.2}),
+  shape('wave',[[28.7,78.7],[31.5,78.7]],red,{width:1}),shape('line',[[41.2,95.2],[44.1,100.4]],red),shape('line',[[44.1,95.2],[41.2,100.4]],red),
+  shape('wave',[[21,151],[39.8,151]],red,{width:1.2})
+ ]);
  // Page 4: compact left-hand geometry and right-hand matrix operations.
  const dense=[];
  title(dense,'距離公式 d',2,3,22);
@@ -111,7 +117,14 @@ export function buildNoteExample(itemId){
  block(dense,42,86,29,[[r('4. 反矩陣：',ink),r('相當於數字的倒數',red,'note')],[formulaRun('AA^{-1}=A^{-1}A=I')],[r('※ 公式',ink)]]);
  const inverse=block(dense,44,98,21,[[formulaRun('A=\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}')],[formulaRun('A^{-1}=\\frac1{\\det A}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}')]]);
  title(dense,'5. 轉移矩陣',42,118,28);math(dense,'\\begin{bmatrix}\\phantom{a}&\\phantom{b}\\\\\\phantom{c}&\\phantom{d}\\end{bmatrix}\\cdots\\begin{bmatrix}\\phantom{a}&\\phantom{b}\\\\\\phantom{c}&\\phantom{d}\\end{bmatrix}\\begin{bmatrix}x\\\\y\\end{bmatrix}',42,124,29);
- page('距離、三角函數與矩陣',dense,[shape('rect',[[37,6],[46,11]],ink),shape('rect',[[20,71],[36,93]],ink),shape('rect',[[43,90],[60,105]],red),shape('rect',[[38,43],[40,45]],red),shape('rect',[[19,131],[36,149]],ink),shape('rect',[[5,85],[10,90]],blue),shape('arrow',[[54,68],[55,69]],red),shape('arrow',[[55,68],[54,69]],red)]);
+ page('距離、三角函數與矩陣',dense,[
+  shape('brace',[[12,9],[12,20]],ink,{width:1}),
+  shape('rect',[[37.5,6],[43.2,12]],ink),shape('rect',[[20.5,71],[36,94]],ink),shape('rect',[[43.5,97],[66,113]],red),
+  shape('rect',[[39.4,60.5],[43.8,63.2]],red,{width:1}),shape('rect',[[48.2,60.2],[50.4,66.2]],red,{width:1}),shape('rect',[[55.1,60.1],[60.4,63.3]],red,{width:1}),
+  shape('rect',[[19.5,131.5],[36.5,149.5]],ink),shape('rect',[[9.2,119.2],[16.8,136.1]],blue,{width:1}),
+  shape('arrow',[[58.8,106.2],[60.2,109.7]],red,{width:1}),shape('arrow',[[60.2,106.2],[58.8,109.7]],red,{width:1}),
+  shape('wave',[[14.1,81],[17.1,81]],blue,{width:1}),shape('wave',[[21.6,124.7],[26.9,124.7]],blue,{width:1})
+ ]);
  // Page 5: labels and formulas share baselines, as in the handwritten reference.
  layoutScale=.64;const logs=[];
  const pair=(label,tex,y)=>text(logs,[r(label+' ',blue,'note'),r('\u0024\u0024'+tex+'\u0024\u0024',ink,'note')],1,y,25);
@@ -141,6 +154,6 @@ export function buildNoteExample(itemId){
  math(logs,'f(x)=\\frac{3^x+3^{-x}}{3^x-3^{-x}},\\quad f(a)=3,\\ f(b)=2',36,76,34,ink,'note');
  text(logs,'① 求 f(2a)　② 求 f(a+b)',36,82,34,'note');
  block(logs,36,87,34,[[formulaRun('f(x)=\\frac{9^x+1}{9^x-1}',blue,'note'),r('　'),formulaRun('\\frac{9^a+1}{9^a-1}=3',blue,'note')],[formulaRun('9^a=2,\\quad9^b=3',blue,'note')],[formulaRun('f(2a)=\\frac53,\\quad f(a+b)=\\frac75',blue,'note')]]);
- page('指數與對數',logs,[shape('brace',[[4,4],[4,14]],blue)]);
+ page('指數與對數',logs,[shape('polyline',[[4.5,4.5],[3.7,4.5],[3.7,13.9],[4.5,13.9]],blue,{width:1.2}),shape('line',[[49.5,85.3],[53.1,85.3]],ink,{width:1}),shape('line',[[63.5,85.3],[68.2,85.3]],ink,{width:1})]);
  return {blocks_version:3,pagesVersion:1,noteGridColumns:72,noteMathSyntaxVersion:1,basic:{name:'數學筆記｜元件展示'},basePageTitle:'角錐',wardrobePage:false,basicBlock:{id:'basic:'+itemId,enabled:false},sections:[{id:'page-root:'+itemId,type:'group',pageRoot:true,title:'',showTitle:false,contents:pyramid}],tabs,componentLayouts:layouts,pageAnnotations,fieldDefinitions:{},fieldValues:{},tableCollections:{},noteIndependent:true};
 }

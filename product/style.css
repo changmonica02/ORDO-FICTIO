@@ -2191,23 +2191,12 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 .note-dialog fieldset select{max-width:100%}.note-shape-controls{pointer-events:none}.note-shape-controls circle{pointer-events:all}
 
-/* Non-modal note diagram inspector, independent of the existing tool picker. */
-.note-diagram-sidebar{position:relative;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px;box-sizing:border-box;background:var(--surface);border-inline-end:1px solid var(--line);font-size:.85rem;display:flex;flex-direction:column;gap:8px}
-.note-diagram-sidebar-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;position:sticky;top:0;background:var(--surface);z-index:1;padding:5px 0;border-bottom:1px solid var(--line)}
+
+/* Diagram settings share the normal right property panel; never create another canvas column. */
+.note-diagram-sidebar{min-width:0;padding:6px 0 10px;box-sizing:border-box;border-bottom:1px solid var(--line);font-size:.85rem;display:flex;flex-direction:column;gap:8px}
+.note-diagram-sidebar-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:5px 0;border-bottom:1px solid var(--line)}
 .note-diagram-sidebar fieldset{min-width:0;margin:6px 0;padding:6px;border:1px solid var(--line);display:grid;gap:5px}
 .note-diagram-sidebar label{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:4px 0;flex-wrap:wrap}
 .note-diagram-sidebar :is(input:not([type=checkbox]),select){max-width:100%;min-width:0;width:100%;box-sizing:border-box}
 .note-diagram-sidebar input[type=checkbox]{width:auto}.note-diagram-sidebar p{font-size:.78rem;margin:4px 0}.note-diagram-sidebar button{min-height:30px}
-@media(min-width:651px){
-.character-workspace .character-workbench[data-diagram-panel=true][data-left=true][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(105px,15vw,190px) clamp(180px,21vw,265px) minmax(0,1fr)}
-.character-workspace .character-workbench[data-diagram-panel=true][data-left=false][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(180px,23vw,265px) minmax(0,1fr)}
-.character-workspace .character-workbench[data-diagram-panel=true][data-left=true][data-right=true]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(100px,13vw,160px) clamp(170px,19vw,230px) minmax(0,1fr) clamp(180px,20vw,280px)}
-.character-workspace .character-workbench[data-diagram-panel=true][data-left=false][data-right=true]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(180px,21vw,260px) minmax(0,1fr) clamp(180px,20vw,280px)}
-.character-workspace .character-workbench[data-diagram-panel=true]>.note-diagram-sidebar{grid-column:1;grid-row:1}
-.character-workspace .character-workbench[data-diagram-panel=true][data-left=true]>.note-diagram-sidebar{grid-column:2}
-.character-workspace .character-workbench[data-diagram-panel=true]>.character-content-scroll{grid-column:2;grid-row:1}
-.character-workspace .character-workbench[data-diagram-panel=true][data-left=true]>.character-content-scroll{grid-column:3}
-.character-workspace .character-workbench[data-diagram-panel=true][data-right=true]>.character-properties-panel{grid-column:3;grid-row:1}
-.character-workspace .character-workbench[data-diagram-panel=true][data-left=true][data-right=true]>.character-properties-panel{grid-column:4}
-}
-@media(max-width:650px){.character-workspace .character-workbench[data-diagram-panel=true]>.note-diagram-sidebar{position:absolute;inset:0 auto 0 0;width:min(260px,57%);z-index:12;box-shadow:var(--floating-shadow)}.character-workspace .character-workbench[data-diagram-panel=true]>.character-content-scroll{padding-inline-start:min(260px,57%)!important}}
+@media(min-width:651px){.character-workspace .character-workbench[data-left=true][data-right=true]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(105px,15vw,190px) minmax(0,1fr) clamp(220px,24vw,320px)}.character-workspace .character-workbench[data-left=false][data-right=true]:has(>.character-content-scroll[data-note-canvas=true])>.character-properties-panel{grid-column:2;grid-row:1}}
