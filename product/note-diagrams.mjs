@@ -40,3 +40,14 @@ export function noteBracePath(a,b){const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypo
 // Legacy associations are resolved once; new shapes always own their coordinates.
 export function independentNoteShape(shape,placed,formulaBoxes){const {anchor,componentIds,belowComponents,padding,...rest}=shape;return {...rest,points:noteAnnotationPoints(shape,placed,formulaBoxes).map(p=>[...p])};}
 export function moveNoteShapePoint(shape,index,point){if(!Number.isInteger(index)||index<0||index>=shape.points.length)return shape;return validateNoteShape({...shape,points:shape.points.map((p,i)=>i===index?[...point]:[...p])});}
+
+export function noteLineEnds(shape){return {start:shape.startArrow===true,end:shape.endArrow??(shape.type==='arrow')};}
+export function noteConstrainPoint(start,end,type,enabled=false){
+ if(!enabled)return end;
+ const dx=end[0]-start[0],dy=end[1]-start[1];
+ if(type==='rect'||type==='ellipse'){const side=Math.min(Math.abs(dx),Math.abs(dy));return [start[0]+Math.sign(dx)*side,start[1]+Math.sign(dy)*side];}
+ if(['line','arrow','brace','wave'].includes(type)){const length=Math.hypot(dx,dy),angle=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*Math.PI/4;return [start[0]+Math.cos(angle)*length,start[1]+Math.sin(angle)*length].map(v=>Math.round(v*1000)/1000);}
+ return end;
+}
+export function noteInsertVertex(shape,index){if(!['polygon','polyline'].includes(shape.type)||shape.points.length>=100||index<0||index>=shape.points.length||(shape.type==='polyline'&&index===shape.points.length-1))return shape;const a=shape.points[index],b=shape.points[(index+1)%shape.points.length];return validateNoteShape({...shape,points:[...shape.points.slice(0,index+1),[(a[0]+b[0])/2,(a[1]+b[1])/2],...shape.points.slice(index+1)]});}
+export function noteRemoveVertex(shape,index){if(!['polygon','polyline'].includes(shape.type)||shape.points.length<=(shape.type==='polygon'?3:2)||index<0||index>=shape.points.length)return shape;return validateNoteShape({...shape,points:shape.points.filter((_,i)=>i!==index)});}

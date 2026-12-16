@@ -2188,3 +2188,5 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-placement-grid[data-note-grid=true][data-page-grid]{outline:2px solid color-mix(in srgb,var(--text,#222) 75%,var(--line));outline-offset:0}
 
 .note-annotation-layer[data-shape-editing=true]{pointer-events:auto;touch-action:none}.note-diagram[data-shape-editing=true]{touch-action:none}.note-shape-controls circle{cursor:grab;pointer-events:all}.note-shape-controls circle:active{cursor:grabbing}.note-annotation-layer[data-shape-editing=true] [data-note-shape],.note-diagram[data-shape-editing=true] [data-note-shape]{cursor:pointer}
+
+.note-dialog fieldset select{max-width:100%}.note-shape-controls{pointer-events:none}.note-shape-controls circle{pointer-events:all}
