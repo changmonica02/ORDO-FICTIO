@@ -20,7 +20,7 @@ export function buildNoteExample(itemId){
  // Source-relative positions: 72 logical columns; no fixed paper height.
  // Page 1: compact pyramid and subdivision, all native editable shapes.
  const pyramid=[];
- text(pyramid,[r('角錐 ＝ ',ink,'title'),formulaRun('\\frac13',ink),r(' 底面積 × 高',ink)],5.25,7,20);
+ text(pyramid,[r('角錐 ＝ ',ink,'title'),formulaRun('\\frac13',ink),r(' 底面積 × 高',ink)],5,7,20);
  // Editable tracing of the reference: one outer triangle, the small apex section,
  // and the three subdivided tetrahedral faces. All coordinates are local SVG units.
  geometry(pyramid,[
@@ -35,8 +35,8 @@ export function buildNoteExample(itemId){
   shape('polyline',[[76,64],[72,82],[68,97]],ink,{width:1.3}),
   shape('line',[[29,78],[45,70]],ink,{width:1.2}),
   shape('line',[[61,70],[72,82]],ink,{width:1.2})
- ],5.8,12,6.1);
- math(pyramid,'\\frac18',12.05,12.5,3,ink,'body');
+ ],6,12,6);
+ math(pyramid,'\\frac18',12,12.5,3,ink,'body');
  pageAnnotations.base=[shape('arrow',[[10.35,9.6],[11.5,9.6]],ink,{width:1.3})];
  // Page 2: chapter positions follow the original paper rather than uniform compression.
  const algebra=[];
