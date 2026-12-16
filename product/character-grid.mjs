@@ -4,7 +4,8 @@ export function noteAutoSpan(pixels,unit,columns,x=0){return Math.max(1,Math.min
 export function noteMeasuredSpan({natural,minimum,preferred,unit,columns,x=0,auto=false}){const limit=Math.max(1,columns-Math.max(0,x));const wanted=noteAutoSpan(auto?natural:minimum,unit,columns,x);return Math.min(limit,Math.max(auto?1:preferred,wanted));}
 export function noteFormulaFit(intrinsic,available){return intrinsic>available?Math.max(.8,available/intrinsic*.99):1;}
 export function noteAvailableColumns(position,positions,columns,height=1){if(!position)return columns;const x=position.x??0,y=position.y??0;let limit=columns-x;for(const other of positions){if(other===position||other.x<=x||other.y>=y+height||other.y+(other.h??1)<=y)continue;limit=Math.min(limit,other.x-x);}return Math.max(1,limit);}
-function measureNoteWidth(view,mode){const oldWidth=view.style.width,oldMax=view.style.maxWidth;view.style.width=mode;view.style.maxWidth='none';const px=Math.max(view.scrollWidth,characterLayoutSize(getComputedStyle(view),'width').border||0);view.style.width=oldWidth;view.style.maxWidth=oldMax;return px;}
+function measureNoteWidth(view,mode){const old=view.style.cssText;view.style.width=mode;view.style.minWidth='0';view.style.maxWidth='none';view.style.flex='none';view.style.alignSelf='flex-start';const px=Math.max(view.scrollWidth,characterLayoutSize(getComputedStyle(view),'width').border||0);view.style.cssText=old;return px;}
+export function noteResolvedWidth({natural,preferred,unit,columns,x=0,auto=false,inset=0}){const limit=Math.max(1,columns-x);return Math.min(limit,auto?Math.max(1,Math.ceil((natural+inset+1)/unit)):Math.max(1,preferred));}
 const rowHeight = 8;
 export const CHARACTER_GRID_COLUMNS=36;
 export const NOTE_GRID_COLUMNS=72;
@@ -132,26 +133,19 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
         else if(view){
           // Clear the previous fit before measuring; otherwise a shrunken formula cannot recover.
           for(const atom of view.querySelectorAll('.note-math-atom')){atom.style.removeProperty('--note-math-fit');atom.removeAttribute('data-note-overflow');}
-          if(!position?.locked){
-            const auto=noteRoot.dataset.noteAutoWidth==='true';
-            const minimum=measureNoteWidth(view,'min-content'),natural=auto?measureNoteWidth(view,'max-content'):minimum;
-            const neighbors=entries.filter(other=>other.component.id!==component.id&&state.layers?.get(other.component.id)==='text').map(other=>{const p=layouts?.[other.component.id];return p?{...p,h:state.placed?.get(other.component.id)?.h??p.h??3}:null;}).filter(Boolean);
-            const free=noteAvailableColumns(position,neighbors,columns,state.placed?.get(component.id)?.h??position?.h??3);
-            const target=noteMeasuredSpan({natural,minimum,preferred:w,unit,columns,x:position?.x??0,auto});
-            // Do not grow into a neighboring text region merely to avoid wrapping ordinary text.
-            w=Math.min(target,Math.max(w,free));
-            // A formula that cannot fit at readable size still needs its intrinsic minimum;
-            // the collision resolver moves the conflicting region rather than painting over it.
-            w=Math.max(w,Math.min(columns-(position?.x??0),Math.ceil(minimum*.8/unit)));
+          if(!position?.locked&&noteRoot.dataset.noteAutoWidth==='true'){
+            const natural=measureNoteWidth(view,'max-content');
+            const inset=Math.max(0,card.clientWidth-view.clientWidth);
+            w=noteResolvedWidth({natural,preferred:w,unit,columns,x:position?.x??0,auto:true,inset});
           }
         }
         card.style.width=w*unit+'px';
         if(position)position={...position,w};
         if(view&&noteRoot.dataset.noteEditing!=='true'){
           // At the page boundary, fit only indivisible formulas wider than the available box.
-          const available=Math.max(1,view.clientWidth);
+          const available=Math.max(1,view.clientWidth-1);
           for(const atom of view.querySelectorAll('.note-math-atom')){
-            const intrinsic=atom.offsetWidth;
+            const intrinsic=Math.max(atom.scrollWidth,atom.offsetWidth);
             if(intrinsic>available){const fit=noteFormulaFit(intrinsic,available);atom.style.setProperty('--note-math-fit',String(fit));if(intrinsic*fit>available)atom.dataset.noteOverflow='true';}
           }
         }
@@ -162,7 +156,7 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       const naturalImageHeight=ratio?(w*columnPitch-gap)/ratio:0;
       const fixed=Boolean(naturalImageHeight)||position?.h!=null;
       const requested=(position?.h!=null?position.h*unit:undefined)??(naturalImageHeight||undefined);
-      body.style.height=fixed?requested+'px':'';
+      body.style.height=fixed&&!noteRoot?requested+'px':'auto';
       body.classList.toggle('character-grid-fixed-height',fixed);
       const naturalHeight=characterLayoutSize(getComputedStyle(body),'height').border;
       const height=noteRoot?Math.max(requested??0,naturalHeight,body.scrollHeight):fixed?requested:naturalHeight;

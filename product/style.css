@@ -2183,3 +2183,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 @media(min-width:651px){.character-workspace .character-workbench[data-left=true][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(120px,18vw,210px) minmax(0,1fr)}.character-workspace .character-workbench[data-left=false][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:minmax(0,1fr)}.character-workspace .character-workbench[data-left=false][data-right=true]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:minmax(0,1fr) clamp(220px,24vw,320px)}}
 .character-content-scroll[data-note-canvas=true]{min-width:0;padding-inline:6px!important}.character-content-scroll[data-note-canvas=true] .character-canvas-stage{max-width:none;min-width:0}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-math-atom[data-note-overflow=true]{max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle;scrollbar-width:thin}
+
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs{min-width:0;max-width:100%;width:100%;box-sizing:border-box;white-space:pre-wrap}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-component[data-note-auto-width=true] .note-role-title{word-break:keep-all;overflow-wrap:normal}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .note-math-atom:not([data-note-overflow=true]){overflow:visible;max-width:none}

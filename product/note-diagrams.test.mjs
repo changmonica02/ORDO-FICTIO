@@ -14,3 +14,5 @@ test('vertical braces have lateral depth',()=>{const path=noteBracePath([10,0],[
 test('local annotation anchors follow moved and resized component boxes',()=>{const shape={type:'line',points:[[0,0],[1,1]],anchor:{componentId:'a',points:[[.25,0],[.75,1]]}};assert.deepEqual(noteAnnotationPoints(shape,new Map([['a',{x:8,y:4,w:12,h:6}]])),[[11,4],[17,10]]);assert.deepEqual(noteAnnotationPoints(shape,new Map()),shape.points);});
 
 test('formula anchor uses measured formula bounds instead of entire component',()=>{const shape={type:'line',points:[[0,0],[1,1]],anchor:{componentId:'a',formulaIndex:1,points:[[0,0],[1,1]]}};const placed=new Map([['a',{x:1,y:2,w:30,h:20}]]),formulas=new Map([['a',[{x:3,y:4,w:5,h:2},{x:6,y:9,w:8,h:3}]]]);assert.deepEqual(noteAnnotationPoints(shape,placed,formulas),[[6,9],[14,12]]);assert.deepEqual(noteAnnotationPoints(shape,placed),shape.points);});
+
+test('section divider follows the bottom of all bound components',()=>{const mark={type:'line',points:[[1,4],[71,4]],belowComponents:['a','b'],padding:1};assert.deepEqual(noteAnnotationPoints(mark,new Map([['a',{y:3,h:5}],['b',{y:5,h:7}]])),[[1,13],[71,13]]);});

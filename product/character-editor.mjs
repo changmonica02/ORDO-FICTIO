@@ -794,7 +794,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(mode!=='read'){editingMode=mode;editCanvasZoom=canvasZoom;}
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
-    canvasZoom=editable?editCanvasZoom:independentNote?1:characterReadZoom(desktopCanvas(),editCanvasZoom);
+    canvasZoom=independentNote?canvasZoom:editable?editCanvasZoom:characterReadZoom(desktopCanvas(),editCanvasZoom);
     const previousScroll=logicalScroll*canvasZoom;
     if(!editable){selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;}
     scrollTop=previousScroll;
