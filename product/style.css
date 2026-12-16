@@ -2116,7 +2116,6 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 /* Note snap spacing is independent of typography. */
 .character-workspace .character-placement-grid[data-note-grid=true]{--character-typeset-unit:var(--note-visual-unit,16px);--character-canvas-text:calc(var(--note-visual-unit,16px)*.75);--character-canvas-title:calc(var(--note-visual-unit,16px)*1.2);--character-font-main:calc(var(--note-visual-unit,16px)*2);--character-font-heading:var(--note-visual-unit,16px);--character-font-body:calc(var(--note-visual-unit,16px)*.75);--character-font-support:calc(var(--note-visual-unit,16px)*.65);--character-font-note:calc(var(--note-visual-unit,16px)*.55)}
-.character-workspace .character-placement-grid[data-note-grid=true] .note-role-title{font-size:18px}.character-workspace .character-placement-grid[data-note-grid=true] .note-role-body{font-size:13px}.character-workspace .character-placement-grid[data-note-grid=true] .note-role-note{font-size:10px}
 
 .note-layer-section{display:flex;flex-direction:column;gap:.15rem;padding:.35rem;border-bottom:1px solid var(--line)}.note-layer-section[data-active=true]{background:var(--accent-soft)}.note-layer-heading{font-weight:700;text-align:left}.note-layer-tool{display:flex;align-items:center;justify-content:flex-start;gap:.45rem;min-height:32px}.note-layer-tool[aria-pressed=true]{outline:1px solid var(--accent)}.note-context-toolbar{display:flex;align-items:center;gap:.35rem;min-height:40px;max-height:44px;overflow-x:auto;overflow-y:hidden;flex-shrink:0;white-space:nowrap;padding:.25rem .5rem;border-bottom:1px solid var(--line)}.note-context-toolbar>*{flex-shrink:0}.note-context-toolbar input[type=color]{width:32px;height:30px;padding:2px}.note-inline-editor{width:100%;min-height:28px;box-sizing:border-box;resize:none;font:inherit;color:inherit;background:transparent;border:1px solid var(--accent);padding:0;touch-action:auto;white-space:pre-wrap}.note-context-label{font-size:.8rem;color:var(--muted)}
 
@@ -2145,9 +2144,6 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .note-context-toolbar{background:var(--surface-muted);gap:0;min-height:42px;max-height:44px;padding:0 5px}.character-workspace .note-context-toolbar>button{min-width:36px;min-height:36px;font-size:20px;padding:4px 8px;border-radius:0}.character-workspace .note-context-toolbar>select{min-width:64px;background:transparent;border:0;box-shadow:none;border-right:1px solid var(--line);border-radius:0}.character-workspace .note-context-toolbar>input[type=color]{border:0;border-radius:0;background:transparent;margin:0 5px}.note-context-toolbar>.note-toolbar-bold{font-weight:700}.note-context-toolbar>.note-align-left,.note-context-toolbar>[aria-label='項目'],.note-context-toolbar>[aria-label='公式']{border-left:1px solid var(--line)!important}.note-inline-editor{user-select:text;-webkit-user-select:text;touch-action:auto;pointer-events:auto}
 
 /* Notes use their own compact type scale and visible square grid; placement stays at 72 columns. */
-.character-placement-grid[data-note-grid=true] .note-component .katex{font-size:1em}
-.character-placement-grid[data-note-grid=true] .note-component :is(.note-runs,.note-equation,.note-table td,.note-inline-editor){line-height:1.25}
-.character-placement-grid[data-note-grid=true] .note-inline-editor{font-size:13px}
 .character-workspace .character-placement-grid[data-note-grid=true] .character-grid-lines{display:inline;stroke-width:.7;stroke:color-mix(in srgb,var(--line) 60%,transparent)}
 .character-workspace[data-grid-style=dot] .character-placement-grid[data-note-grid=true] .character-grid-lines{display:inline}
 .character-workspace .character-placement-grid[data-note-grid=true] .character-grid-dots,.character-workspace[data-grid-style=dot] .character-placement-grid[data-note-grid=true] .character-grid-dots{display:none}
@@ -2158,15 +2154,15 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 /* Note text scales with the logical 794px-wide reference canvas, not the viewport. */
 .character-workspace .character-placement-grid[data-note-grid=true] {--note-body-size:calc(var(--note-visual-unit,22.0556px)*.81612);--note-title-size:calc(var(--note-visual-unit,22.0556px)* .99748);--note-caption-size:calc(var(--note-visual-unit,22.0556px)*.63476)}
-.character-workspace .character-placement-grid[data-note-grid=true] :is(.note-runs,.note-equation,.note-inline-editor,.note-table td){font-size:var(--note-body-size);line-height:1.25}
-.character-workspace .character-placement-grid[data-note-grid=true] .note-role-title{font-size:var(--note-title-size);line-height:1.25}
+.character-workspace .character-placement-grid[data-note-grid=true] :is(.note-runs,.note-equation,.note-inline-editor,.note-table td){font-size:var(--note-body-size);line-height:1.35}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-role-title{font-size:var(--note-title-size);line-height:1.35}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-role-body{font-size:var(--note-body-size);line-height:1.25}
-.character-workspace .character-placement-grid[data-note-grid=true] .note-role-note{font-size:var(--note-caption-size);line-height:1.25}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-role-note{font-size:var(--note-caption-size);line-height:1.35}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-inline-editor{min-height:0}
 .character-workspace .character-placement-grid[data-note-grid=true] .character-grid-lines{stroke:color-mix(in srgb,var(--line) 85%,transparent)}
 
 .character-workspace .character-placement-grid[data-note-grid=true] .note-runs{color:var(--text,#222);line-height:1.35;overflow-wrap:break-word;word-break:normal}
-.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .katex{font-size:1.1em}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-runs .katex{font-size:1em}
 /* Formula atoms retain their intrinsic width and only fit when the page boundary requires it. */
 .character-workspace .character-placement-grid[data-note-grid=true] .note-runs .note-math-atom{display:inline-block;white-space:nowrap;overflow-wrap:normal;font-size:calc(var(--note-body-size)*var(--note-math-fit,1));vertical-align:baseline}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-runs .note-math-atom.note-role-title{font-size:calc(var(--note-title-size)*var(--note-math-fit,1))}
@@ -2182,8 +2178,11 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-workbench:has(>.character-content-scroll[data-note-canvas=true]){min-width:0}
 @media(min-width:651px){.character-workspace .character-workbench[data-left=true][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(120px,18vw,210px) minmax(0,1fr)}.character-workspace .character-workbench[data-left=false][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:minmax(0,1fr)}.character-workspace .character-workbench[data-left=false][data-right=true]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:minmax(0,1fr) clamp(220px,24vw,320px)}}
 .character-content-scroll[data-note-canvas=true]{min-width:0;padding-inline:6px!important}.character-content-scroll[data-note-canvas=true] .character-canvas-stage{max-width:none;min-width:0}
-.character-workspace .character-placement-grid[data-note-grid=true] .note-math-atom[data-note-overflow=true]{max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle;scrollbar-width:thin}
+.character-workspace .character-placement-grid[data-note-grid=true] .note-math-atom[data-note-overflow=true]{max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:baseline;scrollbar-width:thin}
 
 .character-workspace .character-placement-grid[data-note-grid=true] .note-runs{min-width:0;max-width:100%;width:100%;box-sizing:border-box;white-space:pre-wrap}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-component[data-note-auto-width=true] .note-role-title{word-break:keep-all;overflow-wrap:normal}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-runs .note-math-atom:not([data-note-overflow=true]){overflow:visible;max-width:none}
+
+/* Note sheet outline is independent of grid dimensions. */
+.character-workspace .character-placement-grid[data-note-grid=true][data-page-grid]{outline:2px solid color-mix(in srgb,var(--text,#222) 75%,var(--line));outline-offset:0}
