@@ -677,7 +677,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
-  let closedDiagramId,graphEditId,selectedMark,selectedCurve=-1,selectedShape=-1;let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!independentNote&&!narrowTools(), observers=[];
+  let selectedMark,selectedCurve=-1;let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!independentNote&&!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick,componentClipboard;
   const undo=[],redo=[],geometrySessions=new Map();
@@ -1247,9 +1247,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       const block=[...root.querySelectorAll('[data-block-id]')].find(node=>node.dataset.blockId===selectedComponent);
       block?.querySelector('.work-actions-trigger')?.focus({preventScroll:true});
     };
-    const selectComponent=(id,{properties=false,fieldId,curve=-1,shape=-1}={})=>{
-      selectedCurve=curve;selectedShape=shape;if(id&&id!==selectedComponent)geometrySessions.delete(id);
-      selectedMark=undefined;if(id!==selectedComponent){closedDiagramId=undefined;graphEditId=undefined;}
+    const selectComponent=(id,{properties=false,fieldId,curve=-1}={})=>{
+      selectedCurve=curve;if(id&&id!==selectedComponent)geometrySessions.delete(id);
+      selectedMark=undefined;
       additionalSelection.clear();
       if(selectedComponent!==id||!fieldId)inspectorSection='component';selectedComponent=id;inspectorField=fieldId;if(fieldId&&['tags','radar','stats','rating','tendency','quadrant','palette'].includes(characterHierarchy(blocks).find(item=>item.id===id)?.type))inspectorSection='field';
       if(!id)lastValueClick=undefined;
@@ -1448,7 +1448,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             if(activeNoteLayer!==key){
               activeNoteLayer=key;activeNoteTool=undefined;
               selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;
-              inspectorSection='component';lastValueClick=undefined;closedDiagramId=undefined;graphEditId=undefined;
+              inspectorSection='component';lastValueClick=undefined;
             }
           }else panelTab=key;
           render();
@@ -1616,7 +1616,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(!geometrySessions.has(diagramSelected.id))geometrySessions.set(diagramSelected.id,{});
     }
     const deleteGeometryGroup=()=>{const modal=node('dialog',null,{className:'interface-dialog note-dialog'});const cancel=button('取消',()=>modal.close()),remove=button('刪除整組',()=>{if(commit(updateCharacterNode(data,selectedComponent,()=>null,activeTab))){modal.close();selectedComponent=undefined;additionalSelection.clear();render();}});remove.dataset.danger='true';modal.append(node('h2','刪除整組幾何圖形？'),node('p','將移除組內所有圖層，可使用復原還原。'),cancel,remove);modal.onclose=()=>modal.remove();document.body.append(modal);modal.showModal();};
-    if(diagramSelected?.type==='note_graph'){const head=node('header',null,{className:'note-diagram-sidebar-heading'});head.append(node('strong','函數圖形'));diagramPanel.append(head);}
     const renderGrid=(block,nested=false)=>{
       const layoutMode=nested?(block.layoutMode??(block.type==='columns'?'grid':'stack')):'grid';
       const columnCount=nested&&layoutMode==='grid'?Math.max(1,Math.min(4,Number(block.columnCount)|| (block.type==='columns'?4:2))):nested?1:4;
@@ -1680,7 +1679,35 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
            }
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
-         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{icon,editable:dashboard&&selectedComponent===component.id&&(component.type!=='note_geometry'||!data.componentLayouts?.[component.id]?.locked),editorPanel:component.id===selectedComponent?diagramPanel:undefined,toolPanel:component.id===selectedComponent?geometryTools:undefined,geometrySession:component.id===selectedComponent?geometrySessions.get(component.id):undefined,onDeleteGroup:component.type==='note_geometry'?deleteGeometryGroup:undefined,selectedCurve,selectedShape,onShapeSelect:dashboard&&component.type==='note_geometry'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{shape:i});else{selectedShape=i;card.dataset.geometryInner=String(true);}}:undefined,onShapeUpdate:()=>syncGeometryToolbar(), onCurveSelect:dashboard&&component.type==='note_graph'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{curve:i});else{selectedCurve=i;syncGraphToolbar();}}:undefined,onCurveUpdate:()=>syncGraphToolbar(),onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
+         }else if(independentNote&&noteTypes.includes(component.type)){
+           const selected=selectedComponent===component.id;
+           const geometry=component.type==='note_geometry';
+           const graph=component.type==='note_graph';
+           const hostOptions={
+             icon,
+             editable:dashboard&&selected&&(!geometry||!data.componentLayouts?.[component.id]?.locked),
+             editorPanel:selected?diagramPanel:undefined,
+             toolPanel:selected?geometryTools:undefined,
+             geometrySession:selected?geometrySessions.get(component.id):undefined,
+             onDeleteGroup:geometry?deleteGeometryGroup:undefined,
+             onGeometryActivate:dashboard&&geometry&&!selected?event=>{
+               selectComponent(component.id);
+               findComponent(component.id)?.querySelector('.note-component')?.beginGeometryMove?.(event);
+             }:undefined,
+             onShapeUpdate:()=>syncGeometryToolbar(),
+             selectedCurve,
+             onCurveSelect:dashboard&&graph?index=>{
+               if(selectedComponent!==component.id)selectComponent(component.id,{curve:index});
+               else{selectedCurve=index;syncGraphToolbar();}
+             }:undefined,
+             onCurveUpdate:()=>syncGraphToolbar(),
+             onChange:(patch,redraw=true)=>{
+               commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));
+               if(redraw)render();
+             },
+           };
+           target.append((geometry||graph?renderNoteDiagram:renderNoteComponent)(component,hostOptions));
+         }
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
@@ -1767,7 +1794,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const selected=selectedComponent===component.id||additionalSelection.has(component.id);
           target.dataset.componentSelected=String(selected);card.dataset.positionLocked=String(locked);
           if(selected&&selectedComponent!==component.id){card.dataset.selected='true';target.classList.add('character-selected-component');}
-          target.addEventListener('click',event=>{if(!event.shiftKey||event.target.closest('[data-component-id]')!==card||event.target.closest('input,textarea,select,[contenteditable]'))return;event.preventDefault();event.stopImmediatePropagation();toggleComponentSelection(component.id,grid);},true);
+          target.addEventListener('click',event=>{if(!event.shiftKey||event.target.closest('[data-component-id]')!==card||
+             event.target.closest('input,textarea,select,[contenteditable],.note-geometry-canvas[data-shape-editing=true]'))return;event.preventDefault();event.stopImmediatePropagation();toggleComponentSelection(component.id,grid);},true);
           if(independentNote&&component.type==='note_text'){
             target.addEventListener('click',event=>{
               if(event.shiftKey||event.target.closest('textarea,input,button,select,[contenteditable]')||event.target.closest('[data-component-id]')!==card)return;
@@ -1793,7 +1821,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             event.preventDefault();if(event.shiftKey)toggleComponentSelection(component.id,grid);else selectComponent(component.id);
           });
           target.addEventListener('click',event=>{
-            if(independentNote&&(component.type==='note_text'||component.type==='note_geometry'||graphEditId===component.id)&&selectedComponent===component.id)return;
+            if(independentNote&&(component.type==='note_text'||component.type==='note_geometry'||component.type==='note_graph')&&selectedComponent===component.id)return;
             if(event.target.closest('[data-component-id]')!==card||
               event.target.closest('button,input,textarea,select,summary,a,[contenteditable],.work-actions-menu,.character-field-pair')||
               window.getSelection()?.toString())return;
@@ -1811,7 +1839,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             render();
             if(focused)findComponent(component.id)?.querySelector('[data-grid-handle="'+focused+'"]')?.focus({preventScroll:true});
           };
-          if(selected&&!locked&&graphEditId!==component.id)characterGridDrag(target,grid,component.id,'move',updatePosition,{direct:true,
+          if(selected&&!locked)characterGridDrag(target,grid,component.id,'move',updatePosition,{direct:true,
             moveIds:()=>[selectedComponent,...additionalSelection].filter(id=>!data.componentLayouts?.[id]?.locked&&grid.characterGrid?.placed?.has(id)),
             updateGroup:patches=>{
               const layouts={...data.componentLayouts};
@@ -1843,7 +1871,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               if(control.closest('.character-grid-cell')===card)controls.append(control);
             }
             if(component.type==='gallery'){const add=target.querySelector('.character-image-actions');if(add)controls.append(add);}
-            if(!data.componentLayouts?.[component.id]?.locked&&!additionalSelection.size&&graphEditId!==component.id)for(const [direction,label,key] of [
+            if(!data.componentLayouts?.[component.id]?.locked&&!additionalSelection.size)for(const [direction,label,key] of [
               ['nw','左上角等比例調整元件尺寸','nw'],['n','從上方調整元件高度','n'],
               ['ne','右上角等比例調整元件尺寸','ne'],['e','調整元件寬度','width'],
               ['se','等比例調整元件尺寸','resize'],['s','調整元件高度','height'],
@@ -2577,7 +2605,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             header.append(groupLock);
           }
           right.replaceChildren(header,diagramPanel);
-        }else right.insertBefore(diagramPanel,right.children[1]??null);
+        }else{
+          propertyHeading.textContent='函數';
+          right.setAttribute('aria-label','函數');
+          const header=propertyHeading.parentElement;
+          const layout=node('details',null,{className:'note-graph-layout'});
+          layout.append(node('summary','元件版面'),...[...right.children].filter(child=>child!==header));
+          right.replaceChildren(header,diagramPanel,layout);
+        }
       }
       workbench.append(left,contentScroll,right);
       if(mobileSheet){
@@ -2732,8 +2767,36 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           if(chosen.type==='note_text'){for(const [glyph,label,cmd] of [['☷','項目','bullet'],['≣','編號','number'],['∑','公式','inline']]){const control=button(glyph,()=>invoke(cmd));control.title=label;control.setAttribute('aria-label',label);bar.append(control);}}
           else bar.append(button('LaTeX',()=>findComponent(selectedComponent)?.querySelector('.note-component')?.beginNoteEdit?.()));
         }else if(chosen?.type==='note_graph'){
-          const controls=node('div',null,{className:'note-curve-toolbar'});bar.append(controls);
-          syncGraphToolbar=()=>{const host=findComponent(chosen.id)?.querySelector('.note-component');const curve=host?.noteGraphSelected?.();controls.replaceChildren();if(!curve)return;controls.append(noteColorControl({value:curve.color||lastNoteColor('geometry'),tool:'geometry',label:'曲線顏色',onChange:value=>host.noteGraphCommand('color',value)}));const width=node('input',null,{type:'number',min:.3,max:8,step:.1,value:curve.width??1.6,ariaLabel:'曲線線寬'});width.onchange=()=>host.noteGraphCommand('width',Math.max(.3,Math.min(8,Number(width.value)||1.6)));controls.append(width);};queueMicrotask(syncGraphToolbar);
+          const controls=node('div',null,{className:'note-curve-toolbar',hidden:true});
+          const colorHost=node('div');
+          const widthLabel=node('label','線寬',{className:'note-geometry-number'});
+          const width=node('input',null,{type:'number',min:.3,max:8,step:.1,ariaLabel:'曲線線寬'});
+          widthLabel.append(width);
+          const style=node('select',null,{ariaLabel:'曲線線型'});
+          for(const [value,label] of [['solid','實線'],['dash','虛線'],['dot','點線']])style.append(node('option',label,{value}));
+          controls.append(colorHost,widthLabel,style);
+          bar.append(controls);
+          const graphHost=()=>findComponent(chosen.id)?.querySelector('.note-component');
+          width.onchange=()=>{
+            const host=graphHost(),value=width.valueAsNumber;
+            if(Number.isFinite(value))host?.noteGraphCommand?.('width',Math.max(.3,Math.min(8,value)));
+            width.value=String(host?.noteGraphSelected?.()?.width??1.6);
+          };
+          style.onchange=()=>graphHost()?.noteGraphCommand?.('lineStyle',style.value);
+          syncGraphToolbar=()=>{
+            const curve=graphHost()?.noteGraphSelected?.();
+            controls.hidden=!curve;
+            if(!curve)return;
+            const color=curve.color||lastNoteColor('geometry');
+            if(colorHost.dataset.color!==color){
+              colorHost.replaceChildren(noteColorControl({value:color,tool:'geometry',label:'曲線顏色',
+                onChange:value=>graphHost()?.noteGraphCommand?.('color',value)}));
+              colorHost.dataset.color=color;
+            }
+            width.value=String(curve.width??1.6);
+            style.value=curve.lineStyle??(curve.dashed?'dash':'solid');
+          };
+          queueMicrotask(syncGraphToolbar);
         }else if(geometryTools){
           const controls=node('div',null,{className:'note-geometry-toolbar'});
           bar.append(controls);
@@ -2919,6 +2982,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         
         if(!geometryTools)bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
         nextChildren.push(bar);
+      }
+      if(independentNote&&!dashboard){
+        nextChildren.push(node('div',null,{className:'note-context-toolbar',ariaHidden:'true'}));
       }
       nextChildren.push(workbench,pageBar);
     }else nextChildren.push(content,pageBar);

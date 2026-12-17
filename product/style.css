@@ -2060,8 +2060,8 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-canvas-stage{overflow:clip}
 .character-workspace .character-canvas-stage>.character-editor-content[data-grid-sheet=true]{padding:var(--character-sheet-margin,2.5%);padding-block-start:max(36px,var(--character-sheet-margin,2.5%));gap:calc(var(--character-page-unit,16px) * .5)}
 .character-workspace[data-design=true] .character-canvas-stage>.character-editor-content[data-grid-sheet=true]{padding-block-start:max(48px,var(--character-sheet-margin,2.5%))}
-.character-workspace[data-mode=read] .character-workbench[data-left][data-right] .character-content-scroll{scrollbar-width:none;scrollbar-gutter:auto}
-.character-workspace[data-mode=read] .character-content-scroll::-webkit-scrollbar{display:none;width:0;height:0}
+.character-workspace[data-mode=read] .character-workbench:not(.note-workbench)[data-left][data-right] .character-content-scroll{scrollbar-width:none;scrollbar-gutter:auto}
+.character-workspace[data-mode=read] .character-content-scroll:not([data-note-canvas])::-webkit-scrollbar{display:none;width:0;height:0}
 @media(pointer:fine){
  .character-workspace[data-mode=read] .character-content-scroll{cursor:grab}
  .character-workspace[data-mode=read] .character-content-scroll[data-read-dragging=true],.character-workspace[data-mode=read] .character-content-scroll[data-read-dragging=true] *{cursor:grabbing!important;user-select:none}
@@ -2190,28 +2190,58 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-dialog fieldset select{max-width:100%}.note-shape-controls{pointer-events:none}.note-shape-controls circle{pointer-events:all}
 
 
-/* Diagram settings share the normal right property panel; never create another canvas column. */
-.note-diagram-sidebar{min-width:0;padding:6px 0 10px;box-sizing:border-box;border-bottom:1px solid var(--line);font-size:.85rem;display:flex;flex-direction:column;gap:8px}
-.note-diagram-sidebar-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:5px 0;border-bottom:1px solid var(--line)}
-.note-diagram-sidebar fieldset{min-width:0;margin:6px 0;padding:6px;border:1px solid var(--line);display:grid;gap:5px}
-.note-diagram-sidebar label{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:4px 0;flex-wrap:wrap}
-.note-diagram-sidebar :is(input:not([type=checkbox]),select){max-width:100%;min-width:0;width:100%;box-sizing:border-box}
-.note-diagram-sidebar input[type=checkbox]{width:auto}.note-diagram-sidebar p{font-size:.78rem;margin:4px 0}.note-diagram-sidebar button{min-height:30px}
-
-.note-graph-settings{display:grid;gap:8px}.note-graph-settings>div:first-child{display:flex;gap:4px}.note-graph-settings button[aria-pressed=true]{background:var(--accent-soft);outline:1px solid var(--accent)}.note-graph-curve-list{display:grid;gap:4px;max-height:180px;overflow:auto;margin-bottom:6px}.note-graph-curve-choice{border-inline-start:4px solid var(--curve-color)!important;text-align:start;overflow-wrap:anywhere}.note-diagram[data-graph-editing=true] [data-curve-index]{cursor:pointer}.note-diagram[data-graph-editing=true] [data-curve-label]{cursor:grab;touch-action:none;pointer-events:all}.note-diagram[data-graph-editing=true]{touch-action:none}
+/* Compact function list. Coordinate, label and layout controls stay in disclosures. */
+.note-diagram-sidebar{min-width:0;display:grid;gap:7px;font-size:.85rem}
+.note-diagram-sidebar>.note-graph-add{justify-self:start}
+.note-graph-curve-list{display:grid;gap:3px;min-width:0}
+.note-graph-curve-row{
+ display:grid;grid-template-columns:minmax(0,1fr) 32px 32px;align-items:center;gap:2px;
+}
+.character-workspace .note-graph-curve-row :is(.note-graph-curve-choice,.note-graph-curve-icon,.work-actions-trigger){
+ min-width:0;min-height:34px;border:0;box-shadow:none;background:transparent
+}
+.character-workspace .note-graph-curve-row .note-graph-curve-choice{
+ border-inline-start:3px solid var(--curve-color);text-align:start;padding:4px 6px;overflow-wrap:anywhere
+}
+.note-graph-curve[data-hidden=true] .note-graph-curve-choice{color:var(--muted)}
+.character-workspace .note-graph-curve-row :is(.note-graph-curve-choice[aria-pressed=true],button:hover){
+ background:var(--accent-soft)
+}
+.note-graph-curve-row :is(.note-graph-curve-icon,.work-actions-trigger){
+ display:grid;place-items:center;width:32px;padding:0;color:var(--muted)
+}
+.note-graph-curve-icon svg{width:16px;height:16px}
+.note-graph-formula,.note-graph-fields label{display:flex;align-items:center;gap:6px;min-width:0}
+.note-graph-formula{padding:5px 0 5px 8px;white-space:nowrap}
+.note-graph-fields{display:grid;gap:5px;padding:4px 4px 8px}
+.note-graph-number-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.note-graph-number-grid label{display:grid;gap:2px}
+.note-diagram-sidebar :is(input:not([type=checkbox]),select){width:100%;min-width:0;box-sizing:border-box}
+.note-graph-error{margin:0;color:var(--danger);font-size:.8rem}
+.note-graph-error:empty{display:none}
+.note-graph-layout[open]{display:grid;gap:5px}
+.note-diagram[data-graph-editing=true] [data-curve-index]{cursor:pointer}
+.note-diagram[data-graph-editing=true] [data-curve-label]{cursor:grab;touch-action:none;pointer-events:all}
+.note-diagram[data-graph-editing=true]{touch-action:none}
 
 /* Note workspace: single-row text tabs and external panel controls. */
 .character-workspace .note-flat-tabs{display:flex!important;flex-wrap:nowrap!important;gap:0!important;border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important}
 .character-workspace .note-flat-tabs button{flex:1 1 0;min-width:0!important;white-space:nowrap;padding:6px 0!important;font-size:.78rem;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;outline-offset:-2px;color:var(--muted)}
 .character-workspace .note-flat-tabs button[aria-pressed=true]{border-bottom:2px solid var(--accent)!important;color:var(--accent)}
 .character-workspace .note-floating-panels .note-panel-floating{width:34px;min-width:34px;height:34px;min-height:34px;border-radius:50%;z-index:8;box-shadow:0 1px 4px #0002}
-.note-graph-settings,.note-graph-settings>div,.note-graph-curve-fields{min-width:0}.note-graph-settings>div:first-child{display:block}.note-graph-settings h4{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line)}.note-graph-curve-fields{display:grid;gap:4px;border-top:1px solid var(--line);padding-top:6px}.note-graph-settings .note-graph-curve-choice{border:0;border-inline-start:4px solid var(--curve-color)!important;border-radius:0;box-shadow:none}.note-graph-settings .note-graph-curve-choice[aria-pressed=true]{outline:none;background:var(--accent-soft)}.note-curve-toolbar{display:flex;align-items:center;gap:6px}.note-curve-toolbar input[type=number]{width:64px;min-width:0}.note-diagram [data-curve-index]{cursor:pointer}
+.note-curve-toolbar{display:flex;align-items:center;gap:6px}
+.note-curve-toolbar[hidden]{display:none}
+.character-workspace .note-curve-toolbar :is(select,input[type=number]){
+ min-height:36px;border:0;box-shadow:none;background:transparent
+}
+.note-curve-toolbar input[type=number]{width:60px;min-width:0;text-align:end}
+.note-diagram [data-curve-index]{cursor:pointer}
 
 /* The geometry controls already show the editable bounds. */
 .character-workspace .character-grid-cell[data-geometry-inner=true]>.character-selected-component{
  outline:none;background-color:transparent
 }
-.character-grid-cell[data-geometry-inner=true]>.character-grid-handle{display:none!important}.note-geometry-canvas[data-shape-editing=true]{touch-action:none;min-height:40px}.note-geometry-canvas[data-drawing=true]{cursor:crosshair}.note-geometry-canvas [data-note-shape]{cursor:pointer}
+.character-grid-cell[data-geometry-inner=true]>.character-grid-handle{display:none!important}.note-geometry-canvas:is([data-shape-editing=true],[data-geometry-entry]){touch-action:none;cursor:grab}.note-geometry-canvas[data-drawing=true]{cursor:crosshair}.note-geometry-canvas [data-note-shape]{cursor:pointer}
 
 /* Text note controls distinguish content formatting from component layout. */
 .character-grid-cell:has(.note-component[data-note-editing=true])>.character-grid-handle{display:none!important}.character-grid-cell:has(.note-component[data-note-editing=true])>.character-editor-component{outline:none!important}.note-text-inspector .character-inspector-group{border:0!important;border-radius:0!important;box-shadow:none!important;padding:8px 0!important;border-bottom:1px solid var(--line)!important;min-width:0}.note-text-inspector .character-inspector-dimensions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.note-text-actions{display:flex;gap:4px;align-items:center}.note-text-actions button{min-width:30px!important;width:30px;min-height:30px!important;padding:0!important;border:0!important;background:transparent!important}.note-text-more{padding:8px 0}.note-text-more summary{cursor:pointer}.note-text-more fieldset{border:0;padding:6px 0}.note-context-toolbar .note-toolbar-bold[aria-pressed=true],.note-context-toolbar button[class^=note-align-][aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
@@ -2224,6 +2254,9 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 }
 .character-workspace>.note-context-toolbar::-webkit-scrollbar{display:none}
 .character-workspace>.note-context-toolbar:empty{background:var(--paper)}
+.character-workspace .character-content-scroll[data-note-canvas] .character-canvas-stage>.character-editor-content[data-grid-sheet=true]{
+ padding-block-start:max(48px,var(--character-sheet-margin,2.5%))
+}
 .character-workspace .character-workbench.note-workbench[data-left][data-right]{
  --note-left-width:260px;
  --note-right-width:clamp(240px,24vw,320px);
@@ -2242,12 +2275,8 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .note-workbench>.character-tools-panel .note-quick-tools>button{min-height:42px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 @media(min-width:900px){
  .character-workspace .character-workbench.note-workbench[data-left][data-right]{
-  grid-template-columns:var(--note-left-track,0px) minmax(0,1fr) var(--note-right-track,0px)
+  grid-template-columns:var(--note-left-width) minmax(0,1fr) var(--note-right-width)
  }
- .character-workspace .note-workbench.note-floating-panels,
- .character-workspace .note-workbench:has(>.character-side-rail-left img){--note-left-track:var(--note-left-width)}
- .character-workspace .note-workbench.note-floating-panels,
- .character-workspace .note-workbench:has(>.character-side-rail-right img){--note-right-track:var(--note-right-width)}
  .character-workspace .note-workbench[data-left][data-right]>.character-content-scroll{grid-column:2}
  .character-workspace .note-workbench>.character-tools-panel{grid-column:1;grid-row:1;position:static;width:auto}
  .character-workspace .note-workbench>.character-properties-panel{grid-column:3;grid-row:1;position:static;width:auto}
@@ -2350,4 +2379,4 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-geometry-toolbar .note-color-popover[popover]{inset:auto;margin:0;overflow:auto}
 .note-geometry-canvas[data-shape-editing=true]{overflow:visible}
 .note-shape-controls [data-geometry-resize]{pointer-events:all;cursor:nwse-resize}.note-shape-controls [data-geometry-resize=n],.note-shape-controls [data-geometry-resize=s]{cursor:ns-resize}.note-shape-controls [data-geometry-resize=e],.note-shape-controls [data-geometry-resize=w]{cursor:ew-resize}.note-shape-controls [data-geometry-resize=ne],.note-shape-controls [data-geometry-resize=sw]{cursor:nesw-resize}.note-shape-controls [data-geometry-move]{cursor:move}.note-shape-controls [data-geometry-rotate]{cursor:grab}
-.note-geometry-canvas{overflow:visible}
+.note-geometry-canvas{overflow:visible;height:auto;max-height:none}

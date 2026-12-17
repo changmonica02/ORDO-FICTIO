@@ -173,7 +173,7 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       const rows=characterGridRows(placed,nested);
       const host=grid.closest('.character-content-scroll');
       const reading=grid.closest('.character-workspace[data-mode="read"]');
-      const visibleRows=nested||reading?0:Math.ceil((host?.clientHeight??0)/unit);
+      const visibleRows=nested||(reading&&!layered)?0:Math.ceil((host?.clientHeight??0)/unit);
       const height=Math.max(rows,visibleRows,state.dragRows??0)*unit;
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';
