@@ -97,3 +97,22 @@ test('檢舉紀錄由已驗證的 ORDO 身分篩選，並保持分頁及伺服�
  const denied=await handleResourceRequest(request,{env,fetcher:()=>assert.fail('不可讀取私人紀錄'),ownerVerifier:async()=>null});
  assert.equal(denied.status,401);
 });
+
+test('central administrator is checked for every moderation request; payload cannot grant access',async()=>{
+ const req={method:'POST',headers:{authorization:'Bearer valid'},body:{operation:'admin_reports',payload:{p_central_admin:true}}};
+ for(const [answer,status] of [[false,403],[true,200],['true',503]]){
+  let calls=0;
+  const fetcher=async(url,init)=>{
+   calls++;
+   if(calls===1){assert.match(url,/is_ordo_admin$/);assert.equal(init.headers.Authorization,'Bearer valid');return response(200,answer);}
+   assert.match(url,/manage_fictio_resource_library_central$/);
+   assert.equal(JSON.parse(init.body).p_central_admin,true);
+   assert.equal(JSON.parse(init.body).p_owner,owner);
+   return response(200,[]);
+  };
+  const result=await handleResourceRequest(req,{env,fetcher,ownerVerifier:async()=>owner});
+  assert.equal(result.status,status);assert.equal(calls,answer===true?2:1);
+ }
+ const unavailable=await handleResourceRequest(req,{env,fetcher:async()=>{throw new Error('offline')},ownerVerifier:async()=>owner});
+ assert.equal(unavailable.status,503);
+});
