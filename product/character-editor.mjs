@@ -1305,7 +1305,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         destination.value=selectedContainer?.id??parent?.id??containers[0]?.id??'';
       }
       const add=(type,label)=>{
-        if(independentNote&&isRetiredNoteComponent(type))return;
+        if(independentNote&&(isRetiredNoteComponent(type)||!fieldComponent&&fieldKinds.some(([kind])=>kind===type)))return;
         const existing=Boolean(fieldComponent),fieldType=fieldKinds.some(([kind])=>kind===type);
         const targetId=containerId||destination.value;
         const {component,next:inserted}=existing?{component:childrenFor(data,activeTab).find(entry=>entry.id===fieldComponent.id),next:data}:
@@ -1336,7 +1336,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const [groupTitle,,types,descriptions] of groups){
           const section=node('section');section.append(node('h3',groupTitle));
           types.forEach((type,index)=>{
-            if(independentNote&&(isRetiredNoteComponent(type)||['table_view','formula'].includes(type)))return;
+            if(independentNote&&(isRetiredNoteComponent(type)||['table_view','formula'].includes(type)||!fieldComponent&&fieldKinds.some(([kind])=>kind===type)))return;
             const name=labels.get(type),description=independentNote?undefined:descriptions[index];
             if(![name,description,groupTitle].join(' ').toLocaleLowerCase().includes(matches))return;
             const row=button(null,()=>add(type,name));
@@ -2132,7 +2132,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 basic.append(textSettings);
               }
               if(independentNote&&component.type!=='divider'){const visible=node('input',null,{type:'checkbox',checked:component.showTitle!==false});visible.onchange=()=>updateProperty({showTitle:visible.checked});const label=node('label','顯示標題');label.append(visible);basic.append(label);}
-              settings.append(basic);
+              const noteTextInspector=independentNote&&['note_text','note_math'].includes(component.type);if(!noteTextInspector)settings.append(basic);
               const toggle=(label,checked,apply)=>{
                 const control=node('input',null,{type:'checkbox',checked});
                 control.onchange=()=>{apply(control.checked);render();};
@@ -2141,7 +2141,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               const arrangement=node('fieldset',null,{className:'character-inspector-group'});arrangement.setAttribute('aria-label','尺寸與排列');
               const resizeDimension=(axis,value)=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(1,Math.min(axis==='w'?state.columns-box.x:4096,Math.round(Number(value)||box[axis])));const patch={x:box.x,y:box.y,w:box.w,h:box.h,[axis]:n,height:null};if(!independentNote&&[...state.placed].some(([id,b])=>id!==component.id&&sameGridLayer(state.layers,component.id,id)&&patch.x<b.x+b.w&&b.x<patch.x+patch.w&&patch.y<b.y+b.h&&b.y<patch.y+patch.h))return;updatePosition(patch);};
               if(grid.dataset.pageGrid==='true'){const dimensions=node('div',null,{className:'character-inspector-dimensions'});for(const [axis,label] of [['w','寬度（格）'],['h','高度（格）']]){const control=field(label,data.componentLayouts?.[component.id]?.[axis]??'',value=>resizeDimension(axis,value),{type:'number',min:1,disabled:Boolean(data.componentLayouts?.[component.id]?.locked)||additionalSelection.size>0});dimensions.append(control);const input=control.querySelector('input');queueMicrotask(()=>{const box=grid.characterGrid?.placed?.get(component.id);if(box&&input)input.value=box[axis];});}arrangement.append(dimensions);}
-              settings.append(arrangement);const appearance=node('fieldset',null,{className:'character-inspector-group'});appearance.setAttribute('aria-label','外觀');
+              if(noteTextInspector){arrangement.prepend(node('strong','位置與尺寸'));const position=node('div',null,{className:'character-inspector-dimensions'});for(const [axis,label] of [['x','X'],['y','Y']]){const control=field(label,data.componentLayouts?.[component.id]?.[axis]??0,value=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(0,Math.min(axis==='x'?state.columns-box.w:4096,Math.round(Number(value)||0)));updatePosition({...box,[axis]:n});},{type:'number',min:0,disabled:Boolean(data.componentLayouts?.[component.id]?.locked)});position.append(control);queueMicrotask(()=>{const box=grid.characterGrid?.placed?.get(component.id);if(box)control.querySelector('input').value=box[axis];});}arrangement.insertBefore(position,arrangement.children[1]??null);if(component.type==='note_text')arrangement.append(node('span','寬度模式'),segmentedControl('寬度模式',[['auto','自動'],['fixed','固定']],component.noteAutoWidth?'auto':'fixed',v=>{commit(updateAt(data,activeTab,component.id,current=>({...current,noteAutoWidth:v==='auto'})));render();}));settings.classList.add('note-text-inspector');}settings.append(arrangement);const appearance=node('fieldset',null,{className:'character-inspector-group'});appearance.setAttribute('aria-label','外觀');
               const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
               if(layout){arrangement.append(...Array.from(layout.children).slice(1));layout.remove();}
               if(component.type==='key_value')arrangement.append(node('span','排列密度'),segmentedControl('排列密度',[['compact','緊湊'],['standard','標準'],['spacious','寬鬆']],component.appearance?.fieldDensity??'standard',fieldDensity=>updateProperty({appearance:{...component.appearance,fieldDensity}})));
@@ -2206,7 +2206,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 for(const [value,label] of [['progress','進度條'],['number','數值'],['slider','滑桿'],['counter','計數器'],['uses','使用次數'],['ring','環形數值'],['compound','複合數值']])style.append(node('option',label,{value}));
                 style.value=component.numericPresentation??'progress';style.onchange=()=>{commit(updateAt(data,activeTab,component.id,current=>({...current,numericPresentation:style.value})));render();};const label=node('label','數值顯示');label.append(style);appearance.append(label);
               }
-              settings.append(appearance);
+              if(noteTextInspector){appearance.prepend(node('strong','外觀'));const more=node('details',null,{className:'note-text-more'});more.append(node('summary','更多設定'),basic);settings.append(appearance,more);}else settings.append(appearance);
               if(!independentNote&&['key_value','palette'].includes(component.type)){
                 const lines=characterFieldLines(component.appearance);
                 for(const [value,label] of [['underline','底線'],['divider','分隔線'],['vertical','垂直線']])appearance.append(toggle(label,lines[value],checked=>patchAppearance({[value]:checked})));
@@ -2238,7 +2238,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             lockButton.replaceChildren();const lockSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');lockSvg.setAttribute('viewBox','0 0 24 24');lockSvg.setAttribute('width','18');lockSvg.setAttribute('height','18');lockSvg.setAttribute('fill','none');lockSvg.setAttribute('stroke','currentColor');lockSvg.setAttribute('stroke-width','1.7');lockSvg.setAttribute('stroke-linecap','round');lockSvg.setAttribute('stroke-linejoin','round');lockSvg.setAttribute('aria-hidden','true');
             for(const d of ['M5 11h14v10H5z',positionLocked?'M8 11V7a4 4 0 0 1 8 0v4':'M8 11V7a4 4 0 0 1 8 0','M12 15v2']){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);lockSvg.append(path);}lockButton.append(lockSvg);
             const moveAction=button('移動至其他分頁或容器',()=>openDestination());moveAction.disabled=positionLocked;
-            if(independentNote){right.append(lockButton,moveAction,button('複製元件',()=>copySelected(false)),remove);}else controls.append(lockButton,componentMenu((component.title||'元件')+'的元件操作',[
+            if(independentNote&&['note_text','note_math'].includes(component.type)){propertyHeading.textContent='文字元件';const actions=node('div',null,{className:'note-text-actions'});const copy=button('複製元件',()=>copySelected(false));for(const [control,glyph,label] of [[copy,'⧉','複製元件'],[remove,'×','刪除元件']]){control.textContent=glyph;control.title=label;control.setAttribute('aria-label',label);}actions.append(lockButton,copy,remove);propertyHeading.parentElement.append(actions);const more=right.querySelector('.note-text-more');if(more)more.append(moveAction);else right.append(moveAction);}else if(independentNote){right.append(lockButton,moveAction,button('複製元件',()=>copySelected(false)),remove);}else controls.append(lockButton,componentMenu((component.title||'元件')+'的元件操作',[
               moveAction,
               button('複製元件',()=>copySelected(false)),remove
             ]));
@@ -2659,14 +2659,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(independentNote&&dashboard){
         const bar=node('div',null,{className:'note-context-toolbar',ariaLabel:'筆記屬性'});
         const chosen=characterHierarchy(blocks).find(c=>c.id===selectedComponent);
-        bar.append(node('span',NOTE_TOOL_GROUPS.find(([key])=>key===activeNoteLayer)?.[1]??'文字層',{className:'note-context-label'}));
+        
         const invoke=(command,value)=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');if(host?.noteCommand)host.noteCommand(command,value);};
+        const syncTextToolbar=()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component'),state=host?.noteTextState?.();if(!state)return;const role=bar.querySelector('select[aria-label="字級"]');if(role)role.value=state.role;bar.querySelector('.note-toolbar-bold')?.setAttribute('aria-pressed',String(state.bold));for(const key of ['left','center','right'])bar.querySelector('.note-align-'+key)?.setAttribute('aria-pressed',String(state.align===key));const old=bar.querySelector('.note-color-control');if(old&&old.dataset.currentColor!==state.color){const next=noteColorControl({value:state.color,tool:'text',label:'文字顏色',onChange:value=>invoke('color',value)});next.dataset.currentColor=state.color;old.replaceWith(next);}};workbench.addEventListener('note-text-state',syncTextToolbar);queueMicrotask(syncTextToolbar);
         if(chosen&&['note_text','note_math'].includes(chosen.type)){
-          const roles=node('select',null,{ariaLabel:'字級'});for(const [value,label] of [['title','標題'],['body','文字'],['note','註記']])roles.append(node('option',label,{value}));roles.value=chosen.mathStyle?.role??chosen.runs?.[0]?.role??'body';roles.onchange=()=>invoke('role',roles.value);bar.append(roles);
-          const bold=button('B',()=>invoke('bold'));bold.classList.add('note-toolbar-bold');bold.title='粗體';bold.setAttribute('aria-label','粗體');bar.append(bold);
+          const roles=node('select',null,{ariaLabel:'字級'});for(const [value,label] of [['title','標題'],['body','內文'],['note','註記']])roles.append(node('option',label,{value}));roles.value=chosen.mathStyle?.role??chosen.runs?.[0]?.role??'body';roles.onchange=()=>invoke('role',roles.value);bar.append(roles);
+          const bold=button('B',()=>invoke('bold'));bold.setAttribute('aria-pressed',String(Boolean(chosen.mathStyle?.bold??chosen.runs?.[0]?.bold)));bold.classList.add('note-toolbar-bold');bold.title='粗體';bold.setAttribute('aria-label','粗體');bar.append(bold);
           bar.append(noteColorControl({value:chosen.mathStyle?.color||chosen.runs?.[0]?.color||lastNoteColor('text'),tool:'text',label:'文字顏色',onChange:value=>invoke('color',value)}));
           for(const [key,label,glyph] of [['left','靠左','≡'],['center','置中','≡'],['right','靠右','≡']]){const control=button(glyph,()=>invoke('align',key));control.className='note-align-'+key;control.title=label;control.setAttribute('aria-label',label);bar.append(control);}
-          if(chosen.type==='note_text'){const auto=button('自動寬度',()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');const next=host?.dataset.noteAutoWidth!=='true';invoke('autoWidth',next);auto.setAttribute('aria-pressed',String(next));});auto.setAttribute('aria-pressed',String(chosen.noteAutoWidth===true));bar.append(auto);for(const [glyph,label,cmd] of [['☷','項目','bullet'],['≣','編號','number'],['∑','公式','inline']]){const control=button(glyph,()=>invoke(cmd));control.title=label;control.setAttribute('aria-label',label);bar.append(control);}}
+          if(chosen.type==='note_text'){for(const [glyph,label,cmd] of [['☷','項目','bullet'],['≣','編號','number'],['∑','公式','inline']]){const control=button(glyph,()=>invoke(cmd));control.title=label;control.setAttribute('aria-label',label);bar.append(control);}}
           else bar.append(button('LaTeX',()=>findComponent(selectedComponent)?.querySelector('.note-component')?.beginNoteEdit?.()));
         }else if(chosen?.type==='note_graph'){
           const controls=node('div',null,{className:'note-curve-toolbar'});bar.append(controls);

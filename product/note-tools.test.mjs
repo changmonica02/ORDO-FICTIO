@@ -2,3 +2,5 @@ import test from 'node:test';import assert from 'node:assert/strict';import {NOT
 test('formatting a partial formula expands to the complete formula atom',()=>{const formula='\u0024\u0024x^2\u0024\u0024';assert.deepEqual(noteFormatRange([{text:'a'+formula+'b',role:'body'}],3,4,{color:'#123456'}),[{text:'a',role:'body'},{text:formula,role:'body',color:'#123456'},{text:'b',role:'body'}]);});
 
 test('note graphics only offer image, function and geometry',()=>{assert.deepEqual(NOTE_TOOL_GROUPS.find(g=>g[0]==='graphic')[2].map(([id])=>id),['image','note_graph','note_geometry']);for(const t of ['gallery','palette','quadrant','music'])assert.equal(isRetiredNoteComponent(t),true);assert.equal(isRetiredNoteComponent('image'),false);});
+
+test('note text tools exclude tag and multi-field components',()=>{assert.deepEqual(NOTE_TOOL_GROUPS.find(g=>g[0]==='text')[2].map(([id])=>id),['note_text','note_table','divider','group','columns','links']);assert.ok(isRetiredNoteComponent('tags'));assert.ok(isRetiredNoteComponent('key_value'));assert.ok(!isRetiredNoteComponent('columns'));});
