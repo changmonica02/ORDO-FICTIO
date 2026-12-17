@@ -676,7 +676,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   };
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
-  const narrowTools=()=>typeof matchMedia==='function'&&matchMedia(independentNote?'(max-width: 599px)':'(max-width: 899px)').matches;
+  const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
   let closedDiagramId,graphEditId,selectedMark,selectedCurve=-1,selectedShape=-1;let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!independentNote&&!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick,componentClipboard;
@@ -1028,6 +1028,16 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         viewport?.addEventListener('resize',updateKeyboard,options);
         viewport?.addEventListener('scroll',updateKeyboard,options);
         window.addEventListener('resize',updateKeyboard,options);
+        if(independentNote){
+          const layout=matchMedia('(max-width: 899px)');
+          layout.addEventListener('change',()=>{
+            if(!root.isConnected)return;
+            // Save an active inline edit before replacing the responsive panel controls.
+            if(document.activeElement?.matches('.note-inline-editor'))document.activeElement.blur();
+            if(layout.matches&&leftOpen&&rightOpen)leftOpen=false;
+            render();
+          },options);
+        }
         root.addEventListener('focusin',updateKeyboard,options);
         root.addEventListener('focusout',()=>queueMicrotask(updateKeyboard),options);
         observers.push({disconnect:()=>listeners.abort()});
@@ -2521,6 +2531,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
+      if(independentNote)workbench.classList.add('note-workbench');
       const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:(kinds[item.kind]??'角色卡')+'內容'});
       const headerDecoration=decoration('header'),footerDecoration=decoration('footer');if(headerDecoration)content.prepend(headerDecoration);if(footerDecoration)content.append(footerDecoration);
       const zoomable=!special&&typeof ResizeObserver!=='undefined';
@@ -2593,7 +2604,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(dashboard){
         const dismiss=workspaceButton('關閉工具面板','close',()=>{
           const openLeft=!left.hidden;
-          leftOpen=false;rightOpen=false;selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;lastValueClick=undefined;render();
+          leftOpen=false;if(!independentNote){rightOpen=false;selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;lastValueClick=undefined;}render();
           root.querySelector(openLeft?'[data-workspace-left]':'[data-workspace-right]')?.focus({preventScroll:true});
         });
         dismiss.className='character-panel-backdrop';
@@ -2675,15 +2686,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }else if(chosen?.type==='note_geometry'){
           const controls=node('div',null,{className:'note-geometry-toolbar'});bar.append(controls);syncGeometryToolbar=()=>{const host=findComponent(chosen.id)?.querySelector('.note-component');const state=host?.noteGeometryState?.();if(!state)return;controls.replaceChildren();const picker=node('select',null,{ariaLabel:'幾何繪圖工具'});for(const [v,l] of [['select','選取'],['line','線段'],['arrow','箭頭'],['rect','矩形'],['ellipse','橢圓'],['polygon','多邊形'],['polyline','多線段'],['curve','曲線'],['point','點'],['text','文字'],['angle','角度'],['brace','括號'],['wave','波浪線']])picker.append(node('option',l,{value:v}));picker.value=state.tool;picker.onchange=()=>host.noteGeometryCommand('tool',picker.value);controls.append(picker,noteColorControl({value:state.style.color,tool:'geometry',label:'圖形顏色',onChange:v=>host.noteGeometryCommand('color',v)}));const width=node('input',null,{type:'number',min:.3,max:8,step:.1,value:state.style.width??1.4,ariaLabel:'圖形線寬'});width.onchange=()=>host.noteGeometryCommand('width',Math.max(.3,Math.min(8,Number(width.value)||1.4)));const style=node('select',null,{ariaLabel:'圖形線型'});for(const [v,l] of [['solid','實線'],['dash','虛線'],['dot','點線']])style.append(node('option',l,{value:v}));style.value=state.style.lineStyle??(state.style.dashed?'dash':'solid');style.onchange=()=>host.noteGeometryCommand('lineStyle',style.value);controls.append(width,style);if(['polygon','polyline','angle'].includes(state.tool))controls.append(button('完成',()=>host.noteGeometryCommand('finish')));if(state.tool!=='select')controls.append(button('取消',()=>host.noteGeometryCommand('tool','select')));};queueMicrotask(syncGeometryToolbar);
         }
-        else if(chosen){bar.append(button('編輯內容',()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');const edit=[...(host?.querySelectorAll('button')??[])].find(b=>b.textContent.startsWith('編輯'));if(edit)edit.click();else showProperties(),render();}));}
-        else if(activeNoteLayer==='mark'){
+        else if(!chosen&&activeNoteLayer==='mark'){
           const markColor=noteColorControl({value:noteMarkColor,tool:'mark',label:'標記顏色',onChange:value=>{noteMarkColor=value;render();}});
           const width=node('select',null,{ariaLabel:'標記線寬'});for(const v of [.7,1.4,2.5,4])width.append(node('option',String(v),{value:String(v)}));width.value=String(noteMarkWidth);width.onchange=()=>{noteMarkWidth=Number(width.value);render();};
           const constrain=button('角度／等比例限制',()=>{noteMarkConstrain=!noteMarkConstrain;render();});constrain.setAttribute('aria-pressed',String(noteMarkConstrain));bar.append(constrain);bar.append(markColor,width);
         }
         
         bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
-        nextChildren.push(bar);
+        if(bar.childElementCount)nextChildren.push(bar);
       }
       nextChildren.push(workbench,pageBar);
     }else nextChildren.push(content,pageBar);

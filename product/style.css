@@ -2174,9 +2174,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 .character-workspace .note-context-toolbar button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
 
-/* Note canvas uses the available workbench column, not empty inspector tracks. */
-.character-workspace .character-workbench:has(>.character-content-scroll[data-note-canvas=true]){min-width:0}
-@media(min-width:651px){.character-workspace .character-workbench[data-left=true][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(120px,18vw,210px) minmax(0,1fr)}.character-workspace .character-workbench[data-left=false][data-right=false]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:minmax(0,1fr)}.character-workspace .character-workbench[data-left=false][data-right=true]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:minmax(0,1fr) clamp(220px,24vw,320px)}}
+/* Notes reserve independent panel tracks; collapsed panels have zero width. */
 .character-content-scroll[data-note-canvas=true]{min-width:0;padding-inline:6px!important}.character-content-scroll[data-note-canvas=true] .character-canvas-stage{max-width:none;min-width:0}
 .character-workspace .character-placement-grid[data-note-grid=true] .note-math-atom[data-note-overflow=true]{max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:baseline;scrollbar-width:thin}
 
@@ -2199,7 +2197,6 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-diagram-sidebar label{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:4px 0;flex-wrap:wrap}
 .note-diagram-sidebar :is(input:not([type=checkbox]),select){max-width:100%;min-width:0;width:100%;box-sizing:border-box}
 .note-diagram-sidebar input[type=checkbox]{width:auto}.note-diagram-sidebar p{font-size:.78rem;margin:4px 0}.note-diagram-sidebar button{min-height:30px}
-@media(min-width:651px){.character-workspace .character-workbench[data-left=true][data-right=true]:has(>.character-content-scroll[data-note-canvas=true]){grid-template-columns:clamp(105px,15vw,190px) minmax(0,1fr) clamp(220px,24vw,320px)}.character-workspace .character-workbench[data-left=false][data-right=true]:has(>.character-content-scroll[data-note-canvas=true])>.character-properties-panel{grid-column:2;grid-row:1}}
 
 .note-graph-settings{display:grid;gap:8px}.note-graph-settings>div:first-child{display:flex;gap:4px}.note-graph-settings button[aria-pressed=true]{background:var(--accent-soft);outline:1px solid var(--accent)}.note-graph-curve-list{display:grid;gap:4px;max-height:180px;overflow:auto;margin-bottom:6px}.note-graph-curve-choice{border-inline-start:4px solid var(--curve-color)!important;text-align:start;overflow-wrap:anywhere}.note-diagram[data-graph-editing=true] [data-curve-index]{cursor:pointer}.note-diagram[data-graph-editing=true] [data-curve-label]{cursor:grab;touch-action:none;pointer-events:all}.note-diagram[data-graph-editing=true]{touch-action:none}
 
@@ -2208,8 +2205,6 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .note-flat-tabs button{flex:1 1 0;min-width:0!important;white-space:nowrap;padding:6px 0!important;font-size:.78rem;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;outline-offset:-2px;color:var(--muted)}
 .character-workspace .note-flat-tabs button[aria-pressed=true]{border-bottom:2px solid var(--accent)!important;color:var(--accent)}
 .character-workspace .note-floating-panels .note-panel-floating{width:34px;min-width:34px;height:34px;min-height:34px;border-radius:50%;z-index:8;box-shadow:0 1px 4px #0002}
-@media(min-width:651px){.character-workspace .note-floating-panels[data-left=true][data-right=false]>.character-panel-edge-left{left:calc(clamp(120px,18vw,210px) + 4px)}.character-workspace .note-floating-panels[data-left=true][data-right=true]>.character-panel-edge-left{left:calc(clamp(105px,15vw,190px) + 4px)}.character-workspace .note-floating-panels[data-right=true]>.character-panel-edge-right{right:calc(clamp(220px,24vw,320px) + 4px)}}
-@media(max-width:650px){.character-workspace .note-floating-panels[data-left=true]>.character-panel-edge-left{left:auto;right:8px;z-index:30}}
 .note-graph-settings,.note-graph-settings>div,.note-graph-curve-fields{min-width:0}.note-graph-settings>div:first-child{display:block}.note-graph-settings h4{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line)}.note-graph-curve-fields{display:grid;gap:4px;border-top:1px solid var(--line);padding-top:6px}.note-graph-settings .note-graph-curve-choice{border:0;border-inline-start:4px solid var(--curve-color)!important;border-radius:0;box-shadow:none}.note-graph-settings .note-graph-curve-choice[aria-pressed=true]{outline:none;background:var(--accent-soft)}.note-curve-toolbar{display:flex;align-items:center;gap:6px}.note-curve-toolbar input[type=number]{width:64px;min-width:0}.note-diagram [data-curve-index]{cursor:pointer}
 
 /* Geometry editing is local to the diagram; outer resize handles return on blank selection. */
@@ -2217,3 +2212,44 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 /* Text note controls distinguish content formatting from component layout. */
 .character-grid-cell:has(.note-component[data-note-editing=true])>.character-grid-handle{display:none!important}.character-grid-cell:has(.note-component[data-note-editing=true])>.character-editor-component{outline:none!important}.note-text-inspector .character-inspector-group{border:0!important;border-radius:0!important;box-shadow:none!important;padding:8px 0!important;border-bottom:1px solid var(--line)!important;min-width:0}.note-text-inspector .character-inspector-dimensions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.note-text-actions{display:flex;gap:4px;align-items:center}.note-text-actions button{min-width:30px!important;width:30px;min-height:30px!important;padding:0!important;border:0!important;background:transparent!important}.note-text-more{padding:8px 0}.note-text-more summary{cursor:pointer}.note-text-more fieldset{border:0;padding:6px 0}.note-context-toolbar .note-toolbar-bold[aria-pressed=true],.note-context-toolbar button[class^=note-align-][aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+
+/* Note workspace keeps the sheet in its own track in every sidebar state.
+   Character-card side rails and fixed grid columns must not create implicit note tracks. */
+.character-workspace .character-workbench.note-workbench[data-left][data-right]{
+ --note-left-width:260px;
+ --note-right-width:clamp(240px,24vw,320px);
+ --note-left-track:0px;
+ --note-right-track:0px;
+ min-width:0;
+ grid-template-columns:minmax(0,1fr);
+ grid-template-rows:minmax(0,1fr);
+}
+.character-workspace .character-workbench.note-workbench[data-left=true][data-right]{--note-left-track:var(--note-left-width)}
+.character-workspace .character-workbench.note-workbench[data-left][data-right=true]{--note-right-track:var(--note-right-width)}
+.character-workspace .note-workbench>.character-side-rail{display:none}
+.character-workspace .note-workbench[data-left][data-right]>.character-content-scroll{grid-column:1;grid-row:1;min-width:0;min-height:0}
+.character-workspace .note-workbench>.character-tools-panel{min-width:0;box-sizing:border-box;overflow:auto;align-content:start}
+.character-workspace .note-workbench>.character-tools-panel .note-flat-tabs{width:100%;box-sizing:border-box;min-width:0;top:0}
+.character-workspace .note-workbench>.character-tools-panel .note-quick-tools{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px}
+.character-workspace .note-workbench>.character-tools-panel .note-quick-tools>button{min-height:42px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+@media(min-width:900px){
+ .character-workspace .character-workbench.note-workbench[data-left][data-right]{grid-template-columns:var(--note-left-track) minmax(0,1fr) var(--note-right-track)}
+ .character-workspace .note-workbench[data-left][data-right]>.character-content-scroll{grid-column:2;grid-row:1}
+ .character-workspace .note-workbench>.character-tools-panel{grid-column:1;grid-row:1;position:static;width:auto}
+ .character-workspace .note-workbench>.character-properties-panel{grid-column:3;grid-row:1;position:static;width:auto}
+ .character-workspace .note-workbench[data-left=false]>.character-tools-panel,.character-workspace .note-workbench[data-right=false]>.character-properties-panel{display:none}
+ .character-workspace .note-workbench>.character-sheet-handle{display:none}
+ .character-workspace .note-workbench[data-left=false][data-right]:has(>.character-side-rail-left img){--note-left-track:var(--note-left-width)}
+ .character-workspace .note-workbench[data-left][data-right=false]:has(>.character-side-rail-right img){--note-right-track:var(--note-right-width)}
+ .character-workspace .note-workbench>.character-side-rail:has(img){display:block}
+ .character-workspace .note-workbench[data-left=true]>.character-panel-edge-left{left:calc(var(--note-left-track) + 4px)}
+ .character-workspace .note-workbench[data-right=true]>.character-panel-edge-right{right:calc(var(--note-right-track) + 4px)}
+}
+@media(max-width:899px){
+ .character-workspace .character-workbench.note-workbench[data-left][data-right][data-mobile-sheet]{grid-template-rows:minmax(0,1fr) 20px auto}
+ .character-workspace .character-workbench.note-workbench[data-left][data-right][data-mobile-sheet][data-sheet-keyboard]{grid-template-rows:minmax(0,1fr) 0 0}
+ .character-workspace .note-workbench>.character-tools-panel{position:absolute;inset:0 auto 0 0;width:min(var(--note-left-width),calc(100% - 44px));max-height:100%;z-index:3}
+ .character-workspace .note-workbench[data-left=true]>.character-panel-edge-left{left:min(calc(var(--note-left-width) + 4px),calc(100% - 38px));right:auto;z-index:8}
+ .character-workspace .note-workbench:not([data-mobile-sheet])>.character-properties-panel{width:min(var(--note-right-width),calc(100% - 44px))}
+ .character-workspace .note-workbench:not([data-mobile-sheet])[data-right=true]>.character-panel-edge-right{right:min(calc(var(--note-right-width) + 4px),calc(100% - 38px))}
+}

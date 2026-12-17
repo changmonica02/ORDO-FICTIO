@@ -184,6 +184,63 @@ const work=(page,name)=>page.locator('.work-list-link').filter({has:page.getByTe
 const openWork=(page,name='測試角色')=>work(page,name).click();
 const readyCard=page=>page.waitForFunction(()=>Boolean(document.querySelector('.character-tabbar button')));
 
+// The note workbench is not the character-card three-track layout: every panel state
+// must retain the same components and a positive, visible canvas width.
+async function checkNotePanels(dir){
+  const context=await browser.newContext({viewport:{width:1366,height:850},hasTouch:true});
+  try{
+    await fixture(context,dir);
+    const page=await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(origin+'/#note');
+    await settled(page);
+    await page.getByRole('button',{name:'建立',exact:true}).click();
+    await page.getByRole('button',{name:'建立空白筆記',exact:true}).click();
+    const bench=page.locator('.note-workbench');
+    const left=bench.locator('[data-workspace-left]');
+    const tools=bench.locator('.character-tools-panel');
+    const canvas=bench.locator('.character-content-scroll');
+    await left.waitFor();
+    await tools.getByRole('button',{name:'表格',exact:true}).click();
+    await canvas.locator('.note-table').waitFor();
+    const ids=()=>canvas.locator('[data-component-id]').evaluateAll(nodes=>nodes.map(n=>n.dataset.componentId));
+    const expected=await ids();
+    assert.ok(expected.length>0);
+    const check=async(wide,leftOpen,rightOpen)=>{
+      assert.equal(await bench.getAttribute('data-left'),String(leftOpen));
+      assert.equal(await bench.getAttribute('data-right'),String(rightOpen));
+      assert.deepEqual(await ids(),expected);
+      assert.equal(await page.getByRole('button',{name:'編輯內容',exact:true}).count(),0);
+      const bounds=await bench.evaluate(w=>{
+        const rect=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,height:r.height};};
+        const l=w.querySelector('.character-tools-panel');
+        return {bench:rect(w),canvas:rect(w.querySelector('.character-content-scroll')),left:rect(l),
+          right:rect(w.querySelector('.character-properties-panel')),
+          tabs:[...l.querySelectorAll('.note-flat-tabs button')].every(n=>n.scrollWidth<=n.clientWidth+1)};
+      });
+      assert.ok(bounds.canvas.width>200&&bounds.canvas.height>0&&bounds.canvas.right<=bounds.bench.right+1,JSON.stringify(bounds));
+      if(leftOpen){assert.equal(Math.round(bounds.left.width),260);assert.ok(bounds.tabs);}
+      if(wide)assert.ok(Math.abs(bounds.canvas.width-(bounds.bench.width-bounds.left.width-bounds.right.width))<=2,JSON.stringify(bounds));
+      else assert.ok(Math.abs(bounds.canvas.width-bounds.bench.width)<=2,JSON.stringify(bounds));
+    };
+    await check(true,true,true);
+    await left.click();await check(true,false,true);
+    await bench.locator('[data-workspace-right]').click();await check(true,false,false);
+    await left.click();await check(true,true,false);
+    await page.setViewportSize({width:820,height:1180});
+    await bench.locator('[data-workspace-right].character-sheet-handle').waitFor();
+    await check(false,true,false);
+    await left.click();await check(false,false,false);
+    await page.setViewportSize({width:390,height:844});
+    await left.click();await check(false,true,false);
+    await left.click();await check(false,false,false);
+    await page.setViewportSize({width:1180,height:820});
+    await bench.locator('[data-workspace-right].note-panel-floating').waitFor();
+    await check(true,false,false);
+    console.log('筆記側欄開合、畫布及連續縮放通過');
+  }finally{await context.close();}
+}
+
 async function checkSharedShell(dir){
   const context=await browser.newContext({viewport:{width:1366,height:850},hasTouch:true});
   try{
@@ -669,6 +726,7 @@ try{
   }
   await checkPublicInfo(dir);
   await checkSharedShell(dir);
+  if(engine==='chromium'&&process.env.FICTIO_SYNC_ONLY!=='1')await checkNotePanels(dir);
   await checkPersistentDrive(dir);
   await checkWorkspaceSync(dir);
   if(engine==='chromium')await checkTwoDevices(dir);
