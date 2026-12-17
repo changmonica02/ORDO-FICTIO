@@ -1,5 +1,5 @@
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
-import {geometrySnapDefaults,geometryBounds,geometryTransform,geometryResize,geometrySnap,geometryAlign,geometryMoveEditableVertex,geometryChangeVertex,geometrySetVertexCount,geometryVertexCount,geometryRegularShape,geometryLineStyle,geometryWavePath,geometryEditableVertices,isGeometryLine,isGeometryClosed,geometryStrokeHasEnds,geometryArrowSegments} from './note-geometry.mjs';
+import {geometrySnapDefaults,geometryBounds,geometryTransform,geometryResize,geometrySnap,geometryAlign,geometryMoveEditableVertex,geometryChangeVertex,geometrySetVertexCount,geometryVertexCount,geometryControlVertexCount,geometryRegularShape,geometryLineStyle,geometryWavePath,geometryEditableVertices,isGeometryLine,isGeometryClosed,geometryStrokeHasEnds,geometryArrowSegments} from './note-geometry.mjs';
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
 import {defaultGraph,defaultGeometry,graphSegments,validateNoteShape,noteShapeTypes,noteGraphTicks,noteCurveLabelPoint,noteShapeFromDrag,noteBracePath,independentNoteShape,noteLineEnds,noteConstrainPoint,noteGraphFrame,noteGraphProject,noteGraphUnproject,validateNoteGraph} from './note-diagrams.mjs';
 const ns='http://www.w3.org/2000/svg';
@@ -85,19 +85,30 @@ function graphView(g,{selected=-1,onSelect,onLabelMove}={}){
 }
 function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,onCurveSelect,onCurveUpdate,icon}){
  let graph=structuredClone(initial);
- let selected=graph.curves[selectedCurve]?selectedCurve:graph.curves.length===1?0:-1;
+ let selected=graph.curves[selectedCurve]?selectedCurve:graph.curves.length?0:-1;
+ const editor=el('div');
+ editor.className='note-graph-formula-editor';
+ const curveHeader=el('div');
+ curveHeader.className='note-graph-list-header';
  const list=el('div');
  list.className='note-graph-curve-list';
  const error=el('p');
  error.className='note-graph-error';
  error.setAttribute('role','status');
+ const commitFormula=()=>{
+  for(const field of editor.querySelectorAll('input[data-graph-draft]'))field.commitGraphEdit();
+ };
  const add=btn('＋ 新增函數',()=>{
+  commitFormula();
   if(!change(draft=>draft.curves.push({expression:'x',label:'',color:'#c34c42'})))return;
   choose(graph.curves.length-1);
-  list.querySelector('.note-graph-formula input')?.focus({preventScroll:true});
+  const field=editor.querySelector('.note-graph-formula input');
+  field?.focus({preventScroll:true});
+  field?.select();
  });
  add.className='note-graph-add';
- panel.append(add,error,list);
+ curveHeader.append(el('span','曲線'),add);
+ panel.append(editor,curveHeader,list);
 
  const paint=(preview=graph)=>{
   canvas.replaceChildren(graphView(preview,{
@@ -107,10 +118,6 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
     choose(i);
    },
   }));
-  canvas.firstElementChild?.addEventListener('pointerdown',event=>{
-   if(!event.isPrimary||event.button!==0||event.shiftKey||event.target.closest('[data-curve-index],[data-curve-label]'))return;
-   if(event.target.closest('svg'))choose(-1);
-  });
  };
  function change(update,persist=true){
   const draft=structuredClone(graph);
@@ -129,8 +136,9 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
   paint(draft);
   return true;
  }
- function choose(index){
-  for(const field of list.querySelectorAll('input[data-graph-draft]'))field.commitGraphEdit();
+ function choose(index,rebuild=false){
+  if(index===selected&&!rebuild)return;
+  commitFormula();
   selected=index;
   error.textContent='';
   renderCurves();
@@ -174,7 +182,9 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
   parent.append(caption);
  };
  function renderCurves(){
+  const scrollTop=list.scrollTop;
   list.replaceChildren();
+  editor.replaceChildren();
   add.disabled=graph.curves.length>=50;
   graph.curves.forEach((curve,i)=>{
    const row=el('div'),tools=el('div');
@@ -203,13 +213,15 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
    const {menu,trigger,actions}=createActionMenu(title()+' 的曲線操作',{compact:true,icon});
    const copy=btn('複製曲線',()=>{
     closeActionMenu(actions);
-    if(change(draft=>draft.curves.splice(i+1,0,structuredClone(draft.curves[i]))))choose(i+1);
+    commitFormula();
+    if(change(draft=>draft.curves.splice(i+1,0,structuredClone(draft.curves[i]))))choose(i+1,true);
    });
    copy.disabled=graph.curves.length>=50;
    const remove=btn('移除曲線',()=>{
     closeActionMenu(actions);
+    commitFormula();
     if(change(draft=>draft.curves.splice(i,1))){
-     choose(selected===i?Math.min(i,graph.curves.length-1):selected>i?selected-1:selected);
+     choose(selected===i?Math.min(i,graph.curves.length-1):selected>i?selected-1:selected,true);
     }
    });
    remove.dataset.danger='true';
@@ -220,7 +232,8 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
    row.append(tools);
    list.append(row);
    if(i!==selected)return;
-   const formula=textField(row,'y =',title().replace(/^\s*y\s*=\s*/,''),(draft,value)=>{
+   editor.append(el('h4','函數式'));
+   const formula=textField(editor,'y =',title().replace(/^\s*y\s*=\s*/,''),(draft,value)=>{
     draft.curves[i].expression=value.trim().replace(/^y\s*=\s*/,'');
    },{subtitle:'函數式',onCommit:()=>{
     select.textContent=title();
@@ -229,6 +242,9 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
     syncVisibility();
    }});
    formula.className='note-graph-formula';
+   const hint=el('small','例如 x^2、2*x、logb(x,2)');
+   hint.className='note-graph-formula-hint';
+   editor.append(error,hint);
    const label=details('標籤');
    const form=el('div');
    form.className='note-graph-fields';
@@ -247,18 +263,29 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
     for(const key of ['labelPosition','labelPoint','labelDx','labelDy'])delete draft.curves[i][key];
    })));
    label.append(form);
-   row.append(label);
+   editor.append(label);
   });
+  if(selected<0){
+   editor.hidden=true;
+   return;
+  }
+  editor.hidden=false;
+  list.scrollTop=scrollTop;
+  const selectedRow=list.querySelector('[aria-pressed="true"]')?.closest('.note-graph-curve');
+  if(selectedRow){
+   const row=selectedRow.getBoundingClientRect(),viewport=list.getBoundingClientRect();
+   if(row.top<viewport.top)list.scrollTop+=row.top-viewport.top;
+   else if(row.bottom>viewport.bottom)list.scrollTop+=row.bottom-viewport.bottom;
+  }
  }
 
- const bounds=details('座標範圍'),boundsFields=el('div');
+ const bounds=details('顯示範圍'),boundsFields=el('div');
  boundsFields.className='note-graph-fields note-graph-number-grid';
- for(const [key,label] of [['xmin','X 最小值'],['xmax','X 最大值'],['ymin','Y 最小值'],['ymax','Y 最大值'],
-  ['xTickStep','X 刻度間隔'],['yTickStep','Y 刻度間隔']]){
-  textField(boundsFields,label,graph[key]??graph.tickStep??1,(draft,value)=>{draft[key]=value;},{type:'number'});
+ for(const [key,label] of [['xmin','X 最小值'],['xmax','X 最大值'],['ymin','Y 最小值'],['ymax','Y 最大值']]){
+  textField(boundsFields,label,graph[key],(draft,value)=>{draft[key]=value;},{type:'number'});
  }
  bounds.append(boundsFields);
- const display=details('座標顯示'),displayFields=el('div');
+ const display=details('座標軸與格線'),displayFields=el('div');
  displayFields.className='note-graph-fields';
  for(const [key,label,legacy,fallback] of [
   ['xAxis','X 軸','axes',true],['yAxis','Y 軸','axes',true],['xArrow','X 軸箭頭','arrows',true],
@@ -267,6 +294,9 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
   ['grid','背景格線','grid',true],['equalScale','等比例座標','equalScale',false],['originLabel','顯示原點','originLabel',false],
  ]){
   toggle(displayFields,label,graph[key]??graph[legacy]??fallback,(draft,value)=>{draft[key]=value;});
+ }
+ for(const [key,label] of [['xTickStep','X 刻度間隔'],['yTickStep','Y 刻度間隔']]){
+  textField(displayFields,label,graph[key]??graph.tickStep??1,(draft,value)=>{draft[key]=value;},{type:'number'});
  }
  textField(displayFields,'格線透明度',graph.gridOpacity??.13,(draft,value)=>{
   draft.gridOpacity=Math.max(0,Math.min(1,value));
@@ -388,7 +418,7 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
   return geometryStrokeHasEnds(tool)||tool==='wave'?{...style,startArrow,endArrow}:style;
  };
  const dragShape=(start,end)=>{
-  if(tool==='ellipse'&&!page){
+  if(tool==='ellipse'&&(!page||defaults.vertexCount>=3)){
    const size=Math.max(Math.abs(end[0]-start[0]),Math.abs(end[1]-start[1]));
    const corner=start.map((v,i)=>v+size*(end[i]<v?-1:1));
    const circle=noteShapeFromDrag('ellipse',start,corner,shapeStyle());
@@ -667,7 +697,7 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
    line:Boolean(lineShape),closed:Boolean(closedShape),fill:closedShape?.fill,
    type:creating?tool:shape?.type,arrows:endShape?noteLineEnds(endShape):{},
    wave,hasEnds:!wave&&geometryStrokeHasEnds(endShape?.type),
-   vertexCount:creating&&tool==='ellipse'?(defaults.vertexCount??0):shape?geometryVertexCount(shape):null,
+   vertexCount:creating&&tool==='ellipse'?(defaults.vertexCount??0):shape?geometryControlVertexCount(shape):null,
   };
  };
  const transformSelection=options=>{
@@ -714,8 +744,9 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
    });
    return;
   }
-  if(key==='vertexCount'&&tool==='ellipse'){
-   if(Number.isInteger(v)&&(v===0||v>=3&&v<=100)){defaults.vertexCount=v;refresh();}
+  if(tool==='ellipse'&&(key==='vertexCount'||key==='vertex')){
+   const count=key==='vertex'?(defaults.vertexCount??0)+(v==='insert'?1:-1):v;
+   if(Number.isInteger(count)&&count>=0&&count<=100){defaults.vertexCount=count;refresh();}
    return;
   }
   if(['vertex','vertexCount','regular'].includes(key)){
@@ -728,6 +759,7 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
     editLayer(i,current=>{
      const next=key==='regular'?geometryRegularShape(current):geometrySetVertexCount(current,v);
      if(nodeIndex>=geometryVertexCount(next))nodeIndex=-1;
+     if(next.type==='ellipse'&&tool==='node'&&current.type!=='ellipse')tool='select';
      return next;
     });
     return;
@@ -735,7 +767,10 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
    mutate(()=>{
     const count=geometryVertexCount(shape);
     const index=Math.min(Math.max(0,nodeIndex),line&&v==='insert'?count-2:Math.max(0,count-1));
-    const next=geometryChangeVertex(shape,v==='insert',index);
+    const step=v==='insert'?1:-1;
+    const next=closed&&(shape.type==='ellipse'||count===3&&step<0)
+     ?geometrySetVertexCount(shape,geometryControlVertexCount(shape)+step)
+     :geometryChangeVertex(shape,step>0,index);
     if(next===shape)return;
     current[i]=next;
     const nextCount=geometryVertexCount(next);

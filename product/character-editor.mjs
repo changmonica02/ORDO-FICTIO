@@ -2691,8 +2691,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           }
           right.replaceChildren(header,diagramPanel);
         }else{
-          propertyHeading.textContent='函數';
-          right.setAttribute('aria-label','函數');
+          propertyHeading.textContent='函數圖';
+          right.setAttribute('aria-label','函數圖設定');
           const header=propertyHeading.parentElement;
           const layout=node('details',null,{className:'note-graph-layout'});
           layout.append(node('summary','元件版面'),...[...right.children].filter(child=>child!==header));
@@ -2906,10 +2906,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               },
             };
           };
-          const numeric=(parent,label,key,min)=>{
+          const numeric=(parent,label,key,min,{step='any',max}={})=>{
             const field=node('label',label,{className:'note-geometry-number'});
-            const input=node('input',null,{type:'number',step:'any',ariaLabel:label});
+            const input=node('input',null,{type:'number',step,ariaLabel:label});
             if(min!=null)input.min=min;
+            if(max!=null)input.max=max;
             let current='';
             input.onchange=()=>{
               if(input.value!==''&&input.validity.valid&&Number.isFinite(input.valueAsNumber)){
@@ -2974,8 +2975,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           text.body.append(textValue);
           const fontSize=numeric(text.body,'字級','fontSize',1);
           const vertices=node('div',null,{className:'note-geometry-modes',ariaLabel:'節點數量'});
-          const vertexCount=numeric(vertices,'節點數','vertexCount',0);
-          vertexCount.field.title='0 為圓形，或輸入 3–100 個節點';
+          const vertexCount=numeric(vertices,'節點數','vertexCount',0,{step:1,max:100});
+          vertexCount.field.title='0–2 為圓形，3 為三角形';
           const insertVertex=button('＋',()=>command('vertex','insert'));
           insertVertex.title='插入節點';
           insertVertex.setAttribute('aria-label','插入節點');
@@ -3044,7 +3045,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             vertices.hidden=!singleLine&&!singleClosed&&!drawingClosed;
             vertexCount.field.hidden=!singleClosed&&!drawingClosed;
             vertexCount.update(state.vertexCount);
-            insertVertex.hidden=removeVertex.hidden=!(singleLine||singleClosed);
+            insertVertex.hidden=removeVertex.hidden=!(singleLine||singleClosed||drawingClosed);
             insertVertex.disabled=state.vertexCount>=100;
             removeVertex.disabled=state.vertexCount<=(singleLine?2:0);
             regular.hidden=!singleClosed;

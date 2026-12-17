@@ -2192,8 +2192,11 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 
 /* Compact function list. Coordinate, label and layout controls stay in disclosures. */
 .note-diagram-sidebar{min-width:0;display:grid;gap:7px;font-size:.85rem}
-.note-diagram-sidebar>.note-graph-add{justify-self:start}
-.note-graph-curve-list{display:grid;gap:3px;min-width:0}
+.note-graph-list-header{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.note-graph-list-header>span,.note-graph-formula-editor h4{font-weight:600}
+.note-graph-formula-editor h4{margin:0 0 4px;font-size:inherit}
+.note-graph-curve-list{display:grid;gap:3px;min-width:0;max-height:9rem;overflow-y:auto}
+.note-graph-formula-hint{display:block;margin:2px 0 4px;color:var(--muted)}
 .note-graph-curve-row{
  display:grid;grid-template-columns:minmax(0,1fr) 32px 32px;align-items:center;gap:2px;
 }
@@ -2212,7 +2215,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 }
 .note-graph-curve-icon svg{width:16px;height:16px}
 .note-graph-formula,.note-graph-fields label{display:flex;align-items:center;gap:6px;min-width:0}
-.note-graph-formula{padding:5px 0 5px 8px;white-space:nowrap}
+.note-graph-formula{padding:2px 0;white-space:nowrap}
 .note-graph-fields{display:grid;gap:5px;padding:4px 4px 8px}
 .note-graph-number-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .note-graph-number-grid label{display:grid;gap:2px}

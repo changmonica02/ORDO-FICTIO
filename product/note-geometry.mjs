@@ -18,6 +18,9 @@ export function geometryArrowSegments(shape,points=shape.points){
 }
 export const isGeometryClosed=type=>['rect','ellipse','polygon'].includes(type);
 export const geometryVertexCount=shape=>shape.type==='ellipse'?0:shape.type==='rect'?4:shape.points.length;
+export const geometryControlVertexCount=shape=>shape.type==='ellipse'
+ ?(shape.circleVertexCount===1||shape.circleVertexCount===2?shape.circleVertexCount:0)
+ :geometryVertexCount(shape);
 
 export function geometryWavePath(points,amplitude=.7){
  const maxCycles=Math.min(24,Math.floor(250/Math.max(1,points.length-1)));
@@ -54,7 +57,7 @@ const regularPoints=(center,radius,count,angle)=>Array.from({length:count},(_,in
 export function geometryRegularShape(shape,count=geometryVertexCount(shape)){
  const box=geometryBounds([{...shape,hidden:false}]);
  const center=[box.x+box.w/2,box.y+box.h/2];
- const {outline,...rest}=shape;
+ const {outline,circleVertexCount,...rest}=shape;
  if(count===0){
   const radius=(box.w+box.h)/4;
   return validateNoteShape({...rest,type:'ellipse',points:[center.map(v=>v-radius),center.map(v=>v+radius)]});
@@ -84,9 +87,14 @@ export function geometryChangeVertex(shape,insert,index){
 }
 
 export function geometrySetVertexCount(shape,count){
- if(!Number.isInteger(count)||count<0||count>100||(count>0&&count<3))return shape;
- if(count===geometryVertexCount(shape))return shape;
- if(count===0||geometryVertexCount(shape)<3)return geometryRegularShape(shape,count);
+ if(!Number.isInteger(count)||count<0||count>100)return shape;
+ if(count===geometryControlVertexCount(shape))return shape;
+ if(count<3){
+  const ellipse=shape.type==='ellipse'?shape:geometryRegularShape(shape,0);
+  const {circleVertexCount,...rest}=ellipse;
+  return count?{...rest,circleVertexCount:count}:rest;
+ }
+ if(shape.type==='ellipse')return geometryRegularShape(shape,count);
  let next=shape;
  while(geometryVertexCount(next)!==count){
   const size=geometryVertexCount(next);
