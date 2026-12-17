@@ -21,8 +21,8 @@ function drawShape(root,s,scale=1){try{validateNoteShape(s);}catch{return;}const
 }
 
 // SVG hit targets remain generous even for very thin visible strokes.
-function mountShapeHandles(layer,getShapes,paint,pointAt,onSave,{enabled=true}={}){
- let selected=-1,drag=null;
+function mountShapeHandles(layer,getShapes,paint,pointAt,onSave,{enabled=true,initial=-1,onSelect}={}){
+ let selected=initial??-1,drag=null;
  const controls=svg('g',{'class':'note-shape-controls'});
  const redraw=()=>{controls.replaceChildren();if(selected<0)return;const shape=getShapes()[selected];if(!shape)return;
   const unit=Number(layer.dataset.shapeUnit)||1,scale=layer.getBoundingClientRect().width/(layer.viewBox.baseVal.width||1)||1,r=5/scale;
@@ -32,7 +32,7 @@ function mountShapeHandles(layer,getShapes,paint,pointAt,onSave,{enabled=true}={
  const select=i=>{selected=i;redraw();};
  const refresh=()=>{layer.append(controls);redraw();};
  if(!enabled)return {refresh:()=>{}};
- layer.addEventListener('pointerdown',event=>{const handle=event.target.closest?.('[data-note-point]');if(handle&&selected>=0){event.preventDefault();event.stopPropagation();drag={pointer:event.pointerId,index:Number(handle.dataset.notePoint),shape:selected,original:structuredClone(getShapes())};layer.setPointerCapture(event.pointerId);return;}const target=event.target.closest?.('[data-note-shape]');if(target){event.preventDefault();event.stopPropagation();select(Number(target.dataset.noteShape));}else if(event.target===layer)select(-1);});
+ layer.addEventListener('pointerdown',event=>{const handle=event.target.closest?.('[data-note-point]');if(handle&&selected>=0){event.preventDefault();event.stopPropagation();drag={pointer:event.pointerId,index:Number(handle.dataset.notePoint),shape:selected,original:structuredClone(getShapes())};layer.setPointerCapture(event.pointerId);return;}const target=event.target.closest?.('[data-note-shape]');if(target){event.preventDefault();event.stopPropagation();select(Number(target.dataset.noteShape));onSelect?.(selected);}else if(event.target===layer)select(-1);});
  layer.addEventListener('pointermove',event=>{if(!drag||event.pointerId!==drag.pointer)return;event.preventDefault();const next=drag.original.map((s,i)=>i===drag.shape?moveNoteShapePoint(s,drag.index,pointAt(event)):s);paint(next);});
  const finish=(event,cancel=false)=>{if(!drag||event.pointerId!==drag.pointer)return;const old=drag;drag=null;if(layer.hasPointerCapture(event.pointerId))layer.releasePointerCapture(event.pointerId);if(cancel){paint(old.original);return;}const next=old.original.map((s,i)=>i===old.shape?moveNoteShapePoint(s,old.index,pointAt(event)):s);paint(next);onSave(next);};
  layer.addEventListener('pointerup',event=>finish(event));layer.addEventListener('pointercancel',event=>finish(event,true));layer.addEventListener('lostpointercapture',event=>finish(event,true));
@@ -92,7 +92,7 @@ export function mountNoteAnnotations(grid,shapes=[],options={}){
   }
   paint(current);
  };
- if(options.select){layer.dataset.shapeEditing='true';handles=mountShapeHandles(layer,()=>current,paint,position,options.onChange??(()=>{}));}
+ if(options.select){layer.dataset.shapeEditing='true';handles=mountShapeHandles(layer,()=>current,paint,position,options.onChange??(()=>{}),{initial:options.selected,onSelect:options.onSelect});}
  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(draw);observer?.observe(grid);grid.addEventListener('note-layout',draw);queueMicrotask(draw);
  if(options.tool&&options.tool!=='text'&&noteShapeTypes.includes(options.tool)){
   layer.dataset.drawing='true';
@@ -105,4 +105,4 @@ export function mountNoteAnnotations(grid,shapes=[],options={}){
  }
  return observer;
 }
-export function editNoteAnnotations(shapes,onSave,initialType){shapeEditor(shapes,onSave,true,initialType);}
+export function editNoteAnnotations(shapes,onSave,initialType,panel){shapeEditor(shapes,onSave,true,initialType,panel);}
