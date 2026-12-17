@@ -1420,8 +1420,20 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       right.id='character-properties-'+item.id;
       closeLeft.setAttribute('aria-controls',left.id);closeRight.setAttribute('aria-controls',right.id);
       left.append(leftTitle);right.append(rightTitle);
-      const tools=segmentedControl('創作工具',[['components','元件'],...(!independentNote?[['data','資料']]:[]),['appearance','外觀']],
-        panelTab,key=>{panelTab=key;render();});
+      const tools=segmentedControl('創作工具',independentNote
+        ?[...NOTE_TOOL_GROUPS.map(([key,label])=>[key,label.replace(/層$/,'')]),['appearance','外觀']]
+        :[['components','元件'],['data','資料'],['appearance','外觀']],
+        independentNote&&panelTab==='components'?activeNoteLayer:panelTab,key=>{
+          if(independentNote&&key!=='appearance'){
+            panelTab='components';
+            if(activeNoteLayer!==key){
+              activeNoteLayer=key;activeNoteTool=undefined;
+              selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;
+              inspectorSection='component';lastValueClick=undefined;closedDiagramId=undefined;graphEditId=undefined;
+            }
+          }else panelTab=key;
+          render();
+        });
       tools.classList.add('character-tool-tabs');
       left.append(tools);
 
@@ -1515,9 +1527,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }
       if(panelTab==='components'&&independentNote){
         const quick=node('div',null,{className:'character-quick-tools note-quick-tools'});
-        for(const [key,label,items] of NOTE_TOOL_GROUPS){
-          const heading=button(label,()=>{activeNoteLayer=key;activeNoteTool=undefined;selectedComponent=undefined;additionalSelection.clear();render();});
-          heading.className='character-tool-category note-layer-heading';heading.setAttribute('aria-pressed',String(activeNoteLayer===key));quick.append(heading);
+        for(const [key,,items] of NOTE_TOOL_GROUPS){
+          if(key!==activeNoteLayer)continue;
           for(const [type,name] of items){
             const tool=button(name,()=>{
               activeNoteLayer=key;activeNoteTool=type;hiddenNoteLayers.delete(key);
