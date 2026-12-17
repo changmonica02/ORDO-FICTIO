@@ -1610,7 +1610,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const diagramSelected=independentNote&&dashboard&&characterHierarchy(blocks).find(c=>c.id===selectedComponent&&['note_graph','note_geometry'].includes(c.type));
     let syncGraphToolbar=()=>{},syncGeometryToolbar=()=>{};
     const diagramPanel=diagramSelected?node('section',null,{className:diagramSelected.type==='note_geometry'?'note-geometry-panel':'note-diagram-sidebar',ariaLabel:diagramSelected.type==='note_geometry'?'圖層管理':'圖形與函數設定'}):null;
-    const geometryTools=diagramSelected?.type==='note_geometry'?node('div',null,{className:'note-geometry-tools',ariaLabel:'新增幾何圖形'}):null;if(geometryTools){left.append(geometryTools);if(!geometrySessions.has(diagramSelected.id))geometrySessions.set(diagramSelected.id,{});}
+    const geometryTools=diagramSelected?.type==='note_geometry'?node('div',null,{className:'note-geometry-tools',ariaLabel:'新增幾何圖形'}):null;
+    const geometryDimensions=geometryTools?node('section',null,{className:'note-geometry-dimensions',ariaLabel:'尺寸與位置',hidden:true}):null;
+    if(geometryTools){
+      left.append(geometryDimensions,geometryTools);
+      if(!geometrySessions.has(diagramSelected.id))geometrySessions.set(diagramSelected.id,{});
+    }
     const deleteGeometryGroup=()=>{const modal=node('dialog',null,{className:'interface-dialog note-dialog'});const cancel=button('取消',()=>modal.close()),remove=button('刪除整組',()=>{if(commit(updateCharacterNode(data,selectedComponent,()=>null,activeTab))){modal.close();selectedComponent=undefined;additionalSelection.clear();render();}});remove.dataset.danger='true';modal.append(node('h2','刪除整組幾何圖形？'),node('p','將移除組內所有圖層，可使用復原還原。'),cancel,remove);modal.onclose=()=>modal.remove();document.body.append(modal);modal.showModal();};
     if(diagramSelected?.type==='note_graph'){const head=node('header',null,{className:'note-diagram-sidebar-heading'});head.append(node('strong','函數圖形'));diagramPanel.append(head);}
     const renderGrid=(block,nested=false)=>{
@@ -1676,7 +1681,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
            }
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
-         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{icon,editable:dashboard&&selectedComponent===component.id&&(component.type!=='note_geometry'||!data.componentLayouts?.[component.id]?.locked),editorPanel:component.id===selectedComponent?diagramPanel:undefined,toolPanel:component.id===selectedComponent?geometryTools:undefined,geometrySession:component.id===selectedComponent?geometrySessions.get(component.id):undefined,onDeleteGroup:component.type==='note_geometry'?deleteGeometryGroup:undefined,selectedCurve,selectedShape,onShapeSelect:dashboard&&component.type==='note_geometry'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{shape:i});else{selectedShape=i;card.dataset.geometryInner=String(true);syncGeometryToolbar();}}:undefined,onShapeUpdate:()=>syncGeometryToolbar(), onCurveSelect:dashboard&&component.type==='note_graph'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{curve:i});else{selectedCurve=i;syncGraphToolbar();}}:undefined,onCurveUpdate:()=>syncGraphToolbar(),onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
+         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{icon,editable:dashboard&&selectedComponent===component.id&&(component.type!=='note_geometry'||!data.componentLayouts?.[component.id]?.locked),editorPanel:component.id===selectedComponent?diagramPanel:undefined,toolPanel:component.id===selectedComponent?geometryTools:undefined,geometrySession:component.id===selectedComponent?geometrySessions.get(component.id):undefined,onDeleteGroup:component.type==='note_geometry'?deleteGeometryGroup:undefined,selectedCurve,selectedShape,onShapeSelect:dashboard&&component.type==='note_geometry'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{shape:i});else{selectedShape=i;card.dataset.geometryInner=String(true);}}:undefined,onShapeUpdate:()=>syncGeometryToolbar(), onCurveSelect:dashboard&&component.type==='note_graph'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{curve:i});else{selectedCurve=i;syncGraphToolbar();}}:undefined,onCurveUpdate:()=>syncGraphToolbar(),onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
@@ -2708,7 +2713,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           findComponent(selectedComponent)?.scrollIntoView?.({block:'nearest',inline:'nearest'});
         };
         workbench.addEventListener('keydown',event=>{
-          if(event.key!=='Escape'||event.defaultPrevented||root.querySelector('.note-geometry-popover-body:popover-open'))return;
+          if(event.key!=='Escape'||event.defaultPrevented||root.querySelector('.note-geometry-toolbar :popover-open'))return;
           if(!dismiss.hidden&&narrowTools()){event.preventDefault();dismiss.click();}
           else if(rightOpen&&narrowTools()){event.preventDefault();rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});}
           else if(selectedComponent){event.preventDefault();selectComponent(undefined);}
@@ -2716,8 +2721,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }
       if(independentNote&&dashboard){
         const bar=node('div',null,{className:'note-context-toolbar',ariaLabel:'筆記屬性'});
-        const chosen=characterHierarchy(blocks).find(c=>c.id===selectedComponent);
-        
+        const chosen=diagramSelected??characterHierarchy(blocks).find(c=>c.id===selectedComponent);
+
         const invoke=(command,value)=>{const host=findComponent(selectedComponent)?.querySelector('.note-component');if(host?.noteCommand)host.noteCommand(command,value);};
         const syncTextToolbar=()=>{const host=findComponent(selectedComponent)?.querySelector('.note-component'),state=host?.noteTextState?.();if(!state)return;const role=bar.querySelector('select[aria-label="字級"]');if(role)role.value=state.role;bar.querySelector('.note-toolbar-bold')?.setAttribute('aria-pressed',String(state.bold));for(const key of ['left','center','right'])bar.querySelector('.note-align-'+key)?.setAttribute('aria-pressed',String(state.align===key));const old=bar.querySelector('.note-color-control');if(old&&old.dataset.currentColor!==state.color){const next=noteColorControl({value:state.color,tool:'text',label:'文字顏色',onChange:value=>invoke('color',value)});next.dataset.currentColor=state.color;old.replaceWith(next);}};workbench.addEventListener('note-text-state',syncTextToolbar);queueMicrotask(syncTextToolbar);
         if(chosen&&['note_text','note_math'].includes(chosen.type)){
@@ -2730,29 +2735,176 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }else if(chosen?.type==='note_graph'){
           const controls=node('div',null,{className:'note-curve-toolbar'});bar.append(controls);
           syncGraphToolbar=()=>{const host=findComponent(chosen.id)?.querySelector('.note-component');const curve=host?.noteGraphSelected?.();controls.replaceChildren();if(!curve)return;controls.append(noteColorControl({value:curve.color||lastNoteColor('geometry'),tool:'geometry',label:'曲線顏色',onChange:value=>host.noteGraphCommand('color',value)}));const width=node('input',null,{type:'number',min:.3,max:8,step:.1,value:curve.width??1.6,ariaLabel:'曲線線寬'});width.onchange=()=>host.noteGraphCommand('width',Math.max(.3,Math.min(8,Number(width.value)||1.6)));controls.append(width);};queueMicrotask(syncGraphToolbar);
-        }else if(chosen?.type==='note_geometry'){
-          const controls=node('div',null,{className:'note-geometry-toolbar'});bar.append(controls);
+        }else if(geometryDimensions){
+          const controls=node('div',null,{className:'note-geometry-toolbar'});
+          bar.append(controls);
+          const geometryHost=()=>findComponent(chosen.id)?.querySelector('.note-component');
+          const command=(key,value)=>geometryHost()?.noteGeometryCommand?.(key,value);
+          const setPressed=(control,pressed)=>control.setAttribute('aria-pressed',String(pressed));
+          let state;
+          const popup=(label)=>{
+            const wrap=node('div',null,{className:'note-geometry-popover'});
+            const body=node('div',null,{className:'note-geometry-popover-body'});
+            body.setAttribute('popover','auto');
+            const trigger=button(label,()=>{
+              if(body.matches(':popover-open'))body.hidePopover();
+              else body.showPopover();
+            });
+            trigger.setAttribute('aria-expanded','false');
+            bindActionMenu(trigger,body);
+            wrap.append(trigger,body);
+            controls.append(wrap);
+            return {
+              body,
+              show:visible=>{
+                if(!visible&&body.matches(':popover-open'))body.hidePopover();
+                wrap.hidden=!visible;
+              },
+            };
+          };
+          const numeric=(parent,label,key,min)=>{
+            const field=node('label',label,{className:'note-geometry-number'});
+            const input=node('input',null,{type:'number',step:'any',ariaLabel:label});
+            if(min!=null)input.min=min;
+            let current='';
+            input.onchange=()=>{
+              if(input.value!==''&&input.validity.valid&&Number.isFinite(input.valueAsNumber)){
+                command(key,input.valueAsNumber);
+              }
+              input.value=current;
+            };
+            input.onkeydown=event=>{if(event.key==='Enter')input.blur();};
+            field.append(input);
+            parent.append(field);
+            return {
+              field,
+              update:value=>{
+                const next=Number.isFinite(value)?String(Number(value.toFixed(3))):'';
+                if(current!==next)input.value=next;
+                current=next;
+              },
+            };
+          };
+
+          const boxFields=node('div',null,{className:'note-geometry-box-fields'});
+          const boxInputs=[['x','X'],['y','Y'],['w','寬度'],['h','高度']].map(([key,label])=>
+            [key,numeric(boxFields,label,key,key==='w'||key==='h'?0:undefined)]);
+          const rotation=numeric(boxFields,'旋轉角度','rotation');
+          const ratio=button('鎖定比例',()=>command('ratioLock'));
+          const scale=button('同步縮放樣式',()=>command('scaleStyle'));
+          const transformOptions=node('div',null,{className:'note-geometry-transform-options'});
+          transformOptions.append(ratio,scale,button('重設比例',()=>command('resetRatio')));
+          geometryDimensions.append(node('h3','尺寸與位置'),boxFields,transformOptions);
+
+          const transform=button('變換',()=>command('tool','select'));
+          const editNodes=button('節點',()=>command('tool','node'));
+          const modes=node('div',null,{className:'note-geometry-modes',ariaLabel:'幾何編輯模式'});
+          modes.setAttribute('role','group');
+          modes.append(transform,editNodes);
+          controls.append(modes);
+
+          const snapping=popup('吸附');
+          const allSnap=()=>Object.values(state.settings).every(Boolean);
+          const snapAll=button('',()=>command('snapAll',!allSnap()));
+          snapping.body.append(snapAll);
+          const snaps=[['grid','格線'],['vertex','頂點與端點'],['midpoint','線段中點'],
+            ['intersection','路徑交點'],['edge','圖形邊緣與中心'],['path','路徑任意位置'],['angle','固定角度']].map(([key,label])=>{
+            const control=button(label,()=>command('snap',key));
+            snapping.body.append(control);
+            return [key,control];
+          });
+
+          const stroke=node('div');
+          const fill=node('div');
+          controls.append(stroke,fill);
+          const width=numeric(controls,'線寬','width',.01);
+          const lineStyle=node('select',null,{ariaLabel:'線型'});
+          for(const [value,label] of [['solid','實線'],['dash','虛線'],['dot','點線']]){
+            lineStyle.append(node('option',label,{value}));
+          }
+          lineStyle.onchange=()=>command('lineStyle',lineStyle.value);
+          controls.append(lineStyle);
+          const endpoints=popup('端點');
+          const arrowOn=key=>state.style[key]??(key==='endArrow'&&(state.style.type??state.tool)==='arrow');
+          const arrows=[['startArrow','起點箭頭'],['endArrow','終點箭頭']].map(([key,label])=>{
+            const control=button(label,()=>command(key,!arrowOn(key)));
+            endpoints.body.append(control);
+            return [key,control];
+          });
+
+          const text=popup('文字');
+          const textValue=node('input',null,{ariaLabel:'文字標記',placeholder:'文字標記'});
+          textValue.onchange=()=>command('text',textValue.value);
+          text.body.append(textValue);
+          const fontSize=numeric(text.body,'字級','fontSize',1);
+          const nodes=popup('節點座標');
+          const coordinates=node('input',null,{ariaLabel:'節點座標',placeholder:'節點座標'});
+          coordinates.onchange=()=>command('coordinates',coordinates.value.trim().split(/\s+/).map(v=>v.split(',').map(Number)));
+          const insertVertex=button('插入節點',()=>command('vertex','insert'));
+          const removeVertex=button('移除節點',()=>command('vertex','remove'));
+          nodes.body.append(coordinates,insertVertex,removeVertex);
+          const align=popup('對齊與群組');
+          for(const [key,label] of [['left','靠左'],['center','水平置中'],['right','靠右'],['top','靠上'],
+            ['middle','垂直置中'],['bottom','靠下'],['distributeX','水平等距'],['distributeY','垂直等距']]){
+            align.body.append(button(label,()=>command('align',key)));
+          }
+          align.body.append(button('群組',()=>command('group')),button('取消群組',()=>command('ungroup')));
+          const finish=button('完成',()=>command('finish'));
+          const cancel=button('取消',()=>command('tool','select'));
+          controls.append(finish,cancel);
+
           syncGeometryToolbar=()=>{
-            const host=findComponent(chosen.id)?.querySelector('.note-component'),state=host?.noteGeometryState?.();if(!state)return;
-            controls.replaceChildren();
-            const command=(k,v)=>host.noteGeometryCommand(k,v);
-            const toggle=(label,k,pressed)=>{const b=button(label,()=>command(k));b.setAttribute('aria-pressed',String(pressed));return b;};
-            const popup=(label)=>{const wrap=node('div',null,{className:'note-geometry-popover'}),trigger=button(label,()=>{if(body.matches(':popover-open')){body.hidePopover();return;}const r=trigger.getBoundingClientRect();body.style.top=r.bottom+'px';body.style.left=Math.max(4,Math.min(r.left,innerWidth-188))+'px';body.showPopover();}),body=node('div',null,{className:'note-geometry-popover-body'});body.setAttribute('popover','auto');body.style.position='fixed';body.style.margin='0';body.style.right='auto';body.style.bottom='auto';wrap.append(trigger,body);controls.append(wrap);return body;};
-            const number=(parent,label,k,v,min)=>{const l=node('label',label),n=node('input',null,{type:'number',step:'any',value:Number.isFinite(v)?Number(v.toFixed(3)):'',ariaLabel:label});if(min!=null)n.min=min;n.onchange=()=>{if(n.value!==''&&Number.isFinite(Number(n.value))&&(min==null||Number(n.value)>=min))command(k,Number(n.value));};l.append(n);parent.append(l);};
-            const select=(parent,label,k,values,selected)=>{const n=node('select',null,{ariaLabel:label});for(const [v,l] of values)n.append(node('option',l,{value:v}));n.value=selected;n.onchange=()=>command(k,n.value);parent.append(n);};
-            const picker=popup('吸附');const all=Object.values(state.settings).every(Boolean);picker.append(button(all?'停用全部':'啟用全部',()=>command('snapAll',!all)));
-            for(const [k,l] of [['grid','格線'],['vertex','頂點與端點'],['midpoint','線段中點'],['intersection','路徑交點'],['edge','圖形邊緣與中心'],['path','路徑任意位置'],['angle','固定角度']]){const b=button(l,()=>command('snap',k));b.setAttribute('aria-pressed',String(state.settings[k]));picker.append(b);}
-            controls.append(noteColorControl({value:state.style.color,tool:'geometry',label:'圖形顏色',onChange:v=>command('color',v)}));
-            if(['rect','ellipse','polygon','group','multi'].includes(state.selection)||['rect','ellipse','polygon'].includes(state.tool)){const fill=popup('填色');fill.append(noteColorControl({value:state.style.fill??'#ffffff',tool:'geometry',label:'填色',onChange:v=>command('fill',v)}),button('無填色',()=>command('fill',null)));}
-            if(state.selection!=='text'){const line=popup('線條');number(line,'線寬','width',state.style.width??1.4,.01);select(line,'線型','lineStyle',[['solid','實線'],['dash','虛線'],['dot','點線']],state.style.lineStyle??(state.style.dashed?'dash':'solid'));if(['line','arrow','group','multi'].includes(state.selection)){for(const [k,l] of [['startArrow','起點箭頭'],['endArrow','終點箭頭']]){const b=button(l,()=>command(k,!(state.style[k]??(k==='endArrow'&&state.style.type==='arrow'))));b.setAttribute('aria-pressed',String(state.style[k]??(k==='endArrow'&&state.style.type==='arrow')));line.append(b);}}}
-            if(state.selection==='text'||state.selection==='node'&&state.style.type==='text'){const text=popup('文字');const n=node('input',null,{value:state.style.text??'',ariaLabel:'文字標記'});n.onchange=()=>command('text',n.value);text.append(n);number(text,'字級','fontSize',state.style.fontSize??12,1);}
-            if(state.box&&['select','node'].includes(state.tool)){if(state.count===1&&state.selection!=='group')controls.append(button(state.tool==='node'?'變換':'節點',()=>command('tool',state.tool==='node'?'select':'node')));const size=popup('尺寸與位置');for(const [k,l] of [['x','X'],['y','Y'],['w','寬度'],['h','高度']])number(size,l,k,state.box[k],['w','h'].includes(k)?0:undefined);number(size,'旋轉角度','rotation',state.rotation);size.append(toggle('鎖定比例','ratioLock',state.ratioLock),toggle('同步縮放樣式','scaleStyle',state.scaleStyle),button('重設比例',()=>command('resetRatio')));
-              if(state.count>1){const align=popup('對齊與群組');for(const [k,l] of [['left','靠左'],['center','水平置中'],['right','靠右'],['top','靠上'],['middle','垂直置中'],['bottom','靠下'],['distributeX','水平等距'],['distributeY','垂直等距']])align.append(button(l,()=>command('align',k)));align.append(button('群組',()=>command('group')),button('取消群組',()=>command('ungroup')));}
-              if(state.selection==='node'||state.count===1&&state.selection!=='group'){const nodes=popup('節點');const n=node('input',null,{value:state.style.points?.map(p=>p.join(',')).join(' ')??'',ariaLabel:'節點座標'});n.onchange=()=>command('coordinates',n.value.trim().split(/\s+/).map(v=>v.split(',').map(Number)));nodes.append(n);if(['polygon','polyline'].includes(state.style.type))nodes.append(button('插入節點',()=>command('vertex','insert')),button('移除節點',()=>command('vertex','remove')));}
+            state=geometryHost()?.noteGeometryState?.();
+            controls.hidden=!state;
+            if(!state){geometryDimensions.hidden=true;return;}
+            const drawing=!['select','node'].includes(state.tool);
+            const hasBounds=Boolean(state.box)&&!drawing;
+            geometryDimensions.hidden=!hasBounds;
+            if(hasBounds){
+              for(const [key,field] of boxInputs)field.update(state.box[key]);
+              rotation.update(state.rotation);
+              setPressed(ratio,state.ratioLock);
+              setPressed(scale,state.scaleStyle);
             }
-            if(['polygon','polyline','angle'].includes(state.tool))controls.append(button('完成',()=>command('finish')));
-            if(!['select','node'].includes(state.tool))controls.append(button('取消',()=>command('tool','select')));
-          };queueMicrotask(syncGeometryToolbar);
+            setPressed(transform,state.tool==='select');
+            setPressed(editNodes,state.tool==='node');
+            snapAll.textContent=allSnap()?'停用全部':'啟用全部';
+            for(const [key,control] of snaps)setPressed(control,state.settings[key]);
+
+            const kind=drawing?state.tool:state.selection==='node'?state.style.type:state.selection;
+            const strokeColor=state.style.color??lastNoteColor('geometry');
+            if(stroke.dataset.color!==strokeColor){
+              stroke.replaceChildren(noteColorControl({value:strokeColor,tool:'geometry',label:'圖形顏色',onChange:v=>command('color',v)}));
+              stroke.dataset.color=strokeColor;
+            }
+            fill.hidden=!['rect','ellipse','polygon','group','multi'].includes(kind);
+            if(fill.hidden)fill.querySelector(':popover-open')?.hidePopover();
+            const fillColor=state.style.fill??'';
+            if(!fill.hidden&&fill.dataset.color!==fillColor){
+              fill.replaceChildren(noteColorControl({
+                value:fillColor||'#ffffff',tool:'geometry',label:'填色',compact:true,
+                onChange:v=>command('fill',v),onClear:()=>command('fill',null),
+              }));
+              fill.dataset.color=fillColor;
+            }
+            width.field.hidden=lineStyle.hidden=kind==='text';
+            width.update(state.style.width??1.4);
+            lineStyle.value=state.style.lineStyle??(state.style.dashed?'dash':'solid');
+            endpoints.show(['line','arrow','group','multi'].includes(kind));
+            for(const [key,control] of arrows)setPressed(control,arrowOn(key));
+            text.show(kind==='text');
+            textValue.value=state.style.text??'';
+            fontSize.update(state.style.fontSize??12);
+
+            const canEditNodes=state.count===1&&state.selection!=='group';
+            nodes.show(hasBounds&&canEditNodes);
+            coordinates.value=state.style.points?.map(p=>p.join(',')).join(' ')??'';
+            insertVertex.hidden=removeVertex.hidden=!['polygon','polyline'].includes(state.style.type);
+            align.show(hasBounds&&state.count>1);
+            finish.hidden=!['polygon','polyline','angle'].includes(state.tool);
+            cancel.hidden=!drawing;
+          };
+          queueMicrotask(syncGeometryToolbar);
         }
         else if(!chosen&&activeNoteLayer==='mark'){
           const markColor=noteColorControl({value:noteMarkColor,tool:'mark',label:'標記顏色',onChange:value=>{noteMarkColor=value;render();}});
@@ -2760,7 +2912,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const constrain=button('角度／等比例限制',()=>{noteMarkConstrain=!noteMarkConstrain;render();});constrain.setAttribute('aria-pressed',String(noteMarkConstrain));bar.append(constrain);bar.append(markColor,width);
         }
         
-        bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
+        if(!geometryDimensions)bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
         nextChildren.push(bar);
       }
       nextChildren.push(workbench,pageBar);

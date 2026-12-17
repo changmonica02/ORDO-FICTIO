@@ -194,7 +194,12 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
    panel.append(remove);
   }
  };
- const drawTools=()=>{if(!toolPanel||!editable)return;toolPanel.replaceChildren();for(const [key,label] of [['select','選取／變換'],['node','編輯節點'],...noteShapeTypes.map((t,i)=>[t,geometryNames[i]])]){const b=btn(label,()=>host.noteGeometryCommand('tool',key));b.setAttribute('aria-pressed',String(tool===key));toolPanel.append(b);}};
+ const toolButtons=toolPanel&&editable?noteShapeTypes.map((key,i)=>{
+  const control=btn(geometryNames[i],()=>host.noteGeometryCommand('tool',key));
+  toolPanel.append(control);
+  return [key,control];
+ }):[];
+ const drawTools=()=>{for(const [key,control] of toolButtons)control.setAttribute('aria-pressed',String(tool===key));};
  if(!editable){if(onShapeSelect)view.addEventListener('pointerdown',e=>{const hit=e.target.closest('[data-note-shape]');if(hit){e.preventDefault();e.stopPropagation();onShapeSelect(Number(hit.dataset.noteShape));}});paint();return;}
  view.dataset.shapeEditing='true';view.dataset.drawing=String(!['select','node'].includes(tool));
  host.noteGeometryState=()=>({tool,style:['select','node'].includes(tool)?chosen()[0]??defaults:defaults,count:ids().length,selection:selected.size===0?'group':selected.size>1?'multi':tool==='node'?'node':current[[...selected][0]]?.type,box:bounds(),settings:{...settings},ratioLock,scaleStyle,rotation,nodeIndex});
