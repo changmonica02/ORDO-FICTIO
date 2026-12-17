@@ -1,5 +1,5 @@
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
-import {NOTE_TOOL_GROUPS,noteToolLayer} from './note-tools.mjs';
+import {NOTE_TOOL_GROUPS,noteToolLayer,isRetiredNoteComponent} from './note-tools.mjs';
 import {renderNoteDiagram,mountNoteAnnotations,editNoteAnnotations} from './note-diagram-editor.mjs';
 import {renderNoteComponent} from './note-editor.mjs';
 import {isCardWork,kinds} from './model.mjs';
@@ -664,7 +664,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const independentNote=item.kind==='note';
   let activeNoteLayer='text',activeNoteTool='note_text',noteMarkColor=lastNoteColor('mark','#b32926'),noteMarkWidth=1.4,noteMarkConstrain=false;const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
   const noteTypes=['note_text','note_table','note_math','note_graph','note_geometry'];
-  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
+  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!isRetiredNoteComponent(t)&&!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
   const canShowWardrobe=Boolean(onWardrobe)||supportsDashboard&&item.kind==='template';
   const getPages=()=>characterPages(data,{wardrobe:canShowWardrobe});
@@ -1305,6 +1305,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         destination.value=selectedContainer?.id??parent?.id??containers[0]?.id??'';
       }
       const add=(type,label)=>{
+        if(independentNote&&isRetiredNoteComponent(type))return;
         const existing=Boolean(fieldComponent),fieldType=fieldKinds.some(([kind])=>kind===type);
         const targetId=containerId||destination.value;
         const {component,next:inserted}=existing?{component:childrenFor(data,activeTab).find(entry=>entry.id===fieldComponent.id),next:data}:
@@ -1335,7 +1336,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const [groupTitle,,types,descriptions] of groups){
           const section=node('section');section.append(node('h3',groupTitle));
           types.forEach((type,index)=>{
-            if(independentNote&&['table_view','formula'].includes(type))return;
+            if(independentNote&&(isRetiredNoteComponent(type)||['table_view','formula'].includes(type)))return;
             const name=labels.get(type),description=independentNote?undefined:descriptions[index];
             if(![name,description,groupTitle].join(' ').toLocaleLowerCase().includes(matches))return;
             const row=button(null,()=>add(type,name));
@@ -1393,7 +1394,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       delete root.dataset.dragging;
       const type=event.dataTransfer?.getData(dragNewType);
       const source=event.dataTransfer?.getData('application/x-fictio-component');
-      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&type!=='note_math'&&(!independentNote||!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
+      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&type!=='note_math'&&(!independentNote||!isRetiredNoteComponent(type)&&!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
         const {component,next}=addComponent(type,targetId,beforeId);
         commit(next);selectComponent(component.id);return;
       }
@@ -2295,6 +2296,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
               right.append(settings);
             }
             function copySelected(shareValues){
+              if(independentNote&&characterHierarchy([component]).some(c=>isRetiredNoteComponent(c.type)))return;
               const {duplicate,data:copy}=duplicateCharacterComponent(data,component,{shareValues:!independentNote&&shareValues});
               const layouts={...copy.componentLayouts};const original=data.componentLayouts?.[component.id];if(original)layouts[duplicate.id]={...original,fixed:false,locked:false};
               commit(appendTo({...copy,componentLayouts:layouts},activeTab,block.id,duplicate));
@@ -2641,6 +2643,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const destinationGrid=siblingCards[0]?.parentElement;
           const state=destinationGrid?.characterGrid;
           const occupied=state?.placed?[...state.placed.values()]:(parent.contents??[]).map(component=>data.componentLayouts?.[component.id]).filter(box=>box&&box.h!=null);
+          if(independentNote&&characterHierarchy(clipboard?.components??[]).some(c=>isRetiredNoteComponent(c.type)))return;
           const result=pasteCharacterSelection(data,clipboard,activeTab,parent.id,{columns:state?.columns??(independentNote?NOTE_GRID_COLUMNS:36),occupied});
           if(!result.ids.length)return;
           commit(result.data);selectedComponent=result.ids[0];additionalSelection=new Set(result.ids.slice(1));inspectorField=undefined;inspectorSection='component';render();focusCanvas();
