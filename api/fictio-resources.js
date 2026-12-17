@@ -1,5 +1,6 @@
 import {verifiedOwner,previewWriterHeaders} from './public-character-card.js';
 
+const centralProject='https://ekwljqtenrmrijlmscnv.supabase.co';
 const project='https://nfhhrrszncltxiuwyxty.supabase.co';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const operations=new Set(['publish_new','save_draft','discard_draft','publish_draft','download','history','my_resources','withdraw','republish','delete','report','my_reports','set_remix','admin_status','admin_takedown','admin_official','admin_reports','admin_resolve_report']);
@@ -105,11 +106,23 @@ export async function handleResourceRequest(req,{env=process.env,fetcher=fetch,o
   (!Number.isInteger(body.payload.offset)||body.payload.offset<0||body.payload.offset>10_000))return responseError(400,'input');
  const owner=await ownerVerifier(token,env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY);
  if(!owner)return responseError(401,'session');
+ let centralAdmin=false;
+ if(body.operation.startsWith('admin_')){
+  try{
+   const r=await fetcher(centralProject+'/rest/v1/rpc/is_ordo_admin',{method:'POST',cache:'no-store',headers:{apikey:env.FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)});
+   if(!r.ok)return responseError(503,'unavailable');
+   const result=await r.json();
+   if(typeof result!=='boolean')return responseError(503,'unavailable');
+   centralAdmin=result;
+  }catch{return responseError(503,'unavailable');}
+  if(body.operation==='admin_status')return {status:200,body:{admin:centralAdmin}};
+  if(!centralAdmin)return responseError(403,'forbidden');
+ }
  const writerHeaders=previewWriterHeaders(env);
  if(!writerHeaders)return responseError(503,'unavailable');
  try{
   if(body.operation==='my_reports')return await readReportHistory(owner,body.payload.offset??0,writerHeaders,fetcher);
-  const result=await restRpc('manage_fictio_resource_library',{p_owner:owner,p_operation:body.operation,p_payload:body.payload},writerHeaders,fetcher);
+  const result=await restRpc('manage_fictio_resource_library_central',{p_owner:owner,p_operation:body.operation,p_payload:body.payload,p_central_admin:centralAdmin},writerHeaders,fetcher);
   return {status:200,body:result};
  }catch(error){
   const message=String(error.message||'');
