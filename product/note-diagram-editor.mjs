@@ -325,13 +325,31 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
   view.replaceChildren();current.forEach((s,i)=>drawSelectableShape(view,s,i,1,editable||!!onGeometryActivate));
   if(!editable)return;
   const unit=scale(),g=svg('g',{class:'note-shape-controls'}),box=bounds();
-  if(tool==='select'&&box){const pad=3/unit,x=box.x-pad,y=box.y-pad,w=Math.max(box.w,0)+2*pad,h=Math.max(box.h,0)+2*pad;
+  const controlPoint=(x,y,attrs,{radius=2.75,hitRadius=5,active=false}={})=>{
+   const handle=svg('g',attrs),hit=hitRadius/unit;
+   handle.append(
+    svg('rect',{x:x-hit,y:y-hit,width:hit*2,height:hit*2,fill:'transparent','pointer-events':'all'}),
+    svg('circle',{cx:x,cy:y,r:radius/unit,class:'note-geometry-control-marker',
+     fill:active?'#287cb5':'white',stroke:'#287cb5','stroke-width':1.15,'vector-effect':'non-scaling-stroke'}),
+   );
+   g.append(handle);
+  };
+  if(tool==='select'&&box){
+   const pad=3/unit,x=box.x-pad,y=box.y-pad,w=Math.max(box.w,0)+2*pad,h=Math.max(box.h,0)+2*pad;
    g.append(svg('rect',{x,y,width:w,height:h,fill:'none',stroke:'#287cb5','stroke-width':1,'vector-effect':'non-scaling-stroke','pointer-events':'stroke','data-geometry-move':'true'}));
-   for(const [key,px,py] of [['nw',x,y],['n',x+w/2,y],['ne',x+w,y],['e',x+w,y+h/2],['se',x+w,y+h],['s',x+w/2,y+h],['sw',x,y+h],['w',x,y+h/2]]){const r=5/unit;g.append(svg('rect',{x:px-r,y:py-r,width:r*2,height:r*2,fill:'white',stroke:'#287cb5','vector-effect':'non-scaling-stroke','data-geometry-resize':key,'aria-label':'縮放 '+key}));}
-   const ry=y-18/unit;g.append(svg('line',{x1:x+w/2,y1:y,x2:x+w/2,y2:ry,stroke:'#287cb5','vector-effect':'non-scaling-stroke','pointer-events':'none'}),svg('circle',{cx:x+w/2,cy:ry,r:5/unit,fill:'white',stroke:'#287cb5','vector-effect':'non-scaling-stroke','data-geometry-rotate':'true','aria-label':'旋轉'}));
+   for(const [key,px,py] of [['nw',x,y],['n',x+w/2,y],['ne',x+w,y],['e',x+w,y+h/2],['se',x+w,y+h],['s',x+w/2,y+h],['sw',x,y+h],['w',x,y+h/2]]){
+    controlPoint(px,py,{'data-geometry-resize':key,'aria-label':'縮放 '+key});
+   }
+   const ry=y-18/unit;
+   g.append(svg('line',{x1:x+w/2,y1:y,x2:x+w/2,y2:ry,stroke:'#287cb5','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+   controlPoint(x+w/2,ry,{'data-geometry-rotate':'true','aria-label':'旋轉'},{radius:3.25});
   }
   const s=selected.size===1?current[[...selected][0]]:null;
-  if(tool==='node'&&s&&!s.locked&&!s.hidden&&s.type!=='ellipse'){if(s.type==='curve')g.append(svg('polyline',{points:s.points.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#287cb5','stroke-dasharray':'3 3','pointer-events':'none','vector-effect':'non-scaling-stroke'}));geometryEditableVertices(s).forEach(([x,y],i)=>g.append(svg('circle',{cx:x,cy:y,r:6/unit,fill:i===nodeIndex?'#287cb5':'white',stroke:'#287cb5','stroke-width':1.5,'vector-effect':'non-scaling-stroke','data-note-point':i,'aria-label':'節點 '+(i+1)})));}
+  if(tool==='node'&&s&&!s.locked&&!s.hidden&&s.type!=='ellipse'){
+   if(s.type==='curve')g.append(svg('polyline',{points:s.points.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#287cb5','stroke-dasharray':'3 3','pointer-events':'none','vector-effect':'non-scaling-stroke'}));
+   geometryEditableVertices(s).forEach(([x,y],i)=>controlPoint(x,y,{'data-note-point':i,'aria-label':'節點 '+(i+1)},
+    {radius:3,hitRadius:6,active:i===nodeIndex}));
+  }
   view.append(g);
   if(pending.length){const preview=svg('g',{'pointer-events':'none'});preview.append(svg('polyline',{points:pending.map(p=>p.join(',')).join(' '),fill:'none',stroke:defaults.color,'stroke-width':1,'stroke-dasharray':'2 2'}));pending.forEach(([x,y])=>preview.append(svg('circle',{cx:x,cy:y,r:2/unit,fill:defaults.color})));view.append(preview);}
   if(guide){const [x,y]=guide;view.append(svg('path',{d:'M'+(x-9/unit)+' '+y+'H'+(x+9/unit)+'M'+x+' '+(y-9/unit)+'V'+(y+9/unit),stroke:'#1688ff','stroke-width':2,'vector-effect':'non-scaling-stroke','pointer-events':'none'}));}

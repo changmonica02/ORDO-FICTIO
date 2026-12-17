@@ -95,6 +95,61 @@ const field=(label,value,onChange,{tag='input',type='text',min,max,disabled=fals
   return wrap;
 };
 const button=(label,onClick)=>{const value=node('button',label,{type:'button'});value.onclick=onClick;return value};
+function noteLineWidthControl(onChange,{label='線寬',min=.01,max}={}){
+ const field=node('div',null,{className:'note-line-width',role:'group',ariaLabel:label});
+ const input=node('input',null,{type:'number',min,step:'any',inputMode:'decimal',ariaLabel:label});
+ if(max!=null)input.max=max;
+ let saved='';
+ const submitted=()=>{
+  const value=input.valueAsNumber;
+  return Number.isFinite(value)?value:(saved===''?NaN:Number(saved));
+ };
+ const target=direction=>{
+  const value=submitted();
+  return direction>0?Math.floor(value)+1:Math.ceil(value)-1;
+ };
+ const inRange=value=>value>=min&&(max==null||value<=max);
+ const apply=value=>{
+  input.value=saved;
+  if(Number.isFinite(value))onChange(Math.max(min,Math.min(max??Infinity,value)));
+  syncButtons();
+ };
+ const adjust=direction=>{
+  const next=target(direction);
+  if(inRange(next))apply(next);
+ };
+ const stepButton=(text,label,direction)=>{
+  const control=button(text,()=>adjust(direction));
+  control.setAttribute('aria-label',label);
+  control.title=label;
+  control.onpointerdown=event=>event.preventDefault();
+  return control;
+ };
+ const decrease=stepButton('−','減少'+label,-1);
+ const increase=stepButton('＋','增加'+label,1);
+ const syncButtons=()=>{
+  decrease.disabled=!inRange(target(-1));
+  increase.disabled=!inRange(target(1));
+ };
+ input.oninput=syncButtons;
+ input.onchange=()=>apply(input.valueAsNumber);
+ input.onkeydown=event=>{
+  if(event.key==='Enter'){input.blur();return;}
+  if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+   event.preventDefault();
+   adjust(event.key==='ArrowUp'?1:-1);
+  }
+ };
+ field.append(node('span','線寬',{className:'note-line-width-label'}),decrease,input,increase);
+ return {field,update:value=>{
+  const number=Number(value);
+  const next=Number.isFinite(number)?String(Number(number.toFixed(3))):'';
+  if(next!==saved)input.value=next;
+  saved=next;
+  syncButtons();
+ }};
+}
+
 const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
 const typeIcons={note_graph:'radarChart',note_geometry:'draw',note_text:'text',note_table:'overview',note_math:'counter',
   key_value:'text',rich_text:'longText',tags:'tag',statistics:'overview',
@@ -2769,19 +2824,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }else if(chosen?.type==='note_graph'){
           const controls=node('div',null,{className:'note-curve-toolbar',hidden:true});
           const colorHost=node('div');
-          const widthLabel=node('label','線寬',{className:'note-geometry-number'});
-          const width=node('input',null,{type:'number',min:.3,max:8,step:.1,ariaLabel:'曲線線寬'});
-          widthLabel.append(width);
+          const graphHost=()=>findComponent(chosen.id)?.querySelector('.note-component');
+          const width=noteLineWidthControl(value=>graphHost()?.noteGraphCommand?.('width',value),
+            {label:'曲線線寬',min:.3,max:8});
           const style=node('select',null,{ariaLabel:'曲線線型'});
           for(const [value,label] of [['solid','實線'],['dash','虛線'],['dot','點線']])style.append(node('option',label,{value}));
-          controls.append(colorHost,widthLabel,style);
+          controls.append(colorHost,width.field,style);
           bar.append(controls);
-          const graphHost=()=>findComponent(chosen.id)?.querySelector('.note-component');
-          width.onchange=()=>{
-            const host=graphHost(),value=width.valueAsNumber;
-            if(Number.isFinite(value))host?.noteGraphCommand?.('width',Math.max(.3,Math.min(8,value)));
-            width.value=String(host?.noteGraphSelected?.()?.width??1.6);
-          };
           style.onchange=()=>graphHost()?.noteGraphCommand?.('lineStyle',style.value);
           syncGraphToolbar=()=>{
             const curve=graphHost()?.noteGraphSelected?.();
@@ -2793,7 +2842,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 onChange:value=>graphHost()?.noteGraphCommand?.('color',value)}));
               colorHost.dataset.color=color;
             }
-            width.value=String(curve.width??1.6);
+            width.update(curve.width??1.6);
             style.value=curve.lineStyle??(curve.dashed?'dash':'solid');
           };
           queueMicrotask(syncGraphToolbar);
@@ -2869,7 +2918,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const stroke=node('div');
           const fill=node('div');
           controls.append(stroke,fill);
-          const width=numeric(controls,'線寬','width',.01);
+          const width=noteLineWidthControl(value=>command('width',value));
+          controls.append(width.field);
           const lineStyle=node('select',null,{ariaLabel:'線型'});
           for(const [value,label] of [['solid','實線'],['dash','虛線'],['dot','點線']]){
             lineStyle.append(node('option',label,{value}));
