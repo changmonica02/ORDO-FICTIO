@@ -1,7 +1,7 @@
 import {createActionMenu,closeActionMenu} from './action-menu.mjs';
-import {geometrySnapDefaults,geometryBounds,geometryTransform,geometryResize,geometrySnap,geometryAlign,geometryMoveNode} from './note-geometry.mjs';
+import {geometrySnapDefaults,geometryBounds,geometryTransform,geometryResize,geometrySnap,geometryAlign,geometryMoveEditableVertex,geometryChangeVertex,geometrySetVertexCount,geometryVertexCount,geometryRegularShape,geometryLineStyle,geometryWavePath,geometryEditableVertices,isGeometryLine,isGeometryClosed} from './note-geometry.mjs';
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
-import {defaultGraph,defaultGeometry,graphSegments,validateNoteShape,noteShapeTypes,noteGraphTicks,noteCurveLabelPoint,noteWavePoints,noteShapeFromDrag,notePointOnGrid,noteAnnotationPoints,noteBracePath,independentNoteShape,moveNoteShapePoint,noteLineEnds,noteConstrainPoint,noteInsertVertex,noteRemoveVertex,noteGraphFrame,noteGraphProject,noteGraphUnproject,validateNoteGraph} from './note-diagrams.mjs';
+import {defaultGraph,defaultGeometry,graphSegments,validateNoteShape,noteShapeTypes,noteGraphTicks,noteCurveLabelPoint,noteShapeFromDrag,notePointOnGrid,noteAnnotationPoints,noteBracePath,independentNoteShape,moveNoteShapePoint,noteLineEnds,noteConstrainPoint,noteInsertVertex,noteRemoveVertex,noteGraphFrame,noteGraphProject,noteGraphUnproject,validateNoteGraph} from './note-diagrams.mjs';
 const ns='http://www.w3.org/2000/svg';
 const svg=(tag,attrs={})=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -15,11 +15,24 @@ function drawShape(root,s,scale=1){try{validateNoteShape(s);}catch{return;}const
  else if(s.type==='point')n=svg('circle',{cx:a[0],cy:a[1],r:(s.radius??2.5),fill:stroke});
  else if(s.type==='rect')n=svg('rect',{...attrs,x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),width:Math.abs(b[0]-a[0]),height:Math.abs(b[1]-a[1])});
  else if(s.type==='ellipse')n=svg('ellipse',{...attrs,cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,rx:Math.abs(b[0]-a[0])/2,ry:Math.abs(b[1]-a[1])/2});
- else if(s.type==='polyline'||s.type==='wave')n=svg('polyline',{...attrs,points:(s.type==='wave'?noteWavePoints(a,b,Math.max(.7,scale*.15),Math.max(2,Math.min(24,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/8)))):p).map(x=>x.join(',')).join(' ')});
+ else if(s.type==='polyline'||s.type==='wave'){
+  const points=s.type==='wave'?geometryWavePath(p,Math.max(.7,scale*.15)):p;
+  n=svg('polyline',{...attrs,points:points.map(point=>point.join(',')).join(' ')});
+ }
  else if(s.type==='angle'){const u=Math.atan2(a[1]-b[1],a[0]-b[0]),v=Math.atan2(c[1]-b[1],c[0]-b[0]),delta=((v-u+3*Math.PI)%(2*Math.PI))-Math.PI,r=Math.min(Math.hypot(a[0]-b[0],a[1]-b[1]),Math.hypot(c[0]-b[0],c[1]-b[1]))*.3;n=svg('path',{...attrs,d:'M'+[b[0]+r*Math.cos(u),b[1]+r*Math.sin(u)].join(' ')+' A'+r+' '+r+' 0 0 '+(delta>0?1:0)+' '+[b[0]+r*Math.cos(u+delta),b[1]+r*Math.sin(u+delta)].join(' ')});}
  else if(s.type==='polygon')n=svg('polygon',{...attrs,points:p.map(x=>x.join(',')).join(' ')});
  else if(s.type==='curve'||s.type==='brace')n=svg('path',{...attrs,d:s.type==='curve'?'M'+a.join(' ')+' Q'+b.join(' ')+' '+c.join(' '):noteBracePath(a,b)});
- else{n=svg('line',{...attrs,x1:a[0],y1:a[1],x2:b[0],y2:b[1]});if(['line','arrow'].includes(s.type)){const ends=noteLineEnds(s),head=(from,to)=>{const angle=Math.atan2(to[1]-from[1],to[0]-from[0]),size=(s.arrowSize??4)*(scale===1?1:scale*.55/4);root.append(svg('path',{...attrs,'stroke-dasharray':'none',d:'M'+(to[0]-size*Math.cos(angle-.5))+' '+(to[1]-size*Math.sin(angle-.5))+' L'+to.join(' ')+' L'+(to[0]-size*Math.cos(angle+.5))+' '+(to[1]-size*Math.sin(angle+.5))}));};if(ends.start)head(b,a);if(ends.end)head(a,b);}}
+ else n=svg('line',{...attrs,x1:a[0],y1:a[1],x2:b[0],y2:b[1]});
+ if(isGeometryLine(s.type)&&p.length>=2){
+  const ends=noteLineEnds(s);
+  const head=(from,to)=>{
+   const angle=Math.atan2(to[1]-from[1],to[0]-from[0]),size=(s.arrowSize??4)*(scale===1?1:scale*.55/4);
+   const arm=offset=>[to[0]-size*Math.cos(angle+offset),to[1]-size*Math.sin(angle+offset)].join(' ');
+   root.append(svg('path',{...attrs,'stroke-dasharray':'none',d:'M'+arm(-.5)+' L'+to.join(' ')+' L'+arm(.5)}));
+  };
+  if(ends.start)head(b,a);
+  if(ends.end)head(p.at(-2),p.at(-1));
+ }
  root.append(n);
 }
 
@@ -83,22 +96,42 @@ const geometryNames=['線段','箭頭','矩形','橢圓','多邊形','點','文�
 function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,geometrySession,selectedShape=-1,onShapeSelect,onShapeUpdate,onDeleteGroup,icon}){
  const geo=component.geometry??defaultGeometry(),height=Math.max(25,Math.min(200,Number(geo.height)||100)),view=svg('svg',{viewBox:'0 0 100 '+height,class:'note-diagram note-geometry-canvas',role:'img','aria-label':'幾何圖形'});
  host.append(view);
- let current=structuredClone(geo.shapes??[]),selected=new Set(selectedShape>=0?[selectedShape]:[]),tool='select',nodeIndex=-1,pending=[],drag=null,guide=null,defaults={color:lastNoteColor('geometry'),width:1.4,lineStyle:'solid'},settings={...geometrySnapDefaults},ratioLock=geo.ratioLock===true,scaleStyle=geo.scaleStyle!==false,rotation=0,aspectRatios={...geo.aspectRatios};
- if(geometrySession){tool=geometrySession.tool??tool;selected=new Set((geometrySession.selected??[...selected]).filter(i=>current[i]));nodeIndex=geometrySession.nodeIndex??-1;pending=structuredClone(geometrySession.pending??[]);defaults={...defaults,...geometrySession.defaults};settings={...settings,...geometrySession.settings};rotation=geometrySession.rotation??0;}
- const keepSession=()=>{if(geometrySession)Object.assign(geometrySession,{tool,selected:[...selected],nodeIndex,pending:structuredClone(pending),defaults:{...defaults},settings:{...settings},rotation});};
- const names=i=>geometryNames[noteShapeTypes.indexOf(current[i]?.type)]??'圖形';
+ let current=structuredClone(geo.shapes??[]),selected=new Set(selectedShape>=0?[selectedShape]:[]),tool='select',nodeIndex=-1,pending=[],drag=null,guide=null,defaults={color:lastNoteColor('geometry'),width:1.4,lineStyle:'solid'},settings={...geometrySnapDefaults},ratioLock=geo.ratioLock===true,scaleStyle=geo.scaleStyle!==false,aspectRatios={...geo.aspectRatios};
+ if(geometrySession){tool=geometrySession.tool??tool;selected=new Set((geometrySession.selected??[...selected]).filter(i=>current[i]));nodeIndex=geometrySession.nodeIndex??-1;pending=structuredClone(geometrySession.pending??[]);defaults={...defaults,...geometrySession.defaults};settings={...settings,...geometrySession.settings};}
+ const layerKeys=geometrySession?.layerKeys??[];
+ const expanded=new Set(geometrySession?.expandedLayers??[]);
+ if(editable)for(const [i,shape] of current.entries())shape.geometryId??=layerKeys[i]??crypto.randomUUID();
+ const keepSession=()=>{
+  if(geometrySession)Object.assign(geometrySession,{tool,selected:[...selected],nodeIndex,pending:structuredClone(pending),
+   defaults:{...defaults},settings:{...settings},layerKeys:current.map(s=>s.geometryId),expandedLayers:[...expanded]});
+ };
+ const names=i=>{
+  const type=current[i].type;
+  if(isGeometryLine(type))return '直線';
+  if(isGeometryClosed(type))return '圖形';
+  return geometryNames[noteShapeTypes.indexOf(type)]??'圖形';
+ };
  const ids=()=>[...(selected.size?selected:current.map((_,i)=>i))].filter(i=>current[i]&&!current[i].hidden&&!current[i].locked);
  const chosen=()=>ids().map(i=>current[i]);
  const selectionKey=()=>selected.size?chosen().map(s=>s.geometryId).sort().join('|'):'all';
  const ensureIds=()=>{for(const shape of current)if(!shape.geometryId)shape.geometryId=crypto.randomUUID();};
- const rememberRatio=box=>{if(!box?.w||!box.h)return;ensureIds();const key=selectionKey();if(!aspectRatios[key]){if(Object.keys(aspectRatios).length>=100)delete aspectRatios[Object.keys(aspectRatios)[0]];aspectRatios[key]=box.w/box.h;}};
+ const rememberRatio=(box,key=selectionKey())=>{if(!box?.w||!box.h)return;ensureIds();if(!aspectRatios[key]){if(Object.keys(aspectRatios).length>=100)delete aspectRatios[Object.keys(aspectRatios)[0]];aspectRatios[key]=box.w/box.h;}};
  const scale=()=>{const m=view.getScreenCTM();return m?Math.hypot(m.a,m.b)||1:1;};
  const pointAt=e=>{const m=view.getScreenCTM();if(!m)return [0,0];const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return [p.x,p.y];};
  const snap=(p,exclude=[],origin)=>{const result=geometrySnap(p,current.filter((_,i)=>!exclude.includes(i)),{settings,scale:scale(),origin});guide=result.kind?result.point:null;return result.point;};
- const bounds=()=>{const boxes=[];for(const i of ids()){const group=view.querySelector('[data-note-shape="'+i+'"]');const base=geometryBounds([current[i]]);if(!base)continue;
-   try{const b=group?.firstElementChild?.getBBox();if(current[i].type==='text'&&b&&b.width>0){boxes.push({type:'rect',points:[[b.x,b.y],[b.x+b.width,b.y+b.height]]});continue;}}catch{}
-   boxes.push({type:'rect',points:[[base.x,base.y],[base.x+base.w,base.y+base.h]]});
- }return geometryBounds(boxes);};
+ const shapeBounds=i=>{
+  const shape=current[i],base=geometryBounds([{...shape,hidden:false}]);
+  if(shape.type!=='text'||shape.hidden)return base;
+  try{
+   const box=view.querySelector('[data-note-shape="'+i+'"]')?.firstElementChild?.getBBox();
+   if(box?.width>0)return {x:box.x,y:box.y,w:box.width,h:box.height};
+  }catch{}
+  return base;
+ };
+ const bounds=()=>geometryBounds(ids().flatMap(i=>{
+  const box=shapeBounds(i);
+  return box?[{type:'rect',points:[[box.x,box.y],[box.x+box.w,box.y+box.h]]}]:[];
+ }));
  const paint=()=>{
   view.replaceChildren();current.forEach((s,i)=>drawSelectableShape(view,s,i,1,!!onShapeSelect||editable&&!s.locked));
   if(!editable)return;
@@ -109,7 +142,7 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
    const ry=y-18/unit;g.append(svg('line',{x1:x+w/2,y1:y,x2:x+w/2,y2:ry,stroke:'#287cb5','vector-effect':'non-scaling-stroke','pointer-events':'none'}),svg('circle',{cx:x+w/2,cy:ry,r:5/unit,fill:'white',stroke:'#287cb5','vector-effect':'non-scaling-stroke','data-geometry-rotate':'true','aria-label':'旋轉'}));
   }
   const s=selected.size===1?current[[...selected][0]]:null;
-  if(tool==='node'&&s&&!s.locked&&!s.hidden){if(s.type==='curve')g.append(svg('polyline',{points:s.points.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#287cb5','stroke-dasharray':'3 3','pointer-events':'none','vector-effect':'non-scaling-stroke'}));s.points.forEach(([x,y],i)=>g.append(svg('circle',{cx:x,cy:y,r:6/unit,fill:i===nodeIndex?'#287cb5':'white',stroke:'#287cb5','stroke-width':1.5,'vector-effect':'non-scaling-stroke','data-note-point':i,'aria-label':'節點 '+(i+1)})));}
+  if(tool==='node'&&s&&!s.locked&&!s.hidden&&s.type!=='ellipse'){if(s.type==='curve')g.append(svg('polyline',{points:s.points.map(p=>p.join(',')).join(' '),fill:'none',stroke:'#287cb5','stroke-dasharray':'3 3','pointer-events':'none','vector-effect':'non-scaling-stroke'}));geometryEditableVertices(s).forEach(([x,y],i)=>g.append(svg('circle',{cx:x,cy:y,r:6/unit,fill:i===nodeIndex?'#287cb5':'white',stroke:'#287cb5','stroke-width':1.5,'vector-effect':'non-scaling-stroke','data-note-point':i,'aria-label':'節點 '+(i+1)})));}
   view.append(g);
   if(pending.length){const preview=svg('g',{'pointer-events':'none'});preview.append(svg('polyline',{points:pending.map(p=>p.join(',')).join(' '),fill:'none',stroke:defaults.color,'stroke-width':1,'stroke-dasharray':'2 2'}));pending.forEach(([x,y])=>preview.append(svg('circle',{cx:x,cy:y,r:2/unit,fill:defaults.color})));view.append(preview);}
   if(guide){const [x,y]=guide;view.append(svg('path',{d:'M'+(x-9/unit)+' '+y+'H'+(x+9/unit)+'M'+x+' '+(y-9/unit)+'V'+(y+9/unit),stroke:'#1688ff','stroke-width':2,'vector-effect':'non-scaling-stroke','pointer-events':'none'}));}
@@ -119,51 +152,187 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
  const mutate=fn=>{const original=structuredClone(current);try{fn();current.forEach(validateNoteShape);if(JSON.stringify(original)!==JSON.stringify(current))save();}catch{current=original;}refresh();};
  const choose=(i,multi=false)=>{nodeIndex=-1;if(!['select','node'].includes(tool)){tool='select';pending=[];guide=null;view.dataset.drawing='false';}if(i<0)selected.clear();else if(multi){if(selected.has(i))selected.delete(i);else selected.add(i);}else{const group=tool==='node'?null:current[i]?.group;selected=new Set(group?current.flatMap((s,j)=>s.group===group?[j]:[]):[i]);}refresh();};
  const add=s=>{validateNoteShape(s);current.push(s);tool='select';view.dataset.drawing='false';pending=[];guide=null;selected=new Set([current.length-1]);save();refresh();};
- const finishPoints=()=>{if(pending.length>=(tool==='polyline'?2:3))add({type:tool,points:pending.slice(),...defaults});};
+ const shapeStyle=()=>{
+  const {wave,vertexCount,...style}=defaults;
+  return style;
+ };
+ const dragShape=(start,end)=>{
+  if(tool==='ellipse'){
+   const size=Math.max(Math.abs(end[0]-start[0]),Math.abs(end[1]-start[1]));
+   const corner=start.map((v,i)=>v+size*(end[i]<v?-1:1));
+   const circle=noteShapeFromDrag('ellipse',start,corner,shapeStyle());
+   return defaults.vertexCount?geometrySetVertexCount(circle,defaults.vertexCount):circle;
+  }
+  const shape=noteShapeFromDrag(tool,start,end,shapeStyle());
+  return tool==='line'&&defaults.wave?geometryLineStyle(shape,true):shape;
+ };
+ const finishPoints=()=>{if(pending.length>=(tool==='polyline'?2:3))add({type:tool,points:pending.slice(),...shapeStyle()});};
  const panel=el('div');panel.className='note-geometry-layers';if(editorPanel)editorPanel.append(panel);
- const drawPanel=()=>{
-  if(!editorPanel||!editable)return;
-  const toolbar=el('div');
-  toolbar.className='note-geometry-layer-tools';
-  const all=btn('選取全部圖形',()=>choose(-1));
-  all.disabled=!current.length;
-  toolbar.append(all);
-  const list=el('ul');
-  list.className='note-geometry-layer-list';
-  panel.replaceChildren(toolbar,list);
-  current.forEach((shape,i)=>{
-   const name=names(i);
-   const row=el('li');
+ const layerList=el('ul');
+ layerList.className='note-geometry-layer-list';
+ const layerTools=el('div');
+ layerTools.className='note-geometry-layer-tools';
+ const all=btn('選取全部圖形',()=>choose(-1));
+ layerTools.append(all);
+ panel.append(layerTools,layerList);
+ if(onDeleteGroup){
+  const remove=btn('刪除整組幾何圖形',onDeleteGroup);
+  remove.className='note-geometry-group-delete';
+  panel.append(remove);
+ }
+ let layerRows=[];
+ const shapeRotation=shape=>shape.type==='text'?(shape.rotation??0):(shape.geometryRotation??0);
+ const lockRatio=shape=>shape?.ratioLock??ratioLock;
+ const syncStyle=shape=>shape?.scaleStyle??scaleStyle;
+ const shapeField=(parent,label,set,min)=>{
+  const [field,control]=input(label,'','number');
+  field.className='note-geometry-number';
+  control.step='any';
+  if(min!=null)control.min=min;
+  let value='';
+  control.onchange=()=>{
+   if(control.validity.valid&&Number.isFinite(control.valueAsNumber))set(control.valueAsNumber);
+   control.value=value;
+  };
+  control.onkeydown=event=>{if(event.key==='Enter')control.blur();};
+  parent.append(field);
+  return (next,disabled)=>{
+   const formatted=Number.isFinite(next)?String(Number(next.toFixed(3))):'';
+   if(value!==formatted)control.value=formatted;
+   value=formatted;
+   control.disabled=disabled;
+  };
+ };
+ const editLayer=(i,update)=>{
+  if(!current[i]?.locked)mutate(()=>{current[i]=update(current[i]);});
+ };
+ const layerTransform=(i,key,value)=>{
+  const box=shapeBounds(i);
+  if(!box)return;
+  editLayer(i,shape=>{
+   let options;
+   if(key==='x'||key==='y')options=key==='x'?{dx:value-box.x}:{dy:value-box.y};
+   else if(key==='rotation')options={origin:[box.x+box.w/2,box.y+box.h/2],angle:value-shapeRotation(shape)};
+   else{
+    const factor=value/box[key];
+    if(!Number.isFinite(factor)||factor<=0)return shape;
+    const locked=lockRatio(shape);
+    options={origin:[box.x,box.y],sx:key==='w'||locked?factor:1,sy:key==='h'||locked?factor:1};
+    rememberRatio(box,shape.geometryId);
+   }
+   return geometryTransform(shape,{...options,scaleStyle:syncStyle(shape)});
+  });
+ };
+ const layerDetails=(body,i)=>{
+  const fields=el('div');
+  fields.className='note-geometry-box-fields';
+  const boxInputs=[['x','X'],['y','Y'],['w','寬度'],['h','高度']].map(([key,label])=>
+   [key,shapeField(fields,label,value=>layerTransform(i,key,value),key==='w'||key==='h'?0:undefined)]);
+  const turn=shapeField(fields,'旋轉角度',value=>layerTransform(i,'rotation',value));
+  const options=el('div');
+  options.className='note-geometry-transform-options';
+  const keep=btn('鎖定比例',()=>editLayer(i,shape=>({...shape,ratioLock:!lockRatio(shape)})));
+  const scale=btn('同步縮放樣式',()=>editLayer(i,shape=>({...shape,scaleStyle:!syncStyle(shape)})));
+  const reset=btn('重設比例',()=>editLayer(i,shape=>{
+   const box=shapeBounds(i),ratio=aspectRatios[shape.geometryId];
+   return box?.w&&box.h&&ratio?geometryTransform(shape,{
+    origin:[box.x,box.y],sy:box.w/ratio/box.h,scaleStyle:syncStyle(shape),
+   }):shape;
+  }));
+  options.append(keep,scale,reset);
+  const pointTitle=el('h4','節點座標');
+  const points=el('div');
+  points.className='note-geometry-point-list';
+  body.append(el('h4','尺寸與位置'),fields,options,pointTitle,points);
+  let pointInputs=[];
+  return ()=>{
+   const shape=current[i],box=shapeBounds(i),vertices=geometryEditableVertices(shape);
+   for(const [key,update] of boxInputs)update(box?.[key],shape.locked||!box||(['w','h'].includes(key)&&!box[key]));
+   turn(shapeRotation(shape),shape.locked||!box);
+   keep.disabled=scale.disabled=Boolean(shape.locked);
+   keep.setAttribute('aria-pressed',String(lockRatio(shape)));
+   scale.setAttribute('aria-pressed',String(syncStyle(shape)));
+   reset.disabled=Boolean(shape.locked||!box?.w||!box.h||!aspectRatios[shape.geometryId]);
+   pointTitle.hidden=points.hidden=!vertices.length;
+   if(pointInputs.length!==vertices.length){
+    points.replaceChildren();
+    pointInputs=vertices.map((_,index)=>{
+     const row=el('div');
+     row.className='note-geometry-point-row';
+     row.setAttribute('role','group');
+     row.setAttribute('aria-label','節點 '+(index+1));
+     row.append(el('span',String(index+1)));
+     points.append(row);
+     return ['X','Y'].map((axis,k)=>shapeField(row,axis,value=>editLayer(i,shape=>{
+      const point=geometryEditableVertices(shape)[index].slice();
+      point[k]=value;
+      return geometryMoveEditableVertex(shape,index,point);
+     })));
+    });
+   }
+   vertices.forEach((point,index)=>pointInputs[index].forEach((update,k)=>update(point[k],shape.locked)));
+  };
+ };
+ const createLayerRow=(id,i)=>{
+   const item=el('li');
+   const row=el('div');
    row.className='note-geometry-layer-row';
-   row.dataset.selected=String(selected.has(i));
-   row.dataset.hidden=String(Boolean(shape.hidden));
-   const pick=btn(name,()=>choose(i));
+   const details=el('div');
+   details.className='note-geometry-layer-details';
+   details.id='note-geometry-details-'+id;
+   let updateDetails;
+   const disclosure=btn('',()=>{setExpanded(!expanded.has(id));keepSession();});
+   disclosure.className='note-geometry-layer-icon note-geometry-disclosure';
+   disclosure.setAttribute('aria-controls',details.id);
+   const chevron=el('span','›');
+   chevron.setAttribute('aria-hidden','true');
+   disclosure.append(chevron);
+   const setExpanded=open=>{
+    if(open)expanded.add(id);
+    else expanded.delete(id);
+    details.hidden=!open;
+    disclosure.setAttribute('aria-expanded',String(open));
+    disclosure.setAttribute('aria-label',(open?'收合':'展開')+'尺寸與位置：'+names(i));
+    if(open){
+     updateDetails??=layerDetails(details,i);
+     updateDetails();
+    }
+   };
+   disclosure.onkeydown=event=>{
+    if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+    event.preventDefault();
+    event.stopPropagation();
+    setExpanded(event.key==='ArrowRight');
+    keepSession();
+   };
+
+   const pick=btn('',()=>choose(i));
    pick.className='note-geometry-layer-name';
-   pick.setAttribute('aria-pressed',String(selected.has(i)));
    const swatch=el('span');
    swatch.className='note-geometry-layer-swatch';
-   swatch.style.backgroundColor=color(shape.color);
    swatch.setAttribute('aria-hidden','true');
-   pick.prepend(swatch);
-
-   const iconButton=(label,glyph,fallback,action)=>{
-    const control=btn(icon?'':fallback,action);
+   const caption=el('span');
+   pick.append(swatch,caption);
+   const iconButton=action=>{
+    const control=btn('',action);
     control.className='note-geometry-layer-icon';
-    control.title=label;
-    control.setAttribute('aria-label',label);
-    icon?.(control,glyph);
     return control;
    };
-   const multi=iconButton('多選：'+name,'checkbox','✓',()=>choose(i,true));
-   multi.setAttribute('aria-pressed',String(selected.has(i)));
-   const visibility=iconButton((shape.hidden?'顯示':'隱藏')+'：'+name,shape.hidden?'hide':'show',
-    shape.hidden?'○':'●',()=>mutate(()=>{shape.hidden=!shape.hidden;}));
-   const lock=iconButton((shape.locked?'解鎖':'鎖定')+'：'+name,shape.locked?'lock':'unlock',
-    shape.locked?'▣':'□',()=>mutate(()=>{shape.locked=!shape.locked;}));
-   const {menu,actions}=createActionMenu(name+'的圖層操作',{compact:true,icon});
-   const action=(label,glyph,handler,disabled=false)=>{
+   const setIcon=(control,label,glyph,fallback)=>{
+    if(control.dataset.glyph!==glyph){
+     control.textContent=icon?'':fallback;
+     icon?.(control,glyph);
+     control.dataset.glyph=glyph;
+    }
+    control.title=label;
+    control.setAttribute('aria-label',label);
+   };
+   const multi=iconButton(()=>choose(i,true));
+   const visibility=iconButton(()=>mutate(()=>{current[i].hidden=!current[i].hidden;}));
+   const lock=iconButton(()=>mutate(()=>{current[i].locked=!current[i].locked;}));
+   const {menu,trigger,actions}=createActionMenu('',{compact:true,icon});
+   const action=(label,glyph,handler)=>{
     const control=btn(label,()=>{closeActionMenu(actions);handler();});
-    control.disabled=disabled;
     icon?.(control,glyph);
     actions.append(control);
     return control;
@@ -174,36 +343,86 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
     [current[i],current[j]]=[current[j],current[i]];
     selected=new Set([...selected].map(k=>k===i?j:k===j?i:k));
    });
-   action('移至上層','up',()=>order(1),shape.locked||i===current.length-1);
-   action('移至下層','down',()=>order(-1),shape.locked||i===0);
-   action('複製','copy',()=>mutate(()=>{
-    const {group,geometryId,...copy}=structuredClone(shape);
+   const up=action('移至上層','up',()=>order(1));
+   const down=action('移至下層','down',()=>order(-1));
+   const copyButton=action('複製','copy',()=>mutate(()=>{
+    const {group,geometryId,...copy}=structuredClone(current[i]);
     current.splice(i+1,0,geometryTransform(copy,{dx:2,dy:2}));
     selected=new Set([i+1]);
-   }),shape.locked);
-   action('刪除','delete',()=>mutate(()=>{
+   }));
+   const deleteButton=action('刪除','delete',()=>mutate(()=>{
+    expanded.delete(id);
     current.splice(i,1);
     selected=new Set([...selected].filter(k=>k!==i).map(k=>k>i?k-1:k));
-   }),shape.locked).dataset.danger='true';
-   row.append(pick,multi,visibility,lock,menu);
-   list.append(row);
-  });
-  if(onDeleteGroup){
-   const remove=btn('刪除整組幾何圖形',onDeleteGroup);
-   remove.className='note-geometry-group-delete';
-   panel.append(remove);
-  }
+   }));
+   deleteButton.dataset.danger='true';
+   row.append(disclosure,pick,multi,visibility,lock,menu);
+   item.append(row,details);
+   setExpanded(expanded.has(id));
+   return {id,item,update:()=>{
+    const shape=current[i],name=names(i),pressed=String(selected.has(i));
+    row.dataset.selected=pressed;
+    row.dataset.hidden=String(Boolean(shape.hidden));
+    pick.setAttribute('aria-pressed',pressed);
+    multi.setAttribute('aria-pressed',pressed);
+    caption.textContent=name;
+    swatch.style.backgroundColor=color(shape.color);
+    disclosure.setAttribute('aria-label',(expanded.has(id)?'收合':'展開')+'尺寸與位置：'+name);
+    trigger.setAttribute('aria-label',name+'的圖層操作');
+    actions.setAttribute('aria-label',name+'的圖層操作');
+    setIcon(multi,'多選：'+name,'checkbox','✓');
+    setIcon(visibility,(shape.hidden?'顯示':'隱藏')+'：'+name,shape.hidden?'hide':'show',shape.hidden?'○':'●');
+    setIcon(lock,(shape.locked?'解鎖':'鎖定')+'：'+name,shape.locked?'lock':'unlock',shape.locked?'▣':'□');
+    up.disabled=Boolean(shape.locked)||i===current.length-1;
+    down.disabled=Boolean(shape.locked)||i===0;
+    copyButton.disabled=deleteButton.disabled=Boolean(shape.locked);
+    if(expanded.has(id))updateDetails?.();
+   }};
  };
- const toolButtons=toolPanel&&editable?noteShapeTypes.map((key,i)=>{
-  const control=btn(geometryNames[i],()=>host.noteGeometryCommand('tool',key));
+ const drawPanel=()=>{
+  if(!editorPanel||!editable)return;
+  all.disabled=!current.length;
+  const keys=current.map(shape=>shape.geometryId);
+  if(keys.length!==layerRows.length||keys.some((key,i)=>key!==layerRows[i].id)){
+   for(const id of expanded)if(!keys.includes(id))expanded.delete(id);
+   layerRows=keys.map((id,i)=>createLayerRow(id,i));
+   layerList.replaceChildren(...layerRows.map(r=>r.item));
+  }
+  for(const row of layerRows)row.update();
+ };
+ const toolButtons=toolPanel&&editable?[
+  ['line','直線'],['ellipse','圖形'],['point','點'],['text','文字'],['curve','曲線'],['brace','括號'],['angle','角度'],
+ ].map(([key,label])=>{
+  const control=btn(label,()=>host.noteGeometryCommand('tool',key));
   toolPanel.append(control);
   return [key,control];
  }):[];
  const drawTools=()=>{for(const [key,control] of toolButtons)control.setAttribute('aria-pressed',String(tool===key));};
  if(!editable){if(onShapeSelect)view.addEventListener('pointerdown',e=>{const hit=e.target.closest('[data-note-shape]');if(hit){e.preventDefault();e.stopPropagation();onShapeSelect(Number(hit.dataset.noteShape));}});paint();return;}
  view.dataset.shapeEditing='true';view.dataset.drawing=String(!['select','node'].includes(tool));
- host.noteGeometryState=()=>({tool,style:['select','node'].includes(tool)?chosen()[0]??defaults:defaults,count:ids().length,selection:selected.size===0?'group':selected.size>1?'multi':tool==='node'?'node':current[[...selected][0]]?.type,box:bounds(),settings:{...settings},ratioLock,scaleStyle,rotation,nodeIndex});
- const transformSelection=options=>{const set=new Set(ids());current=current.map((s,i)=>set.has(i)?geometryTransform(s,{...options,scaleStyle}):s);};
+ const drawing=()=>!['select','node'].includes(tool);
+ const single=()=>{
+  const shape=selected.size===1?current[[...selected][0]]:null;
+  return shape&&!shape.hidden&&!shape.locked?shape:null;
+ };
+ host.noteGeometryState=()=>{
+  const shapes=chosen(),creating=drawing();
+  const style=creating?defaults:shapes[0]??defaults;
+  const shape=single();
+  const lineShape=creating?(isGeometryLine(tool)?{...defaults,type:tool}:null):shapes.find(s=>isGeometryLine(s.type));
+  const closedShape=creating?(isGeometryClosed(tool)?defaults:null):shapes.find(s=>isGeometryClosed(s.type));
+  return {
+   tool,style,count:shapes.length,box:bounds(),settings:{...settings},ratioLock,scaleStyle,
+   line:Boolean(lineShape),closed:Boolean(closedShape),fill:closedShape?.fill,
+   type:creating?tool:shape?.type,arrows:lineShape?noteLineEnds(lineShape):{},
+   wave:creating?Boolean(defaults.wave):lineShape?.type==='wave',
+   vertexCount:creating&&tool==='ellipse'?(defaults.vertexCount??0):shape?geometryVertexCount(shape):null,
+  };
+ };
+ const transformSelection=options=>{
+  const set=new Set(ids()),singleShape=single();
+  current=current.map((s,i)=>set.has(i)?geometryTransform(s,{...options,scaleStyle:syncStyle(singleShape)}):s);
+ };
  host.noteGeometryDeleteSelection=()=>{if(!selected.size)return false;if(selected.size>1){const modal=el('dialog');modal.className='interface-dialog note-dialog';modal.append(el('h2','刪除選取的圖層？'),btn('取消',()=>modal.close()),btn('刪除',()=>{modal.close();mutate(()=>{const targets=new Set(ids());current=current.filter((_,i)=>!targets.has(i));selected.clear();});}));modal.onclose=()=>modal.remove();document.body.append(modal);modal.showModal();return true;}mutate(()=>{const targets=new Set(ids());current=current.filter((_,i)=>!targets.has(i));selected.clear();});return true;};
  host.noteGeometryCommand=(key,v)=>{
   if(key==='tool'){tool=v;pending=[];guide=null;nodeIndex=-1;view.dataset.drawing=String(!['select','node'].includes(tool));refresh();return;}
@@ -213,15 +432,53 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
   if(key==='ratioLock'){ratioLock=!ratioLock;save();refresh();return;}
   if(key==='scaleStyle'){scaleStyle=!scaleStyle;save();refresh();return;}
   if(key==='resetRatio'){const b=bounds(),ratio=aspectRatios[selectionKey()];if(b&&ratio&&b.w&&b.h)mutate(()=>transformSelection({origin:[b.x,b.y],sy:b.w/ratio/b.h}));return;}
-  if(['color','fill','width','lineStyle','fontSize','text','startArrow','endArrow'].includes(key)){const targets=ids();if(!['select','node'].includes(tool)||!targets.length){defaults[key]=v;refresh();return;}mutate(()=>{targets.forEach(i=>{if(key==='fill'&&!['rect','ellipse','polygon'].includes(current[i].type))return;current[i][key]=v;if(key==='lineStyle')delete current[i].dashed;});});return;}
-  if(key==='coordinates'){const i=[...selected][0];if(selected.size===1&&!current[i]?.locked)mutate(()=>{const {outline,...s}=current[i];current[i]=validateNoteShape({...s,points:v});});return;}
-  if(key==='vertex'){const i=[...selected][0];if(selected.size===1&&!current[i]?.locked)mutate(()=>{current[i]=(v==='insert'?noteInsertVertex:noteRemoveVertex)(current[i],Math.max(0,nodeIndex));});return;}
+  if(['color','fill','width','lineStyle','fontSize','text','startArrow','endArrow','wave'].includes(key)){
+   const targets=ids();
+   if(drawing()||!targets.length){defaults[key]=v;refresh();return;}
+   mutate(()=>{
+    for(const i of targets){
+     const shape=current[i];
+     if(key==='fill'&&!isGeometryClosed(shape.type))continue;
+     if(['startArrow','endArrow','wave'].includes(key)&&!isGeometryLine(shape.type))continue;
+     if(key==='wave'){current[i]=geometryLineStyle(shape,v);continue;}
+     shape[key]=v;
+     if(key==='lineStyle')delete shape.dashed;
+    }
+   });
+   return;
+  }
+  if(key==='vertexCount'&&tool==='ellipse'){
+   if(Number.isInteger(v)&&(v===0||v>=3&&v<=100)){defaults.vertexCount=v;refresh();}
+   return;
+  }
+  if(['vertex','vertexCount','regular'].includes(key)){
+   const shape=single();
+   if(!shape||drawing())return;
+   const closed=isGeometryClosed(shape.type),line=isGeometryLine(shape.type);
+   if(key==='vertex'?!closed&&!line:!closed)return;
+   const i=ids()[0];
+   if(key==='regular'||key==='vertexCount'){
+    editLayer(i,current=>{
+     const next=key==='regular'?geometryRegularShape(current):geometrySetVertexCount(current,v);
+     if(nodeIndex>=geometryVertexCount(next))nodeIndex=-1;
+     return next;
+    });
+    return;
+   }
+   mutate(()=>{
+    const count=geometryVertexCount(shape);
+    const index=Math.min(Math.max(0,nodeIndex),line&&v==='insert'?count-2:Math.max(0,count-1));
+    const next=geometryChangeVertex(shape,v==='insert',index);
+    if(next===shape)return;
+    current[i]=next;
+    const nextCount=geometryVertexCount(next);
+    tool=nextCount?'node':'select';
+    nodeIndex=nextCount?(count===0?0:Math.min(index+(v==='insert'?1:0),nextCount-1)):-1;
+   });
+   return;
+  }
   if(key==='group'||key==='ungroup'){mutate(()=>{const group=crypto.randomUUID();for(const i of ids())if(key==='group')current[i].group=group;else delete current[i].group;});return;}
-  if(key==='align'){mutate(()=>{const targets=ids();const next=geometryAlign(targets.map(i=>current[i]),v);targets.forEach((i,j)=>current[i]=next[j]);});return;}
-  const b=bounds();if(!b||!Number.isFinite(v))return;
-  if(key==='x'||key==='y')mutate(()=>transformSelection(key==='x'?{dx:v-b.x}:{dy:v-b.y}));
-  if(key==='w'||key==='h'){const factor=v/b[key];if(factor>0&&Number.isFinite(factor)){rememberRatio(b);mutate(()=>transformSelection({origin:[b.x,b.y],sx:key==='w'||ratioLock?factor:1,sy:key==='h'||ratioLock?factor:1}));}}
-  if(key==='rotation')mutate(()=>{transformSelection({origin:[b.x+b.w/2,b.y+b.h/2],angle:v-rotation});rotation=v;});
+  if(key==='align')mutate(()=>{const targets=ids();const next=geometryAlign(targets.map(i=>current[i]),v);targets.forEach((i,j)=>current[i]=next[j]);});
  };
  view.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary||drag)return;
@@ -237,25 +494,25 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
   }
   const p=snap(raw,[],pending.at(-1));
   if(['polygon','polyline','angle'].includes(tool)){pending.push(p);keepSession();if(tool==='angle'&&pending.length===3)finishPoints();else paint();return;}
-  if(tool==='point'||tool==='text'){const s=noteShapeFromDrag(tool,p,p,defaults);if(tool==='text')s.text='文字';add(s);return;}
+  if(tool==='point'||tool==='text'){const s=noteShapeFromDrag(tool,p,p,shapeStyle());if(tool==='text')s.text='文字';add(s);return;}
   drag={kind:'draw',id:e.pointerId,start:p};view.setPointerCapture(e.pointerId);
  });
  const updateDrag=e=>{
   const d=drag,raw=pointAt(e);
-  if(d.kind==='draw'){const p=snap(raw,[],d.start);paint();const g=svg('g',{'pointer-events':'none',opacity:.65});drawShape(g,noteShapeFromDrag(tool,d.start,p,defaults));view.append(g);return p;}
+  if(d.kind==='draw'){const p=snap(raw,[],d.start);paint();const g=svg('g',{'pointer-events':'none',opacity:.65});drawShape(g,dragShape(d.start,p));view.append(g);return p;}
   current=d.original;const targets=new Set(d.targets);if(Math.hypot(raw[0]-d.start[0],raw[1]-d.start[1])*scale()<1){guide=null;paint();return;}
-  if(d.kind==='node'){const i=d.targets[0],s=d.original[i],p=snap(raw,d.targets,s.points[d.index===0?1:0]);try{current=current.map((shape,j)=>i===j?geometryMoveNode(s,d.index,p):shape);}catch{current=d.original;}}
+  if(d.kind==='node'){const i=d.targets[0],s=d.original[i],p=snap(raw,d.targets,geometryEditableVertices(s)[d.index===0?1:0]);try{current=current.map((shape,j)=>i===j?geometryMoveEditableVertex(s,d.index,p):shape);}catch{current=d.original;}}
   else {let opts;const {box:b}=d;
    if(d.kind==='move'){const delta=raw.map((v,i)=>v-d.start[i]),anchors=[[b.x,b.y],[b.x+b.w/2,b.y+b.h/2],[b.x+b.w,b.y+b.h],...d.targets.flatMap(i=>d.original[i].points)];let best;for(const anchor of anchors){const target=anchor.map((v,i)=>v+delta[i]),result=geometrySnap(target,d.original.filter((_,i)=>!targets.has(i)),{settings,scale:scale()});if(result.kind&&(!best||result.distance<best.distance))best={...result,target};}guide=best?.point??null;opts={dx:delta[0]+(best?best.point[0]-best.target[0]:0),dy:delta[1]+(best?best.point[1]-best.target[1]:0)};}
-   else if(d.kind==='resize'){const handle=d.handle,anchor=[handle.includes('w')?b.x:handle.includes('e')?b.x+b.w:b.x+b.w/2,handle.includes('n')?b.y:handle.includes('s')?b.y+b.h:b.y+b.h/2],target=anchor.map((v,i)=>v+raw[i]-d.start[i]);opts=geometryResize(b,handle,snap(target,d.targets),ratioLock?'locked':e.shiftKey);}
+   else if(d.kind==='resize'){const handle=d.handle,anchor=[handle.includes('w')?b.x:handle.includes('e')?b.x+b.w:b.x+b.w/2,handle.includes('n')?b.y:handle.includes('s')?b.y+b.h:b.y+b.h/2],target=anchor.map((v,i)=>v+raw[i]-d.start[i]);opts=geometryResize(b,handle,snap(target,d.targets),lockRatio(single())?'locked':e.shiftKey);}
    else{const origin=[b.x+b.w/2,b.y+b.h/2],a=p=>Math.atan2(p[1]-origin[1],p[0]-origin[0]);let angle=(a(raw)-a(d.start))*180/Math.PI;if(settings.angle&&Math.abs(angle-Math.round(angle/45)*45)<5)angle=Math.round(angle/45)*45;opts={origin,angle};}
-   try{current=current.map((s,i)=>targets.has(i)?geometryTransform(s,{...opts,scaleStyle}):s);}catch{current=d.original;}
+   try{current=current.map((s,i)=>targets.has(i)?geometryTransform(s,{...opts,scaleStyle:syncStyle(single())}):s);}catch{current=d.original;}
   }
   paint();
  };
  view.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId){e.preventDefault();updateDrag(e);}});
- const end=(e,cancel=false)=>{if(drag?.id!==e.pointerId)return;const d=drag;let p;if(!cancel) p=updateDrag(e);drag=null;guide=null;if(view.hasPointerCapture(e.pointerId))view.releasePointerCapture(e.pointerId);if(d.kind==='draw'){if(!cancel&&Math.hypot(p[0]-d.start[0],p[1]-d.start[1])>=.5)add(noteShapeFromDrag(tool,d.start,p,defaults));else paint();return;}if(cancel)current=d.original;else if(JSON.stringify(current)!==JSON.stringify(d.original))save();refresh();};
- view.addEventListener('pointerup',e=>end(e));view.addEventListener('pointercancel',e=>end(e,true));view.addEventListener('lostpointercapture',e=>end(e,true));view.addEventListener('click',e=>e.stopPropagation());paint();drawPanel();drawTools();
+ const end=(e,cancel=false)=>{if(drag?.id!==e.pointerId)return;const d=drag;let p;if(!cancel) p=updateDrag(e);drag=null;guide=null;if(view.hasPointerCapture(e.pointerId))view.releasePointerCapture(e.pointerId);if(d.kind==='draw'){if(!cancel&&Math.hypot(p[0]-d.start[0],p[1]-d.start[1])>=.5)add(dragShape(d.start,p));else paint();return;}if(cancel)current=d.original;else if(JSON.stringify(current)!==JSON.stringify(d.original))save();refresh();};
+ view.addEventListener('pointerup',e=>end(e));view.addEventListener('pointercancel',e=>end(e,true));view.addEventListener('lostpointercapture',e=>end(e,true));view.addEventListener('click',e=>e.stopPropagation());paint();drawPanel();drawTools();keepSession();
  queueMicrotask(()=>{if(view.isConnected)paint();});
 }
 export function renderNoteDiagram(component,{editable,onChange,editorPanel,selectedCurve,onCurveSelect,onCurveUpdate,selectedShape,onShapeSelect,onShapeUpdate,toolPanel,geometrySession,onDeleteGroup,icon}){const host=el('section');host.className='character-component note-component';if(component.showTitle!==false&&component.title)host.append(el('h3',component.title));if(component.type==='note_graph'){const g=component.graph??defaultGraph(),canvas=el('div');canvas.className='note-graph-canvas';canvas.append(graphView(g,{onSelect:onCurveSelect}));host.append(canvas);if(editable&&editorPanel)mountGraphEditor(g,canvas,editorPanel,onChange,{host,selectedCurve,onCurveSelect,onCurveUpdate});}

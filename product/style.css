@@ -2267,19 +2267,20 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-geometry-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding-block:8px}
 .note-geometry-tools button{min-height:36px;min-width:0;padding:4px 6px}
 
-.note-geometry-tools button[aria-pressed=true],.note-geometry-dimensions button[aria-pressed=true]{
+.note-geometry-tools button[aria-pressed=true],.note-geometry-layer-details button[aria-pressed=true]{
  background:var(--accent-soft);color:var(--accent)
 }
-.note-geometry-dimensions{
- padding:8px 0;border-block-end:1px solid var(--line);min-width:0
-}
-.note-geometry-dimensions h3{margin:0 0 6px;font-size:.875rem}
-.note-geometry-box-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px}
+.note-geometry-box-fields,.note-geometry-point-list{display:grid;gap:5px 8px}
+.note-geometry-box-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 .note-geometry-number{display:flex;align-items:center;gap:4px;min-width:0;white-space:nowrap;font-size:.8rem}
 .note-geometry-box-fields .note-geometry-number:last-child{grid-column:1/-1}
-.note-geometry-box-fields input[type=number]{min-width:0;width:100%;padding-inline:4px;text-align:end}
+.note-geometry-layer-details input[type=number]{min-width:0;width:100%;padding-inline:4px;text-align:end}
 .note-geometry-transform-options{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.note-geometry-transform-options button{font-size:.8rem;padding-inline:5px}
+.character-workspace .note-geometry-transform-options button{font-size:.75rem;padding-inline:4px;min-height:32px}
+.note-geometry-layer-details{padding:2px 6px 10px 23px;font-size:.8rem}
+.note-geometry-layer-details h4{font-size:inherit;margin:8px 0 5px}
+.note-geometry-point-row{display:grid;grid-template-columns:1.5em repeat(2,minmax(0,1fr));align-items:center;gap:4px}
+.note-geometry-layer-details [hidden],.note-geometry-layer-details[hidden]{display:none}
 
 /* One row per layer, with secondary actions in the shared popover. */
 .character-workspace .note-geometry-properties{padding:8px;gap:4px}
@@ -2292,7 +2293,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-geometry-layer-tools{display:flex;align-items:center;padding:2px 6px}
 .note-geometry-layer-list{list-style:none;display:grid;gap:2px;margin:0;padding:0}
 .note-geometry-layer-row{
- display:grid;grid-template-columns:minmax(0,1fr) repeat(4,32px);align-items:center;
+ display:grid;grid-template-columns:24px minmax(0,1fr) repeat(4,32px);align-items:center;
  border-radius:var(--radius-control);min-height:40px
 }
 .note-geometry-layer-row[data-selected=true]{background:var(--accent-soft)}
@@ -2303,18 +2304,21 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .note-geometry-properties :is(.note-geometry-layer-name,.note-geometry-layer-icon,.work-actions-trigger,.note-geometry-layer-tools>button,.note-geometry-group-delete):hover{
  background:color-mix(in srgb,var(--accent) 10%,transparent)
 }
-.note-geometry-layer-name{display:flex;align-items:center;gap:8px;min-width:0;padding:0 6px;font-size:.875rem;white-space:nowrap}
+.note-geometry-layer-name{display:flex;align-items:center;gap:5px;min-width:0;padding:0 3px;font-size:.875rem;white-space:nowrap}
 .note-geometry-layer-swatch{flex:none;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 1px var(--line)}
 .note-geometry-properties :is(.note-geometry-layer-icon,.work-actions-trigger){
  display:grid;place-items:center;width:32px;min-width:0;padding:0;color:var(--muted)
 }
 .note-geometry-layer-icon[aria-pressed=true],.note-geometry-layer-row[data-selected=true]>.note-geometry-layer-name{color:var(--accent)}
 .note-geometry-layer-icon svg{width:16px;height:16px}
+.note-geometry-properties .note-geometry-disclosure{width:24px}
+.note-geometry-disclosure span{display:block;font-size:1.15rem;line-height:1}
+.note-geometry-disclosure[aria-expanded=true] span{transform:rotate(90deg)}
 .note-geometry-layer-tools>button,.note-geometry-group-delete{padding-inline:6px;font-size:.8rem}
 .character-workspace .note-geometry-properties .note-geometry-group-delete{margin-top:8px;color:var(--danger)}
 .note-geometry-toolbar,.note-geometry-modes{display:flex;align-items:center;gap:4px;flex:none}
 .note-geometry-modes{border-inline-end:1px solid var(--line);padding-inline-end:4px}
-.note-geometry-toolbar [hidden],.note-geometry-toolbar[hidden],.note-geometry-dimensions[hidden]{display:none}
+.note-geometry-toolbar [hidden],.note-geometry-toolbar[hidden]{display:none}
 .character-workspace .note-geometry-toolbar :is(button,select,input):not(.note-color-swatch){
  border:0;box-shadow:none;background:transparent;margin:0;min-width:0;min-height:36px;padding:3px 7px
 }

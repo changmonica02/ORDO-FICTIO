@@ -271,7 +271,7 @@ async function checkNoteGeometry(dir){
   const point=async(x,y)=>view.evaluate((n,p)=>{const pos=new DOMPoint(...p).matrixTransform(n.getScreenCTM());return {x:pos.x,y:pos.y};},[x,y]);
   const drag=async(a,b)=>{await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y,{steps:5});await page.mouse.up();};
   await cmd('snapAll',false);
-  await tools.locator('.note-geometry-tools').getByRole('button',{name:'線段',exact:true}).click();
+  await tools.locator('.note-geometry-tools').getByRole('button',{name:'直線',exact:true}).click();
   // Tool selection survives closing the tool panel (including the narrow layout).
   await bench.locator('[data-workspace-left]').click();
   assert.equal((await state()).tool,'line');
@@ -297,14 +297,14 @@ async function checkNoteGeometry(dir){
   const frame=view.locator('xpath=ancestor::*[contains(@class,"character-editor-component")][1]');
   assert.equal(await frame.evaluate(n=>getComputedStyle(n).outlineStyle),'none');
   const row=layers.locator('.note-geometry-layer-row');
-  await row.getByRole('button',{name:'隱藏：線段'}).click();
+  await row.getByRole('button',{name:'隱藏：直線'}).click();
   assert.equal(await view.locator('[data-note-shape]').count(),0);
-  await row.getByRole('button',{name:'顯示：線段'}).click();
-  await row.getByRole('button',{name:'鎖定：線段'}).click();
+  await row.getByRole('button',{name:'顯示：直線'}).click();
+  await row.getByRole('button',{name:'鎖定：直線'}).click();
   assert.equal(await view.locator('[data-note-point]').count(),0);
-  await row.getByRole('button',{name:'解鎖：線段'}).click();
+  await row.getByRole('button',{name:'解鎖：直線'}).click();
   const openActions=async index=>{
-    await row.nth(index).getByRole('button',{name:'線段的圖層操作'}).click();
+    await row.nth(index).getByRole('button',{name:'直線的圖層操作'}).click();
     return layers.locator('.work-actions-menu:popover-open');
   };
   await (await openActions(0)).getByRole('button',{name:'複製',exact:true}).click();
@@ -337,7 +337,7 @@ async function checkNoteGeometry(dir){
   assert.equal(await right.getAttribute('aria-expanded'),'false');
   await right.tap();
   assert.deepEqual(await bench.locator('.character-canvas-stage').boundingBox(),mobilePaper);
-  await row.getByRole('button',{name:'線段的圖層操作'}).tap();
+  await row.getByRole('button',{name:'直線的圖層操作'}).tap();
   await layers.locator('.work-actions-menu:popover-open').getByRole('button',{name:'複製',exact:true}).tap();
   assert.equal(await view.locator('[data-note-shape]').count(),2);
   console.log('幾何新增、指標縮放、節點、吸附、圖層、刪除確認與固定頂欄通過');
