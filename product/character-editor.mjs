@@ -1253,7 +1253,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       additionalSelection.clear();
       if(selectedComponent!==id||!fieldId)inspectorSection='component';selectedComponent=id;inspectorField=fieldId;if(fieldId&&['tags','radar','stats','rating','tendency','quadrant','palette'].includes(characterHierarchy(blocks).find(item=>item.id===id)?.type))inspectorSection='field';
       if(!id)lastValueClick=undefined;
-      if(independentNote&&id){const found=characterHierarchy(blocks).find(c=>c.id===id);if(found){activeNoteLayer=noteComponentLayer(found.type);activeNoteTool=found.type;rightOpen=true;if(narrowTools())leftOpen=false;}}
+      if(independentNote&&id){
+        const found=characterHierarchy(blocks).find(c=>c.id===id);
+        if(found){
+          activeNoteLayer=noteComponentLayer(found.type);
+          activeNoteTool=found.type;
+          if(found.type!=='note_geometry'||!narrowTools())showProperties();
+        }
+      }
       if(properties||(!independentNote&&id&&narrowTools()))showProperties();
       render();
       if(properties&&!narrowTools())root.querySelector('.character-properties-heading')?.focus({preventScroll:true});
@@ -1602,10 +1609,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const formulaResults=evaluateCharacterFormulas(data);
     const diagramSelected=independentNote&&dashboard&&characterHierarchy(blocks).find(c=>c.id===selectedComponent&&['note_graph','note_geometry'].includes(c.type));
     let syncGraphToolbar=()=>{},syncGeometryToolbar=()=>{};
-    const diagramPanel=diagramSelected?node('section',null,{className:'note-diagram-sidebar',ariaLabel:diagramSelected.type==='note_geometry'?'圖層管理':'圖形與函數設定'}):null;
+    const diagramPanel=diagramSelected?node('section',null,{className:diagramSelected.type==='note_geometry'?'note-geometry-panel':'note-diagram-sidebar',ariaLabel:diagramSelected.type==='note_geometry'?'圖層管理':'圖形與函數設定'}):null;
     const geometryTools=diagramSelected?.type==='note_geometry'?node('div',null,{className:'note-geometry-tools',ariaLabel:'新增幾何圖形'}):null;if(geometryTools){left.append(geometryTools);if(!geometrySessions.has(diagramSelected.id))geometrySessions.set(diagramSelected.id,{});}
     const deleteGeometryGroup=()=>{const modal=node('dialog',null,{className:'interface-dialog note-dialog'});const cancel=button('取消',()=>modal.close()),remove=button('刪除整組',()=>{if(commit(updateCharacterNode(data,selectedComponent,()=>null,activeTab))){modal.close();selectedComponent=undefined;additionalSelection.clear();render();}});remove.dataset.danger='true';modal.append(node('h2','刪除整組幾何圖形？'),node('p','將移除組內所有圖層，可使用復原還原。'),cancel,remove);modal.onclose=()=>modal.remove();document.body.append(modal);modal.showModal();};
-    if(diagramPanel){const head=node('header',null,{className:'note-diagram-sidebar-heading'});head.append(node('strong',diagramSelected.type==='note_graph'?'函數圖形':'幾何圖形'));diagramPanel.append(head);}
+    if(diagramSelected?.type==='note_graph'){const head=node('header',null,{className:'note-diagram-sidebar-heading'});head.append(node('strong','函數圖形'));diagramPanel.append(head);}
     const renderGrid=(block,nested=false)=>{
       const layoutMode=nested?(block.layoutMode??(block.type==='columns'?'grid':'stack')):'grid';
       const columnCount=nested&&layoutMode==='grid'?Math.max(1,Math.min(4,Number(block.columnCount)|| (block.type==='columns'?4:2))):nested?1:4;
@@ -1669,7 +1676,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
            }
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
-         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{editable:dashboard&&selectedComponent===component.id&&(component.type!=='note_geometry'||!data.componentLayouts?.[component.id]?.locked),editorPanel:component.id===selectedComponent?diagramPanel:undefined,toolPanel:component.id===selectedComponent?geometryTools:undefined,geometrySession:component.id===selectedComponent?geometrySessions.get(component.id):undefined,onDeleteGroup:component.type==='note_geometry'?deleteGeometryGroup:undefined,selectedCurve,selectedShape,onShapeSelect:dashboard&&component.type==='note_geometry'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{shape:i});else{selectedShape=i;card.dataset.geometryInner=String(true);syncGeometryToolbar();}}:undefined,onShapeUpdate:()=>syncGeometryToolbar(), onCurveSelect:dashboard&&component.type==='note_graph'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{curve:i});else{selectedCurve=i;syncGraphToolbar();}}:undefined,onCurveUpdate:()=>syncGraphToolbar(),onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
+         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{icon,editable:dashboard&&selectedComponent===component.id&&(component.type!=='note_geometry'||!data.componentLayouts?.[component.id]?.locked),editorPanel:component.id===selectedComponent?diagramPanel:undefined,toolPanel:component.id===selectedComponent?geometryTools:undefined,geometrySession:component.id===selectedComponent?geometrySessions.get(component.id):undefined,onDeleteGroup:component.type==='note_geometry'?deleteGeometryGroup:undefined,selectedCurve,selectedShape,onShapeSelect:dashboard&&component.type==='note_geometry'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{shape:i});else{selectedShape=i;card.dataset.geometryInner=String(true);syncGeometryToolbar();}}:undefined,onShapeUpdate:()=>syncGeometryToolbar(), onCurveSelect:dashboard&&component.type==='note_graph'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{curve:i});else{selectedCurve=i;syncGraphToolbar();}}:undefined,onCurveUpdate:()=>syncGraphToolbar(),onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
@@ -2548,10 +2555,27 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       scrollHost=contentScroll;
       left.hidden=!dashboard||!leftOpen;
       if(dashboard&&independentNote&&activeNoteLayer==='mark'&&selectedMark!=null&&data.pageAnnotations?.[activeTab]?.[selectedMark]){const marks=data.pageAnnotations[activeTab];editNoteAnnotations([marks[selectedMark]],shapes=>{const next=marks.slice();next.splice(selectedMark,1,...shapes);commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:next}});if(!shapes.length)selectedMark=undefined;render();},undefined,right);}else if(dashboard&&!selectedComponent)right.append(node('p','選取元件以調整屬性',{className:'character-inspector-context'}));
-      const mobileSheet=dashboard&&narrowTools();
+      const mobileSheet=dashboard&&!independentNote&&narrowTools();
       right.hidden=!dashboard||(!rightOpen&&!mobileSheet);
       workbench.dataset.left=String(!left.hidden);workbench.dataset.right=String(dashboard&&rightOpen);
-      if(diagramPanel){right.classList.add('note-diagram-properties');if(geometryTools){propertyHeading.textContent='圖層';const groupLock=right.querySelector('.character-position-lock');right.replaceChildren(propertyHeading.parentElement,diagramPanel);if(groupLock)right.append(groupLock);}else right.insertBefore(diagramPanel,right.children[1]??null);}workbench.append(left,contentScroll,right);
+      if(diagramPanel){
+        right.classList.add('note-diagram-properties');
+        if(geometryTools){
+          propertyHeading.textContent='圖層';
+          right.setAttribute('aria-label','圖層');
+          right.classList.add('note-geometry-properties');
+          const header=propertyHeading.parentElement;
+          const groupLock=right.querySelector('.character-position-lock');
+          if(groupLock){
+            const label=groupLock.getAttribute('aria-pressed')==='true'?'解鎖整組位置':'鎖定整組位置';
+            groupLock.title=label;
+            groupLock.setAttribute('aria-label',label);
+            header.append(groupLock);
+          }
+          right.replaceChildren(header,diagramPanel);
+        }else right.insertBefore(diagramPanel,right.children[1]??null);
+      }
+      workbench.append(left,contentScroll,right);
       if(mobileSheet){
         workbench.dataset.mobileSheet='';
         right.inert=!rightOpen;
@@ -2586,7 +2610,28 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           else toggle.dataset.workspaceRight='';
           workbench.append(toggle);
         };
-        if(independentNote){workbench.classList.add('note-floating-panels');const floating=(side,panel,open,action)=>{const toggle=workspaceButton((open?'收合':'展開')+(side==='left'?'工具面板':'屬性面板'),side==='left'?'leftPanel':'rightPanel',action);toggle.classList.add('character-panel-edge-toggle','character-panel-edge-'+side,'note-panel-floating');toggle.setAttribute('aria-controls',panel.id);toggle.setAttribute('aria-expanded',String(open));if(side==='left')toggle.dataset.workspaceLeft='';else toggle.dataset.workspaceRight='';workbench.append(toggle);};floating('left',left,leftOpen,()=>{leftOpen=!leftOpen;if(leftOpen&&narrowTools())rightOpen=false;render();root.querySelector('[data-workspace-left]')?.focus({preventScroll:true});});if(!mobileSheet)floating('right',right,rightOpen,()=>{rightOpen=!rightOpen;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});});}
+        if(independentNote){
+          workbench.classList.add('note-floating-panels');
+          for(const [side,panel,open,label] of [
+            ['left',left,leftOpen,'工具面板'],
+            ['right',right,rightOpen,geometryTools?'圖層面板':'屬性面板'],
+          ]){
+            const toggle=workspaceButton((open?'收合':'展開')+label,side==='left'?'leftPanel':'rightPanel',()=>{
+              if(side==='left'){
+                leftOpen=!leftOpen;
+                if(leftOpen&&narrowTools())rightOpen=false;
+              }else if(rightOpen)rightOpen=false;
+              else showProperties();
+              render();
+              root.querySelector('[data-workspace-'+side+']')?.focus({preventScroll:true});
+            });
+            toggle.classList.add('character-panel-edge-toggle','character-panel-edge-'+side,'note-panel-floating');
+            toggle.setAttribute('aria-controls',panel.id);
+            toggle.setAttribute('aria-expanded',String(open));
+            toggle.setAttribute('data-workspace-'+side,'');
+            workbench.append(toggle);
+          }
+        }
         if(!independentNote&&!leftOpen)edge('left','展開新增元件','leftPanel',left,()=>{
           leftOpen=true;if(narrowTools())rightOpen=false;render();
           root.querySelector('.character-tools-panel .character-panel-heading button')?.focus({preventScroll:true});
@@ -2663,7 +2708,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           findComponent(selectedComponent)?.scrollIntoView?.({block:'nearest',inline:'nearest'});
         };
         workbench.addEventListener('keydown',event=>{
-          if(event.key!=='Escape'||event.defaultPrevented)return;
+          if(event.key!=='Escape'||event.defaultPrevented||root.querySelector('.note-geometry-popover-body:popover-open'))return;
           if(!dismiss.hidden&&narrowTools()){event.preventDefault();dismiss.click();}
           else if(rightOpen&&narrowTools()){event.preventDefault();rightOpen=false;render();root.querySelector('[data-workspace-right]')?.focus({preventScroll:true});}
           else if(selectedComponent){event.preventDefault();selectComponent(undefined);}
@@ -2716,7 +2761,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         
         bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
-        if(bar.childElementCount)nextChildren.push(bar);
+        nextChildren.push(bar);
       }
       nextChildren.push(workbench,pageBar);
     }else nextChildren.push(content,pageBar);

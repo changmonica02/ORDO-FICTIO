@@ -184,8 +184,7 @@ const work=(page,name)=>page.locator('.work-list-link').filter({has:page.getByTe
 const openWork=(page,name='測試角色')=>work(page,name).click();
 const readyCard=page=>page.waitForFunction(()=>Boolean(document.querySelector('.character-tabbar button')));
 
-// The note workbench is not the character-card three-track layout: every panel state
-// must retain the same components and a positive, visible canvas width.
+// Panel visibility must preserve the paper position, zoom and scroll at each viewport.
 async function checkNotePanels(dir){
   const context=await browser.newContext({viewport:{width:1366,height:850},hasTouch:true});
   try{
@@ -206,37 +205,50 @@ async function checkNotePanels(dir){
     const ids=()=>canvas.locator('[data-component-id]').evaluateAll(nodes=>nodes.map(n=>n.dataset.componentId));
     const expected=await ids();
     assert.ok(expected.length>0);
-    const check=async(wide,leftOpen,rightOpen)=>{
+    const right=bench.locator('[data-workspace-right]');
+    const snapshot=()=>canvas.evaluate(n=>{
+      const rect=element=>{const {x,y,width,height}=element.getBoundingClientRect();return {x,y,width,height};};
+      return {canvas:rect(n),paper:rect(n.querySelector('.character-canvas-stage')),
+        header:rect(document.querySelector('.shared-workspace-header')),
+        tools:rect(document.querySelector('.note-context-toolbar')),
+        left:n.scrollLeft,top:n.scrollTop};
+    });
+    const check=async(leftOpen,rightOpen,previous)=>{
       assert.equal(await bench.getAttribute('data-left'),String(leftOpen));
       assert.equal(await bench.getAttribute('data-right'),String(rightOpen));
       assert.deepEqual(await ids(),expected);
       assert.equal(await page.getByRole('button',{name:'編輯內容',exact:true}).count(),0);
-      const bounds=await bench.evaluate(w=>{
-        const rect=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,height:r.height};};
-        const l=w.querySelector('.character-tools-panel');
-        return {bench:rect(w),canvas:rect(w.querySelector('.character-content-scroll')),left:rect(l),
-          right:rect(w.querySelector('.character-properties-panel')),
-          tabs:[...l.querySelectorAll('.note-flat-tabs button')].every(n=>n.scrollWidth<=n.clientWidth+1)};
-      });
-      assert.ok(bounds.canvas.width>200&&bounds.canvas.height>0&&bounds.canvas.right<=bounds.bench.right+1,JSON.stringify(bounds));
-      if(leftOpen){assert.equal(Math.round(bounds.left.width),260);assert.ok(bounds.tabs);}
-      if(wide)assert.ok(Math.abs(bounds.canvas.width-(bounds.bench.width-bounds.left.width-bounds.right.width))<=2,JSON.stringify(bounds));
-      else assert.ok(Math.abs(bounds.canvas.width-bounds.bench.width)<=2,JSON.stringify(bounds));
+      const bounds=await snapshot();
+      assert.ok(bounds.canvas.width>200&&bounds.canvas.height>0,JSON.stringify(bounds));
+      if(previous)assert.deepEqual(bounds,previous);
+      if(leftOpen){
+        assert.equal(Math.round((await tools.boundingBox()).width),260);
+        assert.ok(await tools.locator('.note-flat-tabs button').evaluateAll(nodes=>
+          nodes.every(n=>n.scrollWidth<=n.clientWidth+1)));
+      }
+      return bounds;
     };
-    await check(true,true,true);
-    await left.click();await check(true,false,true);
-    await bench.locator('[data-workspace-right]').click();await check(true,false,false);
-    await left.click();await check(true,true,false);
-    await page.setViewportSize({width:820,height:1180});
-    await bench.locator('[data-workspace-right].character-sheet-handle').waitFor();
-    await check(false,true,false);
-    await left.click();await check(false,false,false);
-    await page.setViewportSize({width:390,height:844});
-    await left.click();await check(false,true,false);
-    await left.click();await check(false,false,false);
+    const wide=await check(true,false);
+    await right.click();await check(true,true,wide);
+    await left.click();await check(false,true,wide);
+    await right.click();await check(false,false,wide);
+    await left.click();await check(true,false,wide);
+
+    for(const [width,height] of [[820,1180],[390,844]]){
+      await page.setViewportSize({width,height});
+      await canvas.evaluate(n=>{
+        n.canvasZoomBy(1.2);
+        n.scrollLeft=25;
+        n.scrollTop=70;
+      });
+      const narrow=await check(true,false);
+      assert.equal(narrow.top,70);
+      await right.tap();await check(false,true,narrow);
+      await right.tap();await check(false,false,narrow);
+      await left.tap();await check(true,false,narrow);
+    }
     await page.setViewportSize({width:1180,height:820});
-    await bench.locator('[data-workspace-right].note-panel-floating').waitFor();
-    await check(true,false,false);
+    await check(true,false);
     console.log('筆記側欄開合、畫布及連續縮放通過');
   }finally{await context.close();}
 }
@@ -267,9 +279,9 @@ async function checkNoteGeometry(dir){
   assert.equal(await view.locator('[data-note-shape]').count(),1);
   const first=(await state()).style.points;
   const handle=await view.locator('[data-geometry-resize="e"]').boundingBox();
-  const origin={x:handle.x+handle.width/2,y:handle.y+handle.height/2};
+  const resizeStart={x:handle.x+handle.width/2,y:handle.y+handle.height/2};
   const dx=(await point(10,0)).x-(await point(0,0)).x;
-  await drag(origin,{x:origin.x+dx,y:origin.y});
+  await drag(resizeStart,{x:resizeStart.x+dx,y:resizeStart.y});
   const next=(await state()).style.points;
   assert.ok(next[1][0]>first[1][0]+5);assert.ok(Math.abs(next[1][1]-first[1][1])<.5);
   assert.equal(await view.locator('[data-geometry-resize]').count(),8);
@@ -278,17 +290,57 @@ async function checkNoteGeometry(dir){
   await toolbar.getByRole('button',{name:'吸附',exact:true}).click();
   await toolbar.getByRole('button',{name:'啟用全部',exact:true}).waitFor();
   await page.keyboard.press('Escape');
+  const right=bench.locator('[data-workspace-right]');
+  if(await right.getAttribute('aria-expanded')==='false')await right.click();
   const layers=bench.locator('.note-geometry-layers');
   assert.equal(await layers.locator('input,select').count(),0);
-  await layers.getByRole('button',{name:'複製',exact:true}).click();
+  const frame=view.locator('xpath=ancestor::*[contains(@class,"character-editor-component")][1]');
+  assert.equal(await frame.evaluate(n=>getComputedStyle(n).outlineStyle),'none');
+  const row=layers.locator('.note-geometry-layer-row');
+  await row.getByRole('button',{name:'隱藏：線段'}).click();
+  assert.equal(await view.locator('[data-note-shape]').count(),0);
+  await row.getByRole('button',{name:'顯示：線段'}).click();
+  await row.getByRole('button',{name:'鎖定：線段'}).click();
+  assert.equal(await view.locator('[data-note-point]').count(),0);
+  await row.getByRole('button',{name:'解鎖：線段'}).click();
+  const openActions=async index=>{
+    await row.nth(index).getByRole('button',{name:'線段的圖層操作'}).click();
+    return layers.locator('.work-actions-menu:popover-open');
+  };
+  await (await openActions(0)).getByRole('button',{name:'複製',exact:true}).click();
   assert.equal(await view.locator('[data-note-shape]').count(),2);
-  await layers.getByRole('button',{name:'刪除',exact:true}).last().click();
+  const points=await view.locator('[data-note-shape] line').evaluateAll(lines=>lines.map(n=>n.getAttribute('x1')));
+  await (await openActions(0)).getByRole('button',{name:'移至上層',exact:true}).click();
+  assert.deepEqual(await view.locator('[data-note-shape] line').evaluateAll(lines=>lines.map(n=>n.getAttribute('x1'))),points.reverse());
+  await (await openActions(0)).getByRole('button',{name:'刪除',exact:true}).click();
   assert.equal(await view.locator('[data-note-shape]').count(),1);
   await layers.getByRole('button',{name:'刪除整組幾何圖形',exact:true}).click();
   await page.getByRole('dialog').getByRole('heading',{name:'刪除整組幾何圖形？'}).waitFor();
   await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
   assert.equal(await view.locator('[data-note-shape]').count(),1);
-  console.log('幾何新增、指標縮放、節點、吸附浮動選單、圖層及刪除確認通過');
+  const top=await page.locator('.note-context-toolbar').boundingBox();
+  const paper=await bench.locator('.character-canvas-stage').boundingBox();
+  await bench.locator('.character-placement-grid[data-page-grid]').click({position:{x:380,y:20}});
+  await toolbar.waitFor({state:'detached'});
+  assert.deepEqual(await page.locator('.note-context-toolbar').boundingBox(),top);
+  assert.deepEqual(await bench.locator('.character-canvas-stage').boundingBox(),paper);
+  const p=await point(30,20+(30-20)*(50-20)/(next[1][0]-20));
+  await page.mouse.click(p.x,p.y);
+  await toolbar.waitFor();
+  assert.deepEqual(await bench.locator('.character-canvas-stage').boundingBox(),paper);
+  assert.equal(await frame.evaluate(n=>getComputedStyle(n).outlineStyle),'none');
+  await page.setViewportSize({width:390,height:844});
+  if(await right.getAttribute('aria-expanded')==='true')await right.tap();
+  const mobilePaper=await bench.locator('.character-canvas-stage').boundingBox();
+  const mobilePoint=await point(30,20+(30-20)*(50-20)/(next[1][0]-20));
+  await page.touchscreen.tap(mobilePoint.x,mobilePoint.y);
+  assert.equal(await right.getAttribute('aria-expanded'),'false');
+  await right.tap();
+  assert.deepEqual(await bench.locator('.character-canvas-stage').boundingBox(),mobilePaper);
+  await row.getByRole('button',{name:'線段的圖層操作'}).tap();
+  await layers.locator('.work-actions-menu:popover-open').getByRole('button',{name:'複製',exact:true}).tap();
+  assert.equal(await view.locator('[data-note-shape]').count(),2);
+  console.log('幾何新增、指標縮放、節點、吸附、圖層、刪除確認與固定頂欄通過');
  }finally{await context.close();}
 }
 

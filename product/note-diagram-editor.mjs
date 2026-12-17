@@ -1,3 +1,4 @@
+import {createActionMenu,closeActionMenu} from './action-menu.mjs';
 import {geometrySnapDefaults,geometryBounds,geometryTransform,geometryResize,geometrySnap,geometryAlign,geometryMoveNode} from './note-geometry.mjs';
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
 import {defaultGraph,defaultGeometry,graphSegments,validateNoteShape,noteShapeTypes,noteGraphTicks,noteCurveLabelPoint,noteWavePoints,noteShapeFromDrag,notePointOnGrid,noteAnnotationPoints,noteBracePath,independentNoteShape,moveNoteShapePoint,noteLineEnds,noteConstrainPoint,noteInsertVertex,noteRemoveVertex,noteGraphFrame,noteGraphProject,noteGraphUnproject,validateNoteGraph} from './note-diagrams.mjs';
@@ -79,7 +80,7 @@ function mountGraphEditor(initial,canvas,panel,onChange,{host,selectedCurve=-1,o
 function shapeEditor(source,onSave,layer=false,initialType,panel){let shapes=structuredClone(source??[]);if(initialType&&noteShapeTypes.includes(initialType))shapes.push({type:initialType,points:[[2,2],[12,6]],color:'#c34c42'});const host=el('div'),list=el('div');let selected=0;host.append(list);function draw(){list.replaceChildren();if(panel&&shapes.length){selected=Math.max(0,Math.min(selected,shapes.length-1));const picker=el('select');picker.setAttribute('aria-label','選取圖形');shapes.forEach((s,i)=>{const o=el('option',(i+1)+' · '+(['線段','箭頭','矩形','橢圓','多邊形','點','註記','曲線','括號','多線段','波浪線','角度'][noteShapeTypes.indexOf(s.type)]??s.type));o.value=String(i);picker.append(o);});picker.value=String(selected);picker.onchange=()=>{selected=Number(picker.value);draw();};list.append(picker);}shapes.forEach((s,i)=>{if(panel&&i!==selected)return;const row=el('fieldset'),legend=el('legend','圖形 '+(i+1));row.append(legend);const select=el('select');for(const [j,t] of noteShapeTypes.entries()){const o=el('option',['線段','箭頭','矩形','橢圓','多邊形','點','註記','曲線','括號','多線段','波浪線','角度'][j]);o.value=t;select.append(o);}select.value=s.type;select.onchange=()=>{s.type=select.value;draw();};const [pl,pi]=input('座標（x,y；以空格分隔）',s.points.map(x=>x.join(',')).join(' '));pi.oninput=()=>{delete s.componentIds;delete s.anchor;delete s.belowComponents;s.points=pi.value.trim().split(/\s+/).map(v=>v.split(',').map(Number));};const cl=noteColorControl({value:s.color||lastNoteColor(layer?'mark':'geometry'),tool:layer?'mark':'geometry',label:'圖形顏色',onChange:value=>s.color=value});const [tl,ti]=input('文字',s.text??'');ti.oninput=()=>s.text=ti.value;const dl=el('label','線條樣式'),di=el('select');for(const [v,label] of [['solid','實線'],['dash','虛線'],['dot','點線']]){const o=el('option',label);o.value=v;di.append(o);}di.value=s.lineStyle??(s.dashed?'dash':'solid');di.onchange=()=>{s.lineStyle=di.value;delete s.dashed;};dl.append(di);const ends=el('label','端點樣式'),endSelect=el('select');for(const [v,label] of [['none','無箭頭'],['end','終點箭頭'],['start','起點箭頭'],['both','雙向箭頭']]){const o=el('option',label);o.value=v;endSelect.append(o);}const flags=noteLineEnds(s);endSelect.value=flags.start?(flags.end?'both':'start'):(flags.end?'end':'none');endSelect.onchange=()=>{s.startArrow=['start','both'].includes(endSelect.value);s.endArrow=['end','both'].includes(endSelect.value);};ends.append(endSelect);const [wl,wi]=input('線寬',s.width??1.4,'number');wi.min=.3;wi.max=8;wi.step=.1;wi.oninput=()=>s.width=Math.max(.3,Math.min(8,Number(wi.value)||1.4));const [fl,fi]=input('字級',s.fontSize??12,'number');fi.min=6;fi.max=36;fi.oninput=()=>s.fontSize=Math.max(6,Math.min(36,Number(fi.value)||12));row.append(select,pl,cl,tl,dl,...(['line','arrow'].includes(s.type)?[ends]:[]),wl,fl);if(['polygon','polyline'].includes(s.type)){const vertex=el('select');s.points.forEach((p,j)=>{const o=el('option','節點 '+(j+1));o.value=String(j);vertex.append(o);});row.append(vertex,btn('插入節點',()=>{shapes[i]=noteInsertVertex(s,Number(vertex.value));draw();}),btn('移除節點',()=>{shapes[i]=noteRemoveVertex(s,Number(vertex.value));draw();}));}row.append(btn('刪除圖形',()=>{shapes.splice(i,1);draw();}));list.append(row);});}host.prepend(el('p',layer?'座標以頁面網格為單位（左上角為 0,0）。':'座標範圍 0–100，可輸入多個點。'));host.append(btn('新增圖形',()=>{shapes.push({type:'arrow',points:layer?[[1,1],[10,5]]:[[10,10],[80,80]],color:'#c34c42'});selected=shapes.length-1;draw();}));draw();const save=()=>{shapes.forEach(validateNoteShape);onSave(shapes);};if(panel)mountDiagramForm(panel,host,save);else dialog(layer?'頁面標記':'幾何繪圖',host,save);}
 function mountDiagramForm(panel,host,save){const error=el('p');error.setAttribute('role','status');const apply=btn('套用設定',()=>{try{save();error.textContent='已套用';}catch(e){error.textContent=e.message;}});apply.className='primary';panel.append(host,error,apply);}
 const geometryNames=['線段','箭頭','矩形','橢圓','多邊形','點','文字','曲線','括號','多線段','波浪線','角度'];
-function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,geometrySession,selectedShape=-1,onShapeSelect,onShapeUpdate,onDeleteGroup}){
+function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,geometrySession,selectedShape=-1,onShapeSelect,onShapeUpdate,onDeleteGroup,icon}){
  const geo=component.geometry??defaultGeometry(),height=Math.max(25,Math.min(200,Number(geo.height)||100)),view=svg('svg',{viewBox:'0 0 100 '+height,class:'note-diagram note-geometry-canvas',role:'img','aria-label':'幾何圖形'});
  host.append(view);
  let current=structuredClone(geo.shapes??[]),selected=new Set(selectedShape>=0?[selectedShape]:[]),tool='select',nodeIndex=-1,pending=[],drag=null,guide=null,defaults={color:lastNoteColor('geometry'),width:1.4,lineStyle:'solid'},settings={...geometrySnapDefaults},ratioLock=geo.ratioLock===true,scaleStyle=geo.scaleStyle!==false,rotation=0,aspectRatios={...geo.aspectRatios};
@@ -120,12 +121,79 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
  const add=s=>{validateNoteShape(s);current.push(s);tool='select';view.dataset.drawing='false';pending=[];guide=null;selected=new Set([current.length-1]);save();refresh();};
  const finishPoints=()=>{if(pending.length>=(tool==='polyline'?2:3))add({type:tool,points:pending.slice(),...defaults});};
  const panel=el('div');panel.className='note-geometry-layers';if(editorPanel)editorPanel.append(panel);
- const drawPanel=()=>{if(!editorPanel||!editable)return;panel.replaceChildren();panel.append(btn('選取全部圖形',()=>choose(-1)));current.forEach((s,i)=>{const row=el('div');row.className='note-geometry-layer-row';const pick=btn(names(i),()=>choose(i));pick.setAttribute('aria-pressed',String(selected.has(i)));pick.style.borderInlineStart='4px solid '+color(s.color);const multi=btn('多選',()=>choose(i,true));multi.setAttribute('aria-pressed',String(selected.has(i)));const hide=btn(s.hidden?'顯示':'隱藏',()=>mutate(()=>{s.hidden=!s.hidden;})),lock=btn(s.locked?'解鎖':'鎖定',()=>mutate(()=>{s.locked=!s.locked;}));
-  const order=delta=>mutate(()=>{const j=i+delta;if(j<0||j>=current.length)return;[current[i],current[j]]=[current[j],current[i]];selected=new Set([...selected].map(k=>k===i?j:k===j?i:k));});
-  const up=btn('↑',()=>order(1)),down=btn('↓',()=>order(-1));up.disabled=i===current.length-1;down.disabled=i===0;up.title='移至上層';down.title='移至下層';
-  const copy=btn('複製',()=>mutate(()=>{const {group,geometryId,...copy}=structuredClone(s);current.splice(i+1,0,geometryTransform(copy,{dx:2,dy:2}));selected=new Set([i+1]);})),del=btn('刪除',()=>mutate(()=>{current.splice(i,1);selected=new Set([...selected].filter(k=>k!==i).map(k=>k>i?k-1:k));}));copy.disabled=del.disabled=!!s.locked;up.disabled=s.locked||up.disabled;down.disabled=s.locked||down.disabled;
-  row.append(pick,multi,hide,lock,up,down,copy,del);panel.append(row);
- });if(onDeleteGroup)panel.append(btn('刪除整組幾何圖形',onDeleteGroup));};
+ const drawPanel=()=>{
+  if(!editorPanel||!editable)return;
+  const toolbar=el('div');
+  toolbar.className='note-geometry-layer-tools';
+  const all=btn('選取全部圖形',()=>choose(-1));
+  all.disabled=!current.length;
+  toolbar.append(all);
+  const list=el('ul');
+  list.className='note-geometry-layer-list';
+  panel.replaceChildren(toolbar,list);
+  current.forEach((shape,i)=>{
+   const name=names(i);
+   const row=el('li');
+   row.className='note-geometry-layer-row';
+   row.dataset.selected=String(selected.has(i));
+   row.dataset.hidden=String(Boolean(shape.hidden));
+   const pick=btn(name,()=>choose(i));
+   pick.className='note-geometry-layer-name';
+   pick.setAttribute('aria-pressed',String(selected.has(i)));
+   const swatch=el('span');
+   swatch.className='note-geometry-layer-swatch';
+   swatch.style.backgroundColor=color(shape.color);
+   swatch.setAttribute('aria-hidden','true');
+   pick.prepend(swatch);
+
+   const iconButton=(label,glyph,fallback,action)=>{
+    const control=btn(icon?'':fallback,action);
+    control.className='note-geometry-layer-icon';
+    control.title=label;
+    control.setAttribute('aria-label',label);
+    icon?.(control,glyph);
+    return control;
+   };
+   const multi=iconButton('多選：'+name,'checkbox','✓',()=>choose(i,true));
+   multi.setAttribute('aria-pressed',String(selected.has(i)));
+   const visibility=iconButton((shape.hidden?'顯示':'隱藏')+'：'+name,shape.hidden?'hide':'show',
+    shape.hidden?'○':'●',()=>mutate(()=>{shape.hidden=!shape.hidden;}));
+   const lock=iconButton((shape.locked?'解鎖':'鎖定')+'：'+name,shape.locked?'lock':'unlock',
+    shape.locked?'▣':'□',()=>mutate(()=>{shape.locked=!shape.locked;}));
+   const {menu,actions}=createActionMenu(name+'的圖層操作',{compact:true,icon});
+   const action=(label,glyph,handler,disabled=false)=>{
+    const control=btn(label,()=>{closeActionMenu(actions);handler();});
+    control.disabled=disabled;
+    icon?.(control,glyph);
+    actions.append(control);
+    return control;
+   };
+   const order=delta=>mutate(()=>{
+    const j=i+delta;
+    if(j<0||j>=current.length)return;
+    [current[i],current[j]]=[current[j],current[i]];
+    selected=new Set([...selected].map(k=>k===i?j:k===j?i:k));
+   });
+   action('移至上層','up',()=>order(1),shape.locked||i===current.length-1);
+   action('移至下層','down',()=>order(-1),shape.locked||i===0);
+   action('複製','copy',()=>mutate(()=>{
+    const {group,geometryId,...copy}=structuredClone(shape);
+    current.splice(i+1,0,geometryTransform(copy,{dx:2,dy:2}));
+    selected=new Set([i+1]);
+   }),shape.locked);
+   action('刪除','delete',()=>mutate(()=>{
+    current.splice(i,1);
+    selected=new Set([...selected].filter(k=>k!==i).map(k=>k>i?k-1:k));
+   }),shape.locked).dataset.danger='true';
+   row.append(pick,multi,visibility,lock,menu);
+   list.append(row);
+  });
+  if(onDeleteGroup){
+   const remove=btn('刪除整組幾何圖形',onDeleteGroup);
+   remove.className='note-geometry-group-delete';
+   panel.append(remove);
+  }
+ };
  const drawTools=()=>{if(!toolPanel||!editable)return;toolPanel.replaceChildren();for(const [key,label] of [['select','選取／變換'],['node','編輯節點'],...noteShapeTypes.map((t,i)=>[t,geometryNames[i]])]){const b=btn(label,()=>host.noteGeometryCommand('tool',key));b.setAttribute('aria-pressed',String(tool===key));toolPanel.append(b);}};
  if(!editable){if(onShapeSelect)view.addEventListener('pointerdown',e=>{const hit=e.target.closest('[data-note-shape]');if(hit){e.preventDefault();e.stopPropagation();onShapeSelect(Number(hit.dataset.noteShape));}});paint();return;}
  view.dataset.shapeEditing='true';view.dataset.drawing=String(!['select','node'].includes(tool));
@@ -183,9 +251,10 @@ function mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,g
  view.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId){e.preventDefault();updateDrag(e);}});
  const end=(e,cancel=false)=>{if(drag?.id!==e.pointerId)return;const d=drag;let p;if(!cancel) p=updateDrag(e);drag=null;guide=null;if(view.hasPointerCapture(e.pointerId))view.releasePointerCapture(e.pointerId);if(d.kind==='draw'){if(!cancel&&Math.hypot(p[0]-d.start[0],p[1]-d.start[1])>=.5)add(noteShapeFromDrag(tool,d.start,p,defaults));else paint();return;}if(cancel)current=d.original;else if(JSON.stringify(current)!==JSON.stringify(d.original))save();refresh();};
  view.addEventListener('pointerup',e=>end(e));view.addEventListener('pointercancel',e=>end(e,true));view.addEventListener('lostpointercapture',e=>end(e,true));view.addEventListener('click',e=>e.stopPropagation());paint();drawPanel();drawTools();
+ queueMicrotask(()=>{if(view.isConnected)paint();});
 }
-export function renderNoteDiagram(component,{editable,onChange,editorPanel,selectedCurve,onCurveSelect,onCurveUpdate,selectedShape,onShapeSelect,onShapeUpdate,toolPanel,geometrySession,onDeleteGroup}){const host=el('section');host.className='character-component note-component';if(component.showTitle!==false&&component.title)host.append(el('h3',component.title));if(component.type==='note_graph'){const g=component.graph??defaultGraph(),canvas=el('div');canvas.className='note-graph-canvas';canvas.append(graphView(g,{onSelect:onCurveSelect}));host.append(canvas);if(editable&&editorPanel)mountGraphEditor(g,canvas,editorPanel,onChange,{host,selectedCurve,onCurveSelect,onCurveUpdate});}
- else mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,geometrySession,selectedShape,onShapeSelect,onShapeUpdate,onDeleteGroup});return host;}
+export function renderNoteDiagram(component,{editable,onChange,editorPanel,selectedCurve,onCurveSelect,onCurveUpdate,selectedShape,onShapeSelect,onShapeUpdate,toolPanel,geometrySession,onDeleteGroup,icon}){const host=el('section');host.className='character-component note-component';if(component.showTitle!==false&&component.title)host.append(el('h3',component.title));if(component.type==='note_graph'){const g=component.graph??defaultGraph(),canvas=el('div');canvas.className='note-graph-canvas';canvas.append(graphView(g,{onSelect:onCurveSelect}));host.append(canvas);if(editable&&editorPanel)mountGraphEditor(g,canvas,editorPanel,onChange,{host,selectedCurve,onCurveSelect,onCurveUpdate});}
+ else mountGeometry(component,host,{editable,onChange,editorPanel,toolPanel,geometrySession,selectedShape,onShapeSelect,onShapeUpdate,onDeleteGroup,icon});return host;}
 export function mountNoteAnnotations(grid,shapes=[],options={}){
  const layer=svg('svg',{class:'note-annotation-layer','aria-label':'頁面標記'});grid.append(layer);
  let current=structuredClone(shapes),handles,gesture=null,preview;
