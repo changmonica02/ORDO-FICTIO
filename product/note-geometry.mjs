@@ -5,6 +5,17 @@ const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const around=(a,b,t)=>Math.atan2(b[1]-a[1],b[0]-a[0])+t;
 export const isGeometryLine=type=>['line','arrow','polyline','wave'].includes(type);
+export const geometryStrokeHasEnds=type=>type!=='wave'&&(isGeometryLine(type)||type==='curve'||type==='brace');
+export function geometryArrowSegments(shape,points=shape.points){
+ if(!geometryStrokeHasEnds(shape.type)||points.length<2)return [];
+ const [a,b]=points,endPoint=points.at(-1);
+ const {start,end}=noteLineEnds(shape);
+ // The brace ends are perpendicular to its baseline.
+ const offset=shape.type==='brace'?[b[1]-a[1],a[0]-b[0]]:null;
+ const startFrom=offset?a.map((v,i)=>v+offset[i]):b;
+ const endFrom=offset?endPoint.map((v,i)=>v+offset[i]):points.at(-2);
+ return [...(start?[[startFrom,a]]:[]),...(end?[[endFrom,endPoint]]:[])];
+}
 export const isGeometryClosed=type=>['rect','ellipse','polygon'].includes(type);
 export const geometryVertexCount=shape=>shape.type==='ellipse'?0:shape.type==='rect'?4:shape.points.length;
 
@@ -88,7 +99,7 @@ export function geometrySetVertexCount(shape,count){
  return next;
 }
 
-export function geometryOutline(s){
+export function geometryOutline(s,renderUnit=1){
  if(s.outline?.length)return s.outline;
  const [a,b=a,c=b]=s.points;
  if(s.type==='rect')return [a,[b[0],a[1]],b,[a[0],b[1]],a];
@@ -98,9 +109,13 @@ export function geometryOutline(s){
   for(let k=0;k<2;k++){const t=(a[k]-b[k])/(a[k]-2*b[k]+c[k]);if(t>0&&t<1)times.push(t);}
   return times.sort((a,b)=>a-b).map(t=>lerp(lerp(a,b,t),lerp(b,c,t),t));
  }
- if(s.type==='wave')return geometryWavePath(s.points);
+ if(s.type==='wave'){
+  const unit=renderUnit;
+  return geometryWavePath(s.points.map(p=>p.map(v=>v*unit)),Math.max(.7,unit*.15))
+   .map(p=>p.map(v=>v/unit));
+ }
  if(s.type==='brace'){
-  const len=distance(a,b)||1,depth=Math.min(len*.22,Math.max(1,len*.09)),nx=(b[1]-a[1])/len*depth,ny=-(b[0]-a[0])/len*depth;
+  const len=distance(a,b)||1,depth=Math.min(len*.22,Math.max(1/renderUnit,len*.09)),nx=(b[1]-a[1])/len*depth,ny=-(b[0]-a[0])/len*depth;
   const p=(t,o=0)=>[a[0]+(b[0]-a[0])*t+nx*o,a[1]+(b[1]-a[1])*t+ny*o];
   const q=(a,b,c)=>Array.from({length:13},(_,i)=>lerp(lerp(a,b,i/12),lerp(b,c,i/12),i/12));
   return [...q(p(0),p(0,1),p(.13,1)),p(.36,1),...q(p(.36,1),p(.5,1),p(.5,2)),...q(p(.5,2),p(.5,1),p(.64,1)),p(.87,1),...q(p(.87,1),p(1,1),p(1))];
@@ -109,27 +124,33 @@ export function geometryOutline(s){
  if(s.type==='polygon')return [...s.points,a];
  return s.points;
 }
-export function geometryBounds(shapes){
+export function geometryBounds(shapes,renderUnit=1){
  const points=[];
- for(const s of shapes){if(s.hidden)continue;const outline=geometryOutline(s);points.push(...outline);
+ for(const s of shapes){if(s.hidden)continue;const outline=geometryOutline(s,renderUnit);points.push(...outline);
   const [a,b=a]=s.points;
-  if(s.type==='point'){const r=s.radius??2.5;points.push([a[0]-r,a[1]-r],[a[0]+r,a[1]+r]);}
-  if(s.type==='text'){const size=s.fontSize??12,angle=(s.rotation??0)*Math.PI/180,w=Array.from(s.text??'').reduce((n,c)=>n+(/[\u0020-\u007e]/.test(c)?.6:1)*size,0);for(const [x,y] of [[0,-size],[w,-size],[w,size*.2],[0,size*.2]])points.push([a[0]+x*Math.cos(angle)-y*Math.sin(angle),a[1]+x*Math.sin(angle)+y*Math.cos(angle)]);}
-  if(isGeometryLine(s.type)&&s.points.length>=2){const ends=noteLineEnds(s),size=s.arrowSize??4;for(const [from,to,on] of [[s.points.at(-2),s.points.at(-1),ends.end],[b,a,ends.start]])if(on)for(const side of [-.5,.5]){const t=around(from,to,side);points.push([to[0]-size*Math.cos(t),to[1]-size*Math.sin(t)]);}}
+  if(s.type==='point'){const r=(s.radius??2.5)/renderUnit;points.push([a[0]-r,a[1]-r],[a[0]+r,a[1]+r]);}
+  if(s.type==='text'){const size=(s.fontSize??12)/renderUnit,angle=(s.rotation??0)*Math.PI/180,w=Array.from(s.text??'').reduce((n,c)=>n+(/[\u0020-\u007e]/.test(c)?.6:1)*size,0);for(const [x,y] of [[0,-size],[w,-size],[w,size*.2],[0,size*.2]])points.push([a[0]+x*Math.cos(angle)-y*Math.sin(angle),a[1]+x*Math.sin(angle)+y*Math.cos(angle)]);}
+  const size=(s.arrowSize??4)*(renderUnit===1?1:.55/4);
+  for(const [from,to] of geometryArrowSegments(s)){
+   for(const side of [-.5,.5]){
+    const t=around(from,to,side);
+    points.push([to[0]-size*Math.cos(t),to[1]-size*Math.sin(t)]);
+   }
+  }
  }
  if(!points.length)return null;
  let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;for(const p of points){x=Math.min(x,p[0]);y=Math.min(y,p[1]);r=Math.max(r,p[0]);b=Math.max(b,p[1]);}
  return {x,y,w:r-x,h:b-y};
 }
-export function geometryTransform(shape,{origin=[0,0],sx=1,sy=1,angle=0,dx=0,dy=0,scaleStyle=true}={}){
+export function geometryTransform(shape,{origin=[0,0],sx=1,sy=1,angle=0,dx=0,dy=0,scaleStyle=true,renderUnit=1}={}){
  const t=angle*Math.PI/180,co=Math.cos(t),si=Math.sin(t),map=([x,y])=>{const u=(x-origin[0])*sx,v=(y-origin[1])*sy;return [origin[0]+u*co-v*si+dx,origin[1]+u*si+v*co+dy];};
  const next={...shape,points:shape.points.map(map)};
- if(shape.outline||(['rect','ellipse','wave','brace','angle'].includes(shape.type)&&(angle!==0||sx!==sy||['wave','brace','angle'].includes(shape.type)&&sx!==1)))next.outline=geometryOutline(shape).map(map);
+ if(shape.outline||(['rect','ellipse','wave','brace','angle'].includes(shape.type)&&(angle!==0||sx!==sy||['wave','brace','angle'].includes(shape.type)&&sx!==1)))next.outline=geometryOutline(shape,renderUnit).map(map);
  if(angle){
   if(shape.type==='text')next.rotation=(shape.rotation??0)+angle;
   else next.geometryRotation=(shape.geometryRotation??0)+angle;
  }
- if(scaleStyle&& (sx!==1||sy!==1)){const factor=Math.sqrt(Math.abs(sx*sy));next.width=(shape.width??1.4)*factor;if(shape.type==='text')next.fontSize=(shape.fontSize??12)*factor;if(shape.type==='point')next.radius=(shape.radius??2.5)*factor;if(isGeometryLine(shape.type))next.arrowSize=(shape.arrowSize??4)*factor;}
+ if(scaleStyle&& (sx!==1||sy!==1)){const factor=Math.sqrt(Math.abs(sx*sy));next.width=(shape.width??1.4)*factor;if(shape.type==='text')next.fontSize=(shape.fontSize??12)*factor;if(shape.type==='point')next.radius=(shape.radius??2.5)*factor;if(geometryStrokeHasEnds(shape.type)||shape.type==='wave')next.arrowSize=(shape.arrowSize??4)*factor;}
  return validateNoteShape(next);
 }
 export function geometryResize(box,handle,p,lock=false){
@@ -143,11 +164,11 @@ export function geometryResize(box,handle,p,lock=false){
 const project=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));return lerp(a,b,t);};
 const cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
 function intersection(a,b,c,d){const u=[b[0]-a[0],b[1]-a[1]],v=[d[0]-c[0],d[1]-c[1]],w=[c[0]-a[0],c[1]-a[1]],den=cross(u,v);if(Math.abs(den)<1e-9)return null;const t=cross(w,v)/den,k=cross(w,u)/den;return t>=0&&t<=1&&k>=0&&k<=1?lerp(a,b,t):null;}
-export function geometrySnap(p,shapes,{settings=geometrySnapDefaults,scale=1,tolerance=8,origin,grid=5}={}){
+export function geometrySnap(p,shapes,{settings=geometrySnapDefaults,scale=1,tolerance=8,origin,grid=5,renderUnit=1}={}){
  let best=null;const priority={vertex:0,intersection:0,midpoint:1,edge:1,angle:2,grid:3,path:4};const threshold=tolerance/Math.max(scale,1e-9);
  function candidate(point,kind){const d=distance(p,point);if(d<=threshold&&(!best||priority[kind]<priority[best.kind]||priority[kind]===priority[best.kind]&&d<best.distance-1e-8))best={point,kind,distance:d};}
  const segments=[];
- for(const s of shapes){if(s.hidden)continue;const outline=geometryOutline(s),box=geometryBounds([s]);
+ for(const s of shapes){if(s.hidden)continue;const outline=geometryOutline(s,renderUnit),box=geometryBounds([s],renderUnit);
   if(settings.vertex){for(const pt of s.points)candidate(pt,'vertex');if(s.type==='rect'||s.type==='polygon')for(const pt of outline)candidate(pt,'vertex');}
   if(settings.edge&&box){const {x,y,w,h}=box;for(const pt of [[x+w/2,y+h/2],[x+w/2,y],[x+w/2,y+h],[x,y+h/2],[x+w,y+h/2]])candidate(pt,'edge');}
   for(let i=1;i<outline.length;i++){const a=outline[i-1],b=outline[i];if(settings.midpoint&&['line','arrow','polygon','polyline','rect'].includes(s.type))candidate(lerp(a,b,.5),'midpoint');if(settings.path)candidate(project(p,a,b),'path');if(settings.intersection&&distance(p,project(p,a,b))<=threshold)segments.push({a,b,s});}
@@ -171,8 +192,8 @@ export function geometryMoveNode(shape,index,point){
  const {outline,...rest}=shape;
  return validateNoteShape({...rest,points:shape.points.map((p,i)=>i===index?point:p)});
 }
-export function geometryAlign(shapes,mode){
- const boxes=shapes.map(s=>geometryBounds([s])),whole=geometryBounds(shapes);if(!whole||boxes.some(b=>!b))return shapes;
+export function geometryAlign(shapes,mode,renderUnit=1){
+ const boxes=shapes.map(s=>geometryBounds([s],renderUnit)),whole=geometryBounds(shapes,renderUnit);if(!whole||boxes.some(b=>!b))return shapes;
  const horizontal=['left','center','right','distributeX'].includes(mode),axis=horizontal?'x':'y',size=horizontal?'w':'h';
  if(mode.startsWith('distribute')){if(shapes.length<3)return shapes;const order=boxes.map((b,i)=>i).sort((a,b)=>boxes[a][axis]-boxes[b][axis]);const sum=boxes.reduce((v,b)=>v+b[size],0),gap=(whole[size]-sum)/(shapes.length-1);let pos=whole[axis];const out=shapes.slice();for(const i of order){const delta=pos-boxes[i][axis];out[i]=geometryTransform(shapes[i],horizontal?{dx:delta}:{dy:delta});pos+=boxes[i][size]+gap;}return out;}
  const t=['center','middle'].includes(mode)?.5:['right','bottom'].includes(mode)?1:0;

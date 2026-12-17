@@ -1,6 +1,6 @@
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
 import {NOTE_TOOL_GROUPS,noteToolLayer,isRetiredNoteComponent} from './note-tools.mjs';
-import {renderNoteDiagram,mountNoteAnnotations,editNoteAnnotations} from './note-diagram-editor.mjs';
+import {renderNoteDiagram,mountNoteAnnotations} from './note-diagram-editor.mjs';
 import {renderNoteComponent} from './note-editor.mjs';
 import {isCardWork,kinds} from './model.mjs';
 import {characterTagValues,characterTagValue,characterReferenceFields,characterSupportsReferences} from './character-blocks.mjs';
@@ -717,7 +717,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   data=stabilizeCharacterFields(data);
   let assets=item.assets??[];
   const independentNote=item.kind==='note';
-  let activeNoteLayer='text',activeNoteTool='note_text',noteMarkColor=lastNoteColor('mark','#b32926'),noteMarkWidth=1.4,noteMarkConstrain=false;const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
+  let activeNoteLayer='text',activeNoteTool='note_text';const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
   const noteTypes=['note_text','note_table','note_math','note_graph','note_geometry'];
   const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!isRetiredNoteComponent(t)&&!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
@@ -732,12 +732,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
-  let selectedMark,selectedCurve=-1;let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!independentNote&&!narrowTools(), observers=[];
+  let selectedCurve=-1;let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!independentNote&&!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick,componentClipboard;
-  const undo=[],redo=[],geometrySessions=new Map();
+  const undo=[],redo=[],geometrySessions=new Map(),markSessions=new Map();
   const changeHistory=(from,to)=>{
-    if(!from.length)return;geometrySessions.clear();
+    if(!from.length)return;geometrySessions.clear();markSessions.clear();
     to.push(data);
     const previousName=data.basic?.name;
     data=from.pop();
@@ -1290,6 +1290,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       type:'group',title:'',showTitle:false,pageRoot:true,contents:pageContents};
     if(supportsDashboard)data=withBlocks(data,[pageRoot],activeTab);
     const blocks=supportsDashboard?[pageRoot]:storedBlocks;
+    const markTools=new Map();
+    let markView;
     const left=node('aside',null,{className:'character-workbench-panel',ariaLabel:'版面工具'});
     const right=node('aside',null,{className:'character-workbench-panel',ariaLabel:'元件屬性'});
     const addBlock=()=>{
@@ -1304,7 +1306,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     };
     const selectComponent=(id,{properties=false,fieldId,curve=-1}={})=>{
       selectedCurve=curve;if(id&&id!==selectedComponent)geometrySessions.delete(id);
-      selectedMark=undefined;
       additionalSelection.clear();
       if(selectedComponent!==id||!fieldId)inspectorSection='component';selectedComponent=id;inspectorField=fieldId;if(fieldId&&['tags','radar','stats','rating','tendency','quadrant','palette'].includes(characterHierarchy(blocks).find(item=>item.id===id)?.type))inspectorSection='field';
       if(!id)lastValueClick=undefined;
@@ -1606,12 +1607,19 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           for(const [type,name] of items){
             const tool=button(name,()=>{
               activeNoteLayer=key;activeNoteTool=type;hiddenNoteLayers.delete(key);
-              if(key==='mark'){selectedComponent=undefined;additionalSelection.clear();if(narrowTools())leftOpen=false;render();if(type==='text')editNoteAnnotations(data.pageAnnotations?.[activeTab]??[],shapes=>{commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();},type);return;}
+              if(key==='mark'){
+                selectedComponent=undefined;additionalSelection.clear();
+                if(narrowTools())leftOpen=false;
+                if(!markView?.noteGeometryCommand||narrowTools())render();
+                root.querySelector('.note-annotation-layer')?.noteGeometryCommand?.('tool',type);
+                return;
+              }
               const {component,next}=addComponent(type,pageRoot.id);commit(next);if(narrowTools())leftOpen=false;selectComponent(component.id);
               if(type==='note_text')findComponent(component.id)?.querySelector('.note-component')?.beginNoteEdit?.();
             });
             tool.setAttribute('aria-pressed',String(activeNoteTool===type&&activeNoteLayer===key));
             if(key==='mark'){
+              markTools.set(type,tool);
               const glyph=node('span',({arrow:'↗',line:'╱',rect:'□',ellipse:'○',brace:'}',curve:'∿',wave:'〰',text:'T'})[type]??'•',{className:'note-mark-tool-icon'});glyph.setAttribute('aria-hidden','true');tool.prepend(glyph);
             }else{
               icon?.(tool,typeIcons[type]);
@@ -1663,6 +1671,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     const formulaResults=evaluateCharacterFormulas(data);
     const diagramSelected=independentNote&&dashboard&&characterHierarchy(blocks).find(c=>c.id===selectedComponent&&['note_graph','note_geometry'].includes(c.type));
+    const editMarks=independentNote&&dashboard&&activeNoteLayer==='mark'&&
+      !lockedNoteLayers.has('mark')&&!hiddenNoteLayers.has('mark');
+    const markPanel=editMarks?node('section',null,{className:'note-geometry-panel',ariaLabel:'標記圖層'}):null;
+    if(editMarks&&!markSessions.has(activeTab))markSessions.set(activeTab,{});
     let syncGraphToolbar=()=>{},syncGeometryToolbar=()=>{};
     const diagramPanel=diagramSelected?node('section',null,{className:diagramSelected.type==='note_geometry'?'note-geometry-panel':'note-diagram-sidebar',ariaLabel:diagramSelected.type==='note_geometry'?'圖層管理':'圖形與函數設定'}):null;
     const geometryTools=diagramSelected?.type==='note_geometry'?node('div',null,{className:'note-geometry-tools',ariaLabel:'新增幾何圖形'}):null;
@@ -2504,7 +2516,20 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         const pageGrid=renderGrid(block);
         const empty=content.querySelector?.('.character-page-empty');
         if(empty)pageGrid.append(empty);
-        if(independentNote){const observer=mountNoteAnnotations(pageGrid,hiddenNoteLayers.has('mark')?[]:data.pageAnnotations?.[activeTab]??[],{selected:selectedMark,onSelect:index=>{if(index===selectedMark)return;selectedMark=index;selectedComponent=undefined;additionalSelection.clear();activeNoteTool=undefined;rightOpen=true;render();},select:dashboard&&activeNoteLayer==='mark'&&!activeNoteTool&&!lockedNoteLayers.has('mark')&&!hiddenNoteLayers.has('mark'),tool:dashboard&&activeNoteLayer==='mark'&&!lockedNoteLayers.has('mark')?activeNoteTool:undefined,onLegacyResolved:shapes=>{if(dashboard){data={...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}};onChange(data,false);}},constrain:noteMarkConstrain,style:{color:noteMarkColor,width:noteMarkWidth},onChange:shapes=>{if(shapes.length>(data.pageAnnotations?.[activeTab]?.length??0)){selectedMark=shapes.length-1;selectedComponent=undefined;activeNoteTool=undefined;rightOpen=true;}commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:shapes}});render();}});if(observer)observers.push(observer);}
+        if(independentNote){
+          const pageId=activeTab;
+          const updateMarks=shapes=>({...data,pageAnnotations:{...data.pageAnnotations,[pageId]:shapes}});
+          const {view,observer}=mountNoteAnnotations(pageGrid,
+            hiddenNoteLayers.has('mark')?[]:data.pageAnnotations?.[pageId]??[],{
+              editable:editMarks,editorPanel:markPanel,session:markSessions.get(pageId),icon,
+              names:Object.fromEntries(NOTE_TOOL_GROUPS.find(([key])=>key==='mark')[2]),
+              onChange:shapes=>commit(updateMarks(shapes)),
+              onUpdate:()=>syncGeometryToolbar(),
+              onLegacyResolved:shapes=>{if(dashboard){data=updateMarks(shapes);onChange(data,false);}},
+            });
+          markView=view;
+          if(observer)observers.push(observer);
+        }
         content.append(pageGrid);
         continue;
       }
@@ -2641,7 +2666,12 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       }
       scrollHost=contentScroll;
       left.hidden=!dashboard||!leftOpen;
-      if(dashboard&&independentNote&&activeNoteLayer==='mark'&&selectedMark!=null&&data.pageAnnotations?.[activeTab]?.[selectedMark]){const marks=data.pageAnnotations[activeTab];editNoteAnnotations([marks[selectedMark]],shapes=>{const next=marks.slice();next.splice(selectedMark,1,...shapes);commit({...data,pageAnnotations:{...data.pageAnnotations,[activeTab]:next}});if(!shapes.length)selectedMark=undefined;render();},undefined,right);}else if(dashboard&&!selectedComponent)right.append(node('p','選取元件以調整屬性',{className:'character-inspector-context'}));
+      if(markPanel){
+        propertyHeading.textContent='標記';
+        right.setAttribute('aria-label','標記圖層');
+        right.classList.add('note-diagram-properties','note-geometry-properties');
+        right.replaceChildren(propertyHeading.parentElement,markPanel);
+      }else if(dashboard&&!selectedComponent)right.append(node('p','選取元件以調整屬性',{className:'character-inspector-context'}));
       const mobileSheet=dashboard&&!independentNote&&narrowTools();
       right.hidden=!dashboard||(!rightOpen&&!mobileSheet);
       workbench.dataset.left=String(!left.hidden);workbench.dataset.right=String(dashboard&&rightOpen);
@@ -2708,7 +2738,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           workbench.classList.add('note-floating-panels');
           for(const [side,panel,open,label] of [
             ['left',left,leftOpen,'工具面板'],
-            ['right',right,rightOpen,geometryTools?'圖層面板':'屬性面板'],
+            ['right',right,rightOpen,markPanel?'標記面板':geometryTools?'圖層面板':'屬性面板'],
           ]){
             const toggle=workspaceButton((open?'收合':'展開')+label,side==='left'?'leftPanel':'rightPanel',()=>{
               if(side==='left'){
@@ -2760,7 +2790,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         root.onkeydown=event=>{
           const ids=new Set([selectedComponent,...additionalSelection].filter(Boolean));
           const components=characterHierarchy(tabSections(data,activeTab)).filter(component=>ids.has(component.id)&&!component.pageRoot);
-          const command=characterShortcut(event,{hasSelection:components.length>0,hasClipboard:Boolean(componentClipboard),hasTextSelection:Boolean(window.getSelection?.()?.toString())});
+          const marks=editMarks?markView?.noteGeometryState?.():null;
+          const markSelected=marks?.count>0&&['select','node'].includes(marks.tool);
+          const command=characterShortcut(event,{hasSelection:components.length>0||markSelected&&['Backspace','Delete'].includes(event.key),hasClipboard:Boolean(componentClipboard),hasTextSelection:Boolean(window.getSelection?.()?.toString())});
           if(!command)return;
           event.preventDefault();event.stopPropagation();
           if(event.repeat)return;
@@ -2776,7 +2808,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             for(const component of components)next=updateCharacterNode(next,component.id,()=>null,activeTab);
             if(!commit(next))return false;selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;render();focusCanvas();return true;
           };
-          if(command==='delete'){if(components.length===1&&components[0].type==='note_geometry'){const host=findComponent(components[0].id)?.querySelector('.note-component');if(host?.noteGeometryDeleteSelection?.())return;deleteGeometryGroup();return;}remove();return;}
+          if(command==='delete'){if(markSelected&&markView?.noteGeometryDeleteSelection?.())return;if(components.length===1&&components[0].type==='note_geometry'){const host=findComponent(components[0].id)?.querySelector('.note-component');if(host?.noteGeometryDeleteSelection?.())return;deleteGeometryGroup();return;}remove();return;}
           const snapshot=()=>{
             const positions={};
             for(const component of characterHierarchy(components)){
@@ -2846,10 +2878,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             style.value=curve.lineStyle??(curve.dashed?'dash':'solid');
           };
           queueMicrotask(syncGraphToolbar);
-        }else if(geometryTools){
+        }else if(geometryTools||editMarks){
+          const styleTool=editMarks?'mark':'geometry';
           const controls=node('div',null,{className:'note-geometry-toolbar'});
           bar.append(controls);
-          const geometryHost=()=>findComponent(chosen.id)?.querySelector('.note-component');
+          const geometryHost=()=>editMarks?markView:findComponent(chosen.id)?.querySelector('.note-component');
           const command=(key,value)=>geometryHost()?.noteGeometryCommand?.(key,value);
           const setPressed=(control,pressed)=>control.setAttribute('aria-pressed',String(Boolean(pressed)));
           let state;
@@ -2899,7 +2932,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
 
           const transform=button('變換',()=>command('tool','select'));
           const editNodes=button('節點',()=>command('tool','node'));
-          const modes=node('div',null,{className:'note-geometry-modes',ariaLabel:'幾何編輯模式'});
+          const modes=node('div',null,{className:'note-geometry-modes',ariaLabel:editMarks?'標記編輯模式':'幾何編輯模式'});
           modes.setAttribute('role','group');
           modes.append(transform,editNodes);
           controls.append(modes);
@@ -2924,12 +2957,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           for(const [value,label] of [['solid','實線'],['dash','虛線'],['dot','點線']]){
             lineStyle.append(node('option',label,{value}));
           }
+          const wave=node('option','波浪線',{value:'wave'});
+          lineStyle.append(wave);
           lineStyle.onchange=()=>command('lineStyle',lineStyle.value);
           controls.append(lineStyle);
-          const lineOptions=popup('直線樣式');
-          const straight=button('直線',()=>command('wave',false));
-          const wave=button('波浪線',()=>command('wave',true));
-          lineOptions.body.append(straight,wave);
+          const lineOptions=popup('端點樣式');
           const arrows=[['start','起點箭頭'],['end','終點箭頭']].map(([end,label])=>{
             const control=button(label,()=>command(end+'Arrow',!state.arrows[end]));
             lineOptions.body.append(control);
@@ -2972,6 +3004,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             controls.hidden=!state;
             if(!state)return;
             const drawing=!['select','node'].includes(state.tool);
+            if(editMarks)for(const [key,control] of markTools)setPressed(control,state.tool===key);
             const hasBounds=Boolean(state.box)&&!drawing;
             setPressed(transform,state.tool==='select');
             setPressed(editNodes,state.tool==='node');
@@ -2979,9 +3012,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             for(const [key,control] of snaps)setPressed(control,state.settings[key]);
 
             const kind=state.type;
-            const strokeColor=state.style.color??lastNoteColor('geometry');
+            const strokeColor=state.style.color??lastNoteColor(styleTool);
             if(stroke.dataset.color!==strokeColor){
-              stroke.replaceChildren(noteColorControl({value:strokeColor,tool:'geometry',label:'圖形顏色',onChange:v=>command('color',v)}));
+              stroke.replaceChildren(noteColorControl({value:strokeColor,tool:styleTool,label:editMarks?'標記顏色':'圖形顏色',onChange:v=>command('color',v)}));
               stroke.dataset.color=strokeColor;
             }
             fill.hidden=!state.closed;
@@ -2989,17 +3022,17 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const fillColor=state.fill??'';
             if(!fill.hidden&&fill.dataset.color!==fillColor){
               fill.replaceChildren(noteColorControl({
-                value:fillColor||'#ffffff',tool:'geometry',label:'填色',compact:true,
+                value:fillColor||'#ffffff',tool:styleTool,label:'填色',compact:true,
                 onChange:v=>command('fill',v),onClear:()=>command('fill',null),
               }));
               fill.dataset.color=fillColor;
             }
             width.field.hidden=lineStyle.hidden=kind==='text';
             width.update(state.style.width??1.4);
-            lineStyle.value=state.style.lineStyle??(state.style.dashed?'dash':'solid');
-            lineOptions.show(state.line);
-            setPressed(straight,!state.wave);
-            setPressed(wave,state.wave);
+            wave.hidden=!state.line;
+            wave.disabled=!state.line;
+            lineStyle.value=state.wave?'wave':state.style.lineStyle??(state.style.dashed?'dash':'solid');
+            lineOptions.show(state.hasEnds);
             for(const [end,control] of arrows)setPressed(control,state.arrows[end]);
             text.show(kind==='text');
             textValue.value=state.style.text??'';
@@ -3015,7 +3048,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             insertVertex.disabled=state.vertexCount>=100;
             removeVertex.disabled=state.vertexCount<=(singleLine?2:0);
             regular.hidden=!singleClosed;
-            groupTransform.show(hasBounds&&state.count>1);
+            groupTransform.show(hasBounds&&(editMarks||state.count>1));
             setPressed(ratio,state.ratioLock);
             setPressed(scale,state.scaleStyle);
             align.show(hasBounds&&state.count>1);
@@ -3024,13 +3057,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           };
           queueMicrotask(syncGeometryToolbar);
         }
-        else if(!chosen&&activeNoteLayer==='mark'){
-          const markColor=noteColorControl({value:noteMarkColor,tool:'mark',label:'標記顏色',onChange:value=>{noteMarkColor=value;render();}});
-          const width=node('select',null,{ariaLabel:'標記線寬'});for(const v of [.7,1.4,2.5,4])width.append(node('option',String(v),{value:String(v)}));width.value=String(noteMarkWidth);width.onchange=()=>{noteMarkWidth=Number(width.value);render();};
-          const constrain=button('角度／等比例限制',()=>{noteMarkConstrain=!noteMarkConstrain;render();});constrain.setAttribute('aria-pressed',String(noteMarkConstrain));bar.append(constrain);bar.append(markColor,width);
-        }
-        
-        if(!geometryTools)bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
+        if(!geometryTools&&!editMarks)bar.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault();});
         nextChildren.push(bar);
       }
       if(independentNote&&!dashboard){
