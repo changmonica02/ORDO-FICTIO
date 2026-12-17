@@ -680,9 +680,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let closedDiagramId,graphEditId,selectedMark,selectedCurve=-1,selectedShape=-1;let selectedComponent, additionalSelection=new Set(), inspectorField, inspectorSection='component', panelTab='components', leftOpen=!narrowTools(), rightOpen=!independentNote&&!narrowTools(), observers=[];
   const showProperties=()=>{rightOpen=true;if(narrowTools())leftOpen=false;};
   let lastValueClick,componentClipboard;
-  const undo=[],redo=[];
+  const undo=[],redo=[],geometrySessions=new Map();
   const changeHistory=(from,to)=>{
-    if(!from.length)return;
+    if(!from.length)return;geometrySessions.clear();
     to.push(data);
     const previousName=data.basic?.name;
     data=from.pop();
@@ -1248,7 +1248,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       block?.querySelector('.work-actions-trigger')?.focus({preventScroll:true});
     };
     const selectComponent=(id,{properties=false,fieldId,curve=-1,shape=-1}={})=>{
-      selectedCurve=curve;selectedShape=shape;
+      selectedCurve=curve;selectedShape=shape;if(id&&id!==selectedComponent)geometrySessions.delete(id);
       selectedMark=undefined;if(id!==selectedComponent){closedDiagramId=undefined;graphEditId=undefined;}
       additionalSelection.clear();
       if(selectedComponent!==id||!fieldId)inspectorSection='component';selectedComponent=id;inspectorField=fieldId;if(fieldId&&['tags','radar','stats','rating','tendency','quadrant','palette'].includes(characterHierarchy(blocks).find(item=>item.id===id)?.type))inspectorSection='field';
@@ -1603,7 +1603,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     const diagramSelected=independentNote&&dashboard&&characterHierarchy(blocks).find(c=>c.id===selectedComponent&&['note_graph','note_geometry'].includes(c.type));
     let syncGraphToolbar=()=>{},syncGeometryToolbar=()=>{};
     const diagramPanel=diagramSelected?node('section',null,{className:'note-diagram-sidebar',ariaLabel:diagramSelected.type==='note_geometry'?'圖層管理':'圖形與函數設定'}):null;
-    const geometryTools=diagramSelected?.type==='note_geometry'?node('div',null,{className:'note-geometry-tools',ariaLabel:'新增幾何圖形'}):null;if(geometryTools)left.append(geometryTools);
+    const geometryTools=diagramSelected?.type==='note_geometry'?node('div',null,{className:'note-geometry-tools',ariaLabel:'新增幾何圖形'}):null;if(geometryTools){left.append(geometryTools);if(!geometrySessions.has(diagramSelected.id))geometrySessions.set(diagramSelected.id,{});}
     const deleteGeometryGroup=()=>{const modal=node('dialog',null,{className:'interface-dialog note-dialog'});const cancel=button('取消',()=>modal.close()),remove=button('刪除整組',()=>{if(commit(updateCharacterNode(data,selectedComponent,()=>null,activeTab))){modal.close();selectedComponent=undefined;additionalSelection.clear();render();}});remove.dataset.danger='true';modal.append(node('h2','刪除整組幾何圖形？'),node('p','將移除組內所有圖層，可使用復原還原。'),cancel,remove);modal.onclose=()=>modal.remove();document.body.append(modal);modal.showModal();};
     if(diagramPanel){const head=node('header',null,{className:'note-diagram-sidebar-heading'});head.append(node('strong',diagramSelected.type==='note_graph'?'函數圖形':'幾何圖形'));diagramPanel.append(head);}
     const renderGrid=(block,nested=false)=>{
@@ -1669,7 +1669,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
            }
           target.append(renderGrid(component,true));
           if(dashboard&&selectedComponent===component.id){const add=button('＋ 新增元件',()=>openPicker(component.id));add.classList.add('character-container-add');target.append(add);}
-         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{editable:dashboard&&selectedComponent===component.id&&(component.type!=='note_geometry'||!data.componentLayouts?.[component.id]?.locked),editorPanel:component.id===selectedComponent?diagramPanel:undefined,toolPanel:component.id===selectedComponent?geometryTools:undefined,onDeleteGroup:component.type==='note_geometry'?deleteGeometryGroup:undefined,selectedCurve,selectedShape,onShapeSelect:dashboard&&component.type==='note_geometry'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{shape:i});else{selectedShape=i;card.dataset.geometryInner=String(true);syncGeometryToolbar();}}:undefined,onShapeUpdate:()=>syncGeometryToolbar(), onCurveSelect:dashboard&&component.type==='note_graph'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{curve:i});else{selectedCurve=i;syncGraphToolbar();}}:undefined,onCurveUpdate:()=>syncGraphToolbar(),onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
+         }else if(independentNote&&noteTypes.includes(component.type))target.append((['note_graph','note_geometry'].includes(component.type)?renderNoteDiagram:renderNoteComponent)(component,{editable:dashboard&&selectedComponent===component.id&&(component.type!=='note_geometry'||!data.componentLayouts?.[component.id]?.locked),editorPanel:component.id===selectedComponent?diagramPanel:undefined,toolPanel:component.id===selectedComponent?geometryTools:undefined,geometrySession:component.id===selectedComponent?geometrySessions.get(component.id):undefined,onDeleteGroup:component.type==='note_geometry'?deleteGeometryGroup:undefined,selectedCurve,selectedShape,onShapeSelect:dashboard&&component.type==='note_geometry'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{shape:i});else{selectedShape=i;card.dataset.geometryInner=String(true);syncGeometryToolbar();}}:undefined,onShapeUpdate:()=>syncGeometryToolbar(), onCurveSelect:dashboard&&component.type==='note_graph'?i=>{if(selectedComponent!==component.id)selectComponent(component.id,{curve:i});else{selectedCurve=i;syncGraphToolbar();}}:undefined,onCurveUpdate:()=>syncGraphToolbar(),onChange:(patch,redraw=true)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,...patch})));if(redraw)render();}}));
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),

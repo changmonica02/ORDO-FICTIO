@@ -241,6 +241,57 @@ async function checkNotePanels(dir){
   }finally{await context.close();}
 }
 
+// Exercise the real geometry pointer handlers and saved shape state, not just container dimensions.
+async function checkNoteGeometry(dir){
+ const context=await browser.newContext({viewport:{width:1366,height:850},hasTouch:true});
+ try{
+  await fixture(context,dir);const page=await context.newPage();page.setDefaultTimeout(8000);
+  await page.goto(origin+'/#note');await settled(page);
+  await page.getByRole('button',{name:'建立',exact:true}).click();
+  await page.getByRole('button',{name:'建立空白筆記',exact:true}).click();
+  const bench=page.locator('.note-workbench'),tools=bench.locator('.character-tools-panel');
+  await tools.getByRole('button',{name:'圖形',exact:true}).click();
+  await tools.getByRole('button',{name:'幾何圖',exact:true}).click();
+  const view=page.locator('.note-geometry-canvas'),host=page.locator('.note-component').filter({has:view});
+  await view.waitFor();await view.scrollIntoViewIfNeeded();
+  const state=()=>host.evaluate(n=>n.noteGeometryState());
+  const cmd=(k,v)=>host.evaluate((n,[k,v])=>n.noteGeometryCommand(k,v),[k,v]);
+  const point=async(x,y)=>view.evaluate((n,p)=>{const pos=new DOMPoint(...p).matrixTransform(n.getScreenCTM());return {x:pos.x,y:pos.y};},[x,y]);
+  const drag=async(a,b)=>{await page.mouse.move(a.x,a.y);await page.mouse.down();await page.mouse.move(b.x,b.y,{steps:5});await page.mouse.up();};
+  await cmd('snapAll',false);
+  await tools.locator('.note-geometry-tools').getByRole('button',{name:'線段',exact:true}).click();
+  // Tool selection survives closing the tool panel (including the narrow layout).
+  await bench.locator('[data-workspace-left]').click();
+  assert.equal((await state()).tool,'line');
+  await drag(await point(20,20),await point(55,50));
+  assert.equal(await view.locator('[data-note-shape]').count(),1);
+  const first=(await state()).style.points;
+  const handle=await view.locator('[data-geometry-resize="e"]').boundingBox();
+  const origin={x:handle.x+handle.width/2,y:handle.y+handle.height/2};
+  const dx=(await point(10,0)).x-(await point(0,0)).x;
+  await drag(origin,{x:origin.x+dx,y:origin.y});
+  const next=(await state()).style.points;
+  assert.ok(next[1][0]>first[1][0]+5);assert.ok(Math.abs(next[1][1]-first[1][1])<.5);
+  assert.equal(await view.locator('[data-geometry-resize]').count(),8);
+  await cmd('tool','node');assert.equal(await view.locator('[data-note-point]').count(),2);
+  const toolbar=page.locator('.note-geometry-toolbar');
+  await toolbar.getByRole('button',{name:'吸附',exact:true}).click();
+  await toolbar.getByRole('button',{name:'啟用全部',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  const layers=bench.locator('.note-geometry-layers');
+  assert.equal(await layers.locator('input,select').count(),0);
+  await layers.getByRole('button',{name:'複製',exact:true}).click();
+  assert.equal(await view.locator('[data-note-shape]').count(),2);
+  await layers.getByRole('button',{name:'刪除',exact:true}).last().click();
+  assert.equal(await view.locator('[data-note-shape]').count(),1);
+  await layers.getByRole('button',{name:'刪除整組幾何圖形',exact:true}).click();
+  await page.getByRole('dialog').getByRole('heading',{name:'刪除整組幾何圖形？'}).waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal(await view.locator('[data-note-shape]').count(),1);
+  console.log('幾何新增、指標縮放、節點、吸附浮動選單、圖層及刪除確認通過');
+ }finally{await context.close();}
+}
+
 async function checkSharedShell(dir){
   const context=await browser.newContext({viewport:{width:1366,height:850},hasTouch:true});
   try{
@@ -726,7 +777,7 @@ try{
   }
   await checkPublicInfo(dir);
   await checkSharedShell(dir);
-  if(engine==='chromium'&&process.env.FICTIO_SYNC_ONLY!=='1')await checkNotePanels(dir);
+  if(engine==='chromium'&&process.env.FICTIO_SYNC_ONLY!=='1'){await checkNotePanels(dir);await checkNoteGeometry(dir);}
   await checkPersistentDrive(dir);
   await checkWorkspaceSync(dir);
   if(engine==='chromium')await checkTwoDevices(dir);
