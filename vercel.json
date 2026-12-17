@@ -1,0 +1,11 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "installCommand": "npm ci",
+  "framework": null,
+  "git": {
+    "deploymentEnabled": {
+      "feature/fictio-v1-product": false
+    }
+  }
+}

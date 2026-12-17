@@ -1,0 +1,41 @@
+name: FICTIO Product
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  push:
+    branches: ['feature/fictio-v1-product', main]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npm test
+      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        run: npx playwright install --with-deps chromium webkit
+      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        run: npm run build && node scripts/workspace-browser.mjs
+        env:
+          FICTIO_ORDO_SUPABASE_PUBLISHABLE_KEY: fixture
+          FICTIO_SUPABASE_PUBLISHABLE_KEY: fixture
+          FICTIO_DRIVE_PREVIEW: '1'
+          FICTIO_BROWSER_MAP: '1'
+
+      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        run: node scripts/workspace-browser.mjs
+        env:
+          FICTIO_BROWSER_ENGINE: webkit
+          FICTIO_SYNC_ONLY: '1'
