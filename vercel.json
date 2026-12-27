@@ -5,7 +5,8 @@
   "framework": null,
   "git": {
     "deploymentEnabled": {
-      "feature/fictio-v1-product": false
+      "feature/fictio-v1-product": false,
+      "work/*": false
     }
   }
 }
