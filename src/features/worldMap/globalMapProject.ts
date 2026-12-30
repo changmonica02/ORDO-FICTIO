@@ -11,6 +11,7 @@ export type NaturalGeography={version:1;rivers:{id:string;lock?:'none'|'generati
  lakes:{id:string;name:string;notes:string;waterLevelM:number;rim:{position:number[];heightM:number}[];bed:{position:number[];floorM:number;areaKm2:number;ring:number[][]}[];inletIds:string[];outletId:string|null}[];overlays:{id:string;name:string;description:string;geometry:number[][]}[]};
 export type NaturalFeaturePatch={id:string;lock?:'none'|'generation'|'full';name?:string;notes?:string;geometry?:number[][];waterLevelM?:number;bed?:number[][]};
 export type GlobalMapProject = {
+ draftSession?:{version:1;kind:'height'|'river'|'human';wasDirty:boolean;base:Omit<GlobalMapProject,'draftSession'>};
  riverEdit?:{version:1;geometryChanged:boolean;wasDirty:boolean;base:NaturalGeography};
  humanGeography?:HumanGeography;
  format:'nexus-global-map';version:1;settings:GlobalMapSettings;geologyVersion?:4;islandGenesis?:IslandGenesis;climateVersion?:2;packSettings?:{version:1;detail:1|2};naturalGeography?:NaturalGeography;
@@ -27,6 +28,7 @@ export function validateGlobalSettings(value:unknown):asserts value is GlobalMap
 export function validateGlobalMapProject(value:unknown):asserts value is GlobalMapProject {
  const p=value as GlobalMapProject;
  if(!p||p.format!=='nexus-global-map'||p.version!==1||(p.geologyVersion!==undefined&&p.geologyVersion!==4))throw Error('Unsupported global map version');
+ if(p.draftSession!==undefined){const d=p.draftSession;if(!d||d.version!==1||!['height','river','human'].includes(d.kind)||typeof d.wasDirty!=='boolean'||!d.base||'draftSession' in d.base)throw Error('Invalid map draft session');validateGlobalMapProject(d.base);}
  if(p.climateVersion!==undefined&&p.climateVersion!==2)throw Error('Unsupported climate version');
  if(p.packSettings!==undefined&&(!p.packSettings||p.packSettings.version!==1||![1,2].includes(p.packSettings.detail)))throw Error('Unsupported Pack version');
  if(p.naturalGeography!==undefined){if(!p.packSettings||p.climateVersion!==2)throw Error('Natural geography requires Pack and climate');validateNaturalGeography(p.naturalGeography);}
