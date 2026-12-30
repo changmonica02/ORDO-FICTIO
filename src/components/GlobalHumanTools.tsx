@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {ArrowLeft,X} from 'lucide-react';
 import {MapObjectList,MapObjectFooter,MapConfirmButton,MapLockButton} from './MapObjectSidebar';
 import {OutlinedField} from './OutlinedField';
 import {changeHumanGeography,humanLayerLabels} from '../../product/map-human.mjs';
@@ -14,14 +15,14 @@ type Props={
 };
 
 export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLayer,onMode,selected,onSelect,onEdit,onLocate,disabled,error}:Props){
- const [count,setCount]=useState(12);
+ const [count,setCount]=useState(12),[generationOpen,setGenerationOpen]=useState(false);
 
 
  const route=layer==='roads';
  const layers=Object.keys(humanLayerLabels) as HumanLayer[];
  return <fieldset disabled={disabled} className="space-y-3 text-sm [&_button]:min-h-11 [&_button]:rounded [&_button]:px-2 [&_button]:hover:bg-current/5 [&_input]:min-h-11 [&_select]:min-h-11">
   {categoryOpen?<>
-   <button onClick={()=>{onBack();}}>← 返回人文 · {humanLayerLabels[layer]}</button>
+   <div className="flex items-center gap-2"><button type="button" aria-label="返回人文" className="min-w-11 !border-0 !shadow-none" onClick={onBack}><ArrowLeft size={18}/></button><span>{humanLayerLabels[layer]}</span></div>
    {isAnnotationLayer(layer)?<>
     {(value[layer]??[]).map(entry=><section key={entry.id} className="space-y-1">
      <button aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>
@@ -76,13 +77,13 @@ export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLaye
     </section>)}
    </>:<>
   
-  {!route&&<>
+  {!route&&<><button type="button" className="w-full text-left !border-0 !shadow-none" onClick={()=>setGenerationOpen(true)}>生成與分布設定</button>{generationOpen&&<div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section role="alertdialog" aria-modal="true" aria-label="生成與分布設定" className="grid w-full max-w-sm gap-3 rounded-xl bg-[var(--color-bg)] p-4 shadow-xl"><header className="flex items-center justify-between"><h3>生成與分布設定</h3><button type="button" aria-label="關閉" onClick={()=>setGenerationOpen(false)}><X size={18}/></button></header>
    <OutlinedField className="flex items-center gap-2" label="生成數量">
     <input aria-label="生成數量" type="number" min={1} max={128} value={count} className="w-20 bg-transparent"
       onChange={event=>setCount(Math.max(1,Math.min(128,Number(event.target.value)||1)))}/>
    </OutlinedField>
-   <p className="text-xs opacity-70">既有項目：{value[layer].length}；鎖定：{value[layer].filter(e=>'lock' in e&&e.lock&&e.lock!=='none').length}</p><MapConfirmButton message="保留既有項目及領土，只在未歸屬陸地追加生成。" onConfirm={()=>onEdit({type:'generate',count,append:true})}>追加生成</MapConfirmButton><MapConfirmButton message="取代未鎖定項目及分布，保留鎖定項目。先顯示預覽。" onConfirm={()=>onEdit({type:'generate',count})}>生成並取代未鎖定項目</MapConfirmButton>
-   <MapConfirmButton message="要以現有中心重新推演此圖層的分布嗎？" onConfirm={()=>onEdit({type:'expand',id:selected})}>重新推演分布</MapConfirmButton>
+   <p className="text-xs opacity-70">既有項目：{value[layer].length}；鎖定：{value[layer].filter(e=>'lock' in e&&e.lock&&e.lock!=='none').length}</p><MapConfirmButton message="保留既有項目及領土，只在未歸屬陸地追加生成。" onConfirm={()=>{setGenerationOpen(false);onEdit({type:'generate',count,append:true});}}>追加生成</MapConfirmButton><MapConfirmButton message="取代未鎖定項目及分布，保留鎖定項目。先顯示預覽。" onConfirm={()=>{setGenerationOpen(false);onEdit({type:'generate',count});}}>生成並取代未鎖定項目</MapConfirmButton>
+   <MapConfirmButton message="要以現有中心重新推演此圖層的分布嗎？" onConfirm={()=>{setGenerationOpen(false);onEdit({type:'expand',id:selected});}}>重新推演分布</MapConfirmButton></section></div>}
   </>}
   <MapObjectList<(typeof value)[typeof layer][number]> items={value[layer]} selected={selected} label={humanLayerLabels[layer]} onLocate={id=>{const entry=value[layer].find(e=>e.id===id);if(entry&&'center' in entry&&typeof entry.center==='number')onLocate(entry.center);}} onSelect={id=>{onSelect(id);onMode('view');}}/>
   {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="space-y-2 border-t border-current/10 pt-2">
