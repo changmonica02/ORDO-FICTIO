@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {MapObjectList,MapObjectFooter,MapConfirmButton,MapLockButton} from './MapObjectSidebar';
+import {MapObjectList,MapObjectFooter,MapConfirmButton,MapLockButton,MapNameButton} from './MapObjectSidebar';
 import {OutlinedField} from './OutlinedField';
 import {changeHumanGeography,humanLayerLabels} from '../../product/map-human.mjs';
 import {isAnnotationLayer,type AnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
@@ -22,14 +22,8 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
   {categoryOpen?<>
    <button onClick={()=>{setCategoryOpen(false);onMode('view');}}>← 返回人文 · {humanLayerLabels[layer]}</button>
    {isAnnotationLayer(layer)?<>
-    <button onClick={()=>{
-     const name=prompt('名稱')?.trim();
-     if(name)onEdit({type:'create',name});
-    }}>新增{layer==='religions'?'宗教':'地點'}</button>
-    {layer==='landmarks'&&<button onClick={()=>{
-     const name=prompt('城鎮名稱')?.trim();
-     if(name)onEdit({type:'create',name,kind:'town'});
-    }}>新增城鎮</button>}
+    <MapNameButton onConfirm={name=>onEdit({type:'create',name})}>新增{layer==='religions'?'宗教':'地點'}</MapNameButton>
+    {layer==='landmarks'&&<MapNameButton onConfirm={name=>onEdit({type:'create',name,kind:'town'})}>新增城鎮</MapNameButton>}
     {(value[layer]??[]).map(entry=><section key={entry.id} className="space-y-1">
      <button aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>
       {entry.name}{'center' in entry&&entry.center===null?' · 未配置':''}
@@ -106,7 +100,7 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
    <MapConfirmButton message="要取代目前圖層的項目與分布嗎？" onConfirm={()=>onEdit({type:'generate',count})}>生成並取代本層</MapConfirmButton>
    <MapConfirmButton message="要以現有中心重新推演此圖層的分布嗎？" onConfirm={()=>onEdit({type:'expand',id:selected})}>重新推演分布</MapConfirmButton>
   </>}
-  <MapObjectList items={value[layer]} selected={selected} label={humanLayerLabels[layer]} onSelect={id=>{onSelect(id);onMode('view');}}/>
+  <MapObjectList items={value[layer]} selected={selected} label={humanLayerLabels[layer]} onLocate={id=>{const entry=value[layer].find(e=>e.id===id);if(entry&&'center' in entry&&typeof entry.center==='number')onLocate(entry.center);}} onSelect={id=>{onSelect(id);onMode('view');}}/>
   {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="space-y-2 border-t border-current/10 pt-2">
    <div className="flex items-center justify-between"><h3 className="text-xs opacity-70">物件詳情</h3>{'center' in entry&&<MapLockButton value={entry.lock} onChange={lock=>{onMode('view');onEdit({type:'lock',id:entry.id,value:lock});}}/>}</div>
    <OutlinedField label="名稱"><input disabled={'lock' in entry&&entry.lock==='full'} aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
