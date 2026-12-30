@@ -298,7 +298,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     }
     ctx.restore();
    }
-   if(climateLayer==='terrain'&&surfacePaths&&drawing.contours){ctx.save();ctx.clip(surfacePaths.land,'evenodd');ctx.lineCap='round';for(const band of drawing.contours){if(band.height<=0)continue;ctx.lineWidth=Math.max(.08,1.8/scale);ctx.strokeStyle='rgba(42,53,38,0.16)';ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0]+.12,a[1]-.12);ctx.lineTo(b[0]+.12,b[1]-.12);}ctx.stroke();ctx.strokeStyle='rgba(255,250,220,0.22)';ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0]-.12,a[1]+.12);ctx.lineTo(b[0]-.12,b[1]+.12);}ctx.stroke();}ctx.restore();}
+   if(climateLayer==='terrain'&&surfacePaths&&drawing.contours){ctx.save();ctx.clip(surfacePaths.land,'evenodd');ctx.lineCap='round';for(const band of drawing.contours){if(band.height<=0)continue;ctx.lineWidth=Math.max(.08,1.8/s);ctx.strokeStyle='rgba(42,53,38,0.16)';ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0]+.12,a[1]-.12);ctx.lineTo(b[0]+.12,b[1]-.12);}ctx.stroke();ctx.strokeStyle='rgba(255,250,220,0.22)';ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0]-.12,a[1]+.12);ctx.lineTo(b[0]-.12,b[1]+.12);}ctx.stroke();}ctx.restore();}
    for(const band of climateBands){ctx.fillStyle=band.color;ctx.beginPath();for(const ring of band.rings)for(const shift of [-360,0,360]){ring.forEach(([x,y],i)=>i?ctx.lineTo(x+shift,y):ctx.moveTo(x+shift,y));ctx.closePath();}ctx.fill();}
    for(const band of ecosystemBands){ctx.save();if(surfacePaths)ctx.clip(surfacePaths[band.clip],'evenodd');ctx.fillStyle=band.color;ctx.fill(band.path,'evenodd');ctx.restore();}
  },[drawing,palette,surfacePaths,scalarLayers,climateLayer,climateBands,ecosystemBands,editCells]);
