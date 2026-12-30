@@ -105,7 +105,7 @@ export function changeHumanGeography(value,drawing,layer,action){
     next={...value,[layer]:value[layer].map(e=>e.id===selected?{...e,lock:action.value}:e)};
     return {value:next,selected};
   }
-  if(['rename','color','remove','paint','moveCenter'].includes(action.type)&&value[layer].some(e=>e.id===selected&&e.lock==='full'))throw new Error('請先解除完整鎖定');
+  if(['rename','color','notes','remove','paint','moveCenter'].includes(action.type)&&value[layer].some(e=>e.id===selected&&e.lock==='full'))throw new Error('請先解除完整鎖定');
   if(action.type==='expand'||action.type==='generate'){
     if(layer==='roads')throw new Error('道路須點選起終點');
     next=action.type==='expand'?expandHuman(value,drawing,layer):generateHuman(value,drawing,layer,action.count);
@@ -121,10 +121,10 @@ export function changeHumanGeography(value,drawing,layer,action){
     if(layer==='provinces'&&value.state[cell]!==entity.parent)throw new Error('中心必須位於所屬國家');
     const owners=value[key].length?value[key].slice():Array(mesh.heights.length).fill(0);owners[cell]=selected;
     next={...value,[key]:owners,[layer]:value[layer].map(e=>e.id===selected?{...e,center:cell}:e)};
-  }else if(action.type==='rename'||action.type==='color'||action.type==='remove'){
+  }else if(action.type==='rename'||action.type==='color'||action.type==='notes'||action.type==='remove'){
     if(!value[layer].some(entity=>entity.id===selected))throw new Error('找不到人文項目');
     const items=action.type==='remove'?value[layer].filter(entity=>entity.id!==selected)
-      :value[layer].map(entity=>entity.id===selected?{...entity,[action.type==='rename'?'name':'color']:action.value}:entity);
+      :value[layer].map(entity=>entity.id===selected?{...entity,[action.type==='rename'?'name':action.type==='notes'?'notes':'color']:action.value}:entity);
     next={...value,[layer]:items};
     if(action.type==='remove'&&layer!=='roads'){
       const key=assignment[layer];
