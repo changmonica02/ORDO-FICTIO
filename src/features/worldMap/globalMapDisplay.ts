@@ -4,9 +4,9 @@ export type MapStyle='terrain'|'antique'|'modern'|'nautical'|'blueprint'|'night'
 export type MapOverlay='contours'|'depthContours'|'borders'|'currents'|'rivers'|'lakes'|'plates'|'provinces'|'names'|'towns'|'roads'|'geology'|'pack';
 export type GlobalMapDisplay={mode:MapDisplayMode;classification?:'main'|'sub';style:MapStyle;month:number;overlays:Record<MapOverlay,boolean>};
 export const newMapDisplay=():GlobalMapDisplay=>({mode:'outline',classification:'main',style:'terrain',month:0,overlays:{contours:false,depthContours:false,borders:false,currents:false,rivers:true,lakes:true,plates:false,provinces:false,names:false,towns:false,roads:false,geology:false,pack:false}});
-export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓圖','Outline'],['terrain','地形圖','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線圖','Contours'],['temperature','溫度圖','Temperature'],['precipitation','降雨圖','Precipitation'],['ecosystems','生態圖','Ecosystems'],['koppen','氣候圖','Climate'],['political','政治圖','Political'],['culture','文化圖','Culture']];
+export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓圖','Outline'],['terrain','地形圖','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線圖','Contours'],['temperature','溫度圖','Temperature'],['precipitation','降雨圖','Precipitation'],['ecosystems','生態圖','Ecosystems'],['koppen','氣候圖','Climate'],['political','政治圖','Political'],['culture','文化圖','Culture'],['sst','海表溫度圖','Sea surface temperature'],['seabedEcosystems','海床生態圖','Seabed ecosystems']];
 export const mapStyles:[MapStyle,string,string][]=[['terrain','地形','Terrain'],['antique','古典','Antique'],['modern','現代','Modern'],['nautical','航海','Nautical'],['blueprint','藍圖','Blueprint'],['night','夜間','Night']];
-export const mapOverlays:[MapOverlay,string,string][]=[['borders','邊界','Borders'],['currents','洋流','Currents'],['rivers','河流','Rivers'],['lakes','湖泊','Lakes'],['plates','板塊','Plates'],['provinces','省份','Provinces'],['names','地名','Names'],['towns','城鎮','Towns'],['roads','道路','Roads'],['contours','等高線','Contours'],['depthContours','等深線','Depth contours']];
+export const mapOverlays:[MapOverlay,string,string][]=[['borders','邊界','Borders'],['currents','洋流','Currents'],['rivers','河流','Rivers'],['lakes','湖泊','Lakes'],['plates','板塊','Plates'],['provinces','省份','Provinces'],['names','地名','Names'],['towns','城鎮','Towns'],['roads','道路','Roads'],['contours','等高線','Contours'],['depthContours','等深線','Depth contours'],['geology','海底地質','Seafloor geology'],['pack','Pack','Pack']];
 export function modeAvailable(mode:MapDisplayMode,drawing:GlobalMapDrawing){
  if(mode==='political')return !!drawing.human?.states.length;
  if(mode==='culture')return !!drawing.human?.cultures.length;
@@ -61,7 +61,12 @@ const ecoGroups=[
  ['荒漠','Desert','#d8c38c','hot-desert cold-desert semi-desert'],
  ['苔原','Tundra','#aab9a7','tundra alpine'],
  ['濕地','Wetland','#689f92','wetland'],
- ['冰雪','Ice and snow','#e2e8e8','snow-ice']
+ ['冰雪','Ice and snow','#e2e8e8','snow-ice'],
+ ['淡水水域','Freshwater','#4e9ec3','lake F1 F2'],
+ ['海洋大陸棚','Marine shelf','#76bac8','shelf M1'],
+ ['遠洋水域','Open ocean','#376e9d','ocean M2'],
+ ['深海海床','Deep sea floor','#264964','deep-floor M3'],
+ ['地下生態','Subterranean','#8d7a8b','S1']
 ];
-export function ecosystemClass(c:readonly string[],sub:boolean){const group=ecoGroups.find(g=>g[3].split(' ').includes(c[0]));if(!group)return water;return sub?entry(c[0],c[2],c[1],c[3]):entry(group[0],group[0],group[1],group[2]);}
+export function ecosystemClass(c:readonly string[],sub:boolean){const group=ecoGroups.find(g=>g[3].split(' ').includes(c[0]));if(!group||sub)return entry(c[0],c[2],c[1],c[3]);return sub?entry(c[0],c[2],c[1],c[3]):entry(group[0],group[0],group[1],group[2]);}
 export function ecosystemLegend(catalog:readonly (readonly string[])[],sub:boolean){return [...new Map(catalog.map(c=>{const e=ecosystemClass(c,sub);return [e.key,e] as const;})).values()];}
