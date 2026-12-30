@@ -3,6 +3,8 @@ type River=NaturalGeography['rivers'][number];
 const same=(a:number[],b:number[])=>a.every((x,i)=>Math.abs(x-b[i])<1e-6);
 export function patchSessionRiver(base:NaturalGeography,patch:NaturalFeaturePatch):NaturalGeography {
  const river=base.rivers.find(r=>r.id===patch.id);if(!river)throw Error('找不到河流');
+ if(patch.lock!==undefined)return {...base,rivers:base.rivers.map(r=>r.id===patch.id?{...r,lock:patch.lock}:r)};
+ if(river.lock==='full')return base;
  if(patch.name!==undefined&&patch.name.length>160||patch.notes!==undefined&&patch.notes.length>10000)throw Error('資料過長');
  if(patch.geometry&&(patch.geometry.length<2||patch.geometry.length>1000||patch.geometry.some(p=>p.length!==2||!p.every(Number.isFinite)||Math.abs(p[0])>180||Math.abs(p[1])>90)))throw Error('河道控制點無效');
  const next:River={...river,...(patch.name!==undefined?{name:patch.name}:{}),...(patch.notes!==undefined?{notes:patch.notes}:{}),...(patch.geometry?{geometry:patch.geometry.map(p=>[...p])}:{})};
@@ -15,6 +17,7 @@ export function patchSessionRiver(base:NaturalGeography,patch:NaturalFeaturePatc
  })};
 }
 export function deleteSessionRiver(base:NaturalGeography,id:string):NaturalGeography {
+ if(base.rivers.some(r=>r.lock==='full'&&(r.id===id||r.parentId===id)))return base;
  if(!base.rivers.some(r=>r.id===id))throw Error('找不到河流');
  return {...base,rivers:base.rivers.filter(r=>r.id!==id).map(r=>r.parentId===id?{...r,parentId:null}:r),lakes:base.lakes.map(l=>({...l,inletIds:l.inletIds.filter(i=>i!==id),outletId:l.outletId===id?null:l.outletId}))};
 }
@@ -29,7 +32,7 @@ function distance(a:number[],b:number[]){const lat=(a[1]+b[1])*Math.PI/360,lon=(
 
 /** Screen-scale hysteresis; preserve lake connections and reject cycles. */
 export function snapSessionRiver(base:NaturalGeography,id:string,point:number[],attach:number,detach:number):NaturalGeography {
- const river=base.rivers.find(r=>r.id===id);if(!river||river.mouthLakeId)return base;
+ const river=base.rivers.find(r=>r.id===id);if(!river||river.mouthLakeId||river.lock==='full')return base;
  const legal=(target:River)=>{const seen=new Set([id]);let cursor:River|undefined=target;while(cursor){if(seen.has(cursor.id))return false;seen.add(cursor.id);cursor=base.rivers.find(r=>r.id===cursor!.parentId);}return true;};
  const delta=(a:number,b:number)=>((a-b+540)%360)-180;
  let best:{river:River;index:number;point:number[];distance:number;t:number}|undefined;
