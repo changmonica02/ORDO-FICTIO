@@ -96,7 +96,7 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
  const surface=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   let live=true;alive.current=true;const c=createGlobalMapClient();client.current=c;revision.current=map.revision;token.current=draftToken;unsaved.current=Boolean(draftToken);
-  void (async()=>{if(!blob)throw Error('Missing global map');const recovered=await readGlobalMapProject(blob);const {draftSession,...project}=recovered;if(!live)return;const loadingProject=project.riverEdit?{...project,riverEdit:undefined,naturalGeography:project.riverEdit.base}:project;const loaded=(!draftToken?takeGeneratedMap(map.id,loadingProject):undefined)??await c.request('load',loadingProject,{onProgress:progress=>{if(live)setProgress(progress);},onPreview:drawing=>{if(live)setLoadingDrawing(drawing);}});const value=project.riverEdit?{project,drawing:loaded.drawing}:loaded;if(live){if(draftToken&&draftSession){const base=await c.request('load',draftSession.base,{language});if(!live)return;if(draftSession.kind==='human'){humanBaseline.current={value:base,dirty:draftSession.wasDirty};setPanel('human');setHumanVisible(true);}else if(draftSession.kind==='height'){heightBaseline.current=draftSession.base;heightWasDirty.current=draftSession.wasDirty;}else riverBaseline.current={value:base,dirty:draftSession.wasDirty};}if(project.riverEdit){riverBaseline.current??={value:loaded,dirty:project.riverEdit.wasDirty};riverPending.current=true;riverGeometryPending.current=project.riverEdit.geometryChanged;setRiverDirty(true);unsaved.current=true;setTool('rivers');setPanel('tools');}setLoadingDrawing(undefined);current.current=value;setModel(value);heightPending.current=Boolean(draftToken&&value.project.environmentTerrain);if(heightPending.current){setPainting(true);setTool('height');setPanel('tools');if(project.environmentTerrain&&!heightBaseline.current){heightBaseline.current={...project,terrain:project.environmentTerrain,environmentTerrain:undefined};heightWasDirty.current=true;}}setSettings(value.project.settings);setError(false);setDirty(Boolean(draftToken||project.riverEdit));}})().catch(()=>{if(live)setError(true);}).finally(()=>{if(live)setWorking(false);});
+  void (async()=>{if(!blob)throw Error('Missing global map');const recovered=await readGlobalMapProject(blob);const {draftSession,...project}=recovered;if(!live)return;const loadingProject=project.riverEdit?{...project,riverEdit:undefined,naturalGeography:project.riverEdit.base}:project;const loaded=(!draftToken?takeGeneratedMap(map.id,loadingProject):undefined)??await c.request('load',loadingProject,{onProgress:progress=>{if(live)setProgress(progress);},onPreview:drawing=>{if(live)setLoadingDrawing(drawing);}});const value=project.riverEdit?{project,drawing:loaded.drawing}:loaded;if(live){if(draftToken&&draftSession){const base=await c.request('load',draftSession.base,{language});if(!live)return;if(draftSession.kind==='human'){humanBaseline.current={value:base,dirty:draftSession.wasDirty};setPanel('human');setHumanVisible(true);}else if(draftSession.kind==='height'){heightBaseline.current=draftSession.base;heightWasDirty.current=draftSession.wasDirty;}else riverBaseline.current={value:base,dirty:draftSession.wasDirty};}if(draftSession?.kind==='river'&&draftToken){setTool('rivers');setPanel('tools');}if(project.riverEdit){riverBaseline.current??={value:loaded,dirty:project.riverEdit.wasDirty};riverPending.current=true;riverGeometryPending.current=project.riverEdit.geometryChanged;setRiverDirty(true);unsaved.current=true;setTool('rivers');setPanel('tools');}setLoadingDrawing(undefined);current.current=value;setModel(value);heightPending.current=Boolean(draftToken&&value.project.environmentTerrain);if(heightPending.current){setPainting(true);setTool('height');setPanel('tools');if(project.environmentTerrain&&!heightBaseline.current){heightBaseline.current={...project,terrain:project.environmentTerrain,environmentTerrain:undefined};heightWasDirty.current=true;}}setSettings(value.project.settings);setError(false);setDirty(Boolean(draftToken||project.riverEdit));}})().catch(()=>{if(live)setError(true);}).finally(()=>{if(live)setWorking(false);});
   return()=>{live=false;alive.current=false;c.close();client.current=null;};
  // A metadata-only revision from our own save must not reload the old input Blob.
  // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,7 +117,7 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
      token.current=await repository.stageDraft(map.world_id,map.id,revision.current,draftBlob(current.current!.project));
      setWorking(true);setProgress(undefined);
      const value=await client.current!.request('recalculateNature',current.current!.project,{language,onProgress:p=>{if(alive.current)setProgress(p);}});
-     current.current=value;if(alive.current)setModel(value);heightPending.current=false;heightBaseline.current=undefined;
+     current.current=value;if(alive.current)setModel(value);heightPending.current=false;
     }
     if(riverPending.current){
      token.current=await repository.stageDraft(map.world_id,map.id,revision.current,draftBlob(current.current!.project));
@@ -126,12 +126,12 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
      current.current=value;if(alive.current)setModel(value);riverPending.current=false;riverGeometryPending.current=false;
     }
     const snapshot=globalMapBlob(current.current!.project);
-    token.current=await repository.stageDraft(map.world_id,map.id,revision.current,snapshot);
+    token.current=await repository.stageDraft(map.world_id,map.id,revision.current,commit?draftBlob(current.current!.project):snapshot);
     if(!commit){humanBaseline.current=undefined;riverBaseline.current=undefined;heightBaseline.current=undefined;setRiverDirty(false);return;}
     await latest.current.beforeSave();
     const result=await repository.save(map.world_id,map.id,revision.current,snapshot);
     // Adopt a successful commit before any optional UI callback or cleanup can fail.
-    revision.current=result.map.revision;humanBaseline.current=undefined;unsaved.current=false;riverBaseline.current=undefined;setUndoStack([]);setRedoStack([]);if(alive.current)setRiverDirty(false);if(alive.current)setDirty(false);
+    revision.current=result.map.revision;heightBaseline.current=undefined;humanBaseline.current=undefined;unsaved.current=false;riverBaseline.current=undefined;setUndoStack([]);setRedoStack([]);if(alive.current)setRiverDirty(false);if(alive.current)setDirty(false);
     if(token.current){await repository.clearDraft(map.world_id,map.id,token.current);token.current=undefined;}
     await latest.current.onSaved();
    }catch(e){if(alive.current)setError(true);throw e;}
@@ -185,7 +185,7 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
    const value=target.riverEdit||target.environmentTerrain?{project:target,drawing:target.environmentTerrain?heightSessionDrawing(target,loaded.drawing):loaded.drawing}:loaded;
    if(riverDraftTimer.current)clearTimeout(riverDraftTimer.current);
    await draftCheckpoint.current;
-   token.current=await repository.stageDraft(map.world_id,map.id,revision.current,globalMapBlob(value.project));
+   token.current=await repository.stageDraft(map.world_id,map.id,revision.current,draftBlob(value.project));
    if(direction==='undo'){setUndoStack(stack=>stack.slice(0,-1));setRedoStack(stack=>[...stack.slice(-11),previous]);}
    else{setRedoStack(stack=>stack.slice(0,-1));setUndoStack(stack=>[...stack.slice(-11),previous]);}
    current.current=value;setModel(value);heightPending.current=Boolean(target.environmentTerrain);riverPending.current=Boolean(target.riverEdit);riverGeometryPending.current=Boolean(target.riverEdit?.geometryChanged);setRiverDirty(Boolean(target.riverEdit));unsaved.current=true;setDirty(true);
