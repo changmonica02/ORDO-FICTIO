@@ -191,8 +191,25 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   const m=drawing.scalarMesh;if(!human||!m||!territoryLayer||territoryLayer==='roads'||typeof Path2D==='undefined')return null;
   const owners=human[assignment[territoryLayer]],fills=new Map<number,{color:string;path:Path2D}>(),borders=new Path2D();
   for(const e of human[territoryLayer])fills.set(e.id,{color:e.color,path:new Path2D()});
-  m.cellRings?.forEach((ring,i)=>{const fill=fills.get(owners[i]);if(!fill||!ring||Number(m.heights?.[i])<0)return;ring.forEach(([x,y],j)=>j?fill.path.lineTo(x,y):fill.path.moveTo(x,y));fill.path.closePath();});
-  m.neighbors?.forEach((ns,i)=>{if(!owners[i])return;for(const j of ns){if(j<i||owners[i]===owners[j])continue;const a=m.cellRings?.[i],b=m.cellRings?.[j];if(!a||!b)continue;const edge=a.filter(p=>b.some(q=>Math.abs(p[1]-q[1])<1e-6&&Math.abs(((p[0]-q[0]+540)%360)-180)<1e-6));if(edge.length===2){borders.moveTo(...edge[0] as [number,number]);borders.lineTo(...edge[1] as [number,number]);}}});
+  // Coastal cells with a submerged center can still intersect the actual land surface.
+  // Extend the nearest adjacent land assignment for rendering only; the land clip
+  // below removes the submerged portion. Unassigned land competes equally.
+  const visualOwners=Array.from({length:m.points.length},(_,i)=>owners[i]??0);
+  for(let i=0;i<visualOwners.length;i++){
+   if(Number(m.heights?.[i])>=0)continue;
+   visualOwners[i]=0;
+   const p=m.points[i];if(!p)continue;
+   let nearest=-1,best=-Infinity;
+   for(const j of m.neighbors?.[i]??[]){
+    if(Number(m.heights?.[j])<0||!m.points[j])continue;
+    const q=m.points[j],score=p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+    if(score>best||(score===best&&j<nearest)){best=score;nearest=j;}
+   }
+   if(nearest>=0)visualOwners[i]=owners[nearest]??0;
+  }
+  m.cellRings?.forEach((ring,i)=>{const fill=fills.get(visualOwners[i]);if(!fill||!ring)return;for(const shift of [-360,0,360]){ring.forEach(([x,y],j)=>j?fill.path.lineTo(x+shift,y):fill.path.moveTo(x+shift,y));fill.path.closePath();}});
+
+  m.neighbors?.forEach((ns,i)=>{for(const j of ns){if(j<=i||visualOwners[i]===visualOwners[j]||(!visualOwners[i]&&!visualOwners[j]))continue;const a=m.cellRings?.[i],b=m.cellRings?.[j];if(!a||!b)continue;const edge=a.filter(p=>b.some(q=>Math.abs(p[1]-q[1])<1e-6&&Math.abs(((p[0]-q[0]+540)%360)-180)<1e-6));if(edge.length===2){const [a,b]=edge;const bx=a[0]+((b[0]-a[0]+540)%360)-180;for(const shift of [-360,0,360]){borders.moveTo(a[0]+shift,a[1]);borders.lineTo(bx+shift,b[1]);}}}});
   return {fills:[...fills.values()],borders};
  },[human,drawing.scalarMesh,territoryLayer]);
  const religionPaths=useMemo(()=>{
