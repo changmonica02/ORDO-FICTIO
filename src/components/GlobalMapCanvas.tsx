@@ -82,7 +82,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    return pathBands(sst?climate.sst:climate.temperature,TEMPERATURE_LEVELS.map(t=>t*10),TEMPERATURE_COLORS,sst?'sea':undefined);
   }
   if(mesh.heights&&['terrain','heightmap','currents','sst'].includes(climateLayer)){
-   const scientific=climateLayer==='heightmap'||climateLayer==='contours',custom=scientific?undefined:(palette.relief??['#17364e','#20506b','#2b6b86','#418fa6','#76b6c6','#b3d6d4','#8eb57a','#b4bf85','#bba776','#9e876c','#d1c6b5','#eeeae2']);
+   const scientific=climateLayer==='heightmap',custom=scientific?undefined:(palette.relief??['#17364e','#20506b','#2b6b86','#418fa6','#76b6c6','#b3d6d4','#8eb57a','#b4bf85','#bba776','#9e876c','#d1c6b5','#eeeae2']);
    return [
     ...pathBands(mesh.tintHeights??mesh.heights,custom?[-65,-45,-25,-10,-3]:depthLevels,custom?.slice(0,6)??depthColors,'sea'),
     ...pathBands(mesh.tintHeights??mesh.heights,custom?[2,5,10,20,40]:elevationLevels,custom?.slice(6)??elevationColors,'land'),
@@ -105,7 +105,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
  const ecosystemBands=useMemo(()=>{
   const n=drawing.natural;if(!n||!['ecosystems','seabedEcosystems'].includes(climateLayer))return [];
   const paths=createEcosystemPaths(n,climateLayer==='seabedEcosystems');
-   if(climateLayer==='seabedEcosystems')return paths;
+   
    const catalog=n.ecosystems.habitatCatalog??n.ecosystems.catalog;
    return paths.map(b=>{const c=catalog.find(c=>c[3]===b.color);return {...b,color:c?ecosystemClass(c,display?.classification==='sub').color:b.color};});
  },[drawing.natural,climateLayer,display?.classification]);
@@ -249,7 +249,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     for(const [color,path] of editCells.fills){ctx.fillStyle=color;ctx.fill(path,'evenodd');}
     return;
    }
-   ctx.fillStyle=climateLayer==='contours'?'#f1eddf':palette.land;
+   ctx.fillStyle=climateLayer==='outline'?'#a2ba81':climateLayer==='contours'?'#f1eddf':palette.land;
    if(surfacePaths)ctx.fill(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();}
    if(!['outline','contours'].includes(climateLayer)&&!drawing.scalarMesh&&drawing.relief)for(const [index,band] of drawing.relief.entries()){
     ctx.save();if(surfacePaths)ctx.clip(index<6?surfacePaths.sea:surfacePaths.land,'evenodd');ctx.fillStyle=palette.relief?.[index]??band.color;ctx.beginPath();
@@ -263,7 +263,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     ctx.fill(band.path,'evenodd');
     ctx.restore();
    }
-   if(surfacePaths?.hasShore&&['terrain','heightmap','currents'].includes(climateLayer)){
+   if(surfacePaths?.hasShore&&['terrain','currents'].includes(climateLayer)){
     ctx.save();
     ctx.clip(surfacePaths.sea,'evenodd');
     ctx.lineJoin='round';
@@ -279,6 +279,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     }
     ctx.restore();
    }
+   if(climateLayer==='terrain'&&surfacePaths&&drawing.contours){ctx.save();ctx.clip(surfacePaths.land,'evenodd');ctx.lineCap='round';for(const band of drawing.contours){if(band.height<=0)continue;ctx.lineWidth=Math.max(.08,1.8/scale);ctx.strokeStyle='rgba(42,53,38,0.16)';ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0]+.12,a[1]-.12);ctx.lineTo(b[0]+.12,b[1]-.12);}ctx.stroke();ctx.strokeStyle='rgba(255,250,220,0.22)';ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0]-.12,a[1]+.12);ctx.lineTo(b[0]-.12,b[1]+.12);}ctx.stroke();}ctx.restore();}
    for(const band of climateBands){ctx.fillStyle=band.color;ctx.beginPath();for(const ring of band.rings)for(const shift of [-360,0,360]){ring.forEach(([x,y],i)=>i?ctx.lineTo(x+shift,y):ctx.moveTo(x+shift,y));ctx.closePath();}ctx.fill();}
    for(const band of ecosystemBands){ctx.save();if(surfacePaths)ctx.clip(surfacePaths[band.clip],'evenodd');ctx.fillStyle=band.color;ctx.fill(band.path,'evenodd');ctx.restore();}
  },[drawing,palette,surfacePaths,scalarLayers,climateLayer,climateBands,ecosystemBands,editCells]);
@@ -290,7 +291,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   if(el.width!==width)el.width=width;
   if(el.height!==height)el.height=height;
   ctx.setTransform(1,0,0,1,0,0);
-  ctx.scale(ratio,ratio);ctx.fillStyle=climateLayer==='contours'?'#c5dce5':palette.ocean;ctx.fillRect(0,0,size.w,size.h);
+  ctx.scale(ratio,ratio);ctx.fillStyle=climateLayer==='outline'?'#b1d3df':climateLayer==='contours'?'#c5dce5':palette.ocean;ctx.fillRect(0,0,size.w,size.h);
   const s=Math.min(size.w/360,size.h/180)*view.zoom;
   const period=360*s,pan=((view.x+period/2)%period+period)%period-period/2;
   ctx.translate(size.w/2+pan,size.h/2+view.y);ctx.scale(s,-s);
@@ -305,7 +306,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    overview.height=180*overviewScale;
    const overviewContext=overview.getContext('2d');
    if(overviewContext){
-    overviewContext.fillStyle=climateLayer==='contours'?'#c5dce5':palette.ocean;
+    overviewContext.fillStyle=climateLayer==='outline'?'#b1d3df':climateLayer==='contours'?'#c5dce5':palette.ocean;
     overviewContext.fillRect(0,0,overview.width,overview.height);
     overviewContext.setTransform(overviewScale,0,0,-overviewScale,180*overviewScale,90*overviewScale);
     paintBase(overviewContext,overviewScale/ratio);
@@ -325,7 +326,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     // The overview already has exactly this resolution. Repainting its full
     // ecosystem paths into identical tiles only repeats expensive tessellation.
     ctx.save();ctx.translate(-180,90);ctx.scale(1,-1);ctx.drawImage(baseTiles.overview,0,0,360,180);ctx.restore();
-   }else if(!baseTiles.overview||!drawBaseTiles(ctx,left,right,bottom,top,tileResolution,ratio,baseTiles.tiles,paintBase,climateLayer==='contours'?'#c5dce5':palette.ocean,baseTiles.overview,tileBudget)){
+   }else if(!baseTiles.overview||!drawBaseTiles(ctx,left,right,bottom,top,tileResolution,ratio,baseTiles.tiles,paintBase,climateLayer==='outline'?'#b1d3df':climateLayer==='contours'?'#c5dce5':palette.ocean,baseTiles.overview,tileBudget)){
     paintBase(ctx,s);
    }
    if(editGrid){
@@ -356,8 +357,9 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    }else{
     ctx.beginPath();for(const [a,b] of drawing.coast){ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);}ctx.stroke();
    }
+   const contourLabelCells=new Set<string>();
    if((climateLayer==='contours'||display?.overlays.contours||display?.overlays.depthContours)&&drawing.contours){
-    for(const band of drawing.contours){if(climateLayer!=='contours'&&(band.height<0?!display?.overlays.depthContours:!display?.overlays.contours))continue;if(band.height===0&&surfacePaths)continue;ctx.strokeStyle=band.height<0?'#3a7895':palette.line;ctx.lineWidth=(band.height===0?1.2:.6)/s;ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);}ctx.stroke();}
+    for(const band of drawing.contours){if(climateLayer!=='contours'&&(band.height<0?!display?.overlays.depthContours:!display?.overlays.contours))continue;if(band.height===0&&surfacePaths)continue;ctx.strokeStyle=band.height<0?'#3a7895':palette.line;ctx.lineWidth=(band.height===0?1.2:.6)/s;ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);}ctx.stroke();if(view.zoom>=1.5&&band.height!==0){for(const [a,b] of band.lines){const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;if(x<left||x>right||y<bottom||y>top||Math.hypot(b[0]-a[0],b[1]-a[1])*s<5)continue;const key=Math.floor(x*s/90)+':'+Math.floor(y*s/55);if(contourLabelCells.has(key))continue;contourLabelCells.add(key);ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.font=`${10/s}px sans-serif`;ctx.textAlign='center';ctx.lineWidth=3/s;ctx.strokeStyle=band.height<0?'#c5dce5':'#f1eddf';ctx.fillStyle=band.height<0?'#245c78':'#42513b';const label=`${band.height} m`;ctx.strokeText(label,0,0);ctx.fillText(label,0,0);ctx.restore();}}}
    }
    if(showPlates&&drawing.tectonicSymbols){
     const colors:Record<string,string>={subduction:'#a52938',collision:'#8c3b84','mid-ocean-ridge':'#007c91',rift:'#007c91',transform:'#aa6d18',diffuse:'#777'};
