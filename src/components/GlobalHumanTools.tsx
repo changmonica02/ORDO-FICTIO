@@ -1,10 +1,11 @@
 import {useState} from 'react';
-import {MapObjectList,MapObjectFooter,MapConfirmButton,MapLockButton,MapNameButton} from './MapObjectSidebar';
+import {MapObjectList,MapObjectFooter,MapConfirmButton,MapLockButton} from './MapObjectSidebar';
 import {OutlinedField} from './OutlinedField';
 import {changeHumanGeography,humanLayerLabels} from '../../product/map-human.mjs';
 import {isAnnotationLayer,type AnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
 
 type Props={
+ categoryOpen:boolean;onBack:()=>void;
  value:HumanGeography;layer:HumanLayer;onLayer:(value:HumanLayer)=>void;
  mode:string;onMode:(value:string)=>void;
  selected:number;onSelect:(id:number)=>void;
@@ -12,18 +13,16 @@ type Props={
  radius:number;onRadius:(value:number)=>void;onLocate:(cell:number)=>void;disabled:boolean;error:string;
 };
 
-export default function GlobalHumanTools({value,layer,onLayer,onMode,selected,onSelect,onEdit,onLocate,disabled,error}:Props){
+export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLayer,onMode,selected,onSelect,onEdit,onLocate,disabled,error}:Props){
  const [count,setCount]=useState(12);
- const [categoryOpen,setCategoryOpen]=useState(false);
+
 
  const route=layer==='roads';
  const layers=Object.keys(humanLayerLabels) as HumanLayer[];
  return <fieldset disabled={disabled} className="space-y-3 text-sm [&_button]:min-h-11 [&_button]:rounded [&_button]:px-2 [&_button]:hover:bg-current/5 [&_input]:min-h-11 [&_select]:min-h-11">
   {categoryOpen?<>
-   <button onClick={()=>{setCategoryOpen(false);onMode('view');}}>← 返回人文 · {humanLayerLabels[layer]}</button>
+   <button onClick={()=>{onBack();}}>← 返回人文 · {humanLayerLabels[layer]}</button>
    {isAnnotationLayer(layer)?<>
-    <MapNameButton onConfirm={name=>onEdit({type:'create',name})}>新增{layer==='religions'?'宗教':'地點'}</MapNameButton>
-    {layer==='landmarks'&&<MapNameButton onConfirm={name=>onEdit({type:'create',name,kind:'town'})}>新增城鎮</MapNameButton>}
     {(value[layer]??[]).map(entry=><section key={entry.id} className="space-y-1">
      <button aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>
       {entry.name}{'center' in entry&&entry.center===null?' · 未配置':''}
@@ -97,7 +96,7 @@ export default function GlobalHumanTools({value,layer,onLayer,onMode,selected,on
    </>}
   </>:<div className="grid gap-1">
    {layers.map((key)=><button key={key} className="text-left" onClick={()=>{
-    onLayer(key);setCategoryOpen(true);
+    onLayer(key);
    }}>{humanLayerLabels[key]}</button>)}
   </div>}
   {error&&<p role="alert" className="text-red-600">{error}</p>}
