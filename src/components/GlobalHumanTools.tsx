@@ -87,7 +87,7 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
   <div role="toolbar" aria-label="人文操作" className="flex flex-wrap gap-1">
    <button aria-pressed={mode==='view'} onClick={()=>onMode('view')}>選取</button>
    <button aria-pressed={mode==='add'} onClick={()=>onMode('add')}>{route?'繪製道路':'新增中心'}</button>
-   {!route&&<><button disabled={!selected} aria-pressed={mode==='paint'} onClick={()=>onMode('paint')}>繪製</button><button disabled={!selected} aria-pressed={mode==='erase'} onClick={()=>onMode('erase')}>擦除</button></>}
+   {!route&&<><button disabled={!selected} aria-pressed={mode==='paint'} onClick={()=>onMode('paint')}>繪製</button><button disabled={!selected} aria-pressed={mode==='erase'} onClick={()=>onMode('erase')}>擦除</button><button disabled={!selected||value[layer].some(e=>e.id===selected&&'lock' in e&&e.lock==='full')} aria-pressed={mode==='moveCenter'} onClick={()=>onMode('moveCenter')}>移動中心</button></>}
   </div>
   {!route&&['paint','erase'].includes(mode)&&<label className="block">筆刷半徑 {radius}°
    <input type="range" min="0.5" max="10" step="0.5" value={radius} className="w-full" onChange={event=>onRadius(Number(event.target.value))}/>
