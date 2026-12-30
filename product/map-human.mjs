@@ -100,6 +100,12 @@ export function changeHumanGeography(value,drawing,layer,action){
   if(isAnnotationLayer(layer))return changeAnnotations(value,drawing,layer,action,mesh.heights.length);
   let next=value;
   let selected=action.id??0;
+  if(action.type==='lock'&&layer!=='roads'){
+    if(!['none','generation','full'].includes(action.value))throw new Error('鎖定狀態無效');
+    next={...value,[layer]:value[layer].map(e=>e.id===selected?{...e,lock:action.value}:e)};
+    return {value:next,selected};
+  }
+  if(['rename','color','remove','paint'].includes(action.type)&&value[layer].some(e=>e.id===selected&&e.lock==='full'))throw new Error('請先解除完整鎖定');
   if(action.type==='expand'||action.type==='generate'){
     if(layer==='roads')throw new Error('道路須點選起終點');
     next=action.type==='expand'?expandHuman(value,drawing,layer):generateHuman(value,drawing,layer,action.count);
