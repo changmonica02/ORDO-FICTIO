@@ -7,9 +7,9 @@ export const GLOBAL_MAP_VERSION = '1';
 export const GLOBAL_MAP_CELLS = 36002;
 export type GlobalMapSettings = {seed:number;landPercent:25|32|45;continentCores:number;gridCells:36002};
 export type IslandGenesis={version:1;cells:number[];chains:{id:string;kind:'volcanic-arc'|'hotspot';plateId:number;cells:number[];agesMa:number[]}[]};
-export type NaturalGeography={version:1;rivers:{id:string;name:string;notes:string;geometry:number[][];parentId:string|null;sourceLakeId:string|null;mouthLakeId:string|null}[];
+export type NaturalGeography={version:1;rivers:{id:string;lock?:'none'|'generation'|'full';name:string;notes:string;geometry:number[][];parentId:string|null;sourceLakeId:string|null;mouthLakeId:string|null}[];
  lakes:{id:string;name:string;notes:string;waterLevelM:number;rim:{position:number[];heightM:number}[];bed:{position:number[];floorM:number;areaKm2:number;ring:number[][]}[];inletIds:string[];outletId:string|null}[];overlays:{id:string;name:string;description:string;geometry:number[][]}[]};
-export type NaturalFeaturePatch={id:string;name?:string;notes?:string;geometry?:number[][];waterLevelM?:number;bed?:number[][]};
+export type NaturalFeaturePatch={id:string;lock?:'none'|'generation'|'full';name?:string;notes?:string;geometry?:number[][];waterLevelM?:number;bed?:number[][]};
 export type GlobalMapProject = {
  riverEdit?:{version:1;geometryChanged:boolean;wasDirty:boolean;base:NaturalGeography};
  humanGeography?:HumanGeography;
