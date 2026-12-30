@@ -1,22 +1,23 @@
 import type {GlobalMapDrawing} from './globalMapGeometry';
-export type MapDisplayMode='terrain'|'heightmap'|'contours'|'temperature'|'precipitation'|'ecosystems'|'koppen'|'political'|'culture'|'sst'|'seabedEcosystems';
+export type MapDisplayMode='outline'|'terrain'|'heightmap'|'contours'|'temperature'|'precipitation'|'ecosystems'|'koppen'|'political'|'culture'|'sst'|'seabedEcosystems';
 export type MapStyle='terrain'|'antique'|'modern'|'nautical'|'blueprint'|'night';
-export type MapOverlay='borders'|'currents'|'rivers'|'lakes'|'plates'|'provinces'|'names'|'towns'|'roads'|'geology'|'pack';
-export type GlobalMapDisplay={mode:MapDisplayMode;style:MapStyle;month:number;overlays:Record<MapOverlay,boolean>};
-export const newMapDisplay=():GlobalMapDisplay=>({mode:'terrain',style:'terrain',month:0,overlays:{borders:false,currents:false,rivers:true,lakes:true,plates:false,provinces:false,names:false,towns:false,roads:false,geology:false,pack:false}});
-export const displayModes:[MapDisplayMode,string,string][]=[['terrain','地形','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線','Contours'],['temperature','溫度','Temperature'],['precipitation','降雨','Precipitation'],['ecosystems','生態','Ecosystems'],['koppen','氣候','Climate'],['political','政治','Political'],['culture','文化','Culture']];
+export type MapOverlay='contours'|'depthContours'|'borders'|'currents'|'rivers'|'lakes'|'plates'|'provinces'|'names'|'towns'|'roads'|'geology'|'pack';
+export type GlobalMapDisplay={mode:MapDisplayMode;classification?:'main'|'sub';style:MapStyle;month:number;overlays:Record<MapOverlay,boolean>};
+export const newMapDisplay=():GlobalMapDisplay=>({mode:'outline',classification:'main',style:'terrain',month:0,overlays:{contours:false,depthContours:false,borders:false,currents:false,rivers:true,lakes:true,plates:false,provinces:false,names:false,towns:false,roads:false,geology:false,pack:false}});
+export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓圖','Outline'],['terrain','地形圖','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線圖','Contours'],['temperature','溫度圖','Temperature'],['precipitation','降雨圖','Precipitation'],['ecosystems','生態圖','Ecosystems'],['koppen','氣候圖','Climate'],['political','政治圖','Political'],['culture','文化圖','Culture']];
 export const mapStyles:[MapStyle,string,string][]=[['terrain','地形','Terrain'],['antique','古典','Antique'],['modern','現代','Modern'],['nautical','航海','Nautical'],['blueprint','藍圖','Blueprint'],['night','夜間','Night']];
-export const mapOverlays:[MapOverlay,string,string][]=[['borders','邊界','Borders'],['currents','洋流','Currents'],['rivers','河流','Rivers'],['lakes','湖泊','Lakes'],['plates','板塊','Plates'],['provinces','省份','Provinces'],['names','地名','Names'],['towns','城鎮','Towns'],['roads','道路','Roads']];
+export const mapOverlays:[MapOverlay,string,string][]=[['borders','邊界','Borders'],['currents','洋流','Currents'],['rivers','河流','Rivers'],['lakes','湖泊','Lakes'],['plates','板塊','Plates'],['provinces','省份','Provinces'],['names','地名','Names'],['towns','城鎮','Towns'],['roads','道路','Roads'],['contours','等高線','Contours'],['depthContours','等深線','Depth contours']];
 export function modeAvailable(mode:MapDisplayMode,drawing:GlobalMapDrawing){
  if(mode==='political')return !!drawing.human?.states.length;
  if(mode==='culture')return !!drawing.human?.cultures.length;
- if(mode==='terrain')return true;
+ if(mode==='terrain'||mode==='outline')return true;
  if(mode==='heightmap')return !!drawing.scalarMesh?.heights;
  if(mode==='contours')return !!drawing.contours;
  if(mode==='ecosystems'||mode==='seabedEcosystems')return !!drawing.natural;
  return !!drawing.climate;
 }
 export function overlayAvailable(overlay:MapOverlay,drawing:GlobalMapDrawing){
+ if(overlay==='contours'||overlay==='depthContours')return !!drawing.contours;
  if(overlay==='borders')return !!drawing.human?.states.length;
  if(overlay==='provinces')return !!drawing.human?.provinces.length;
  if(overlay==='roads')return !!drawing.human?.roads.length;
@@ -42,3 +43,25 @@ export const elevationLevels=[.7,1.5,2.5,4,6,8,11,15,20,26,33,42,52];
 export const elevationColors=['#61aa96','#72b69a','#85c29b','#9acd9e','#b4d89f','#cde3a6','#e4e9ac','#f1e8a3','#f9d688','#f5b572','#e89060','#d76a52','#ae474c','#77334d'];
 export const depthLevels=[-52,-36,-22,-12,-5,-1.8];
 export const depthColors=['#223e5f','#304f70','#3d6483','#50809a','#669aab','#82b1bb','#a8cace'];
+
+export type LegendEntry={key:string;zh:string;en:string;color:string};
+const entry=(key:string,zh:string,en:string,color:string):LegendEntry=>({key,zh,en,color});
+const water=entry('water','水域','Water','#90b9cc');
+const climateMain=[entry('A','熱帶氣候','Tropical','#398b55'),entry('B','乾燥氣候','Arid','#d5ac63'),entry('C','溫帶氣候','Temperate','#85bcb0'),entry('D','冷帶氣候','Continental','#7987be'),entry('E','極地氣候','Polar','#b9c5ce')];
+const climateSub=[entry('Af','熱帶雨林氣候','Rainforest','#146a3e'),entry('Am','熱帶季風氣候','Monsoon','#43934d'),entry('Aw','熱帶莽原氣候','Savanna','#9fbc59'),entry('BW','沙漠氣候','Desert','#dca64e'),entry('BS','半乾燥氣候','Semi-arid','#e1c985'),entry('Cs','夏乾型溫帶氣候','Temperate dry summer','#a6c77b'),entry('Cw','冬乾型溫帶氣候','Temperate dry winter','#72b7a5'),entry('Cf','全年濕潤型溫帶氣候','Temperate humid','#428d80'),entry('Ds','夏乾型冷帶氣候','Continental dry summer','#ae83b0'),entry('Dw','冬乾型冷帶氣候','Continental dry winter','#8285c1'),entry('Df','全年濕潤型冷帶氣候','Continental humid','#5386b8'),entry('ET','苔原氣候','Tundra','#aebdb4'),entry('EF','冰原氣候','Ice cap','#e0e7eb')];
+export function climateLegend(sub:boolean){return [...(sub?climateSub:climateMain),water];}
+export function climateClass(code:string,sub:boolean){const key=code==='Ocean'?'water':sub?(code==='As'?'Aw':code.slice(0,2)):code[0];return climateLegend(sub).find(e=>e.key===key)??water;}
+const ecoGroups=[
+ ['熱帶森林','Tropical forest','#246b40','rainforest seasonal-forest'],
+ ['亞熱帶森林','Subtropical forest','#56874c','montane-forest'],
+ ['溫帶森林','Temperate forest','#839c61','temperate-rainforest deciduous evergreen'],
+ ['寒帶森林','Boreal forest','#365e57','boreal'],
+ ['草原','Grassland','#b4bf70','woodland savanna steppe grassland'],
+ ['灌叢','Shrubland','#a7a06a','dry-shrub seasonal-shrub'],
+ ['荒漠','Desert','#d8c38c','hot-desert cold-desert semi-desert'],
+ ['苔原','Tundra','#aab9a7','tundra alpine'],
+ ['濕地','Wetland','#689f92','wetland'],
+ ['冰雪','Ice and snow','#e2e8e8','snow-ice']
+];
+export function ecosystemClass(c:readonly string[],sub:boolean){const group=ecoGroups.find(g=>g[3].split(' ').includes(c[0]));if(!group)return water;return sub?entry(c[0],c[2],c[1],c[3]):entry(group[0],group[0],group[1],group[2]);}
+export function ecosystemLegend(catalog:readonly (readonly string[])[],sub:boolean){return [...new Map(catalog.map(c=>{const e=ecosystemClass(c,sub);return [e.key,e] as const;})).values()];}
