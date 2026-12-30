@@ -1,3 +1,4 @@
+import {remapTable} from './character-table.mjs';
 import {noteEditorData,serializeNoteContent,independentNoteEditorData} from './note-content.mjs';
 import {isCardWork} from './model.mjs';
 import {snapshotPageAppearance} from './character-appearance.mjs';
@@ -48,6 +49,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.imageCaption!==undefined)next.imageCaption=section.imageCaption;
   if(section.type==='plain_text')next.plainText=section.plainText??'';
   if(section.size)next.size=structuredClone(section.size);
+  if(section.type==='character_table'){next.grid=structuredClone(section.grid);for(const cell of next.grid.cells.flat())if(cell.editable!==false&&cell.type!=='formula'&&!normalized.isTemplate&&!defaultFields?.includes(cell.id))cell.value=cell.type==='checkbox'?false:'';}
   if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);
   if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;
   if(section.appearance)next.appearance=structuredClone(section.appearance);
@@ -96,6 +98,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  for(const id of Object.keys(clean.fieldDefinitions??{}))newId(id);
  const instantiate=section=>{
   const next={...section,id:newId(section.id)};
+  if(section.type==='character_table'){for(const entry of [...section.grid.rows,...section.grid.columns,...section.grid.cells.flat()])newId(entry.id);}
   if(section.tableId)next.tableId=newId(section.tableId);
   if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column,id:newId(column.id)}));
   for(const key of ["tagGroups","keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
@@ -113,6 +116,7 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  const tabs=clean.tabs.map(tab=>({...tab,id:newId(tab.id),sections:tab.sections.map(instantiate)}));
  const remap=section=>{
   const remapFormula=source=>remapCharacterFormula(source,idMap);
+  if(section.type==='character_table')section.grid=remapTable(section.grid,idMap);
   if(section.type==="formula"&&typeof section.formula==="string")section.formula=remapFormula(section.formula);
   for(const column of section.tableColumns??[])if(typeof column.formula==="string")column.formula=remapFormula(column.formula);
   for(const child of section.contents??[])remap(child);

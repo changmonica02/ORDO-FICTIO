@@ -1,3 +1,4 @@
+import {renderUnifiedTable} from './character-table-view.mjs';
 import {pageAppearance,pageComponentBackground} from './character-appearance.mjs';
 import {characterTagValues,characterTagValue} from './character-blocks.mjs';
 import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldArrangement, characterFieldLines} from './character-blocks.mjs';
@@ -23,7 +24,7 @@ function mountChartLabelInput(input,label,article){
  label.style.visibility="hidden";article.append(input);
  return ()=>{label.style.visibility="";article.classList.remove("character-chart-label-editing");};
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,onMusicPlayback,icon}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,onMusicPlayback,icon,tableOptions}={}){
   const article=node("section",null,"character-component");
   if(section.appearance?.showBackground===true)article.style.backgroundColor="var(--page-component-background, #fffdf8)";
   if(["key_value","palette"].includes(section.type)){
@@ -226,7 +227,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    body.append(display);article.append(body);break;
   }
   case "divider": article.append(node("hr"));break;
-  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate,onMusicPlayback}));break;
+  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate,onMusicPlayback,tableOptions}));break;
    case "palette":
    case "key_value": {
     const list=node("dl",null,"character-field-grid");
@@ -536,6 +537,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     article.append(grid);
     break;
    }
+  case "character_table": article.append(renderUnifiedTable(section,formulaValues,tableOptions));break;
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
    if(editable)table.classList.add("character-table-editing");
@@ -672,7 +674,7 @@ export function renderCharacterCard(item,data){
   if(summary.length&&!data.basicFieldsConsolidated){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
  if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&(c.richText===item.body||data.fieldValues?.[c.richTextFieldId]===item.body))))root.append(node("p",item.body,"preview"));
  const formulaValues=evaluateCharacterFormulas(data);
- const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues};
+ const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,tableOptions:{data}};
  for(const section of data.sections??[])root.append(renderCharacterComponent(section,formulaValues,fieldOptions));
  for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.style.setProperty?.("--page-component-background",pageComponentBackground(pageAppearance(data,tab.id)));group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues,fieldOptions));root.append(group)}
  return root;

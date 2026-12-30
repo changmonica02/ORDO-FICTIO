@@ -1,8 +1,9 @@
+import {createTable,validateTable,evaluateTables,remapTable} from './character-table.mjs';
 import {defaultGraph,defaultGeometry} from './note-diagrams.mjs';
 import {createNoteTable,validateNoteTable} from './note-format.mjs';
 import {normalizeMusicSource} from './media-playback.mjs';
-export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:'note_graph',label:'函數圖形'},{type:'note_geometry',label:'幾何繪圖'},{type:'note_text',label:'內容'},{type:'note_table',label:'表格'},{type:'note_math',label:'數學公式'},{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"statistics",label:"自訂表格"},{type:"table_view",label:"表格資料引用"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"plain_text",label:"文字"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"},{type:"formula",label:"公式"}]);
-const TYPES=new Set(CHARACTER_COMPONENT_TYPES.map(x=>x.type));
+export const CHARACTER_COMPONENT_TYPES=Object.freeze([{type:'note_graph',label:'函數圖形'},{type:'note_geometry',label:'幾何繪圖'},{type:'note_text',label:'內容'},{type:'note_table',label:'表格'},{type:'note_math',label:'數學公式'},{type:"key_value",label:"多欄位"},{type:"palette",label:"色票"},{type:"rich_text",label:"長文"},{type:"tags",label:"標籤"},{type:"stats",label:"分數"},{type:"rating",label:"評分"},{type:"tendency",label:"偏向"},{type:"quadrant",label:"四維圖"},{type:"character_table",label:"表格"},{type:"radar",label:"雷達圖"},{type:"group",label:"分組容器"},{type:"columns",label:"多欄容器"},{type:"image",label:"單張圖片"},{type:"gallery",label:"相冊"},{type:"links",label:"連結"},{type:"music",label:"音樂"},{type:"heading",label:"標題"},{type:"plain_text",label:"文字"},{type:"divider",label:"分隔線"},{type:"map",label:"地圖"}]);
+const TYPES=new Set([...CHARACTER_COMPONENT_TYPES.map(x=>x.type),"statistics","table_view","formula"]);
 // Current constructors supply group sections and stable component IDs; no historical migration.
 export function normalizeCharacterBlocks(source){
  return stabilizeCharacterFields(structuredClone(source));
@@ -49,6 +50,7 @@ export function updateCharacterComponent(data,id,value,tabId="base"){
  return updateCharacterNode(data,id,()=>value,tabId);
 }
 export function newCharacterComponent(type,id=crypto.randomUUID()){if(!TYPES.has(type))throw Error("未知的組件類型");const value={id,type,title:"",showTitle:true,appearance:{border:true,padding:true},size:{span:4}};
+ if(type==='character_table'){value.grid=createTable();value.size.span=12;}
  if(type==='note_graph'){value.graph=defaultGraph();value.showTitle=false;}
  if(type==='note_geometry'){value.geometry=defaultGeometry();value.showTitle=false;}
  if(type==='note_text'){value.runs=[{text:'',role:'body',bold:false,color:''}];value.showTitle=false;}
@@ -331,6 +333,7 @@ export function validateCharacterBlocks(data){
  for(const groupList of [data.sections,...(data.tabs??[]).map(tab=>tab.sections)]){
   for(const block of groupList??[]){check(block.id,"區塊");if(block.type!=="group")throw Error("無效區塊");
    for(const component of characterHierarchy(block.contents)){check(component.id,"元件");
+    if(component.type==="character_table")validateTable(component.grid);
     if(component.subtitle!==undefined&&typeof component.subtitle!=="string")throw Error("副標題格式不合法");
     const appearance=component.appearance??{};
     for(const [key,min,max] of [["titleSpacing",0,20],["subtitleSize",50,150],["subtitleSpacing",0,30],["paletteHeight",24,160],["paletteHeightCells",1,12]])if(appearance[key]!==undefined&&(!Number.isFinite(appearance[key])||appearance[key]<min||appearance[key]>max))throw Error("元件外觀設定不合法");
@@ -459,6 +462,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
   const node={...source,id:copyId(source.id)};
   for(const [key,value] of Object.entries(node)){
    if(key==="contents")node.contents=source.contents.map(copyNode);
+   else if(key==="grid"&&source.type==="character_table"){for(const item of [...value.rows,...value.columns,...value.cells.flat()])copyId(item.id);}
    else if(key==="richTextFieldId")node[key]=fieldId(value,false);
    else if(key==="tableId"&&source.type==="statistics")node.tableId=copyId(value);
    else if(key==="tableColumns")node[key]=value.map(column=>({...column,id:copyId(column.id)}));
@@ -474,6 +478,7 @@ export function duplicateCharacterComponent(data, component, {shareValues=false}
   return node;
  }
  for(const node of characterHierarchy([duplicate])){
+  if(node.type==="character_table")node.grid=remapTable(node.grid,ids);
   if(node.formula)node.formula=remapCharacterFormula(node.formula,ids);
   if(node.type==="table_view"&&ids.has(node.tableId))node.tableId=ids.get(node.tableId);
   for(const column of node.tableColumns??[])if(column.formula)column.formula=remapCharacterFormula(column.formula,ids);
@@ -662,6 +667,7 @@ export function evaluateCharacterFormulas(data){
   return value;
  };
  for(const id of formulas.keys())try{resolve(id,new Set());}catch(error){results.set(id,{error:error.message});}
+ for(const [id,value] of evaluateTables(data))results.set(id,value);
  return results;
 }
 

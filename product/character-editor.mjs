@@ -1,3 +1,5 @@
+import {unifiedTableInspector} from './character-table-view.mjs';
+import {selectedCells,tablesIn} from './character-table.mjs';
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
 import {NOTE_TOOL_GROUPS,noteToolLayer,isRetiredNoteComponent} from './note-tools.mjs';
 import {renderNoteDiagram,mountNoteAnnotations} from './note-diagram-editor.mjs';
@@ -20,6 +22,7 @@ import {renderCharacterComponent,fitCharacterInlineInput} from './character-view
 
 const node=(tag,text,props={})=>{const value=document.createElement(tag);if(text!=null)value.textContent=text;Object.assign(value,props);return value};
 const selectedTabs=new Map();
+
 // Only handle canvas commands; editable text and native browser shortcuts remain intact.
 export function characterShortcut(event,{hasSelection=false,hasClipboard=false,hasTextSelection=false}={}){
  if(event.defaultPrevented||event.isComposing||event.altKey||event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role="dialog"]')||hasTextSelection)return null;
@@ -152,7 +155,7 @@ function noteLineWidthControl(onChange,{label='線寬',min=.01,max}={}){
 
 const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
 const typeIcons={note_graph:'radarChart',note_geometry:'draw',note_text:'text',note_table:'overview',note_math:'counter',
-  key_value:'text',rich_text:'longText',tags:'tag',statistics:'overview',
+  key_value:'text',rich_text:'longText',tags:'tag',character_table:'overview',statistics:'overview',
   table_view:'list',formula:'counter',stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
   radar:'radarChart',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
   heading:'document',plain_text:'text',divider:'divider',group:'folder',columns:'columns',
@@ -166,8 +169,8 @@ const dragNewType='application/x-fictio-new-component';
 const fieldKinds=[['text','短文字'],['number','數值'],['checkbox','核取方塊'],
   ['date','日期'],['option','選項']];
 const componentGroups=[
-  ['資料與文字','Aa',['key_value','rich_text','tags','statistics','table_view','formula'],[
-    '在同一元件編排姓名、年齡等欄位','人物簡介或背景故事','依分類排列角色關鍵字','可直接編輯的資料列與欄位','顯示既有表格的資料','根據欄位資料計算']],
+  ['資料與文字','Aa',['key_value','rich_text','tags','character_table'],[
+    '在同一元件編排姓名、年齡等欄位','人物簡介或背景故事','依分類排列角色關鍵字','自由儲存格、公式與跨頁資料引用']],
   ['數值與樣式','∑',['stats','rating','tendency','quadrant','radar','palette'],[
     '顯示能力值或進度','記錄評價等級','呈現兩種特質的傾向','雙軸四象限座標圖','比較多項能力','整理角色配色']],
   ['圖片與連結','▧',['image','gallery','links','music'],[
@@ -719,7 +722,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const independentNote=item.kind==='note';
   let activeNoteLayer='text',activeNoteTool='note_text';const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
   const noteTypes=['note_text','note_table','note_math','note_graph','note_geometry'];
-  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!isRetiredNoteComponent(t)&&!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
+  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!isRetiredNoteComponent(t)&&!['character_table','statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
   const canShowWardrobe=Boolean(onWardrobe)||supportsDashboard&&item.kind==='template';
   const getPages=()=>characterPages(data,{wardrobe:canShowWardrobe});
@@ -729,6 +732,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     activeTab=id;selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;
     scrollTop=0;selectedTabs.set(item.id,id);
   };
+  const tableSelections=new Map();
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
@@ -1467,7 +1471,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       delete root.dataset.dragging;
       const type=event.dataTransfer?.getData(dragNewType);
       const source=event.dataTransfer?.getData('application/x-fictio-component');
-      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&type!=='note_math'&&(!independentNote||!isRetiredNoteComponent(type)&&!['statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
+      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&type!=='note_math'&&(!independentNote||!isRetiredNoteComponent(type)&&!['character_table','statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
         const {component,next}=addComponent(type,targetId,beforeId);
         commit(next);selectComponent(component.id);return;
       }
@@ -1778,10 +1782,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
+            tableOptions:{data,selected:dashboard&&selectedComponent===component.id,selection:tableSelections.get(component.id)??[],editable:editable&&isCardWork(item.kind)&&(!dashboard||selectedComponent===component.id),onSelect:(from,to)=>{const g=component.grid;tableSelections.set(component.id,selectedCells(g,from,to).map(c=>c.id));if(narrowTools())showProperties();render();},onGridChange:grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();},onCellChange:(sourceId,cellId,value)=>{const source=tablesIn(data).find(t=>t.id===sourceId);if(!source)return;const next=structuredClone(data);const walk=nodes=>{for(const n of nodes??[]){if(n.id===sourceId){const cell=n.grid.cells.flat().find(c=>c.id===cellId);if(cell&&cell.editable!==false)cell.value=value;}walk(n.contents)}};walk(next.sections);for(const page of next.tabs??[])walk(page.sections);commit(next);render();}},
             onTextChange:editable&&component.type==='plain_text'?plainText=>{commit(updateAt(data,activeTab,component.id,current=>({...current,plainText})));const input=right.querySelector?.('[data-plain-text-inspector]');if(input)input.value=plainText;}:undefined,
             onTextActivate:dashboard&&component.type==='plain_text'?()=>{if(selectedComponent!==component.id){selectComponent(component.id);return;}findComponent(component.id)?.querySelector('.character-plain-text-value')?.beginCharacterFieldEdit?.();}:undefined,
             onEditRequest:dashboard&&selectedComponent===component.id&&
-              !['heading','plain_text','tags','divider','formula','image','statistics','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text','music'].includes(component.type)
+              !['heading','plain_text','tags','divider','formula','image','character_table','statistics','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text','music'].includes(component.type)
               ?()=>openComponentForm(component,'use'):undefined,
             onAddField:dashboard&&selectedComponent===component.id&&['key_value','palette'].includes(component.type)?()=>addDefaultField(component):undefined,
             selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
@@ -1862,7 +1867,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           target.dataset.componentSelected=String(selected);card.dataset.positionLocked=String(locked);
           if(selected&&selectedComponent!==component.id){card.dataset.selected='true';target.classList.add('character-selected-component');}
           target.addEventListener('click',event=>{if(!event.shiftKey||event.target.closest('[data-component-id]')!==card||
-             event.target.closest('input,textarea,select,[contenteditable],.note-geometry-canvas[data-shape-editing=true]'))return;event.preventDefault();event.stopImmediatePropagation();toggleComponentSelection(component.id,grid);},true);
+             event.target.closest('input,textarea,select,[contenteditable],.character-unified-table,.note-geometry-canvas[data-shape-editing=true]'))return;event.preventDefault();event.stopImmediatePropagation();toggleComponentSelection(component.id,grid);},true);
           if(independentNote&&component.type==='note_text'){
             target.addEventListener('click',event=>{
               if(event.shiftKey||event.target.closest('textarea,input,button,select,[contenteditable]')||event.target.closest('[data-component-id]')!==card)return;
@@ -1953,6 +1958,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
             propertyHeading.textContent='屬性';
             right.dataset.componentType=component.type;
+            if(component.type==='character_table')right.append(unifiedTableInspector(component,data,tableSelections.get(component.id)??[],grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();}));
             const compactFieldHeader=(panel,label,previous,next,remove)=>{
               const row=node('div',null,{className:'character-inspector-field-header'});
               row.append(node('span',label||'未選取欄位',{className:'character-inspector-field-caption'}));

@@ -24,13 +24,12 @@ test('空白卡與三種系統模板建立可獨立儲存、重開的通用角�
 test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',()=>{
  const data=builtInCharacterData('dnd5e','dnd-card','冒險者');
  const skills=data.sections.flatMap(block=>block.contents).find(component=>component.title==='技能與熟練');
- const [name,,trained,bonus]=skills.tableColumns;
- const athletics=skills.statistics.find(row=>data.fieldValues[row.cells[name.id]]==='運動');
- const strength=Object.values(data.fieldDefinitions).find(field=>field.label==='力量 STR');
- const updated=updateCharacterFieldValue(data,strength.id,16);
- assert.equal(evaluateCharacterFormulas(updated).get(athletics.cells[bonus.id]).value,3);
- const proficient=updateCharacterFieldValue(updated,athletics.cells[trained.id],true);
- assert.equal(evaluateCharacterFormulas(proficient).get(athletics.cells[bonus.id]).value,5);
+ const athletics=skills.grid.cells.find(row=>row[0].value==='運動');
+ const strength=data.sections.flatMap(block=>block.contents).find(component=>component.title==='六項能力').grid.cells[1][1];
+ strength.value=16;
+ assert.equal(evaluateCharacterFormulas(data).get(athletics[4].id).value,3);
+ athletics[2].value=true;
+ assert.equal(evaluateCharacterFormulas(data).get(athletics[4].id).value,5);
  assert.ok(data.tabs.some(tab=>tab.title==='團務'));
 });
 
