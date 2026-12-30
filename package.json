@@ -19,10 +19,18 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "@univerjs/core": "1.7.0",
+    "@univerjs/docs": "1.7.0",
+    "@univerjs/engine-formula": "1.7.0",
+    "@univerjs/engine-render": "1.7.0",
+    "@univerjs/sheets": "1.7.0",
+    "@univerjs/sheets-formula": "1.7.0",
+    "@univerjs/sheets-numfmt": "1.7.0",
     "delaunator": "^5.1.0",
+    "katex": "0.16.22",
     "lucide-react": "1.57.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "katex": "0.16.22"
+    "rxjs": "7.8.2"
   }
 }

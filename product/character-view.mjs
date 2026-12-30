@@ -1,6 +1,8 @@
+import {tableResults} from './character-table.mjs';
+import {renderUnifiedTable} from './character-table-view.mjs';
 import {pageAppearance,pageComponentBackground} from './character-appearance.mjs';
 import {characterTagValues,characterTagValue} from './character-blocks.mjs';
-import {evaluateCharacterFormulas, stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldArrangement, characterFieldLines} from './character-blocks.mjs';
+import {stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldArrangement, characterFieldLines} from './character-blocks.mjs';
 export const safeCharacterLink=value=>{const raw=typeof value==="string"?value.trim():"";if(!/^https?:/i.test(raw)||!["http://","https://"].some(prefix=>raw.toLowerCase().startsWith(prefix)))return null;try{const url=new URL(raw);return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 const node=(tag,text,cls)=>{const value=document.createElement(tag);if(text!=null)value.textContent=String(text);if(cls)value.className=cls;return value};
 // Preserve the unscaled display geometry when switching to an inline control.
@@ -23,7 +25,7 @@ function mountChartLabelInput(input,label,article){
  label.style.visibility="hidden";article.append(input);
  return ()=>{label.style.visibility="";article.classList.remove("character-chart-label-editing");};
 }
-export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,onMusicPlayback,icon}={}){
+export function renderCharacterComponent(section,formulaValues=new Map(),{assets=[],onAssetPreview=()=>{},fieldDefinitions={},fieldValues={},editable=false,onFieldChange,onRemoveImage,onEditRequest,onAddField,onAddTableRow,onFieldProperties,onRename,selectedFieldId,onFieldSelect,onFieldActivate,onComponentSelect,onFieldRename,onAlignmentWidth,onQuadrantRename,onTendencyRename,onTextChange,onTextActivate,onMusicPlayback,icon,tableOptions}={}){
   const article=node("section",null,"character-component");
   if(section.appearance?.showBackground===true)article.style.backgroundColor="var(--page-component-background, #fffdf8)";
   if(["key_value","palette"].includes(section.type)){
@@ -226,7 +228,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    body.append(display);article.append(body);break;
   }
   case "divider": article.append(node("hr"));break;
-  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate,onMusicPlayback}));break;
+  case "group": case "columns": for(const child of section.contents??[])article.append(renderCharacterComponent(child,formulaValues,{assets,onAssetPreview,fieldDefinitions,fieldValues,editable,onFieldChange,selectedFieldId,onFieldSelect,onFieldActivate,onMusicPlayback,tableOptions}));break;
    case "palette":
    case "key_value": {
     const list=node("dl",null,"character-field-grid");
@@ -343,7 +345,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
    }
    break;
   }
-  case "formula": {const result=formulaValues.get(section.id),out=node("output",result?.error?"公式錯誤："+result.error:result?.value??"公式尚未計算");out.dataset.formulaOutput=section.id;out.className=result?.error?'formula-error':'formula-result';article.append(out);break;}
+
   case "rich_text": {
    const id=section.richTextFieldId;
    let text=fieldValue(id,section.richText??"");
@@ -536,87 +538,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     article.append(grid);
     break;
    }
-  case "statistics": {
-   const table=node("table"),columns=section.tableColumns??[];
-   if(editable)table.classList.add("character-table-editing");
-   if(["list","cards"].includes(section.collectionPresentation)){
-    const records=node("ul",null,"character-collection "+section.collectionPresentation);
-    for(const row of section.statistics??[]){
-     const record=node("li"),details=node("dl");
-     for(const column of columns){
-      const id=row.cells?.[column.id],formula=formulaValues.get(id);
-      const value=column.type==="formula"?(formula?.error?"公式錯誤："+formula.error:formula?.value):
-       fieldValue(id,"");
-      const cell=node("dd",column.type==="image"?"":column.type==="checkbox"?(value===true?"✓":""):value??"");
-      if(column.type==="image"&&value){
-       const file=assets.find(item=>item.id===value);
-       if(file){const image=node("img");image.alt=file.name??"表格圖片";onAssetPreview(image,file);cell.append(image);}
-       else cell.textContent="找不到此角色素材";
-      }
-      if(column.type==="formula")cell.dataset.formulaOutput=id;
-      editCell(cell,column,id,value);
-      details.append(node("dt",column.label),cell);
-     }
-     record.append(details);records.append(record);
-    }
-    article.append(records.children.length?records:node("p","沒有符合的資料"));
-    break;
-   }
-   if(columns.length){
-    const appearance=section.tableAppearance??{};
-    const color=(element,value)=>{if(/^#[0-9a-f]{6}$/i.test(value??""))element.style.backgroundColor=value;};
-    if(appearance.border===false)table.classList.add("table-no-border");
-    const head=node("tr");
-    const styleColumn=(cell,column)=>{
-     if(["left","center","right"].includes(column.align))cell.style.textAlign=column.align;
-     if(column.bold)cell.style.fontWeight="bold";
-     color(cell,column.background);
-     if(Number.isFinite(column.width))cell.style.minWidth=Math.min(480,Math.max(64,column.width))+"px";
-    };
-    for(const column of columns){const title=node("th",column.label||"欄位");styleColumn(title,column);color(title,appearance.headerBackground);head.append(title);}table.append(head);
-    const totals=new Map(columns.filter(column=>column.type==="number").map(column=>[column.id,0]));
-    for(const [index,dataRow] of (section.statistics??[]).entries()){
-     const tr=node("tr");
-     if(index%2===1)color(tr,appearance.stripeBackground);
-     color(tr,dataRow.appearance?.background);
-     if(dataRow.appearance?.bold)tr.style.fontWeight="bold";
-     if(Number.isFinite(dataRow.appearance?.height))tr.style.height=Math.min(240,Math.max(24,dataRow.appearance.height))+"px";for(const column of columns){const id=dataRow.cells?.[column.id],raw=id?fieldValue(id,""): "",value=column.type==="number"?(raw===""?"":Number(raw)):raw;
-      if(column.type==="number"&&value!=="")totals.set(column.id,totals.get(column.id)+value);
-      const cell=node("td");
-      if(column.type==="image"){
-       const file=assets.find(item=>item.id===value);
-       if(file){const image=node("img");image.alt=file.name??"表格圖片";onAssetPreview(image,file);cell.append(image);}
-       else if(value)cell.textContent="找不到此角色素材";
-      }else if(column.type==="formula"){
-       const result=formulaValues.get(id),output=node("output",result?.error?"公式錯誤："+result.error:result?.value??"");
-       output.dataset.formulaOutput=id;cell.append(output);
-      }else if(column.type==="checkbox")cell.textContent=value===true?"✓":"";
-      else if(column.type==="color"&&/^#[0-9a-f]{6}$/i.test(value)){
-       const swatch=node("span",value,"swatch");swatch.style.setProperty("--swatch",value);cell.append(swatch);
-      }else cell.textContent=value===""?"":column.type==="number"?String(value)+(column.unit?" "+column.unit:""):value??"";
-      styleColumn(cell,column);
-      styleColumn(cell,dataRow.cellAppearance?.[column.id]??{});
-      editCell(cell,column,id,value);
-      tr.append(cell);
-     }table.append(tr);
-    }
-    const totalRow=node("tr");
-    for(const [index,column] of columns.entries()){
-     const numeric=column.type==='number',unit=column.unit??'';
-     const cell=node(index===0?'th':'td',numeric?String(totals.get(column.id))+(unit?' '+unit:''):index===0?'合計':'');
-     if(numeric){
-      const ids=(section.statistics??[]).flatMap(row=>row.cells?.[column.id]?[row.cells[column.id]]:[]);
-      cell.dataset.tableTotalFields=JSON.stringify(ids);
-      cell.dataset.unit=unit;
-     }
-     totalRow.append(cell);
-    }
-    table.append(totalRow);
-   }else{
-    const head=node("tr"),headers=section.statisticHeaders??{label:"項目",description:"介紹",value:"數值",unit:"單位"};for(const key of ["label","description","value","unit"])head.append(node("th",headers[key]||({label:"項目",description:"介紹",value:"數值",unit:"單位"})[key]));table.append(head);let total=0;for(const row of section.statistics??[]){const value=Number(row.value??row.count)||0;total+=value;const tr=node("tr");for(const cell of [row.label,row.description,value,row.unit??""])tr.append(node("td",cell??""));table.append(tr)}const totalRow=node("tr");totalRow.append(node("th","合計"),node("td",""),node("td",total),node("td",""));table.append(totalRow);
-    }article.append(table);
-    if(editable&&onAddTableRow){const add=node("button","＋ 新增資料列","character-inline-add");add.type="button";add.onclick=onAddTableRow;article.append(add);}
-    break}
+  case "character_table": article.append(renderUnifiedTable(section,formulaValues,{assets,onAssetPreview,...tableOptions}));break;
   case "image": case "gallery": {const list=node("div",null,"gallery");const ids=section.galleryAssetIds??[];for(const id of section.type==="image"?ids.slice(0,1):ids){const file=assets.find(item=>item.id===id);if(!file){list.append(node("span","找不到此角色素材"));continue}const image=node("img",null,"gallery-image");image.alt=file.name||"角色素材";image.style.objectFit=section.imageFit==="cover"?"cover":"contain";if(section.type!=="image"&&["1 / 1","4 / 5","16 / 9"].includes(section.imageAspectRatio))image.style.aspectRatio=section.imageAspectRatio;onAssetPreview(image,file);const caption=node("figure");caption.append(image);if(section.type!=="image")caption.append(node("figcaption",file.name||"圖片"));if(section.type==="image"){image.style.objectFit="contain";image.style.aspectRatio="auto";image.style.transform=`scale(${Math.max(25,Math.min(200,Number(section.imageScale)||100))/100})`;if(editable){image.onclick=null;image.onkeydown=null;image.removeAttribute("role");image.removeAttribute("tabindex");image.removeAttribute("aria-label");image.draggable=false;}}if(onRemoveImage){const remove=node("button","移除引用");remove.type="button";remove.setAttribute("aria-label","移除 "+(file.name||"圖片")+" 的引用");remove.onclick=()=>onRemoveImage(id);caption.append(remove);}list.append(caption)}for(const item of section.gallery??[]){const caption=item.labelFieldId?fieldValue(item.labelFieldId,""):typeof item==="string"?item:item.label??item.url??"",rawUrl=item.urlFieldId?fieldValue(item.urlFieldId,""):typeof item==="string"?item:item.url??"",url=safeCharacterLink(rawUrl);if(url){const link=node("a");link.href=url;link.rel="noopener noreferrer";link.target="_blank";link.append(node("span",caption||"開啟圖片"));list.append(link)}else if(caption)list.append(node("span",caption))}article.append(list);if(section.type==="image"&&section.imageCaption?.trim())article.append(node("p",section.imageCaption,"character-image-caption"));break}
   case "music": {
    const options=section.musicAppearance??{},tracks=section.music??[];
@@ -671,10 +593,13 @@ export function renderCharacterCard(item,data){
  const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
   if(summary.length&&!data.basicFieldsConsolidated){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
  if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&(c.richText===item.body||data.fieldValues?.[c.richTextFieldId]===item.body))))root.append(node("p",item.body,"preview"));
- const formulaValues=evaluateCharacterFormulas(data);
- const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues};
- for(const section of data.sections??[])root.append(renderCharacterComponent(section,formulaValues,fieldOptions));
- for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.style.setProperty?.("--page-component-background",pageComponentBackground(pageAppearance(data,tab.id)));group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,formulaValues,fieldOptions));root.append(group)}
+ const formulaValues=tableResults(data,values=>{content.replaceChildren();appendPages(values);});
+ const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,tableOptions:{data}};
+ const content=node("div",null);root.append(content);
+ const appendPages=values=>{
+ for(const section of data.sections??[])content.append(renderCharacterComponent(section,values,fieldOptions));
+ for(const tab of data.tabs??[]){const group=node("section",null,"character-tab");group.style.setProperty?.("--page-component-background",pageComponentBackground(pageAppearance(data,tab.id)));group.append(node("h2",tab.title));for(const section of tab.sections??[])group.append(renderCharacterComponent(section,values,fieldOptions));content.append(group)}
+ };appendPages(formulaValues);
  return root;
 }
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {characterDataForItem,createBlankCharacterData,withCharacterData,snapshotCharacterTemplate,instantiateCharacterTemplate,worldDataForItem,withWorldData} from "./character-data.mjs";
-import {validateCharacterBlocks,evaluateCharacterFormulas,updateCharacterFieldValue} from "./character-blocks.mjs";
+import {validateCharacterBlocks,updateCharacterFieldValue} from "./character-blocks.mjs";
 test("角色卡缺少新版資料時直接建立空白頁，不再轉換已淘汰的作品欄位",()=>{
  const item={id:"c1",kind:"character",title:"Rin",body:"Story",fields:[{id:"f1",label:"Height",value:"170"}]};
  const data=characterDataForItem(item);
@@ -21,47 +21,11 @@ test("rejects profiles attached to non-character items",()=>{
  assert.throws(()=>characterDataForItem({id:"n1",kind:"novel"}),/不是角色卡/);
 });
 
-test('私人模板只保存結構，建立角色時重設欄位值並產生新識別',()=>{
- const source={id:'source',kind:'character',title:'Private',character_data:{
-  blocks_version:1,layout:'two_column',basicBlock:{id:'basic:source',enabled:true},
-  basic:{name:'私密姓名',age:'31',gender:'X',race:'精靈',avatarUrl:'https://example.test/a.png',customFields:[{id:'cf',key:'密碼提示',value:'不可保留'}]},
-  sections:[{id:'block',type:'group',title:'資料',contents:[
-   {id:'field-component',type:'key_value',title:'欄位',size:{span:6},keyValues:[{id:'field',key:'HP',value:'78'}]},
-   {id:'formula-component',type:'formula',title:'加倍',formula:'@field * 2'},
-   {id:'stats',type:'stats',title:'分數',stats:[{label:'力量',value:18,max:20}]},
-   {id:'table',type:'statistics',title:'表格',statistics:[{label:'金幣',description:'攜帶金額',count:42,unitWeight:0.1,unit:'枚'}]},
-   {id:'gallery',type:'gallery',title:'相冊',gallery:[],galleryAssetIds:['private-drive-file']},
-  ]}],tabs:[{id:'tab',title:'補充',sections:[]}],
- }};
- const template=snapshotCharacterTemplate(characterDataForItem(source));
- assert.equal(template.isTemplate,true);
- assert.equal(template.basic.name,'');
- assert.equal(template.basic.avatarUrl,'');
- assert.equal(template.basic.customFields[0].value,'');
- assert.equal(template.fieldValues[template.sections[0].contents[0].keyValues[0].fieldId],'');
- assert.equal(template.sections[0].contents[1].formula,'@field * 2');
- assert.equal(template.fieldValues[template.sections[0].contents[2].stats[0].fieldId],'');
- assert.equal(template.sections[0].contents[3].tableColumns.length,4);
- const sourceRow=template.sections[0].contents[3].statistics[0];
- assert.equal(Object.keys(sourceRow.cells).length,4);
- for(const fieldId of Object.values(sourceRow.cells))assert.equal(template.fieldValues[fieldId],'');
- assert.deepEqual(template.sections[0].contents[4].galleryAssetIds,[]);
- const character=instantiateCharacterTemplate(template,'new-character');
- assert.equal(character.isTemplate,false);
- assert.equal(character.basicBlock.id,'basic:new-character');
- assert.notEqual(character.sections[0].id,template.sections[0].id);
- const copiedField=character.sections[0].contents[0].keyValues[0];
- const copiedFormula=character.sections[0].contents[1];
- assert.notEqual(copiedField.id,'field');
- assert.equal(copiedFormula.formula,'@{'+copiedField.fieldId+'} * 2');
- const valued=updateCharacterFieldValue(character,copiedField.fieldId,'5');
- assert.match(evaluateCharacterFormulas(valued).get(copiedFormula.id).error,/找不到欄位識別碼/);
- assert.notEqual(character.tabs[0].id,template.tabs[0].id);
- assert.equal(character.basic.name,'');
- assert.equal(character.world_id,null);
- assert.equal(validateCharacterBlocks(character),undefined);
+test('私人模板只保存結構，建立角色時重設欄位值並產生新識別',async()=>{
+ const {createTable}=await import('./character-table.mjs');const grid=createTable();grid.cells[0][0].value='私人值';grid.cells[0][1].type='formula';grid.cells[0][1].formula='@{'+grid.cells[0][0].id+'}*2';
+ const data={basic:{name:'私人姓名'},sections:[{id:'group',type:'group',contents:[{id:'table',type:'character_table',grid},{id:'image',type:'image',galleryAssetIds:['private-file']}]}],tabs:[]};
+ const snap=snapshotCharacterTemplate(data),copy=instantiateCharacterTemplate(snap,'copy'),t=copy.sections[0].contents[0];assert.equal(snap.sections[0].contents[0].grid.cells[0][0].value,'');assert.notEqual(t.grid.cells[0][0].id,grid.cells[0][0].id);assert.equal(t.grid.cells[0][1].formula,'@{'+t.grid.cells[0][0].id+'}*2');assert.deepEqual(copy.sections[0].contents[1].galleryAssetIds,[]);validateCharacterBlocks(copy);
 });
-
 test('世界觀正文與欄位接入共用區塊編輯器並保留舊來源',()=>{
  const old={id:'world-1',kind:'world',title:'霧海群島',body:'群島分布於霧海。',fields:[{id:'f1',label:'氣候',value:'潮濕'}]};
  const data=worldDataForItem(old);
@@ -93,26 +57,7 @@ test('stores the selected wardrobe folder by Drive ID without leaking it into te
 });
 
 
-test('範本會重建表格、欄列、欄位 ID 並將公式重新接回空值',()=>{
- const data={blocks_version:3,basic:{name:""},basicBlock:{id:"basic",enabled:true},
-  fieldDefinitions:{hp:{id:"hp",label:"生命",type:"number",max:100},cell:{id:"cell",label:"值",type:"number",tableId:"table-id",rowId:"row-id",columnId:"column-id"}},
-  fieldValues:{hp:80,cell:12},sections:[{id:"block",type:"group",contents:[
-   {id:"stats",type:"stats",stats:[{id:"stat-entry",fieldId:"hp"}]},
-   {id:"table-component",type:"statistics",tableId:"table-id",tableColumns:[{id:"column-id",label:"數值",type:"number"}],statistics:[{id:"row-id",cells:{"column-id":"cell"}}]},
-   {id:"formula",type:"formula",formula:"@{hp} + @{cell}"},
-  ]}],tabs:[]};
- const template=snapshotCharacterTemplate(data),copy=instantiateCharacterTemplate(template,"copy");
- const stats=copy.sections[0].contents[0].stats[0],table=copy.sections[0].contents[1],row=table.statistics[0];
- assert.notEqual(stats.fieldId,"hp");
- assert.notEqual(table.tableId,"table-id");
- assert.notEqual(table.tableColumns[0].id,"column-id");
- assert.notEqual(row.id,"row-id");
- assert.equal(copy.sections[0].contents[2].formula,"@{"+stats.fieldId+"} + @{"+row.cells[table.tableColumns[0].id]+"}");
- assert.equal(copy.fieldValues[stats.fieldId],"");
- assert.equal(copy.fieldValues[row.cells[table.tableColumns[0].id]],"");
- assert.equal(validateCharacterBlocks(copy),undefined);
-});
-
+test('範本重建統一表格列欄識別與跨頁來源',async()=>{const {createTable}=await import('./character-table.mjs');const grid=createTable(),source={id:'source',type:'character_table',grid},alias={id:'alias',type:'character_table',grid:{...createTable(),sourceId:'source',filters:[{columnId:grid.columns[0].id,operator:'=',value:'x'}]}};const data={sections:[{id:'g',type:'group',contents:[source,alias]}]};const copy=instantiateCharacterTemplate(snapshotCharacterTemplate(data),'copy');const [a,b]=copy.sections[0].contents;assert.notEqual(a.id,'source');assert.equal(b.grid.sourceId,a.id);assert.notEqual(a.grid.rows[0].id,grid.rows[0].id);assert.equal(b.grid.filters[0].columnId,a.grid.columns[0].id);validateCharacterBlocks(copy);});
 test('所有具值角色元件以欄位參照保存，範本不攜帶私人值',()=>{
  const source={blocks_version:1,basic:{name:'A'},sections:[{id:'all',type:'group',contents:[
   {id:'text',type:'rich_text',richText:'長文'},
@@ -182,33 +127,7 @@ test('作品副本共用同一批圖片集引用並保留邏輯套裝',async()=>
  assert.equal(item.character_data.basic.avatarAssetId,'image-a');
 });
 
-test('模板只保留明確勾選的內容，並重新連結巢狀元件與集合公式',async()=>{
- const {stabilizeCharacterFields,evaluateCharacterFormulas,duplicateCharacterComponent}=await import('./character-blocks.mjs');
- const source=stabilizeCharacterFields({blocks_version:3,basic:{name:'私人姓名'},sections:[
-  {id:'block',type:'group',contents:[{id:'container',type:'columns',title:'技能',contents:[
-   {id:'table',type:'statistics',tableId:'skills',tableColumns:[{id:'score',label:'技能值',type:'number'}],
-    statistics:[{id:'skill-row',score:80}]},
-   {id:'sum',type:'formula',formula:'SUM(${skills|score})'},
-   {id:'private-image',type:'image',galleryAssetIds:['private-file']},
-  ]}]},
- ]});
- const container=source.sections[0].contents[0];
- const cell=container.contents[0].statistics[0].cells.score;
- const snapshot=snapshotCharacterTemplate(source,{defaultFields:[cell]});
- const card=instantiateCharacterTemplate(snapshot,'another');
- const [table,formula,image]=card.sections[0].contents[0].contents;
- assert.notEqual(table.tableId,'skills');
- assert.equal(card.fieldValues[table.statistics[0].cells[table.tableColumns[0].id]],80);
- assert.equal(evaluateCharacterFormulas(card).get(formula.id).value,80);
- assert.deepEqual(image.galleryAssetIds,[]);
- assert.equal(card.basic.name,'');
- assert.deepEqual(Object.values(instantiateCharacterTemplate(snapshotCharacterTemplate(source),"blank").fieldValues),[""]);
- const {duplicate,data}=duplicateCharacterComponent(source,container);
- assert.notEqual(duplicate.contents[0].tableId,'skills');
- data.sections[0].contents.push(duplicate);
- assert.equal(evaluateCharacterFormulas(data).get(duplicate.contents[1].id).value,80);
-});
-
+test('模板只保留明確勾選的統一表格內容',async()=>{const {createTable}=await import('./character-table.mjs');const grid=createTable();grid.cells[0][0].value='保留';grid.cells[0][1].value='不保留';const data={sections:[{id:'g',type:'group',contents:[{id:'table',type:'character_table',grid}]}]};const snap=snapshotCharacterTemplate(data,{defaultFields:[grid.cells[0][0].id]});const copy=instantiateCharacterTemplate(snap,'copy');assert.equal(copy.sections[0].contents[0].grid.cells[0][0].value,'保留');assert.equal(copy.sections[0].contents[0].grid.cells[0][1].value,'');});
 test('角色卡頁面可隱藏，重新顯示時保留素材引用及套裝',async()=>{
  const {characterPages,removeCharacterPage}=await import('./character-pages.mjs');
  const {builtInCharacterData}=await import('./character-templates.mjs');

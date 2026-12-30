@@ -39,7 +39,7 @@ async function publicStructure(id,env,fetcher){
  const sections=(nodes,depth=0)=>depth>12?[]:list(nodes).filter(jsonObject).map(node=>({
   title:label(node.title),type:label(node.type),
   ...(Array.isArray(node.contents)?{contents:sections(node.contents,depth+1)}:{}),
-  ...(Array.isArray(node.tableColumns)?{columns:node.tableColumns.filter(jsonObject).map(column=>({label:label(column.label),type:label(column.type)}))}:{}),
+  ...(node.type==='character_table'&&jsonObject(node.grid)?{grid:{rows:Array.isArray(node.grid.rows)?node.grid.rows.length:0,columns:Array.isArray(node.grid.columns)?node.grid.columns.length:0}}:{}),
  }));
  const structure={sections:sections(data.sections),tabs:list(data.tabs).filter(jsonObject).map(tab=>({
   title:label(tab.title),sections:sections(tab.sections),

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBlankCharacterData,characterDataForItem,snapshotCharacterTemplate,instantiateCharacterTemplate} from './character-data.mjs';
-import {newCharacterComponent,stabilizeCharacterFields,validateCharacterBlocks,updateCharacterFieldValue,duplicateCharacterComponent,evaluateCharacterFormulas,resizeCharacterFieldColumns,characterFieldRows} from './character-blocks.mjs';
+import {newCharacterComponent,stabilizeCharacterFields,validateCharacterBlocks,updateCharacterFieldValue,duplicateCharacterComponent,resizeCharacterFieldColumns,characterFieldRows} from './character-blocks.mjs';
 
 test('空白卡保留空頁，多欄位的值與排列可跨序列化還原且不提供公式引用',()=>{
  const item={id:'card',kind:'character',title:'角色'};
@@ -18,17 +18,14 @@ test('空白卡保留空頁，多欄位的值與排列可跨序列化還原且�
  name.span=2;
  const number={id:'age',key:'年齡',value:25,span:1};
  group.keyValues.push(number);
- const formula={id:'double-age',type:'formula',title:'兩倍年齡',formula:'@{age} * 2'};
- const data=stabilizeCharacterFields({...empty,sections:[{...empty.sections[0],contents:[group,formula]}]});
+ const data=stabilizeCharacterFields({...empty,sections:[{...empty.sections[0],contents:[group]}]});
  validateCharacterBlocks(data);
- assert.match(evaluateCharacterFormulas(data).get('double-age').error,/找不到欄位識別碼/);
  const restored=characterDataForItem({...item,character_data:JSON.parse(JSON.stringify(data))});
  const fields=restored.sections[0].contents[0];
  assert.equal(fields.columnCount,4);
  assert.deepEqual(fields.keyValues.map(value=>value.span),[2,1]);
  assert.equal(restored.fieldValues.age,25);
  const changed=updateCharacterFieldValue(restored,'age',31);
- assert.match(evaluateCharacterFormulas(changed).get('double-age').error,/找不到欄位識別碼/);
  const {duplicate,data:copied}=duplicateCharacterComponent(restored,fields);
  assert.equal(duplicate.columnCount,4);
  assert.equal(duplicate.keyValues[0].span,2);
@@ -39,7 +36,7 @@ test('空白卡保留空頁，多欄位的值與排列可跨序列化還原且�
  assert.equal(instance.sections[0].contents[0].columnCount,4);
  assert.equal(instance.sections[0].contents[0].keyValues[0].span,2);
  const resized=resizeCharacterFieldColumns({...fields,keyValues:[{...fields.keyValues[0],span:4},fields.keyValues[1]]},1);
- const stable=stabilizeCharacterFields({...restored,sections:[{...restored.sections[0],contents:[resized,formula]}]});
+ const stable=stabilizeCharacterFields({...restored,sections:[{...restored.sections[0],contents:[resized]}]});
  const roundtrip=instantiateCharacterTemplate(snapshotCharacterTemplate(stable),'full-row-card');
  assert.deepEqual(roundtrip.sections[0].contents[0].keyValues.map(x=>x.fullRow),[true,false]);
 });
