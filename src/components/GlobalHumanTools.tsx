@@ -12,7 +12,7 @@ type Props={
  radius:number;onRadius:(value:number)=>void;onLocate:(cell:number)=>void;disabled:boolean;error:string;
 };
 
-export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,selected,onSelect,onEdit,radius,onRadius,onLocate,disabled,error}:Props){
+export default function GlobalHumanTools({value,layer,onLayer,onMode,selected,onSelect,onEdit,onLocate,disabled,error}:Props){
  const [count,setCount]=useState(12);
  const [categoryOpen,setCategoryOpen]=useState(false);
 
@@ -42,20 +42,12 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
       {'cells' in entry?<>
        <label><input type="checkbox" checked={entry.visible}
          onChange={event=>onEdit({type:'patch',id:entry.id,patch:{visible:event.target.checked}})}/>顯示分布</label>
-       <div className="flex flex-wrap gap-1">
-        <button aria-pressed={mode==='paint'} onClick={()=>onMode(mode==='paint'?'view':'paint')}>繪製分布</button>
-        <button aria-pressed={mode==='erase'} onClick={()=>onMode(mode==='erase'?'view':'erase')}>擦除分布</button>
-       </div>
-       <label className="block">筆刷半徑 {radius}°
-        <input type="range" min="0.5" max="10" step="0.5" value={radius} className="w-full"
-          onChange={event=>onRadius(Number(event.target.value))}/>
-       </label>
+       
       </>:<>
        <label><input type="checkbox" checked={entry.locked}
          onChange={event=>{onMode('view');onEdit({type:'patch',id:entry.id,patch:{locked:event.target.checked}});}}/>鎖定位置</label>
        <div className="flex flex-wrap gap-1">
-        <button disabled={entry.locked} aria-pressed={mode==='add'}
-          onClick={()=>onMode(mode==='add'?'view':'add')}>{entry.center===null?'在地圖配置':'移動位置'}</button>
+        
         <button disabled={entry.locked||entry.center===null}
           onClick={()=>{onMode('view');onEdit({type:'unplace',id:entry.id});}}>解除配置</button>
        </div>
@@ -80,18 +72,11 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
         <button onClick={()=>onEdit({type:'unlink',id:entry.id,target:ref})}>解除關聯</button>
        </div>;
       })}
-      <MapConfirmButton disabled={'locked' in entry&&entry.locked} message={'要刪除「'+entry.name+'」及其配置與正文嗎？'} onConfirm={()=>{onMode('view');onEdit({type:'remove',id:entry.id});}}>刪除條目</MapConfirmButton>
+      
      </>}
     </section>)}
    </>:<>
-  <div role="toolbar" aria-label="人文操作" className="flex flex-wrap gap-1">
-   <button aria-pressed={mode==='view'} onClick={()=>onMode('view')}>選取</button>
-   <button aria-pressed={mode==='add'} onClick={()=>onMode('add')}>{route?'繪製道路':'新增中心'}</button>
-   {!route&&<><button disabled={!selected} aria-pressed={mode==='paint'} onClick={()=>onMode('paint')}>繪製</button><button disabled={!selected} aria-pressed={mode==='erase'} onClick={()=>onMode('erase')}>擦除</button><button disabled={!selected||value[layer].some(e=>e.id===selected&&'lock' in e&&e.lock==='full')} aria-pressed={mode==='moveCenter'} onClick={()=>onMode('moveCenter')}>移動中心</button></>}
-  </div>
-  {!route&&['paint','erase'].includes(mode)&&<label className="block">筆刷半徑 {radius}°
-   <input type="range" min="0.5" max="10" step="0.5" value={radius} className="w-full" onChange={event=>onRadius(Number(event.target.value))}/>
-  </label>}
+  
   {!route&&<>
    <OutlinedField className="flex items-center gap-2" label="生成數量">
     <input aria-label="生成數量" type="number" min={1} max={128} value={count} className="w-20 bg-transparent"
@@ -106,7 +91,7 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
    <OutlinedField label="名稱"><input disabled={'lock' in entry&&entry.lock==='full'} aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
    {'color' in entry&&<label className="flex items-center justify-between">色彩<input disabled={'lock' in entry&&entry.lock==='full'} aria-label="色彩" type="color" value={entry.color} onChange={event=>onEdit({type:'color',id:entry.id,value:event.target.value})}/></label>}
    {'center' in entry&&<OutlinedField label="備註"><textarea aria-label="備註" disabled={entry.lock==='full'} maxLength={10000} className="min-h-20 w-full bg-transparent p-2" value={entry.notes??''} onChange={event=>onEdit({type:'notes',id:entry.id,value:event.target.value})}/></OutlinedField>}
-   <MapObjectFooter>{'center' in entry&&typeof entry.center==='number'&&<button onClick={()=>onLocate(entry.center as number)}>定位</button>}<MapConfirmButton disabled={'lock' in entry&&entry.lock==='full'} message={'要刪除「'+entry.name+'」及其地圖配置嗎？'} onConfirm={()=>{onEdit({type:'remove',id:entry.id});onMode('view');}}>刪除</MapConfirmButton></MapObjectFooter>
+   <MapObjectFooter>{'center' in entry&&typeof entry.center==='number'&&<button onClick={()=>onLocate(entry.center as number)}>定位</button>}</MapObjectFooter>
   </section>)}
 
    </>}
