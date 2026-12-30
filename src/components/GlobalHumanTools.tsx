@@ -86,9 +86,7 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
         <button onClick={()=>onEdit({type:'unlink',id:entry.id,target:ref})}>解除關聯</button>
        </div>;
       })}
-      <button disabled={'locked' in entry&&entry.locked} onClick={()=>{
-       if(confirm('要刪除「'+entry.name+'」及其配置與正文嗎？')){onMode('view');onEdit({type:'remove',id:entry.id});}
-      }}>刪除條目</button>
+      <MapConfirmButton disabled={'locked' in entry&&entry.locked} message={'要刪除「'+entry.name+'」及其配置與正文嗎？'} onConfirm={()=>{onMode('view');onEdit({type:'remove',id:entry.id});}}>刪除條目</MapConfirmButton>
      </>}
     </section>)}
    </>:<>
@@ -109,8 +107,6 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
    <MapConfirmButton message="要以現有中心重新推演此圖層的分布嗎？" onConfirm={()=>onEdit({type:'expand',id:selected})}>重新推演分布</MapConfirmButton>
   </>}
   <MapObjectList items={value[layer]} selected={selected} label={humanLayerLabels[layer]} onSelect={id=>{onSelect(id);onMode('view');}}/>
-  {value[layer].filter(entry=>entry.name.toLowerCase().includes(query.toLowerCase())).map(entry=><button key={entry.id} className="block w-full truncate text-left aria-pressed:bg-current/10" aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>{entry.name}</button>)}
-  </div>
   {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="space-y-2 border-t border-current/10 pt-2">
    <div className="flex items-center justify-between"><h3 className="text-xs opacity-70">物件詳情</h3>{'center' in entry&&<MapLockButton value={entry.lock} onChange={lock=>{onMode('view');onEdit({type:'lock',id:entry.id,value:lock});}}/>}</div>
    <OutlinedField label="名稱"><input disabled={'lock' in entry&&entry.lock==='full'} aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
