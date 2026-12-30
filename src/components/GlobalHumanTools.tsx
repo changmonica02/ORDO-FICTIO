@@ -14,11 +14,12 @@ type Props={
 export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,selected,onSelect,onEdit,radius,onRadius,onLocate,disabled,error}:Props){
  const [count,setCount]=useState(12);
  const [categoryOpen,setCategoryOpen]=useState(false);
+ const [query,setQuery]=useState('');
  const route=layer==='roads';
  const layers=Object.keys(humanLayerLabels) as HumanLayer[];
- return <fieldset disabled={disabled} className="space-y-3 text-sm [&_button]:min-h-11 [&_button]:rounded [&_button]:border [&_button]:px-2 [&_input]:min-h-11 [&_select]:min-h-11">
+ return <fieldset disabled={disabled} className="space-y-3 text-sm [&_button]:min-h-11 [&_button]:rounded [&_button]:px-2 [&_button]:hover:bg-current/5 [&_input]:min-h-11 [&_select]:min-h-11">
   {categoryOpen?<>
-   <button onClick={()=>{setCategoryOpen(false);onMode('view');}}>返回 · {humanLayerLabels[layer]}</button>
+   <button onClick={()=>{setCategoryOpen(false);onMode('view');}}>← 返回人文 · {humanLayerLabels[layer]}</button>
    {isAnnotationLayer(layer)?<>
     <button onClick={()=>{
      const name=prompt('名稱')?.trim();
@@ -90,12 +91,12 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
      </>}
     </section>)}
    </>:<>
-  <select aria-label="人文操作" value={mode} onChange={event=>onMode(event.target.value)} className="w-full bg-transparent">
-   <option value="view">瀏覽地圖</option>
-   <option value="add">{route?'繪製道路（依序點選起終點）':'新增中心（點選陸地）'}</option>
-   {!route&&<><option value="paint">繪製分布</option><option value="erase">擦除分布</option></>}
-  </select>
-  {!route&&<label className="block">筆刷半徑 {radius}°
+  <div role="toolbar" aria-label="人文操作" className="flex flex-wrap gap-1">
+   <button aria-pressed={mode==='view'} onClick={()=>onMode('view')}>選取</button>
+   <button aria-pressed={mode==='add'} onClick={()=>onMode('add')}>{route?'繪製道路':'新增中心'}</button>
+   {!route&&<><button disabled={!selected} aria-pressed={mode==='paint'} onClick={()=>onMode('paint')}>繪製</button><button disabled={!selected} aria-pressed={mode==='erase'} onClick={()=>onMode('erase')}>擦除</button></>}
+  </div>
+  {!route&&['paint','erase'].includes(mode)&&<label className="block">筆刷半徑 {radius}°
    <input type="range" min="0.5" max="10" step="0.5" value={radius} className="w-full" onChange={event=>onRadius(Number(event.target.value))}/>
   </label>}
   {!route&&<>
@@ -106,20 +107,21 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
    <button onClick={()=>{if(confirm('要取代目前圖層的項目與分布嗎？'))onEdit({type:'generate',count});}}>生成並取代本層</button>
    <button onClick={()=>{if(confirm('要以現有中心重新推演此圖層的分布嗎？'))onEdit({type:'expand',id:selected});}}>重新推演分布</button>
   </>}
-  <div className="space-y-2">
-   {value[layer].map(entry=><div key={entry.id} className="space-y-1 rounded border p-2">
-    <button aria-pressed={selected===entry.id} onClick={()=>onSelect(entry.id)}>{entry.name}</button>
-    <input aria-label="名稱" maxLength={100} className="w-full bg-transparent" value={entry.name}
-      onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/>
-    {'color' in entry&&<input aria-label="顏色" type="color" value={entry.color}
-      onChange={event=>onEdit({type:'color',id:entry.id,value:event.target.value})}/>}
-    <button onClick={()=>{if(confirm('要刪除「'+entry.name+'」及其地圖配置嗎？'))onEdit({type:'remove',id:entry.id});}}>刪除</button>
-   </div>)}
+  <input aria-label="搜尋物件" placeholder="搜尋名稱" value={query} onChange={e=>setQuery(e.target.value)} className="w-full rounded border bg-transparent px-2"/>
+  <div className="max-h-48 overflow-y-auto">
+   {value[layer].filter(entry=>entry.name.toLowerCase().includes(query.toLowerCase())).map(entry=><button key={entry.id} className="block w-full truncate text-left aria-pressed:bg-current/10" aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>{entry.name}</button>)}
   </div>
+  {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="space-y-2 border-t border-current/10 pt-2">
+   <h3 className="text-xs opacity-70">物件詳情</h3>
+   <OutlinedField label="名稱"><input aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
+   {'color' in entry&&<label className="flex items-center justify-between">色彩<input aria-label="色彩" type="color" value={entry.color} onChange={event=>onEdit({type:'color',id:entry.id,value:event.target.value})}/></label>}
+   <div className="flex justify-between">{'center' in entry&&typeof entry.center==='number'&&<button onClick={()=>onLocate(entry.center as number)}>定位</button>}<button onClick={()=>{if(confirm('要刪除「'+entry.name+'」及其地圖配置嗎？')){onEdit({type:'remove',id:entry.id});onMode('view');}}}>刪除</button></div>
+  </section>)}
+
    </>}
-  </>:<div className="grid grid-cols-6 gap-2">
-   {layers.map((key,index)=><button key={key} className={index<2?'col-span-3':'col-span-2'} onClick={()=>{
-    onLayer(key);setCategoryOpen(true);
+  </>:<div className="grid gap-1">
+   {layers.map((key)=><button key={key} className="text-left" onClick={()=>{
+    onLayer(key);setQuery('');setCategoryOpen(true);
    }}>{humanLayerLabels[key]}</button>)}
   </div>}
   {error&&<p role="alert" className="text-red-600">{error}</p>}
