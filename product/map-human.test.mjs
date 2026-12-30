@@ -8,8 +8,11 @@ const go=(state,layer,action)=>changeHumanGeography(state,drawing,layer,action);
 
 test('NEXUS territory and road operations round-trip through the FICTIO adapter',()=>{
   const complete=go(emptyHuman(),'states',{type:'add',point:[0,0]});
-  assert.deepEqual(complete.value.state,[1,1,1,0]);
-  const provinces=go(complete.value,'provinces',{type:'add',point:[0,0]}).value;
+  assert.deepEqual(complete.value.state,[1,0,0,0]);
+  const expanded=go(complete.value,'states',{type:'expand'}).value;
+  assert.deepEqual(expanded.state,[1,1,1,0]);
+  assert.deepEqual(complete.value.state,[1,0,0,0]);
+  const provinces=go(expanded,'provinces',{type:'add',point:[0,0]}).value;
   assert.equal(provinces.provinces[0].parent,1);
   assert.deepEqual(go(provinces,'states',{type:'expand'}).value.provinces,provinces.provinces);
   assert.throws(()=>go(provinces,'states',{type:'remove',id:1}),/既有省份/);
