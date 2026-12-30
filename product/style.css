@@ -2410,3 +2410,4 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-unified-table input:not([type=checkbox]),.character-unified-table textarea,.character-unified-table select{width:100%;min-width:0;box-sizing:border-box;font:inherit;color:inherit;background:transparent}
 .character-unified-table input[type=checkbox]{min-width:22px;min-height:22px}
 .character-table-tools{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+.character-unified-table td img{max-width:100%;max-height:8rem;object-fit:contain;display:block}

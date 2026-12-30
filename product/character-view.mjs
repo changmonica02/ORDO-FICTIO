@@ -537,7 +537,7 @@ export function renderCharacterComponent(section,formulaValues=new Map(),{assets
     article.append(grid);
     break;
    }
-  case "character_table": article.append(renderUnifiedTable(section,formulaValues,tableOptions));break;
+  case "character_table": article.append(renderUnifiedTable(section,formulaValues,{assets,onAssetPreview,...tableOptions}));break;
   case "statistics": {
    const table=node("table"),columns=section.tableColumns??[];
    if(editable)table.classList.add("character-table-editing");

@@ -49,7 +49,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.imageCaption!==undefined)next.imageCaption=section.imageCaption;
   if(section.type==='plain_text')next.plainText=section.plainText??'';
   if(section.size)next.size=structuredClone(section.size);
-  if(section.type==='character_table'){next.grid=structuredClone(section.grid);for(const cell of next.grid.cells.flat())if(cell.editable!==false&&cell.type!=='formula'&&!normalized.isTemplate&&!defaultFields?.includes(cell.id))cell.value=cell.type==='checkbox'?false:'';}
+  if(section.type==='character_table'){next.grid=structuredClone(section.grid);for(const cell of next.grid.cells.flat())if(cell.type==='image'||cell.editable!==false&&cell.type!=='formula'&&!normalized.isTemplate&&!defaultFields?.includes(cell.id))cell.value=cell.type==='checkbox'?false:'';}
   if(section.tableAppearance)next.tableAppearance=structuredClone(section.tableAppearance);
   if(section.type==="stats"&&section.numericPresentation)next.numericPresentation=section.numericPresentation;
   if(section.appearance)next.appearance=structuredClone(section.appearance);
@@ -170,6 +170,7 @@ export function remapWorkAssets(item,{files,outfits}){
  const data=key==='world_data'?worldDataForItem(item):characterDataForItem(item);
  const remap=block=>({...block,
   ...(block.contents?{contents:block.contents.map(remap)}:{}),
+  ...(block.type==='character_table'?{grid:{...block.grid,cells:block.grid.cells.map(row=>row.map(cell=>cell.type==='image'?{...cell,value:files.get(cell.value)?.id??''}:cell))}}:{}),
   ...(block.galleryAssetIds?{galleryAssetIds:block.galleryAssetIds.flatMap(id=>files.has(id)?[files.get(id).id]:[])}:{}),
  });
  copy[key]={...data,basic:{...data.basic,...(data.basic.avatarAssetId?{avatarAssetId:files.get(data.basic.avatarAssetId)?.id??null}:{})},

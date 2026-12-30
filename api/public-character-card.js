@@ -53,7 +53,7 @@ export function publicSnapshot(card) {
   };
   if(snapshot.basicBlock)snapshot.basicBlock={id:snapshot.basicBlock.id,enabled:snapshot.basicBlock.enabled!==false};
   function redact(block, original) {
-    if(block.type==='character_table')block.grid=structuredClone(original.grid);
+    if(block.type==='character_table'){block.grid=structuredClone(original.grid);for(const cell of block.grid.cells.flat())if(cell.type==='image'){if(assets.has(cell.value))visibleAssets.add(cell.value);else cell.value='';}}
     if(block.type==='music')for(const track of block.music??[])delete track.mediaSource;
     if(block.type==='gallery'||block.type==='image'){
       block.galleryAssetIds=(original.galleryAssetIds??[]).filter(id=>assets.has(id));
