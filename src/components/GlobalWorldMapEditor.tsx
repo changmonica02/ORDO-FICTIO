@@ -156,8 +156,9 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
  const [generationPreview,setGenerationPreview]=useState<{base:GlobalMapProject;value:GlobalMapResult;label:string}|null>(null);
  const generationEpoch=useRef(0);
  const generationClient=useRef<GlobalMapClient|null>(null);
+ const humanGenerationWorker=useRef<Worker|null>(null);
  const [generationRunning,setGenerationRunning]=useState(false);
- useEffect(()=>()=>{generationEpoch.current++;generationClient.current?.close();},[]);
+ useEffect(()=>()=>{generationEpoch.current++;humanGenerationWorker.current?.terminate();humanGenerationWorker.current=null;generationClient.current?.close();},[]);
  const cancelGeneration=()=>{generationEpoch.current++;generationClient.current?.close();generationClient.current=null;setGenerationRunning(false);generating.current=false;setWorking(false);setProgress(undefined);};
  const naturalAction=async(action:'regenerateRivers'|'recalculateNature')=>{
   if(generating.current||active.current||!client.current||!current.current||!editing||conflict||replacing)throw Error('Map is busy');
@@ -235,9 +236,13 @@ export default function GlobalWorldMapEditor({map,blob,draftToken,draftConflict,
   if(!live||busy||conflict||replacing)return;
   try{
    const source=live.project.humanGeography??emptyHuman();
+   if(action.type==='generate'||action.type==='expand'){
+    const epoch=++generationEpoch.current,w=new Worker(new URL('../features/worldMap/humanGenerationWorker.ts',import.meta.url),{type:'module'});humanGenerationWorker.current=w;generating.current=true;setWorking(true);setGenerationRunning(true);setProgress(undefined);setHumanError('');
+    const finish=()=>{w.terminate();if(humanGenerationWorker.current===w)humanGenerationWorker.current=null;if(epoch===generationEpoch.current){generating.current=false;setWorking(false);setGenerationRunning(false);}};
+    w.onmessage=e=>{if(epoch!==generationEpoch.current){finish();return;}if(e.data.error)setHumanError(e.data.error);else setGenerationPreview({base:live.project,value:{...live,project:{...live.project,humanGeography:e.data.result.value}},label:action.type==='generate'?'人文生成':'人文重新推演'});finish();};w.onerror=e=>{if(epoch===generationEpoch.current)setHumanError(e.message||'人文生成失敗');finish();};try{w.postMessage([source,live.drawing,humanLayer,action]);}catch(e){finish();throw e;}return;
+   }
    const result=changeHumanGeography(source,live.drawing,humanLayer,action);
    setHumanError('');
-   if(action.type==='generate'||action.type==='expand'){setGenerationPreview({base:live.project,value:{...live,project:{...live.project,humanGeography:result.value}},label:action.type==='generate'?'人文生成':'人文重新推演'});return;}
    setRoadStart(result.roadStart);
    setHumanSelected(result.selected);
    if(result.value!==source){const field=['rename','color','notes','summary','body','aliases'].includes(action.type);if(!field)fieldTransaction.current=null;changeHuman(result.value,!field||recordField('human:'+humanLayer+':'+('id' in action?action.id:humanSelected)+':'+action.type));}
