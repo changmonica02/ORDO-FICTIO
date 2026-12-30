@@ -2,13 +2,13 @@ import {remapTable} from './character-table.mjs';
 import {noteEditorData,serializeNoteContent,independentNoteEditorData} from './note-content.mjs';
 import {isCardWork} from './model.mjs';
 import {snapshotPageAppearance} from './character-appearance.mjs';
-import {normalizeCharacterBlocks,validateCharacterBlocks,remapCharacterFormula} from "./character-blocks.mjs";
+import {normalizeCharacterBlocks,validateCharacterBlocks} from "./character-blocks.mjs";
 
 import {normalizeCharacterPages} from "./character-pages.mjs";
 
 export function createBlankCharacterData(item){
  const id=item?.id??crypto.randomUUID();
- return {blocks_version:3,pagesVersion:1,basePageTitle:"未命名頁面",wardrobePage:true,basicFieldsConsolidated:true,basic:{name:String(item?.title??"")},basicBlock:{id:`basic:${id}`,enabled:false},sections:[{id:`page-root:${id}`,type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}],tabs:[],componentLayouts:{},fieldDefinitions:{},fieldValues:{},tableCollections:{}};
+ return {blocks_version:3,pagesVersion:1,basePageTitle:"未命名頁面",wardrobePage:true,basicFieldsConsolidated:true,basic:{name:String(item?.title??"")},basicBlock:{id:`basic:${id}`,enabled:false},sections:[{id:`page-root:${id}`,type:"group",title:"",showTitle:false,pageRoot:true,contents:[]}],tabs:[],componentLayouts:{},fieldDefinitions:{},fieldValues:{}};
 }
 
 function profilePayload(item, key) {
@@ -56,22 +56,13 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
   if(section.type==='key_value'&&section.alignmentGroups)next.alignmentGroups=structuredClone(section.alignmentGroups);
   for(const key of ['layoutMode','columnCount','gap','showTitle','imageFit','imageAspectRatio','pageRoot'])
    if(Object.hasOwn(section,key))next[key]=section[key];
-  if(section.tableId)next.tableId=section.tableId;
-  if(section.type==="table_view"){
-   next.collectionPresentation=section.collectionPresentation;
-   next.collectionFilter=section.collectionFilter;
-  }
   if(section.contents)next.contents=section.contents.map(structure);
-  if(section.statisticHeaders)next.statisticHeaders={...section.statisticHeaders};
    if(section.keyValues)next.keyValues=section.keyValues.map(item=>({id:item.id,fieldId:item.fieldId??item.id,...(item.span?{span:item.span}:{}),...(typeof item.fullRow==='boolean'?{fullRow:item.fullRow}:{}),...(item.alignmentGroupId?{alignmentGroupId:item.alignmentGroupId}:{})}));
-  if(section.type==='formula')next.formula=section.formula??'0';
   if(section.tagGroups)next.tagGroups=section.tagGroups.map(entry=>({id:entry.id,fieldId:entry.fieldId}));
   if(section.richTextFieldId)next.richTextFieldId=section.richTextFieldId;
   if(section.stats)next.stats=section.stats.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.ratings)next.ratings=section.ratings.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
   if(section.tendency)next.tendency=section.tendency.map(item=>({id:item.id,fieldId:item.fieldId??item.id}));
-  if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column}));
-  if(section.statistics)next.statistics=section.statistics.map(item=>structuredClone(item));
   if(section.gallery)next.gallery=section.gallery.map(item=>({...item}));
   if(section.galleryAttachmentIds)next.galleryAttachmentIds=[];
   if(section.galleryAssetIds)next.galleryAssetIds=[];
@@ -88,7 +79,7 @@ export function snapshotCharacterTemplate(source,{defaultFields}={}){
  ]));
  const pages=Object.fromEntries(["pagesVersion","basePageTitle","basePageHidden","basePageDeleted","wardrobePage","pageOrder"]
   .filter(key=>Object.hasOwn(normalized,key)).map(key=>[key,structuredClone(normalized[key])]));
-  return {...pages,pageAppearance:snapshotPageAppearance(normalized),isTemplate:true,basicFieldsConsolidated:normalized.basicFieldsConsolidated,tableCollections:structuredClone(normalized.tableCollections??{}),componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock,...(normalized.basePageHidden?{enabled:false}:{})}:undefined,
+  return {...pages,pageAppearance:snapshotPageAppearance(normalized),isTemplate:true,basicFieldsConsolidated:normalized.basicFieldsConsolidated,componentLayouts:structuredClone(normalized.componentLayouts??{}),blocks_version:normalized.blocks_version,fieldDefinitions:definitions,fieldValues,basicBlock:normalized.basicBlock?{...normalized.basicBlock,...(normalized.basePageHidden?{enabled:false}:{})}:undefined,
   layout:normalized.layout??'single',basic:{name:'',age:'',gender:'',race:'',avatarUrl:'',customFields:(normalized.basic?.customFields??[]).map(item=>({id:item.id,key:item.key,value:''}))},
   sections:normalized.basePageHidden||normalized.basePageDeleted?[]:(normalized.sections??[]).map(structure),tabs:normalized.tabs?.filter(tab=>!normalized.hiddenPageIds?.includes(tab.id)).map(tab=>({id:tab.id,title:tab.title,...(tab.mediaCategory?{mediaCategory:tab.mediaCategory}:{}),sections:(tab.sections??[]).map(structure)}))??[]};
 }
@@ -99,39 +90,24 @@ export function instantiateCharacterTemplate(source,itemId,idMap=new Map()){
  const instantiate=section=>{
   const next={...section,id:newId(section.id)};
   if(section.type==='character_table'){for(const entry of [...section.grid.rows,...section.grid.columns,...section.grid.cells.flat()])newId(entry.id);}
-  if(section.tableId)next.tableId=newId(section.tableId);
-  if(section.tableColumns)next.tableColumns=section.tableColumns.map(column=>({...column,id:newId(column.id)}));
   for(const key of ["tagGroups","keyValues","stats"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
   for(const key of ["ratings","tendency"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),fieldId:newId(entry.fieldId)}));
   for(const key of ["gallery","externalLinks","music"])if(Array.isArray(section[key]))next[key]=section[key].map(entry=>({...entry,id:newId(entry.id),...(entry.labelFieldId?{labelFieldId:newId(entry.labelFieldId)}:{}),...(entry.urlFieldId?{urlFieldId:newId(entry.urlFieldId)}:{})}));
   if(section.richTextFieldId)next.richTextFieldId=newId(section.richTextFieldId);
-  if(section.statistics)next.statistics=section.statistics.map(row=>({...row,id:newId(row.id),
-   cells:Object.fromEntries(Object.entries(row.cells??{}).map(([columnId,fieldId])=>[newId(columnId),newId(fieldId)])),
-   ...(row.cellAppearance?{cellAppearance:Object.fromEntries(Object.entries(row.cellAppearance)
-    .map(([column,appearance])=>[newId(column),appearance]))}:{})}));
   if(section.contents)next.contents=section.contents.map(instantiate);
   return next;
  };
  const sections=clean.sections.map(instantiate);
  const tabs=clean.tabs.map(tab=>({...tab,id:newId(tab.id),sections:tab.sections.map(instantiate)}));
  const remap=section=>{
-  const remapFormula=source=>remapCharacterFormula(source,idMap);
   if(section.type==='character_table')section.grid=remapTable(section.grid,idMap);
-  if(section.type==="formula"&&typeof section.formula==="string")section.formula=remapFormula(section.formula);
-  for(const column of section.tableColumns??[])if(typeof column.formula==="string")column.formula=remapFormula(column.formula);
   for(const child of section.contents??[])remap(child);
  };
- const collections=Object.entries(clean.tableCollections).map(([tableId,collection])=>
-  instantiate({...collection,id:tableId,tableId}));
  for(const block of sections)remap(block);
  for(const tab of tabs)for(const block of tab.sections)remap(block);
- const tableCollections=Object.fromEntries(collections.map(target=>{
-  remap(target);
-  return [target.tableId,{title:target.title,tableColumns:target.tableColumns,statistics:target.statistics}];
- }));
  const fieldDefinitions=Object.fromEntries(Object.entries(clean.fieldDefinitions??{}).map(([id,definition])=>{const nextId=newId(id);return[nextId,{...definition,id:nextId,sourceComponentId:undefined,sourceEntryId:undefined,...(definition.tableId?{tableId:newId(definition.tableId)}:{}),...(definition.rowId?{rowId:newId(definition.rowId)}:{}),...(definition.columnId?{columnId:newId(definition.columnId)}:{})}]}));
  const fieldValues=Object.fromEntries(Object.entries(clean.fieldValues).map(([id,value])=>[newId(id),value]));
- return {...clean,pageAppearance:Object.fromEntries(Object.entries(clean.pageAppearance??{}).flatMap(([id,value])=>id==='base'?[[id,value]]:idMap.has(id)?[[idMap.get(id),value]]:[])),...(clean.pageOrder?{pageOrder:clean.pageOrder.flatMap(id=>id==="base"||id==="wardrobe"?[id]:idMap.has(id)?[idMap.get(id)]:[])}:{}),tableCollections,componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
+ return {...clean,pageAppearance:Object.fromEntries(Object.entries(clean.pageAppearance??{}).flatMap(([id,value])=>id==='base'?[[id,value]]:idMap.has(id)?[[idMap.get(id),value]]:[])),...(clean.pageOrder?{pageOrder:clean.pageOrder.flatMap(id=>id==="base"||id==="wardrobe"?[id]:idMap.has(id)?[idMap.get(id)]:[])}:{}),componentLayouts:Object.fromEntries(Object.entries(clean.componentLayouts).filter(([id])=>idMap.has(id)).map(([id,value])=>[idMap.get(id),value])),isTemplate:false,templateSourceId:source.templateSourceId,world_id:null,fieldDefinitions,fieldValues,
   basic:{...clean.basic,name:"",customFields:(clean.basic.customFields??[]).map(field=>({...field,id:newId(field.id)}))},
   basicBlock:clean.basicBlock?{...clean.basicBlock,id:"basic:"+itemId}:undefined,sections,tabs};
 }

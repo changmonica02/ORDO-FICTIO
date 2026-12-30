@@ -35,7 +35,7 @@ export function publicSnapshot(card) {
 
   const data=characterDataForItem(card);
   const snapshot=snapshotCharacterTemplate(data);
-  const visibleAssets=new Set(),visibleFields=new Set(),visibleTables=new Set();
+  const visibleAssets=new Set(),visibleFields=new Set();
   const basic=data.basic??{};
   snapshot.isTemplate=false;
   if(data.sideAppearance){snapshot.sideAppearance={fit:data.sideAppearance.fit==='contain'?'contain':'cover'};for(const key of ['leftAssetId','rightAssetId']){const id=data.sideAppearance[key];if(assets.has(id)){snapshot.sideAppearance[key]=id;visibleAssets.add(id);}}}
@@ -60,7 +60,6 @@ export function publicSnapshot(card) {
       for(const id of block.galleryAssetIds)visibleAssets.add(id);
     }
     if(block.richTextFieldId)visibleFields.add(block.richTextFieldId);
-    if(block.tableId)visibleTables.add(block.tableId);
     for(const value of Object.values(block).filter(Array.isArray)){
       for(const entry of value){
         if(!entry||typeof entry!=='object')continue;
@@ -75,10 +74,6 @@ export function publicSnapshot(card) {
   snapshot.sections.forEach((section,index)=>redact(section,data.sections[index]));
   const sourceTabs=new Map(data.tabs.map(tab=>[tab.id,tab]));
   snapshot.tabs.forEach(tab=>tab.sections.forEach((section,index)=>redact(section,sourceTabs.get(tab.id).sections[index])));
-  snapshot.tableCollections=Object.fromEntries(Object.entries(snapshot.tableCollections??{}).filter(([id])=>visibleTables.has(id)));
-  for(const collection of Object.values(snapshot.tableCollections)){
-    for(const row of collection.statistics??[])for(const id of Object.values(row.cells??{}))visibleFields.add(id);
-  }
   snapshot.fieldDefinitions=Object.fromEntries([...visibleFields].filter(id=>data.fieldDefinitions?.[id]).map(id=>{
     const definition=data.fieldDefinitions[id];
     const keys=['id','label','type','max','unit','left','right','tableId','rowId','columnId','orphaned'];

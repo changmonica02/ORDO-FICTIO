@@ -1,6 +1,6 @@
 import {migrateNoteMathComponent} from './note-math.mjs';
 import {legacyNoteTable,noteText} from './note-format.mjs';
-import {stabilizeCharacterFields,validateCharacterBlocks,materializeCharacterTable} from './character-blocks.mjs';
+import {stabilizeCharacterFields,validateCharacterBlocks} from './character-blocks.mjs';
 
 // Persist only component-owned content. The existing renderer receives a temporary
 // normalized projection; its field IDs are private to each component/entry.
@@ -32,7 +32,7 @@ export function serializeNoteContent(source){
  const results=new Set();
  const visit=component=>{
   // Legacy reference tables are materialized as independent copies.
-  let next=component.type==='table_view'?materializeCharacterTable(data,component):component;
+  let next=component;
   if(!next)return {...component,type:'plain_text',plainText:'原表格來源已不存在',tableId:undefined};
   next=migrateNoteMathComponent({...next},data.noteMathSyntaxVersion!==1);
   if(next.type==='statistics'){const {tableColumns,statistics,tableId,localFields,...rest}=next;return {...rest,type:'note_table',noteTable:legacyNoteTable(next,data.fieldValues)};}
@@ -59,24 +59,6 @@ export function serializeNoteContent(source){
    });
   }
   if(next.richTextFieldId)next.richTextFieldId=slot(next.richTextFieldId,'rich','richTextFieldId');
-  if(next.type==='statistics'){
-   if(component.type==='table_view'){
-    next.tableId=component.id+':table';
-    next.tableColumns=(next.tableColumns??[]).map(c=>({...c,id:component.id+':'+c.id}));
-    const original=next.statistics??[];
-    next.statistics=original.map(row=>({...row,id:component.id+':'+row.id,cells:Object.fromEntries(Object.entries(row.cells??{}).map(([col,id])=>[component.id+':'+col,id]))}));
-   }
-   const formulaColumns=new Set((next.tableColumns??[]).filter(c=>c.type==='formula').map(c=>c.id));
-   next.tableColumns=(next.tableColumns??[]).map(c=>formulaColumns.has(c.id)?{...c,type:'text',formula:undefined}:c);
-   next.statistics=(next.statistics??[]).map(row=>({...row,cells:Object.fromEntries(Object.entries(row.cells??{}).map(([col,id])=>{
-    const newId=slot(id,'row:'+row.id,col);
-    if(localFields[newId]){
-     localFields[newId].definition={...localFields[newId].definition,tableId:next.tableId,rowId:row.id,columnId:col};
-     if(formulaColumns.has(col))localFields[newId].definition.type='text';
-    }
-    return [col,newId];
-   }))}));
-  }
   if(next.contents)next.contents=next.contents.map(visit);
   if(Object.keys(localFields).length)next.localFields=localFields;else delete next.localFields;
   return next;

@@ -1,13 +1,14 @@
+import {evaluateTables} from './character-table.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {builtInCharacterData,characterTemplateOptions} from './character-templates.mjs';
 import {characterDataForItem} from './character-data.mjs';
-import {evaluateCharacterFormulas,updateCharacterFieldValue,validateCharacterBlocks} from './character-blocks.mjs';
+import {updateCharacterFieldValue,validateCharacterBlocks} from './character-blocks.mjs';
 
 test('空白卡與三種系統模板建立可獨立儲存、重開的通用角色卡',()=>{
  assert.deepEqual(characterTemplateOptions.map(([id])=>id),['blank','oc','dnd5e','coc7e']);
  assert.deepEqual(characterTemplateOptions.slice(1).map(([,label])=>label),['OC角卡','D&D 5e','CoC 7e']);
- const tabCounts=[0,3,4,3];
+ const tabCounts=[0,3,6,5];
  characterTemplateOptions.forEach(([templateId],index)=>{
   const first=builtInCharacterData(templateId,'first','第一張');
   const second=builtInCharacterData(templateId,'second','第二張');
@@ -21,16 +22,16 @@ test('空白卡與三種系統模板建立可獨立儲存、重開的通用角�
  });
 });
 
-test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',()=>{
+test('D&D 模板用通用逐列公式連結能力調整值及熟練加值',async()=>{
  const data=builtInCharacterData('dnd5e','dnd-card','冒險者');
  const skills=data.sections.flatMap(block=>block.contents).find(component=>component.title==='技能與熟練');
  const athletics=skills.grid.cells.find(row=>row[0].value==='運動');
  const strength=data.sections.flatMap(block=>block.contents).find(component=>component.title==='六項能力').grid.cells[1][1];
  strength.value=16;
- assert.equal(evaluateCharacterFormulas(data).get(athletics[4].id).value,3);
+ assert.equal((await evaluateTables(data)).get(athletics[4].id).value,3);
  athletics[2].value=true;
- assert.equal(evaluateCharacterFormulas(data).get(athletics[4].id).value,5);
- assert.ok(data.tabs.some(tab=>tab.title==='團務'));
+ assert.equal((await evaluateTables(data)).get(athletics[4].id).value,5);
+ assert.ok(data.tabs.some(tab=>tab.title==='團務紀錄卡'));
 });
 
 test('OC 模板使用通用元件、原色、獨立文字與無鎖定初始排版',()=>{

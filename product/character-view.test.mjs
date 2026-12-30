@@ -2,66 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {renderCharacterComponent,characterAlignmentDragWidth} from './character-view.mjs';
 
-test('角色卡表格在日常編輯模式直接修改儲存格，公式欄維持唯讀',()=>{
- const previous=globalThis.document;
- class Element{
-  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={setProperty(){}};this.classList={add(){}};}
-  append(...children){for(const child of children){child.parent=this;this.children.push(child);}}
-  get childNodes(){return [];}
-  replaceWith(value){const index=this.parent.children.indexOf(this);this.parent.children[index]=value;value.parent=this.parent;}
-  focus(){}
-  replaceChildren(...children){this.children=children;}
-  setAttribute(){}
- }
+test('統一表格日常編輯使用來源 ID 且公式唯讀',async()=>{
+ const {createTable}=await import('./character-table.mjs');const {renderUnifiedTable}=await import('./character-table-view.mjs');const previous=globalThis.document;
+ class Element{constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={};}append(...children){this.children.push(...children);}setAttribute(){}}
  globalThis.document={createElement:tag=>new Element(tag)};
- try{
-  const changes=[];
-  const component=renderCharacterComponent({type:'statistics',tableColumns:[
-   {id:'name',label:'名稱',type:'text'},
-   {id:'count',label:'數量',type:'number'},
-   {id:'image',label:'圖片',type:'image'},
-   {id:'formula',label:'結果',type:'formula'},
-  ],statistics:[{id:'row',cells:{name:'name-value',count:'count-value',image:'image-value',formula:'formula-value'}}]},
-   new Map([['formula-value',{value:6}]]),{
-    fieldDefinitions:{},fieldValues:{'name-value':'舊名','count-value':3,'image-value':'image-1'},
-    assets:[{id:'image-1',name:'測試圖',mimeType:'image/png'}],
-    editable:true,onFieldChange:(id,value)=>changes.push([id,value]),
-   });
-  const table=component.children[0],row=table.children[1];
-  const activate=(cell,index=0)=>{
-   const trigger=cell.children[index];
-   assert.equal(trigger.tagName,'BUTTON');
-   trigger.onclick();
-   return cell.children[index];
-  };
-  const name=activate(row.children[0]),count=activate(row.children[1]),imageSelect=activate(row.children[2],1),formula=row.children[3].children[0];
-  assert.equal(name.tagName,'INPUT');
-  assert.equal(name.value,'舊名');
-  name.value='新名';name.onblur();
-  assert.equal(count.type,'number');
-  assert.equal(count.step,'any');
-  assert.equal(table.children.at(-1).children[1].dataset.tableTotalFields,'["count-value"]');
-  count.value='4';count.onblur();
-  assert.equal(imageSelect.tagName,'SELECT');
-  assert.equal(imageSelect.value,'image-1');
-  assert.equal(imageSelect.children[1].value,'image-1');
-  assert.equal(formula.tagName,'OUTPUT');
-  assert.deepEqual(changes,[['name-value','新名'],['count-value','4']]);
-  for(const collectionPresentation of ['list','cards']){
-   const view=renderCharacterComponent({type:'statistics',collectionPresentation,
-    tableColumns:[{id:'checked',label:'已完成',type:'checkbox'}],
-    statistics:[{id:'row',cells:{checked:'check-value'}}]},new Map(),{
-    fieldValues:{'check-value':true},editable:true,onFieldChange:(id,value)=>changes.push([id,value]),
-   });
-   const checkbox=activate(view.children[0].children[0].children[0].children[1]);
-   assert.equal(checkbox.checked,true);
-   checkbox.checked=false;
-   checkbox.onblur();
-   assert.deepEqual(changes.at(-1),['check-value',false]);
-  }
- }finally{globalThis.document=previous;}
+ try{const grid=createTable(1,3),[name,count,result]=grid.cells[0];Object.assign(name,{value:'舊名'});Object.assign(count,{type:'number',value:3});Object.assign(result,{type:'formula',formula:'1+5'});const changes=[];const root=renderUnifiedTable({id:'source',grid},new Map([[result.id,{value:6}]]),{editable:true,onCellChange:(...args)=>changes.push(args)});const cells=root.children[0].children[0].children[1].children[0].children;const input=cells[0].children[0];input.value='新名';input.onchange();assert.deepEqual(changes,[['source',name.id,'新名']]);assert.equal(cells[2].children[0].tagName,'OUTPUT');}finally{globalThis.document=previous;}
 });
-
 test('雷達圖固定五層且不額外顯示分數清單，四維圖正確顯示負座標',()=>{const previous=globalThis.document;class Element{constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.style={};this.classList={add(){}};}append(...children){this.children.push(...children);}setAttribute(k,v){this.attrs[k]=String(v);}}globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)};try{const radar=renderCharacterComponent({type:'radar',appearance:{radarShape:'polygon'},stats:[{id:'a',label:'A',value:5,max:100},{id:'b',label:'B',value:2.5},{id:'c',label:'C',value:0}]});const svg=radar.children.find(x=>x.tagName==='svg');assert.equal(svg.children.filter(x=>x.attrs.class==='radar-grid').length,5);assert.ok(svg.children.filter(x=>x.attrs.class==='radar-grid').every(x=>x.tagName==='polygon'));assert.equal(radar.children.some(x=>x.tagName==='ul'),false);const q=renderCharacterComponent({type:'quadrant',quadrants:[{id:'q',xFieldId:'x',yFieldId:'y',left:'左',right:'右',top:'上',bottom:'下'}]},new Map(),{fieldValues:{x:-50,y:50}});const point=q.children[0].children.find(x=>x.attrs.class==='quadrant-point');assert.equal(Number(point.attrs.cx),105);assert.equal(Number(point.attrs.cy),105);}finally{globalThis.document=previous;}});
 
 

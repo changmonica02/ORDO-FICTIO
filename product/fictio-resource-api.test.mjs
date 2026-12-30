@@ -54,7 +54,7 @@ test('anonymous preview returns published structure only and can never open draf
  const current='55555555-5555-4555-8555-555555555555';
  const row={id,status:'published',category:'character',title:'Character',latest_version_id:current,
   version:{id:current,resource_id:id,version_number:2,payload:{character_data:{
-   sections:[{title:'Group',type:'group',contents:[{title:'Table',type:'statistics',tableColumns:[{label:'Name',type:'text',id:'hidden-column'}],statistics:[{value:'hidden value'}]}]}],
+   sections:[{title:'Group',type:'group',contents:[{title:'Table',type:'character_table',grid:{rows:[{id:'hidden-row'}],columns:[{id:'hidden-column'}],cells:[[{value:'hidden value'}]]}}]}],
    tabs:[{title:'Page',sections:[]}],fieldValues:{hidden:'private'},
   }}}};
  const request={method:'GET',url:'/api/fictio-resources?id='+id+'&preview=structure'};
@@ -69,7 +69,7 @@ test('anonymous preview returns published structure only and can never open draf
  const accepted=await handleResourceRequest(request,{env,fetcher,ownerVerifier:()=>assert.fail('Preview must allow guests')});
  assert.equal(accepted.status,200);
  assert.deepEqual(accepted.body.payload.character_data,{
-  sections:[{title:'Group',type:'group',contents:[{title:'Table',type:'statistics',columns:[{label:'Name',type:'text'}]}]}],
+  sections:[{title:'Group',type:'group',contents:[{title:'Table',type:'character_table',grid:{rows:1,columns:1}}]}],
   tabs:[{title:'Page',sections:[]}],
  });
  row.status='withdrawn';

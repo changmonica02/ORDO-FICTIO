@@ -1,5 +1,5 @@
 import {unifiedTableInspector} from './character-table-view.mjs';
-import {selectedCells,tablesIn} from './character-table.mjs';
+import {selectedCells,tablesIn,tableResults} from './character-table.mjs';
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
 import {NOTE_TOOL_GROUPS,noteToolLayer,isRetiredNoteComponent} from './note-tools.mjs';
 import {renderNoteDiagram,mountNoteAnnotations} from './note-diagram-editor.mjs';
@@ -10,9 +10,9 @@ import {PAGE_THEMES,pageThemeColors,activePageThemeColors,pageComponentBackgroun
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
 import {characterPages,removeCharacterPage,deleteCharacterPage,createCharacterMediaPage,characterMediaCategories} from "./character-pages.mjs";
 import {
-  CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, CHARACTER_FORMULA_FUNCTIONS, duplicateCharacterComponent, materializeCharacterTable, characterBlocks, replaceCharacterBlocks,
+  CHARACTER_COMPONENT_TYPES, CHARACTER_TABLE_TYPES, duplicateCharacterComponent, characterBlocks, replaceCharacterBlocks,
   moveCharacterComponent, reorderCharacterBlock, updateCharacterComponent, updateCharacterNode, characterHierarchy,
-  newCharacterComponent, evaluateCharacterFormulas, stabilizeCharacterFields, planCharacterDeletion,
+  newCharacterComponent, stabilizeCharacterFields, planCharacterDeletion,
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldArrangement, characterFieldArrangementChange, characterFieldLines,
 } from './character-blocks.mjs';
 import {NOTE_GRID_COLUMNS,noteComponentLayer,sameGridLayer,mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
@@ -155,8 +155,8 @@ function noteLineWidthControl(onChange,{label='線寬',min=.01,max}={}){
 
 const group=(...children)=>{const value=node('div',null,{className:'character-editor-row'});value.append(...children);return value};
 const typeIcons={note_graph:'radarChart',note_geometry:'draw',note_text:'text',note_table:'overview',note_math:'counter',
-  key_value:'text',rich_text:'longText',tags:'tag',character_table:'overview',statistics:'overview',
-  table_view:'list',formula:'counter',stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
+  key_value:'text',rich_text:'longText',tags:'tag',character_table:'overview',
+  stats:'number',rating:'favorite',tendency:'horizontalMove',quadrant:'move',
   radar:'radarChart',palette:'draw',image:'image',gallery:'gallery',links:'link',music:'score',
   heading:'document',plain_text:'text',divider:'divider',group:'folder',columns:'columns',
   text:'text',long_text:'longText',number:'number',checkbox:'checkbox',date:'calendar',color:'draw',option:'list',
@@ -234,46 +234,6 @@ function mergeFormChanges(base,next,current){
   }
   return next;
 }
-function formulaEditor(label,value,change,data,columns=[]){
-  const expression=field(label,value,change,{tag:'textarea'});
-  const input=expression.querySelector('textarea');
-  const insert=node('select',null,{ariaLabel:'插入公式函式或欄位'});
-  insert.append(node('option','選擇函式或欄位',{value:''}));
-  const options=(label,entries)=>{
-    if(!entries.length)return;
-    const group=node('optgroup',null,{label});
-    for(const [name,text] of entries)group.append(node('option',name,{value:text}));
-    insert.append(group);
-  };
-  options('函式',CHARACTER_FORMULA_FUNCTIONS.map(name=>[name,name+'()']));
-  options('同列欄位',columns.map(column=>[column.label,'@{'+column.id+'}']));
-  const results=[];
-  const collect=blocks=>{
-    for(const block of blocks??[])for(const component of block.contents??[]){
-      if(component.type==='formula')results.push([component.title,'@{'+component.id+'}']);
-      collect(component.contents?[component]:[]);
-    }
-  };
-  collect(data.sections);
-  for(const tab of data.tabs??[])collect(tab.sections);
-  options('公式結果',results);
-  options('資料欄位',characterReferenceFields(data)
-    .filter(definition=>!definition.orphaned&&['number','checkbox','option','formula'].includes(definition.type))
-    .map(definition=>[definition.label,'@{'+definition.id+'}']));
-  for(const [id,table] of Object.entries(data.tableCollections??{})){
-    const fields=table.tableColumns.filter(column=>['number','checkbox','option','formula'].includes(column.type));
-    options(table.title||'集合',fields.map(column=>[column.label,'${'+id+'|'+column.id+'}']));
-  }
-  return group(expression,insert,button('插入公式內容',()=>{
-    const text=insert.value;
-    if(!text)return;
-    if(input.value==='0')input.value='';
-    input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');
-    if(text.endsWith('()'))input.selectionStart=input.selectionEnd=input.selectionEnd-1;
-    change(input.value);
-    input.focus();
-  }));
-}
 function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
   const host=node('div',null,{className:'character-edit-fields'});
   const structural=mode==='layout';
@@ -302,11 +262,6 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
   const remove=(key,index)=>onChange({...section,[key]:section[key].filter((_,i)=>i!==index)});
   const row=(children,removeAction)=>{const wrap=node('div',null,{className:'character-editor-row'});wrap.append(...children);if(structural)wrap.append(button('移除',removeAction));host.append(wrap)};
   switch(section.type){
-    case 'formula':{
-      if(structural)host.append(formulaEditor('公式',section.formula??'',formula=>onChange({...section,formula}),data),
-        node('p','SUMIF 使用條件欄、比較符號、目標值及加總欄。COUNTIF 使用前三項。比較符號請加上雙引號。'));
-      break;
-    }
     case 'palette':
     case 'key_value':
       (section.keyValues??[]).forEach((entry,i)=>{
@@ -403,175 +358,6 @@ function itemForm(section,mode,onChange,data,assets=[],fieldActions={}){
       });
       if(structural)host.append(button('新增偏向',()=>addField('tendency','左／右偏向','number',50,{left:'左',right:'右',max:100})));
       break;
-    case 'table_view':{
-      const table=materializeCharacterTable(data,section);
-      if(structural){
-        const source=node('select',null,{ariaLabel:'來源資料表格'});
-        source.append(node('option','選取來源表格',{value:''}));
-        for(const [id,collection] of Object.entries(data.tableCollections??{}))source.append(node('option',collection.title||'自訂表格',{value:id}));
-        source.value=section.tableId??'';
-        source.onchange=()=>onChange({...section,tableId:source.value||null});
-        const presentation=node('select',null,{ariaLabel:'集合呈現方式'});
-        for(const [value,label] of [['table','表格'],['list','清單'],['cards','卡片']])presentation.append(node('option',label,{value}));
-        presentation.value=section.collectionPresentation??'table';
-        presentation.onchange=()=>onChange({...section,collectionPresentation:presentation.value});
-        host.append(source,presentation,field('篩選包含文字',section.collectionFilter??'',value=>onChange({...section,collectionFilter:value.slice(0,200)})));
-      }else if(table){
-        for(const row of table.statistics??[]){
-          const editable=table.tableColumns.filter(column=>column.editable!==false&&['text','long_text','number','dice'].includes(column.type));
-          host.append(group(...editable.map(column=>{
-            const id=row.cells?.[column.id];
-            return field(column.label,data.fieldValues?.[id],value=>fieldActions.onValueChange?.(id,value),
-              {type:column.type==='number'?'number':'text',tag:column.type==='long_text'?'textarea':'input',fieldId:id});
-          })));
-        }
-      }
-      break;
-    }
-    case 'statistics':{
-      const columns=section.tableColumns??[],rows=section.statistics??[],tableFormulas=evaluateCharacterFormulas(data);
-      const tableRowView=children=>{const wrap=node('div',null,{className:'character-editor-row'});wrap.append(...children);host.append(wrap);};
-      if(structural){
-        host.append(node('h4','表格欄位'));
-        columns.forEach((column,index)=>{
-          const typeSelect=node('select',null,{ariaLabel:'表格欄位類型'});
-          for(const [value,label] of CHARACTER_TABLE_TYPES.filter(([type])=>!data.noteIndependent||type!=='formula'))typeSelect.append(node('option',label,{value}));
-          typeSelect.value=column.type;typeSelect.onchange=()=>{
-            const nextType=typeSelect.value;
-            if(nextType==="number"&&rows.some(row=>{const id=row.cells?.[column.id],value=data.fieldValues?.[id];return value!==undefined&&value!==""&&!Number.isFinite(Number(value));})){
-              alert("欄內已有非數值內容，請先清除或修正儲存格，再變更為數值欄。");typeSelect.value=column.type;return;
-            }
-            for(const row of rows)fieldActions.onColumnTypeChange?.(row.cells?.[column.id],nextType,column.unit??"");
-            onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,type:nextType}:item)});
-          };
-          const changeColumn=patch=>onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,...patch}:item)});
-          const fields=[field('欄名',column.label,value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{label:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,label:value}:item)});}),typeSelect];
-          if(column.type==='number')fields.push(field('單位',column.unit??'',value=>{for(const tableRow of rows)fieldActions.onDefinitionChange?.(tableRow.cells?.[column.id],{unit:value});onChange({...section,tableColumns:columns.map(item=>item.id===column.id?{...item,unit:value}:item)});}));
-          fields.push(field('欄寬（px）',column.width??'',width=>changeColumn({width:width===''?null:Math.max(64,Math.min(width,480))}),{type:'number',min:64,max:480}));
-          const align=node('select',null,{ariaLabel:'文字對齊'});
-          for(const [value,label] of [['left','靠左'],['center','置中'],['right','靠右']])align.append(node('option',label,{value}));
-          align.value=column.align??'left';align.onchange=()=>changeColumn({align:align.value});fields.push(align);
-          const writable=node('input',null,{type:'checkbox',checked:column.editable!==false});
-          writable.onchange=()=>changeColumn({editable:writable.checked});
-          const writableLabel=node('label','允許直接編輯');writableLabel.append(writable);fields.push(writableLabel);
-          if(['text','long_text','number','dice','color','option'].includes(column.type))
-            fields.push(field('新增列預設值',column.defaultValue??'',defaultValue=>changeColumn({defaultValue}),{type:column.type==='number'?'number':'text'}));
-          if(column.type==='formula')fields.push(formulaEditor('同列公式',column.formula??'',formula=>changeColumn({formula}),data,columns));
-          if(column.type==='option')fields.push(field('選項（以頓號分隔）',(column.choices??[]).join('、'),value=>changeColumn({choices:value.split('、').map(choice=>choice.trim()).filter(Boolean)})));
-          if(column.type==='checkbox')fields.push(field('新增列預設值',column.defaultValue===true,defaultValue=>
-            changeColumn({defaultValue}),{type:'checkbox'}));
-          fields.push(field('欄位背景色',column.background??'#ffffff',background=>changeColumn({background}),{type:'color'}),
-            field('欄位粗體',column.bold===true,bold=>changeColumn({bold}),{type:'checkbox'}));
-          const reorder=delta=>{
-            const order=[...columns];[order[index],order[index+delta]]=[order[index+delta],order[index]];
-            onChange({...section,tableColumns:order});
-          };
-          if(index>0)fields.push(button('欄位前移',()=>reorder(-1)));
-          if(index<columns.length-1)fields.push(button('欄位後移',()=>reorder(1)));
-          fields.push(button('移除欄',()=>{
-            if(!confirmReferences([column.id,...rows.map(row=>row.cells?.[column.id]).filter(Boolean)]))return;
-            for(const row of rows)archiveField(row.cells?.[column.id]);
-            onChange({...section,tableColumns:columns.filter(item=>item.id!==column.id),statistics:rows.map(row=>{const cells={...(row.cells??{})};delete cells[column.id];return {...row,cells}})});
-          }));
-          tableRowView(fields);
-        });
-        const addColumn=node('select',null,{ariaLabel:'新增表格欄類型'});
-        addColumn.append(node('option','選擇欄位類型',{value:''}));
-        for(const [value,label] of CHARACTER_TABLE_TYPES.filter(([type])=>!data.noteIndependent||type!=='formula'))addColumn.append(node('option',label,{value}));
-        host.append(group(addColumn,button('新增欄',()=>{
-          if(!addColumn.value)return;
-          const id=crypto.randomUUID(),column={id,label:CHARACTER_TABLE_TYPES.find(([type])=>type===addColumn.value)[1],type:addColumn.value},statistics=rows.map(tableRow=>{
-            const fieldId=crypto.randomUUID();fieldActions.onCreateField?.(fieldId,column.label,column.type,column.type==='number'?0:'',{tableId:section.tableId,rowId:tableRow.id,columnId:id,...(column.unit?{unit:column.unit}:{})});
-            return {...tableRow,cells:{...(tableRow.cells??{}),[id]:fieldId}};
-          });
-          onChange({...section,tableColumns:[...columns,column],statistics});
-        })));
-      }
-      if(structural)host.append(group(
-        field('表頭背景色',section.tableAppearance?.headerBackground??'#ffffff',headerBackground=>
-          onChange({...section,tableAppearance:{...section.tableAppearance,headerBackground}}),{type:'color'}),
-        field('交錯列背景色',section.tableAppearance?.stripeBackground??'#ffffff',stripeBackground=>
-          onChange({...section,tableAppearance:{...section.tableAppearance,stripeBackground}}),{type:'color'}),
-        field('顯示表格邊框',section.tableAppearance?.border!==false,border=>
-          onChange({...section,tableAppearance:{...section.tableAppearance,border}}),{type:'checkbox'})));
-      rows.forEach((tableRow,rowIndex)=>{
-        const cells=[];
-        for(const column of columns){
-          const id=tableRow.cells?.[column.id],value=Object.hasOwn(data.fieldValues??{},id)?data.fieldValues[id]:'';
-          const setValue=value=>fieldActions.onValueChange?.(id,value);
-          if(column.type==='formula'){
-            const result=tableFormulas.get(id);
-            const output=node('output',result?.error?'公式錯誤：'+result.error:result?.value??'');
-            output.dataset.formulaOutput=id;cells.push(output);
-          }else if(column.type==='checkbox'||column.type==='option'||column.type==='image'){
-            const label=node('label',column.label,{className:'character-editor-field'});
-            const checkbox=column.type==='checkbox';
-            const control=checkbox?node('input',null,{type:'checkbox',checked:value===true,disabled:structural||column.editable===false})
-              :node('select',null,{disabled:structural||column.editable===false});
-            if(!checkbox){
-              control.append(node('option','未選取',{value:''}));
-              const choices=column.type==='image'?assets.filter(file=>file.mimeType?.startsWith('image/')).map(file=>[file.id,file.name])
-                :(column.choices??[]).map(choice=>[choice,choice]);
-              for(const [key,text] of choices)control.append(node('option',text,{value:key}));
-              control.value=value;
-            }
-            control.dataset.fieldId=id;
-            control.onchange=()=>setValue(checkbox?control.checked:control.value);
-            label.append(control);cells.push(label);
-          }else cells.push(field(column.label,value,v=>setValue(v),{
-            tag:column.type==='long_text'?'textarea':'input',
-            type:column.type==='number'?'number':column.type==='color'?'color':'text',disabled:structural||column.editable===false,fieldId:id}));
-
-        }
-        const operations=[];
-        if(structural){
-          const styles=node('details');
-          styles.append(node('summary','列與儲存格外觀'));
-          const changeRow=patch=>onChange({...section,statistics:rows.map(row=>row.id===tableRow.id?{...row,...patch}:row)});
-          const rowStyle=tableRow.appearance??{};
-          const changeAppearance=patch=>changeRow({appearance:{...rowStyle,...patch}});
-          styles.append(group(field('列高（px）',rowStyle.height??'',height=>changeAppearance({height}),
-              {type:'number',min:24,max:240}),
-            field('列背景色',rowStyle.background??'#ffffff',background=>changeAppearance({background}),{type:'color'}),
-            field('列粗體',rowStyle.bold===true,bold=>changeAppearance({bold}),{type:'checkbox'})));
-          for(const column of columns){
-            const appearance=tableRow.cellAppearance?.[column.id]??{};
-            const changeCell=patch=>changeRow({cellAppearance:{...tableRow.cellAppearance,
-              [column.id]:{...appearance,...patch}}});
-            const cell=node('details');
-            const alignment=node('select',null,{ariaLabel:'儲存格文字對齊'});
-            for(const [value,label] of [['','沿用欄位'],['left','靠左'],['center','置中'],['right','靠右']])
-              alignment.append(node('option',label,{value}));
-            alignment.value=appearance.align??'';
-            alignment.onchange=()=>changeCell({align:alignment.value});
-            cell.append(node('summary',column.label),group(alignment,
-              field('儲存格背景色',appearance.background??'#ffffff',background=>changeCell({background}),{type:'color'}),
-              field('儲存格粗體',appearance.bold===true,bold=>changeCell({bold}),{type:'checkbox'})));
-            styles.append(cell);
-          }
-          operations.push(styles);
-        }
-        const moveRow=delta=>{
-          const next=[...rows];
-          [next[rowIndex],next[rowIndex+delta]]=[next[rowIndex+delta],next[rowIndex]];
-          onChange({...section,statistics:next});
-        };
-        if(rowIndex>0)operations.push(button('列上移',()=>moveRow(-1)));
-        if(rowIndex<rows.length-1)operations.push(button('列下移',()=>moveRow(1)));
-        operations.push(button('移除列',()=>{
-          if(!confirmReferences(Object.values(tableRow.cells??{})))return;
-          for(const id of Object.values(tableRow.cells??{}))archiveField(id);
-          onChange({...section,statistics:rows.filter(item=>item.id!==tableRow.id)});
-        }));
-        tableRowView([...cells,...operations]);
-      });
-      host.append(button('新增列',()=>{
-        const id=crypto.randomUUID(),cells={};
-        for(const column of columns){const fieldId=crypto.randomUUID();cells[column.id]=fieldId;fieldActions.onCreateField?.(fieldId,column.label,column.type,column.defaultValue??(column.type==='number'?0:''),{tableId:section.tableId,rowId:id,columnId:column.id,...(column.unit?{unit:column.unit}:{})});}
-        add('statistics',{id,cells});
-      }));
-      break;
-    }
     case 'gallery':{
       (section.gallery??[]).forEach((entry,index)=>{
         row([
@@ -722,7 +508,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const independentNote=item.kind==='note';
   let activeNoteLayer='text',activeNoteTool='note_text';const hiddenNoteLayers=new Set(),lockedNoteLayers=new Set();
   const noteTypes=['note_text','note_table','note_math','note_graph','note_geometry'];
-  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!isRetiredNoteComponent(t)&&!['character_table','statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
+  const workGroups=independentNote?componentGroups.map(([title,icon,types,descriptions],i)=>[title,icon,[...(i===0?noteTypes.filter(t=>t!=='note_math'):[]),...types.filter(t=>!isRetiredNoteComponent(t)&&!['character_table','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(t))],descriptions]):componentGroups;
   const supportsDashboard=isCardWork(item.kind)||(item.kind==='template'&&item.templateCategory!=='world');
   const canShowWardrobe=Boolean(onWardrobe)||supportsDashboard&&item.kind==='template';
   const getPages=()=>characterPages(data,{wardrobe:canShowWardrobe});
@@ -864,7 +650,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }));
   };
   const refreshValues=()=>{
-    const results=evaluateCharacterFormulas(data);
+    const snapshot=data;const results=tableResults(snapshot,()=>{if(data===snapshot)render();});
     for(const output of root.querySelectorAll('[data-formula-output]')){
       const value=results.get(output.dataset.formulaOutput);
       output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';
@@ -965,7 +751,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(!current)return;
       const change=next=>{
         stage(updateAt(working,tab,current.id,value=>mergeFormChanges(current,next,value)));
-        const lists=['keyValues','stats','ratings','tendency','gallery','galleryAssetIds','externalLinks','music','statistics','tableColumns'];
+        const lists=['keyValues','stats','ratings','tendency','gallery','galleryAssetIds','externalLinks','music'];
         if(next.richTextFieldId!==current.richTextFieldId||lists.some(key=>
           (next[key]?.length??0)!==(current[key]?.length??0)||
           next[key]?.some((entry,index)=>entry?.fieldId!==current[key]?.[index]?.fieldId||entry?.id!==current[key]?.[index]?.id)))drawForm();
@@ -1413,7 +1199,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const [groupTitle,,types,descriptions] of groups){
           const section=node('section');section.append(node('h3',groupTitle));
           types.forEach((type,index)=>{
-            if(independentNote&&(isRetiredNoteComponent(type)||['table_view','formula'].includes(type)||!fieldComponent&&fieldKinds.some(([kind])=>kind===type)))return;
+            if(independentNote&&(isRetiredNoteComponent(type)||['character_table'].includes(type)||!fieldComponent&&fieldKinds.some(([kind])=>kind===type)))return;
             const name=labels.get(type),description=independentNote?undefined:descriptions[index];
             if(![name,description,groupTitle].join(' ').toLocaleLowerCase().includes(matches))return;
             const row=button(null,()=>add(type,name));
@@ -1465,13 +1251,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         selectComponent(component.id);
         const trigger=findComponent(component.id)?.querySelector('.character-long-preview');
         trigger?.beginCharacterFieldEdit?.();
-      }else selectComponent(component.id,{properties:['formula','table_view'].includes(type)});
+      }else selectComponent(component.id,{properties:['character_table'].includes(type)});
     };
     const acceptDrop=(event,targetId,beforeId)=>{
       delete root.dataset.dragging;
       const type=event.dataTransfer?.getData(dragNewType);
       const source=event.dataTransfer?.getData('application/x-fictio-component');
-      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&type!=='note_math'&&(!independentNote||!isRetiredNoteComponent(type)&&!['character_table','statistics','table_view','formula','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
+      if(type&&Object.hasOwn(typeIcons,type)&&(!noteTypes.includes(type)||independentNote)&&type!=='note_math'&&(!independentNote||!isRetiredNoteComponent(type)&&!['character_table','heading','plain_text','rich_text','stats','rating','radar','tendency'].includes(type))&&CHARACTER_COMPONENT_TYPES.some(entry=>entry.type===type)){
         const {component,next}=addComponent(type,targetId,beforeId);
         commit(next);selectComponent(component.id);return;
       }
@@ -1641,8 +1427,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         for(const [category,,types] of workGroups){
         quick.append(node('h3',category,{className:'character-tool-category'}));
         for(const type of types){
-          if(independentNote&&['table_view','formula'].includes(type))continue;
-          const label=type==='table_view'?'表格引用':CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===type).label;
+          if(independentNote&&['character_table'].includes(type))continue;
+          const label=CHARACTER_COMPONENT_TYPES.find(entry=>entry.type===type).label;
           const tool=button(label,()=>{
             const {component,next}=addComponent(type,supportsDashboard?pageRoot.id:undefined);
             commit(next);if(narrowTools())leftOpen=false;selectComponent(component.id);
@@ -1673,7 +1459,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(editable&&supportsDashboard)empty.append(button('＋ 新增元件',()=>openPicker()));
       content.append(empty);
     }
-    const formulaResults=evaluateCharacterFormulas(data);
+    const snapshot=data;const formulaResults=tableResults(snapshot,()=>{if(data===snapshot)render();});
     const diagramSelected=independentNote&&dashboard&&characterHierarchy(blocks).find(c=>c.id===selectedComponent&&['note_graph','note_geometry'].includes(c.type));
     const editMarks=independentNote&&dashboard&&activeNoteLayer==='mark'&&
       !lockedNoteLayers.has('mark')&&!hiddenNoteLayers.has('mark');
@@ -1733,7 +1519,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         }
         if(component.size?.height&&!independentNote)target.style.minHeight=component.size.height+'px';
         const mapBlock=isWorld&&component.type==='map'?onWorldMap({component,mode,onChange:next=>commit(updateAt(data,activeTab,component.id,()=>next))}):null;
-        const viewComponent=materializeCharacterTable(data,component);
+        const viewComponent=component;
         if(component.appearance?.border===true||['key_value','palette'].includes(component.type)&&component.appearance?.border!==false)surface.dataset.explicitBorder='true';
         if(supportsDashboard)surface.dataset.innerPadding=String(component.appearance?.padding??(!independentNote&&!singleImage));
         const renameTitle=dashboard?title=>{
@@ -1782,29 +1568,15 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
-            tableOptions:{data,selected:dashboard&&selectedComponent===component.id,selection:tableSelections.get(component.id)??[],editable:editable&&isCardWork(item.kind)&&(!dashboard||selectedComponent===component.id),onSelect:(from,to)=>{const g=component.grid;tableSelections.set(component.id,selectedCells(g,from,to).map(c=>c.id));if(narrowTools())showProperties();render();},onGridChange:grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();},onCellChange:(sourceId,cellId,value)=>{const source=tablesIn(data).find(t=>t.id===sourceId);if(!source)return;const next=structuredClone(data);const walk=nodes=>{for(const n of nodes??[]){if(n.id===sourceId){const cell=n.grid.cells.flat().find(c=>c.id===cellId);if(cell&&cell.editable!==false)cell.value=value;}walk(n.contents)}};walk(next.sections);for(const page of next.tabs??[])walk(page.sections);commit(next);render();}},
+            tableOptions:{data,selected:dashboard&&selectedComponent===component.id,selection:tableSelections.get(component.id)??[],editable:editable&&isCardWork(item.kind)&&(!dashboard||selectedComponent===component.id),onSelect:(from,to,ids)=>{const source=tablesIn(data).find(t=>t.id===component.grid.sourceId);const g=source?.grid??component.grid;tableSelections.set(component.id,ids??selectedCells(g,from,to).map(c=>c.id));if(narrowTools())showProperties();render();},onGridChange:grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();},onCellChange:(sourceId,cellId,value)=>{const source=tablesIn(data).find(t=>t.id===sourceId);if(!source)return;const next=structuredClone(data);const walk=nodes=>{for(const n of nodes??[]){if(n.id===sourceId){const cell=n.grid.cells.flat().find(c=>c.id===cellId);if(cell&&cell.editable!==false)cell.value=value;}walk(n.contents)}};walk(next.sections);for(const page of next.tabs??[])walk(page.sections);commit(next);render();}},
             onTextChange:editable&&component.type==='plain_text'?plainText=>{commit(updateAt(data,activeTab,component.id,current=>({...current,plainText})));const input=right.querySelector?.('[data-plain-text-inspector]');if(input)input.value=plainText;}:undefined,
             onTextActivate:dashboard&&component.type==='plain_text'?()=>{if(selectedComponent!==component.id){selectComponent(component.id);return;}findComponent(component.id)?.querySelector('.character-plain-text-value')?.beginCharacterFieldEdit?.();}:undefined,
             onEditRequest:dashboard&&selectedComponent===component.id&&
-              !['heading','plain_text','tags','divider','formula','image','character_table','statistics','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text','music'].includes(component.type)
+              !['heading','plain_text','tags','divider','image','character_table','key_value','palette','radar','stats','rating','tendency','quadrant','rich_text','music'].includes(component.type)
               ?()=>openComponentForm(component,'use'):undefined,
             onAddField:dashboard&&selectedComponent===component.id&&['key_value','palette'].includes(component.type)?()=>addDefaultField(component):undefined,
             selectedFieldId:dashboard&&selectedComponent===component.id?inspectorField:undefined,
             onAlignmentWidth:dashboard&&selectedComponent===component.id?(groupId,width)=>{commit(updateAt(data,activeTab,component.id,current=>characterAlignmentChange(current,{type:'width',groupId,width})));render();}:undefined,
-             onAddTableRow:dashboard&&selectedComponent===component.id&&component.type==='statistics'?()=>{
-               const rowId=crypto.randomUUID(),definitions={...data.fieldDefinitions},values={...data.fieldValues},cells={};
-               for(const column of component.tableColumns??[]){
-                 const fieldId=crypto.randomUUID();
-                 cells[column.id]=fieldId;
-                 definitions[fieldId]={id:fieldId,label:column.label,type:column.type,
-                   tableId:component.tableId,rowId,columnId:column.id,...(column.unit?{unit:column.unit}:{})};
-                 values[fieldId]=column.defaultValue??(column.type==='number'?0:'');
-               }
-               const next=updateAt({...data,fieldDefinitions:definitions,fieldValues:values},activeTab,component.id,current=>({
-                 ...current,statistics:[...(current.statistics??[]),{id:rowId,cells}],
-               }));
-               commit(next);render();
-             }:undefined,
              onTendencyRename:dashboard&&component.type==='tendency'?(id,side,label)=>{const def=data.fieldDefinitions[id];const left=side==='left'?label:def.left??'左',right=side==='right'?label:def.right??'右';commit(updateCharacterFieldDefinition(data,id,{[side]:label,label:left+'／'+right}));render();}:undefined,
               onQuadrantRename:dashboard&&component.type==='quadrant'?(id,side,label)=>{commit(updateAt(data,activeTab,component.id,current=>({...current,quadrants:current.quadrants.map(item=>item.id===id?{...item,[side]:label}:item)})));render();}:undefined,
              onFieldSelect:dashboard&&['tags','key_value','palette','radar','stats','rating','tendency','quadrant','music'].includes(component.type)?id=>{if(['tags','radar','stats','rating','tendency','quadrant','music'].includes(component.type))inspectorSection='field';selectComponent(component.id,{fieldId:id});}:undefined,
