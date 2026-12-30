@@ -6,7 +6,7 @@ export type AnnotationReference={layer:AnnotationLayer;id:number};
 export type MapAnnotation={id:number;name:string;color:string;summary:string;body:string;aliases:string[];references?:AnnotationReference[]};
 export type Religion=MapAnnotation&{cells:number[];visible:boolean};
 export type Landmark=MapAnnotation&{center:number|null;kind:'town'|'site';locked:boolean};
-export type HumanEntity={id:number;name:string;color:string;center:number;parent:number};
+export type HumanEntity={id:number;lock?:'none'|'generation'|'full';name:string;color:string;center:number;parent:number};
 export type HumanGeography={version:1;cultures:HumanEntity[];states:HumanEntity[];provinces:HumanEntity[];culture:number[];state:number[];province:number[];roads:{id:number;name:string;cells:number[]}[];religions?:Religion[];landmarks?:Landmark[]};
 export const emptyHuman=():HumanGeography=>({version:1,cultures:[],states:[],provinces:[],culture:[],state:[],province:[],roads:[]});
 export const assignment={cultures:'culture',states:'state',provinces:'province'} as const;
