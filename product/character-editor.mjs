@@ -1,4 +1,4 @@
-import {unifiedTableInspector} from './character-table-view.mjs';
+import {unifiedTableInspector,refreshTableViews} from './character-table-view.mjs';
 import {selectedCells,tablesIn,tableResults} from './character-table.mjs';
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
 import {NOTE_TOOL_GROUPS,noteToolLayer,isRetiredNoteComponent} from './note-tools.mjs';
@@ -650,11 +650,6 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }));
   };
   const refreshValues=()=>{
-    const snapshot=data;const results=tableResults(snapshot,()=>{if(data===snapshot)render();});
-    for(const output of root.querySelectorAll('[data-formula-output]')){
-      const value=results.get(output.dataset.formulaOutput);
-      output.textContent=value?.error?'公式錯誤：'+value.error:value?.value??'公式尚未計算';
-    }
     for(const total of root.querySelectorAll('[data-table-total-fields]')){
       const values=JSON.parse(total.dataset.tableTotalFields).map(id=>Number(data.fieldValues?.[id]??0));
       total.textContent=String(values.reduce((sum,value)=>sum+(Number.isFinite(value)?value:0),0))+
@@ -1459,7 +1454,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(editable&&supportsDashboard)empty.append(button('＋ 新增元件',()=>openPicker()));
       content.append(empty);
     }
-    const snapshot=data;const formulaResults=tableResults(snapshot,()=>{if(data===snapshot)render();});
+    const snapshot=data;const formulaResults=tableResults(snapshot,values=>{if(data===snapshot)refreshTableViews(root,snapshot,values);});
     const diagramSelected=independentNote&&dashboard&&characterHierarchy(blocks).find(c=>c.id===selectedComponent&&['note_graph','note_geometry'].includes(c.type));
     const editMarks=independentNote&&dashboard&&activeNoteLayer==='mark'&&
       !lockedNoteLayers.has('mark')&&!hiddenNoteLayers.has('mark');
@@ -1568,7 +1563,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
-            tableOptions:{data,selected:dashboard&&selectedComponent===component.id,selection:tableSelections.get(component.id)??[],editable:editable&&isCardWork(item.kind)&&(!dashboard||selectedComponent===component.id),onSelect:(from,to,ids)=>{const source=tablesIn(data).find(t=>t.id===component.grid.sourceId);const g=source?.grid??component.grid;tableSelections.set(component.id,ids??selectedCells(g,from,to).map(c=>c.id));if(narrowTools())showProperties();render();},onGridChange:grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();},onCellChange:(sourceId,cellId,value)=>{const source=tablesIn(data).find(t=>t.id===sourceId);if(!source)return;const next=structuredClone(data);const walk=nodes=>{for(const n of nodes??[]){if(n.id===sourceId){const cell=n.grid.cells.flat().find(c=>c.id===cellId);if(cell&&cell.editable!==false)cell.value=value;}walk(n.contents)}};walk(next.sections);for(const page of next.tabs??[])walk(page.sections);commit(next);render();}},
+            tableOptions:{data,tapToEdit:true,selected:dashboard&&selectedComponent===component.id,selection:tableSelections.get(component.id)??[],editable:editable&&isCardWork(item.kind)&&(!dashboard||selectedComponent===component.id),onSelect:(from,to,ids)=>{const source=tablesIn(data).find(t=>t.id===component.grid.sourceId);const g=source?.grid??component.grid;tableSelections.set(component.id,ids??selectedCells(g,from,to).map(c=>c.id));if(narrowTools())showProperties();render();},onGridChange:grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();},onCellChange:(sourceId,cellId,value)=>{const source=tablesIn(data).find(t=>t.id===sourceId);if(!source)return;const next=structuredClone(data);const walk=nodes=>{for(const n of nodes??[]){if(n.id===sourceId){const cell=n.grid.cells.flat().find(c=>c.id===cellId);if(cell&&cell.editable!==false&&(cell.type!=='number'||value===''||Number.isFinite(value)))cell.value=value;}walk(n.contents)}};walk(next.sections);for(const page of next.tabs??[])walk(page.sections);commit(next);render();}},
             onTextChange:editable&&component.type==='plain_text'?plainText=>{commit(updateAt(data,activeTab,component.id,current=>({...current,plainText})));const input=right.querySelector?.('[data-plain-text-inspector]');if(input)input.value=plainText;}:undefined,
             onTextActivate:dashboard&&component.type==='plain_text'?()=>{if(selectedComponent!==component.id){selectComponent(component.id);return;}findComponent(component.id)?.querySelector('.character-plain-text-value')?.beginCharacterFieldEdit?.();}:undefined,
             onEditRequest:dashboard&&selectedComponent===component.id&&
@@ -1683,14 +1678,18 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             render();
             if(focused)findComponent(component.id)?.querySelector('[data-grid-handle="'+focused+'"]')?.focus({preventScroll:true});
           };
-          if(selected&&!locked)characterGridDrag(target,grid,component.id,'move',updatePosition,{direct:true,
+          const moveOptions={
             moveIds:()=>[selectedComponent,...additionalSelection].filter(id=>!data.componentLayouts?.[id]?.locked&&grid.characterGrid?.placed?.has(id)),
             updateGroup:patches=>{
               const layouts={...data.componentLayouts};
-              for(const [id,box] of patches){if(layouts[id]?.locked)return;layouts[id]={...layouts[id],...box,height:null,fixed:true};}
+              for(const [id,box] of patches){if(layouts[id]?.locked)return;layouts[id]={...layouts[id],...box,h:independentNote?box.h:layouts[id]?.h??null,height:null,fixed:true};}
               commit({...data,componentLayouts:layouts});render();
             }
-          });
+          };
+          if(selected&&!locked){
+            characterGridDrag(target,grid,component.id,'move',updatePosition,{...moveOptions,direct:true});
+            card.mountMoveHandle=handle=>characterGridDrag(handle,grid,component.id,'move',updatePosition,moveOptions);
+          }
           card.updateCharacterPosition=updatePosition;
           card.ondragover=event=>{
             if(!acceptsDrop(event))return;
@@ -1711,6 +1710,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const controls=node('div',null,{className:'character-selection-tools'});
             card.dataset.selected='true';
             card.append(controls);
+            if(card.mountMoveHandle){const move=workspaceButton('移動元件','move',()=>{});move.classList.add('character-grid-handle','character-move-handle');move.dataset.gridHandle='move';controls.append(move);card.mountMoveHandle(move);}
             for(const control of target.querySelectorAll('.character-field-add,.character-inline-add,.character-content-edit,.character-container-add')){
               if(control.closest('.character-grid-cell')===card)controls.append(control);
             }

@@ -18,9 +18,9 @@ export function changeTableSize(grid,axis,delta,index){
  return g;
 }
 export function selectedCells(grid,from,to=from){const a=cellAt(grid,from),b=cellAt(grid,to);if(!a||!b)return [];return grid.cells.slice(Math.min(a.r,b.r),Math.max(a.r,b.r)+1).flatMap(row=>row.slice(Math.min(a.c,b.c),Math.max(a.c,b.c)+1))}
-export function mergeTableCells(grid,ids){const g=structuredClone(grid),set=new Set(ids);if(ids.length<2)return g;const p=ids.map(id=>cellAt(g,id));if(p.some(x=>!x)||new Set(p.map(x=>x.r)).size*new Set(p.map(x=>x.c)).size!==ids.length)throw Error('請選取矩形範圍');if(g.merges.some(m=>m.ids.some(id=>set.has(id))))throw Error('請先取消原有合併');g.merges.push({ids:g.cells.flat().filter(c=>set.has(c.id)).map(c=>c.id)});return g}
+export function mergeTableCells(grid,ids){const g=structuredClone(grid),set=new Set(ids);if(ids.length<2)return g;const p=ids.map(id=>cellAt(g,id));if(p.some(x=>!x)||set.size!==ids.length||(Math.max(...p.map(x=>x.r))-Math.min(...p.map(x=>x.r))+1)*(Math.max(...p.map(x=>x.c))-Math.min(...p.map(x=>x.c))+1)!==ids.length)throw Error('請選取矩形範圍');if(g.merges.some(m=>m.ids.some(id=>set.has(id))))throw Error('請先取消原有合併');g.merges.push({ids:g.cells.flat().filter(c=>set.has(c.id)).map(c=>c.id)});return g}
 export function validateTable(grid){if(!grid||!grid.rows?.length||!grid.columns?.length||grid.rows.length>200||grid.columns.length>200||grid.cells?.length!==grid.rows.length)throw Error('表格尺寸不合法');const ids=new Set([...grid.rows,...grid.columns].map(x=>x.id));if(ids.size!==grid.rows.length+grid.columns.length||ids.has(undefined))throw Error('列欄識別不合法');for(const row of grid.cells){if(row.length!==grid.columns.length)throw Error('表格欄數不一致');for(const c of row){if(!c.id||ids.has(c.id)||!CELL_TYPES.includes(c.type))throw Error('儲存格不合法');ids.add(c.id);if(c.type==='number'&&c.value!==''&&!Number.isFinite(c.value))throw Error('數值不合法')}}}
-export function remapTable(grid,map){const g=structuredClone(grid);const id=x=>map.get(x)??x;for(const a of [...g.rows,...g.columns,...g.cells.flat()])a.id=id(a.id);for(const c of g.cells.flat())if(c.formula)c.formula=c.formula.replace(/@\{([^}|]+)(\|[^}]+)?\}/g,(_,v,flags)=>'@{'+id(v)+(flags??'')+'}');for(const m of g.merges)m.ids=m.ids.map(id);if(g.sourceId)g.sourceId=id(g.sourceId);for(const rule of [...(g.filters??[]),...(g.sorts??[])])rule.columnId=id(rule.columnId);return g}
+export function remapTable(grid,map){const g=structuredClone(grid);const id=x=>map.get(x)??x;for(const a of [...g.rows,...g.columns,...g.cells.flat()])a.id=id(a.id);for(const c of g.cells.flat())if(c.formula)c.formula=c.formula.replace(/@\{([^}|]+)(\|[^}]+)?\}/g,(_,v,flags)=>'@{'+id(v)+(flags??'')+'}');for(const m of g.merges)m.ids=m.ids.map(id);if(g.sourceId)g.sourceId=id(g.sourceId);for(const rule of [...(g.filters??[]),...(g.sorts??[])])rule.columnId=id(rule.columnId);for(const key of ['visibleColumnIds','columnOrder'])if(g[key])g[key]=g[key].map(id);for(const key of ['columnWidths','styleOverrides'])if(g[key])g[key]=Object.fromEntries(Object.entries(g[key]).map(([k,v])=>[id(k),v]));return g}
 // Only reference tokenization belongs here; all expression evaluation is delegated to Univer.
 const refPattern=/"(?:[^"]|"")*"|@\{([^}|]+)(?:\|([rc]+))?\}|(?:(?:'((?:[^']|'')*)'|([A-Za-z_][\w.]*))!)?(\$?)([A-Za-z]+)(\$?)([1-9]\d*)(?![\w.(])/g;
 const colIndex=s=>[...s.toUpperCase()].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1;
@@ -77,11 +77,32 @@ export function engineFormula(source,component,index){
  return '='+expression.replace(/^=/,'');
 }
 export async function evaluateTables(data){return (await import('./character-table-engine.mjs')).evaluateWorkbook(data);}
-const caches=new WeakMap();
+// Reuse calculation results for identical workbook inputs, including layout/style-only edits.
+// Keep at most four input revisions; never share mutable source cells with an in-flight engine.
+const caches=new WeakMap(), revisions=new Map();
+let calculationQueue=Promise.resolve();
+export function tableCalculationKey(data){
+ return JSON.stringify(tablesIn(data).filter(t=>!t.grid.sourceId).map(t=>[t.id,t.grid.merges,t.grid.cells.map(row=>row.map(c=>[c.id,c.type,c.type==='formula'?c.formula:c.value]))]));
+}
 export function tableResults(data,onReady){
- const current=caches.get(data);if(current)return current.results;
- const entry={results:new Map()};caches.set(data,entry);
- if(!tablesIn(data).some(t=>!t.grid.sourceId&&t.grid.cells.some(row=>row.some(c=>c.type==='formula'))))return entry.results;
- evaluateTables(data).then(results=>{entry.results=results;onReady?.(results);},error=>{for(const t of tablesIn(data))for(const c of t.grid.cells.flat())if(c.type==='formula')entry.results.set(c.id,{error:'#ERROR! '+error.message});onReady?.(entry.results);});
+ let entry=caches.get(data);
+ if(!entry){
+  const key=tableCalculationKey(data);
+  entry=revisions.get(key);
+  if(!entry){
+   const results=new Map();entry={results,listeners:new Set()};results.state='ready';
+   revisions.set(key,entry);
+   if(revisions.size>4)revisions.delete(revisions.keys().next().value);
+   const snapshot=structuredClone(data),formulas=tablesIn(snapshot).filter(t=>!t.grid.sourceId).flatMap(t=>t.grid.cells.flat().filter(c=>c.type==='formula'));
+   if(formulas.length){
+    results.state='pending';
+    const finish=(values,state)=>{for(const [id,result] of values)results.set(id,result);results.state=state;const listeners=[...entry.listeners];entry.listeners.clear();for(const listener of listeners)try{listener(results);}catch(error){console.error(error);}};
+    // Univer's headless plugins have process-wide registries; do not overlap workbook lifecycles.
+    calculationQueue=calculationQueue.then(async()=>{try{finish(await evaluateTables(snapshot),'ready');}catch(error){finish(formulas.map(c=>[c.id,{error:'#ERROR! '+error.message}]),'error');}});
+   }
+  }else{revisions.delete(key);revisions.set(key,entry);}
+  caches.set(data,entry);
+ }
+ if(onReady&&entry.results.state==='pending')entry.listeners.add(onReady);
  return entry.results;
 }

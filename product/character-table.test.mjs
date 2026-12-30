@@ -22,3 +22,23 @@ test('二維展開與跨表絕對及混合參照、動態投影',async()=>{
  const {tableProjection}=await import('./character-table-projection.mjs');const view={id:'view',grid:{...createTable(),sourceId:a.id,headerRows:0,filters:[{columnId:a.grid.columns[0].id,operator:'>',value:1}],sorts:[{columnId:a.grid.columns[0].id,direction:'asc'}]}};
  assert.equal(tableProjection(view,data,out).grid.cells[0][0].value,2);
 });
+
+test('計算快取通知每個訂閱者，版面不觸發重算，來源數值變更才重算',async()=>{
+ const {a,data}=make();set(a,0,0,4);const id=formula(data,a,0,1,'=A1*2');
+ const {tableResults,tableCalculationKey}=await import('./character-table.mjs');
+ let resolveFirst,resolveSecond;const first=new Promise(r=>resolveFirst=r),second=new Promise(r=>resolveSecond=r);
+ const pending=tableResults(data,resolveFirst);assert.equal(pending.state,'pending');assert.equal(tableResults(data,resolveSecond),pending);
+ assert.equal((await first).get(id).value,8);assert.equal(await second,pending);assert.equal(pending.state,'ready');
+ const layout=structuredClone(data);layout.sections[0].contents[0].grid.columns[0].width=200;
+ assert.equal(tableCalculationKey(layout),tableCalculationKey(data));assert.equal(tableResults(layout),pending);
+ const changed=structuredClone(data);changed.sections[0].contents[0].grid.cells[0][0].value=5;
+ const done=await new Promise(r=>tableResults(changed,r));assert.equal(done.get(id).value,10);
+});
+test('引用的欄順序、欄寬、樣式、唯讀設定獨立且保留來源識別',async()=>{
+ const {a,data}=make();const [x,y]=a.grid.columns;set(a,0,0,3);set(a,0,1,4);
+ const view={id:'projection',grid:{...createTable(),sourceId:a.id,headerRows:0,visibleColumnIds:[x.id,y.id],columnOrder:[y.id,x.id],columnWidths:{[y.id]:80},styleOverrides:{[y.id]:{background:'#abcdef'}},editable:false}};
+ const {tableProjection}=await import('./character-table-projection.mjs');const grid=tableProjection(view,data).grid;
+ assert.deepEqual(grid.columns.map(c=>c.id),[y.id,x.id]);assert.equal(grid.columns[0].width,80);
+ assert.equal(grid.cells[0][0].id,a.grid.cells[0][1].id);assert.equal(grid.cells[0][0].style.background,'#abcdef');assert.equal(grid.cells[0][0].editable,false);assert.equal(a.grid.cells[0][1].editable,true);
+ const {remapTable}=await import('./character-table.mjs');assert.deepEqual(remapTable(view.grid,new Map([[y.id,'new-y']])).columnOrder,['new-y',x.id]);
+});

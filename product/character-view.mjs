@@ -1,5 +1,5 @@
 import {tableResults} from './character-table.mjs';
-import {renderUnifiedTable} from './character-table-view.mjs';
+import {renderUnifiedTable,refreshTableViews} from './character-table-view.mjs';
 import {pageAppearance,pageComponentBackground} from './character-appearance.mjs';
 import {characterTagValues,characterTagValue} from './character-blocks.mjs';
 import {stabilizeCharacterFields, characterFieldRows, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentWidth, characterFieldArrangement, characterFieldLines} from './character-blocks.mjs';
@@ -593,7 +593,7 @@ export function renderCharacterCard(item,data){
  const summary=[["別名",basic.alias],["性別",basic.gender],["年齡",basic.age],["種族",basic.race],["角色",basic.role],["所屬",basic.affiliation],["名言",basic.quote],...(basic.customFields??[]).map(x=>[x.key,x.value])].filter(x=>x[1]);
   if(summary.length&&!data.basicFieldsConsolidated){const list=node("dl");for(const [label,value] of summary){list.append(node("dt",label),node("dd",value))}root.append(list)}
  if(item.body&&!data.sections?.some(b=>(b.contents??[]).some(c=>c.type==="rich_text"&&(c.richText===item.body||data.fieldValues?.[c.richTextFieldId]===item.body))))root.append(node("p",item.body,"preview"));
- const formulaValues=tableResults(data,values=>{content.replaceChildren();appendPages(values);});
+ const formulaValues=tableResults(data,values=>refreshTableViews(root,data,values));
  const fieldOptions={fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,tableOptions:{data}};
  const content=node("div",null);root.append(content);
  const appendPages=values=>{

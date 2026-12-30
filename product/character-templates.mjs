@@ -11,13 +11,15 @@ const group = (title, contents) => section("group", title, { contents });
 const prose = (title) => section("rich_text", title, { richText: "" });
 const gridTable=(title,headers,rows,types=[])=>{
  const grid=createTable(Math.max(2,rows.length+1),headers.length);
- grid.columns.forEach((c,i)=>c.width=i===0?145:100);
+ grid.compact=true;grid.fitWidth=headers.length<=6;
+ grid.rows.forEach(r=>r.height=28);
+ grid.columns.forEach((c,i)=>{const type=types[i];c.width=type==='checkbox'?48:type==='long_text'?220:type==='number'?70:type==='option'?85:i===0?135:110;});
  const put=(r,c,value,type=types[c]??'text',editable=true)=>Object.assign(grid.cells[r][c],{type,value,editable});
- headers.forEach((v,c)=>{put(0,c,v,'text',false);grid.cells[0][c].style={bold:true,background:'#304b70',color:'#ffffff',align:'center'}});
- rows.forEach((row,r)=>row.forEach((v,c)=>{put(r+1,c,v,types[c],c!==0||types[0]==='text');grid.cells[r+1][c].style={background:r%2?'#e6e8eb':'#ffffff',color:'#172338',wrap:true};}));
+ headers.forEach((v,c)=>{put(0,c,v,'text',false);grid.cells[0][c].style={bold:true,background:'#29466f',color:'#ffffff',align:'center',fontSize:13}});
+ rows.forEach((row,r)=>row.forEach((v,c)=>{put(r+1,c,v,types[c],c!==0||types[0]==='text');grid.cells[r+1][c].style={background:r%2?'#e6e8eb':'#ffffff',color:'#172338',wrap:true,align:types[c]==='number'||types[c]==='checkbox'?'center':'left',fontSize:13};}));
  return section('character_table',title,{grid});
 };
-const formula=(c,source)=>Object.assign(c,{type:'formula',value:'',editable:false,formula:source});
+const formula=(c,source)=>Object.assign(c,{type:'formula',value:'',editable:false,formula:source,style:{...c.style,background:'#dce8c5',color:'#172338',bold:true}});
 const ref=c=>'@{'+c.id+'}';
 const inventory=()=>{const t=gridTable('攜帶物品',['物品','介紹','數量','單位','重量','總重'],Array.from({length:16},()=>['','',0,'',0,0]),['text','long_text','number','text','number','number']);for(const row of t.grid.cells.slice(1))formula(row[5],ref(row[2])+'*'+ref(row[4]));return t;};
 const summary=(title,entries)=>{const t=gridTable(title,['項目','數值'],entries.map(([label])=>[label,0]),['text','number']);entries.forEach(([,source],i)=>{t.grid.cells[i+1][0].editable=false;formula(t.grid.cells[i+1][1],source);});return t;};
@@ -116,43 +118,49 @@ export function createDnd5eTemplate() {
   const abilities=[["力量","STR"],["敏捷","DEX"],["體質","CON"],["智力","INT"],["感知","WIS"],["魅力","CHA"]];
   const score=gridTable('六項能力',['能力','數值','調整值'],abilities.map(([name,abbr])=>[name+' '+abbr,10,0]),['text','number','number']);
   for(const row of score.grid.cells.slice(1)){row[0].editable=false;formula(row[2],'INT(('+ref(row[1])+'-10)/2)');}
-  const training=gridTable('熟練加值',['等級','熟練加值'],[[1,0]],['number','number']);training.grid.cells[1][0].editable=true;formula(training.grid.cells[1][1],'2+INT(('+ref(training.grid.cells[1][0])+'-1)/4)');
+  const classes=gridTable('職業與等級',['職業','等級','生命骰','生命值'],[['',1,'',0],...Array.from({length:4},()=>['',0,'',0])],['text','number','dice','number']);
+  const training=gridTable('熟練加值',['等級','熟練加值'],[[1,0]],['number','number']);formula(training.grid.cells[1][0],'SUM('+ref(classes.grid.cells[1][1])+':'+ref(classes.grid.cells.at(-1)[1])+')');formula(training.grid.cells[1][1],'2+INT(('+ref(training.grid.cells[1][0])+'-1)/4)');
   const skills=[["特技","DEX"],["馴養動物","WIS"],["奧秘","INT"],["運動","STR"],["欺瞞","CHA"],["歷史","INT"],["洞悉","WIS"],["威嚇","CHA"],["調查","INT"],["醫藥","WIS"],["自然","INT"],["察覺","WIS"],["表演","CHA"],["說服","CHA"],["宗教","INT"],["巧手","DEX"],["隱匿","DEX"],["求生","WIS"]];
   const buildSkills=(title,rows)=>{
     const t=gridTable(title,['項目','能力','熟練','專精','加值'],rows.map(([name,abbr])=>[name,abbr,false,false,0]),['text','option','checkbox','checkbox','number']);
     for(const row of t.grid.cells.slice(1)){row[0].editable=false;row[1].choices=abilities.map(a=>a[1]);const modifier=abilities.reduceRight((fallback,a,i)=>'IF('+ref(row[1])+'="'+a[1]+'",'+ref(score.grid.cells[i+1][2])+','+fallback+')','0');formula(row[4],modifier+'+IF('+ref(row[3])+',2,IF('+ref(row[2])+',1,0))*'+ref(training.grid.cells[1][1]));}
     return t;
   };
-  const spells=editableGrid('所有法術',['已準備','法術名稱','環級','學派','施法時間','射程','效果','持續時間','專注','儀式','聲音','姿勢','材料','花費材料'],['checkbox','text','number','option','text','text','long_text','text','checkbox','checkbox','checkbox','checkbox','checkbox','text'],32);
-  for(const row of spells.grid.cells.slice(1))row[3].choices=['防護','咒法','預言','惑控','塑能','幻術','死靈','變化'];
-  const prepared=projection('已準備法術',spells,[{columnId:spells.grid.columns[0].id,operator:'=',value:true}],[{columnId:spells.grid.columns[2].id,direction:'asc'}]);
+  const spells=editableGrid('所有法術（來源資料）',['已準備','法術名稱','環級','學派','施法時間','射程','效果','持續時間','專注','儀式','聲音','姿勢','材料','花費材料'],['checkbox','text','number','option','text','text','long_text','text','checkbox','checkbox','checkbox','checkbox','checkbox','text'],40);
+  for(const [i,row] of spells.grid.cells.slice(1).entries()){row[2].value=Math.floor(i/4);row[2].editable=false;row[3].choices=['防護','咒法','預言','惑控','塑能','幻術','死靈','變化'];}
+  const levels=Array.from({length:10},(_,i)=>i===0?'戲法':i+'環');
+  const spellView=(level,preparedOnly=false)=>{const t=projection(levels[level]+(preparedOnly?' · 已準備':''),spells,[{columnId:spells.grid.columns[2].id,operator:'=',value:level},...(preparedOnly?[{columnId:spells.grid.columns[0].id,operator:'=',value:true}]:[])]);
+   t.grid.visibleColumnIds=spells.grid.columns.filter((_,i)=>i!==2).map(c=>c.id);t.grid.compact=true;return t;};
+
   const health=gridTable('生命值',['上限','目前','暫時'],[[0,0,0]],['number','number','number']);
-  const equipment=inventory(),currency=gridTable('貨幣',['銅幣','銀幣','琥珀金幣','金幣','白金幣','總額（金）'],[[0,0,0,0,0,0]],Array(6).fill('number'));
+  const equipment=inventory(),pack=inventory(),spare=inventory();equipment.title='穿戴與物品';pack.title='背包';spare.title='備用物品';const currency=gridTable('貨幣',['銅幣','銀幣','琥珀金幣','金幣','白金幣','總額（金）'],[[0,0,0,0,0,0]],Array(6).fill('number'));
   const coin=currency.grid.cells[1];formula(coin[5],ref(coin[0])+'/100+'+ref(coin[1])+'/10+'+ref(coin[2])+'/2+'+ref(coin[3])+'+'+ref(coin[4])+'*10');
-  const weight=summary('負重',[['上限',ref(score.grid.cells[1][1])+'*15'],['裝備總重','SUM('+ref(equipment.grid.cells[1][5])+':'+ref(equipment.grid.cells.at(-1)[5])+')']]);
+  const weight=summary('負重',[['上限',ref(score.grid.cells[1][1])+'*15'],['裝備總重',[equipment,pack,spare].map(t=>'SUM('+ref(t.grid.cells[1][5])+':'+ref(t.grid.cells.at(-1)[5])+')').join('+')]]);
   const casting=gridTable('施法資料',['施法能力','法術豁免 DC','法術攻擊加值'],[['CHA',0,0]],['option','number','number']);casting.grid.cells[1][0].choices=abilities.map(a=>a[1]);
   const mod=abilities.reduceRight((fallback,a,i)=>'IF('+ref(casting.grid.cells[1][0])+'="'+a[1]+'",'+ref(score.grid.cells[i+1][2])+','+fallback+')','0');
   formula(casting.grid.cells[1][1],'8+'+mod+'+'+ref(training.grid.cells[1][1]));formula(casting.grid.cells[1][2],mod+'+'+ref(training.grid.cells[1][1]));
   const slots=gridTable('每日法術位',['環級','總數','已用','剩餘'],Array.from({length:9},(_,i)=>[i+1,0,0,0]),Array(4).fill('number'));for(const row of slots.grid.cells.slice(1)){row[0].editable=false;formula(row[3],'MAX(0,'+ref(row[1])+'-'+ref(row[2])+')');}
-  const combat=summary('戰鬥數值',[['先攻',ref(score.grid.cells[2][2])],['熟練加值',ref(training.grid.cells[1][1])],['法術豁免 DC',ref(casting.grid.cells[1][1])],['法術攻擊',ref(casting.grid.cells[1][2])]]);
+  const armor=gridTable('護甲與盾牌',['裝備','基礎 AC','敏捷上限','啟用'],[['護甲',10,99,true],['盾牌',2,0,false]],['text','number','number','checkbox']);
+  const death=gridTable('死亡豁免',['成功 1','成功 2','成功 3','失敗 1','失敗 2','失敗 3'],[[false,false,false,false,false,false]],Array(6).fill('checkbox'));
+  const combat=summary('戰鬥數值',[['護甲等級 AC','IF('+ref(armor.grid.cells[1][3])+','+ref(armor.grid.cells[1][1])+'+MIN('+ref(score.grid.cells[2][2])+','+ref(armor.grid.cells[1][2])+'),10+'+ref(score.grid.cells[2][2])+')+IF('+ref(armor.grid.cells[2][3])+','+ref(armor.grid.cells[2][1])+',0)'],['先攻',ref(score.grid.cells[2][2])],['熟練加值',ref(training.grid.cells[1][1])],['法術豁免 DC',ref(casting.grid.cells[1][1])],['法術攻擊',ref(casting.grid.cells[1][2])]]);
   const compact=summary('角色簡卡',[['等級',ref(training.grid.cells[1][0])],['目前生命',ref(health.grid.cells[1][1])],['生命上限',ref(health.grid.cells[1][0])],['熟練',ref(training.grid.cells[1][1])],['先攻',ref(score.grid.cells[2][2])],['負重',ref(weight.grid.cells[2][1])]]);
   return {
     templateId: "dnd5e", basePageTitle:"角色卡", basic: { name: "" },
     sections: [
-      group("", [portrait(),fields("冒險者", ["姓名","職業與等級", "種族", "背景", "陣營", "經驗值", "玩家姓名","靈感"],2)]),
+      group("", [fields("冒險者", ["姓名","種族", "背景", "陣營", "經驗值", "玩家姓名","靈感","信仰","年齡","體型","身高","體重"],4),portrait()]),
       group("", [
-        score,training,
+        score,classes,training,
         health,combat,weight,
-        fields("戰鬥狀態", ["護甲等級 AC", "先攻", "速度", "生命骰", "死亡豁免成功", "死亡豁免失敗"]),
+        armor,death,fields("移動與資源", ["速度","游泳","飛行","攀爬","生命骰","職業資源"],2),
         buildSkills("豁免",abilities),
         buildSkills("技能與熟練",skills),
-        weaponTable(), prose("攻擊與武器"), prose("特性與專長"),
+        weaponTable(), prose("特殊攻擊"), prose("特殊防禦"),prose("特性與專長"),prose("語言與熟練"),prose("筆記"),
       ]),
     ],
     tabs: [
-      page('裝備與物品',[equipment,currency,editableGrid('魔法物品',['魔法物品','備註','稀有度','同調','數量','重量'],['text','long_text','text','checkbox','number','number'],12),prose('個性、理念、羈絆與缺點'),prose('背景故事'),prose('語言與工具熟練')]),
-      page('法術表',[projection('施法資訊',casting),projection('剩餘法術位',slots),prepared]),
-      page('法術書',[casting,slots,spells]),
+      page('裝備與物品',[equipment,pack,currency,spare,projection('裝備負重',weight),editableGrid('魔法物品',['魔法物品','備註','稀有度','同調','數量','重量'],['text','long_text','text','checkbox','number','number'],12),prose('個性、理念、羈絆與缺點'),prose('背景故事'),prose('語言與工具熟練')]),
+      page('法術表',[projection('施法資訊',casting),projection('剩餘法術位',slots),...levels.map((_,i)=>spellView(i,true))]),
+      page('法術書',[casting,slots,...levels.map((_,i)=>spellView(i)),spells]),
       page('坐騎',[fields('坐騎資料',['名稱','種類','速度','護甲等級','生命值']),editableGrid('坐騎物品',['物品','數量','重量','備註'],['text','number','number','text'])]),
       page('團務紀錄卡',[fields('冒險小隊',['隊名','成員','主持人']),editableGrid('冒險紀錄',['日期','任務','地點','紀錄'],['text','text','text','long_text']),prose('人物關係與線索')]),
       page('角色簡卡',[compact,projection('能力調整值',score),projection('目前法術',spells,[{columnId:spells.grid.columns[0].id,operator:'=',value:true}])]),
@@ -166,14 +174,16 @@ export function createCoc7eTemplate() {
   const status=gridTable('狀態',['項目','目前','上限'],[['生命值 HP',0,0],['魔法值 MP',0,0],['理智 SAN',0,99],['幸運',0,99]],['text','number','number']);
   formula(status.grid.cells[1][2],'INT(('+ref(abilities.grid.cells[2][1])+'+'+ref(abilities.grid.cells[3][1])+')/10)');
   formula(status.grid.cells[2][2],'INT('+ref(abilities.grid.cells[7][1])+'/5)');
-  const combat=weaponTable(),gear=inventory(),short=summary('調查員簡卡',[['目前 HP',ref(status.grid.cells[1][1])],['HP 上限',ref(status.grid.cells[1][2])],['MP 上限',ref(status.grid.cells[2][2])],['目前 SAN',ref(status.grid.cells[3][1])],['幸運',ref(status.grid.cells[4][1])]]);
+  const combat=editableGrid('戰鬥武器',['武器','技能 %','困難','極難','傷害','射程','攻擊次數','彈藥','故障值'],['text','number','number','number','dice','text','number','number','number'],6);
+  for(const row of combat.grid.cells.slice(1)){formula(row[2],'INT('+ref(row[1])+'/2)');formula(row[3],'INT('+ref(row[1])+'/5)');}
+  const gear=inventory(),short=summary('調查員簡卡',[['目前 HP',ref(status.grid.cells[1][1])],['HP 上限',ref(status.grid.cells[1][2])],['MP 上限',ref(status.grid.cells[2][2])],['目前 SAN',ref(status.grid.cells[3][1])],['幸運',ref(status.grid.cells[4][1])]]);
   return {
     templateId: "coc7e", basePageTitle:"調查員", basic: { name: "" },
     sections: [
-      group("", [portrait(),fields("調查員資料", ["姓名","年齡","性別","職業", "玩家姓名", "時代", "居住地", "出生地"],2)]),
+      group("", [fields("調查員資料", ["姓名","年齡","性別","職業", "玩家姓名", "時代", "居住地", "出生地"],4),portrait()]),
       group("能力與狀態", [
         abilities,status,
-        fields("其他狀態", ["移動率 MOV", "傷害加值", "體格", "重傷／瀕死", "暫時／不定性瘋狂"]),
+        gridTable('其他狀態',['移動率 MOV','傷害加值','體格','重傷','瀕死','暫時瘋狂','不定性瘋狂'],[[8,'0',0,false,false,false,false]],['number','text','number','checkbox','checkbox','checkbox','checkbox']),
         skillTable(["會計","人類學","估價","考古學","藝術與工藝","魅惑","攀爬","信用評級","克蘇魯神話","喬裝","閃避","汽車駕駛","電氣維修","話術","鬥毆","手槍","步槍／霰彈槍","急救","歷史","威嚇","跳躍","母語","外語","法律","圖書館使用","聆聽","鎖匠","機械維修","醫學","博物學","導航","神秘學","操作重型機械","說服","駕駛","心理學","精神分析","騎乘","科學","妙手","偵查","潛行","游泳","投擲","追蹤","生存"]),
         prose("專業技能與語言"),
       ]),
@@ -210,18 +220,25 @@ export function builtInCharacterData(templateId,itemId,name) {
   },itemId);
   // Templates use the ordinary page-root and grid; no privileged rendering.
   data.componentLayouts={};
+  const allComponents=[...data.sections,...(data.tabs??[]).flatMap(page=>page.sections)].flatMap(block=>block.contents??[]);
   for(const page of [{sections:data.sections},...(data.tabs??[])]){
     const contents=page.sections.flatMap(block=>block.contents??[]);
     const root={id:crypto.randomUUID(),type:'group',title:'',showTitle:false,pageRoot:true,contents};
     if(page.id)page.sections=[root];else data.sections=[root];
     let x=0,y=0,rowHeight=0;
     for(const component of contents){
-      const wide=component.type==='character_table'||component.type==='gallery';
-      const span=wide?12:component.type==='image'?4:component.type==='key_value'&&component.keyValues?.length>=8?8:6;
-      const w=span*3;
-      const h=component.type==='image'?15:component.type==='key_value'?Math.max(4,Math.ceil((component.keyValues?.length??1)/(component.columnCount??2))*2+3):component.type==='character_table'?Math.max(8,(component.grid.cells.length)*2+4):8;
+      const trpg=['dnd5e','coc7e'].includes(templateId);
+      const source=component.grid?.sourceId?allComponents.find(c=>c.id===component.grid.sourceId):component;
+      const table=source?.grid;
+      const count=component.grid?.visibleColumnIds?.length??table?.columns.length??0;
+      const compactWidths={'冒險者':24,'調查員資料':24,'六項能力':9,'職業與等級':17,'熟練加值':10,'生命值':10,'戰鬥數值':16,'負重':10,'護甲與盾牌':18,'死亡豁免':18,'豁免':15,'技能與熟練':15,'武器表':21,'移動與資源':18,'穿戴與物品':18,'背包':18,'備用物品':18,'貨幣':18,'裝備負重':18,'魔法物品':36,'施法資料':18,'每日法術位':18,'施法資訊':18,'剩餘法術位':18,'八項能力':16,'狀態':14,'其他狀態':36,'戰鬥武器':36,'技能（一般／困難／極難）':24};
+      const wide=component.type==='gallery'||component.type==='character_table'&&count>=8;
+      const w=trpg?(compactWidths[component.title]??(wide?36:component.type==='image'?12:component.type==='character_table'?Math.min(36,Math.max(12,count*4)):18)):(component.type==='gallery'?36:component.type==='image'?12:component.type==='key_value'&&component.keyValues?.length>=8?24:18);
+      const visibleRows=component.grid?.sourceId&&component.grid.filters?.length?Math.min(table?.rows.length??2,6):table?.rows.length??2;
+      const h=component.type==='image'?15:component.type==='key_value'?Math.max(4,Math.ceil((component.keyValues?.length??1)/(component.columnCount??2))*2+3):component.type==='character_table'?Math.max(5,Math.ceil(visibleRows*1.45)+3):8;
       if(x+w>36){x=0;y+=rowHeight;rowHeight=0;}
       data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
+      if(trpg&&component.type==='character_table'){component.appearance={...component.appearance,padding:false};}
       if(templateId==='oc'&&!page.id){const layout=OC_BASE_LAYOUT[contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
       if(templateId==='oc'&&page.id){
         const presets={"人物設定":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,13,11],[14,8,22,11],[0,20,25,1],[26,20,10,1],[0,21,36,1],[0,23,21,23],[21,23,15,23],[0,47,21,19],[21,47,15,19],[0,67,25,1],[26,67,10,1],[0,68,36,1],[0,70,36,16],[0,87,25,1],[26,87,10,1],[0,88,36,1],[0,90,24,23],[25,90,11,23],[0,114,36,18]],"能力與素質":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,10,12],[10,8,10,12],[20,8,16,12],[0,21,25,1],[26,21,10,1],[0,22,36,1],[0,24,11,13],[12,24,11,13],[24,24,11,13],[0,38,11,13],[12,38,11,13],[24,38,11,13],[0,53,23,15],[24,53,12,15]]};

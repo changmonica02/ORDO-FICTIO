@@ -56,8 +56,12 @@ export async function evaluateWorkbook(data){
   univer.registerPlugin(UniverSheetsFormulaPlugin,{initialFormulaComputing:CalculationMode.FORCED});
   univer.registerPlugin(UniverSheetsNumfmtPlugin);
   const api=FUniver.newAPI(univer),workbook=api.createWorkbook({id:unitId,name:'Character',sheetOrder:order,sheets});
-  api.getFormula().executeCalculation();
-  await api.getFormula().onCalculationResultApplied(15000);
+  // Forced initialization already schedules the workbook. Wait for it before issuing
+  // a second calculation, avoiding a restart while initial data is applied.
+  const calculator=api.getFormula();
+  await calculator.onCalculationResultApplied(15000);
+  calculator.executeCalculation();
+  await calculator.onCalculationResultApplied(15000);
   // The public range API exposes effective values; the pinned engine model supplies spill ownership.
   const model=univer.__getInjector().get(FormulaDataModel),ranges=model.getArrayFormulaRange()[unitId]??{};
   for(const table of tables){
@@ -73,7 +77,7 @@ export async function evaluateWorkbook(data){
    g.cells.forEach((row,r)=>row.forEach((cell,c)=>{
     if(out.has(cell.id))return;
     const error=errors.get(r+':'+c);
-    if(cell.type==='formula'||spills.has(cell.id))out.set(cell.id,error?{error:String(error)}:{value:values[r]?.[c]??'',...(spills.has(cell.id)?{spillFrom:spills.get(cell.id)}:{})});
+    if(cell.type==='formula'||spills.has(cell.id))out.set(cell.id,error?{error:String(error)}:cell.type==='formula'&&values[r]?.[c]==null?{error:'#ERROR! 未取得公式結果'}:{value:values[r]?.[c]??'',...(spills.has(cell.id)?{spillFrom:spills.get(cell.id)}:{})});
    }));
   }
   return out;

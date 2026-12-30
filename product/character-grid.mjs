@@ -301,7 +301,7 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
   const translated=new Set();
   const clearTranslations=()=>{for(const element of translated){element.style.transform='';element.style.zIndex='';delete element.dataset.invalidDrop;}translated.clear();};
   // Set before the gesture starts: touch-action changes during pointerdown are too late.
-  handle.style.touchAction='none';
+  handle.style.touchAction=direct?'pan-x pan-y':'none';
   if(direct)handle.addEventListener('click',event=>{
     if(!suppressClick)return;
     suppressClick=false;event.preventDefault();event.stopImmediatePropagation();
@@ -319,15 +319,15 @@ export function characterGridDrag(handle, grid, componentId, kind, update, {dire
     characterPointerDelta(event.clientY-start.y+((scrollHost?.scrollTop??0)-start.scrollY),start.unit,start.scale),
   ];
   handle.onpointerdown=event=>{
-    if(!event.isPrimary||event.button!==0||!card||event.shiftKey)return;
-    if(direct&&(event.target.closest('.character-grid-cell')!==card||event.target.closest('input,textarea,select,a,summary,[contenteditable],.work-actions-menu,.character-image-actions,.character-alignment-handle')||(event.target.closest('button')&&!event.target.closest('.character-component-title,[data-field-label],[data-field-display],[data-content-field]'))))return;
+    if(!event.isPrimary||event.button!==0||!card||event.shiftKey||(direct&&event.pointerType!=='mouse'))return;
+    if(direct&&(event.target.closest('.character-grid-cell')!==card||event.target.closest('input,textarea,select,a,summary,[contenteditable],.work-actions-menu,.character-image-actions,.character-alignment-handle,.character-unified-table,.note-geometry-canvas[data-shape-editing=true],.note-annotation-layer[data-drawing=true]')||(event.target.closest('button')&&!event.target.closest('.character-component-title,[data-field-label],[data-field-display],[data-content-field]'))))return;
     suppressClick=false;
     const state=snapshot();
     if(!state||!state.pitch)return;
     const body=card.firstElementChild;
     if(!body)return;
     // Preserve the original click target for interactive tendency rows; capture only once a drag starts.
-    if(!direct||!event.target.closest('button,[role="button"],[data-field-label],[data-field-display],[data-content-field],.tendency[data-field-selected]'))handle.setPointerCapture(event.pointerId);
+    if(!direct){event.preventDefault();handle.setPointerCapture(event.pointerId);}
     start={...state,moveSelection:kind==='move'&&moveIds&&updateGroup?moveIds():null,x:event.clientX,y:event.clientY,scrollX:scrollHost?.scrollLeft??0,scrollY:scrollHost?.scrollTop??0,pointerId:event.pointerId,
       width:state.square?state.box.w*state.pitch:body.getBoundingClientRect().width,height:state.square?state.box.h*state.unit:body.getBoundingClientRect().height,left:state.square?0:body.offsetLeft,top:state.square?0:body.offsetTop,active:!direct};
   };

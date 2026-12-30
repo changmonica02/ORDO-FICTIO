@@ -1062,7 +1062,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-multi-field .character-field-grid,.character-workspace .character-multi-field .character-field-grid,.character-card .character-multi-field .character-field-grid{display:flex;flex-direction:column;gap:.25rem;margin:.15rem 0;align-items:stretch}
 .character-field-row{display:grid;gap:.8rem;min-width:0;align-items:start}
 .character-field-row>.character-field-pair{grid-column:auto;min-width:0}
-.character-workspace[data-design="true"] .character-editor-component,.character-workspace[data-design="true"] .character-component-title{touch-action:none}
+
 
 .character-field-pair dd>.character-content-trigger{width:100%;text-align:start}
 .character-workspace .character-field-pair :is(.character-field-label,.character-content-trigger){cursor:text}
@@ -1166,8 +1166,8 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-selection-tools{z-index:12;inset-block-end:calc(100% + 12px);max-width:none;white-space:nowrap;background:var(--white);border:1px solid var(--line);border-radius:5px;box-shadow:var(--floating-shadow)}
 .character-workspace .character-selection-tools .character-field-add{min-width:36px;min-height:36px;margin:0;padding:0}
 .character-workspace .character-selection-tools .character-inline-add{margin:0;min-height:36px}
-.character-workspace[data-design="true"] .character-editor-component,.character-workspace[data-design="true"] .character-component-title{touch-action:pan-y;cursor:default}
-.character-workspace[data-design="true"] .character-grid-cell[data-selected]>.character-editor-component{touch-action:none;cursor:grab}
+.character-workspace[data-design="true"] .character-editor-component,.character-workspace[data-design="true"] .character-component-title{touch-action:pan-x pan-y;cursor:default}
+.character-workspace[data-design="true"] .character-grid-cell[data-selected]>.character-editor-component{touch-action:pan-x pan-y;cursor:grab}
 .character-workspace[data-design="true"] .character-grid-cell[data-selected]>.character-editor-component :is(input,textarea,select,button){cursor:pointer}
 .character-workspace .character-tools-panel .character-quick-tools{gap:2px 4px}
 .character-workspace .character-tools-panel .character-quick-tools>button{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:5px;min-height:42px;min-width:0;padding:3px 4px;background:transparent;border:0;font-size:.78rem;white-space:nowrap}
@@ -1227,7 +1227,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-grid-fixed-height{overflow:hidden}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-grid-fixed-height>.character-component{overflow:clip;max-height:100%}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding][data-single-image]>.character-component{overflow:hidden}
-.character-workspace[data-design="true"] .character-component :is([data-content-field],[data-field-display],[data-field-label]){cursor:pointer;touch-action:none}
+.character-workspace[data-design="true"] .character-component :is([data-content-field],[data-field-display],[data-field-label]){cursor:pointer;touch-action:pan-x pan-y}
 .character-workspace[data-design="true"] .character-component [data-content-field][aria-pressed="true"]{outline:1px solid var(--accent);outline-offset:-1px;background:var(--accent-soft)}
 .character-workspace .character-grid-cell>.character-editor-component[data-inner-padding].character-selected-component{outline-offset:-1px}
 
@@ -1384,7 +1384,7 @@ body:has(.character-workspace-shell) #site-navigation{
 .character-tendency-axis::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--ink);transform:translateY(-50%);pointer-events:none}
 .character-tendency-axis::after{content:"";position:absolute;left:50%;top:50%;width:1px;height:1em;background:#d0ceca;transform:translate(-50%,-50%);pointer-events:none}
 .character-tendency-indicator{position:absolute;top:50%;width:2px;height:1.4em;background:var(--ink);transform:translate(-50%,-50%);z-index:1;pointer-events:none}
-.character-component .character-tendency-input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent;appearance:none;-webkit-appearance:none;opacity:0;cursor:ew-resize;touch-action:none;z-index:2}
+.character-component .character-tendency-input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent;appearance:none;-webkit-appearance:none;opacity:0;cursor:ew-resize;touch-action:pan-y;z-index:2}
 .character-tendency-input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:1px;height:1.8em}
 .character-tendency-input::-moz-range-thumb{width:1px;height:1.8em;border:0}
 .character-tendency-axis:focus-within{outline:1px solid var(--accent);outline-offset:3px}
@@ -2403,8 +2403,8 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .note-geometry-canvas{overflow:visible;height:auto;max-height:none}
 .character-unified-table{min-width:0;font-size:inherit}
 .character-table-scroll{overflow:auto;max-width:100%}
-.character-unified-table table{border-collapse:collapse;width:100%;table-layout:fixed;min-width:max-content}
-.character-unified-table td,.character-unified-table th{border:1px solid var(--page-line,var(--line));padding:.25rem .35rem;vertical-align:middle;overflow-wrap:anywhere;min-height:32px}
+.character-unified-table table{border-collapse:collapse;width:100%;table-layout:fixed}
+.character-unified-table td,.character-unified-table th{border:1px solid var(--page-line,var(--line));padding:.1rem .25rem;vertical-align:middle;overflow-wrap:anywhere;min-height:32px}
 .character-unified-table th button,.character-table-tools button{min-height:32px;min-width:32px;font:inherit}
 .character-unified-table td[data-selected=true]{outline:2px solid var(--page-accent,var(--accent));outline-offset:-2px}
 .character-unified-table input:not([type=checkbox]),.character-unified-table textarea,.character-unified-table select{width:100%;min-width:0;box-sizing:border-box;font:inherit;color:inherit;background:transparent}
@@ -2415,7 +2415,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-unified-table td{position:relative;overflow:visible;white-space:pre-wrap}
 .character-table-selection-handle{position:absolute;z-index:3;right:-7px;bottom:-7px;width:16px;height:16px;border:2px solid var(--surface,#fff);border-radius:50%;background:var(--accent,#3069bd);touch-action:none;cursor:crosshair}
 .character-unified-table td[data-selected="true"]{outline:2px solid var(--accent,#3069bd);outline-offset:-2px}
-.character-table-scroll{touch-action:pan-x pan-y;overscroll-behavior:contain}
+.character-table-scroll{touch-action:pan-x pan-y;overscroll-behavior:auto}
 @media(pointer:coarse){.character-table-selection-handle{width:24px;height:24px;right:-10px;bottom:-10px}.character-table-tools button,.character-unified-table th button{min-height:40px}}
 .character-unified-table th{position:relative}
 .character-table-resize{position:absolute;display:block;z-index:4;touch-action:none;user-select:none}
@@ -2423,3 +2423,11 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-table-resize.row{bottom:-4px;left:0;right:0;height:8px;cursor:row-resize}
 .character-table-resize:active{background:var(--accent,#3069bd)}
 @media(pointer:coarse){.character-table-resize.column{width:16px;right:-8px}.character-table-resize.row{height:16px;bottom:-8px}}
+
+.character-workspace .character-selection-tools .character-move-handle{touch-action:none;cursor:grab;min-width:36px;min-height:36px}
+.character-workspace .character-move-handle:active{cursor:grabbing}
+.character-unified-table [data-formula-state=pending]{color:var(--muted);font-style:italic}
+.character-unified-table td[data-editing=true]{padding:0}
+.character-unified-table[data-compact=true]{font-size:.82rem}
+.character-unified-table[data-compact=true] td{padding:2px 4px}
+.character-unified-table .character-cell-edit{cursor:text}
