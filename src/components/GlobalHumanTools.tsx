@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {MapObjectList,MapObjectFooter,MapConfirmButton} from './MapObjectSidebar';
+import {MapObjectList,MapObjectFooter,MapConfirmButton,MapLockButton} from './MapObjectSidebar';
 import {OutlinedField} from './OutlinedField';
 import {changeHumanGeography,humanLayerLabels} from '../../product/map-human.mjs';
 import {isAnnotationLayer,type AnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
@@ -112,10 +112,10 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
   {value[layer].filter(entry=>entry.name.toLowerCase().includes(query.toLowerCase())).map(entry=><button key={entry.id} className="block w-full truncate text-left aria-pressed:bg-current/10" aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>{entry.name}</button>)}
   </div>
   {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="space-y-2 border-t border-current/10 pt-2">
-   <h3 className="text-xs opacity-70">物件詳情</h3>
-   <OutlinedField label="名稱"><input aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
-   {'color' in entry&&<label className="flex items-center justify-between">色彩<input aria-label="色彩" type="color" value={entry.color} onChange={event=>onEdit({type:'color',id:entry.id,value:event.target.value})}/></label>}
-   <MapObjectFooter>{'center' in entry&&typeof entry.center==='number'&&<button onClick={()=>onLocate(entry.center as number)}>定位</button>}<MapConfirmButton message={'要刪除「'+entry.name+'」及其地圖配置嗎？'} onConfirm={()=>{onEdit({type:'remove',id:entry.id});onMode('view');}}>刪除</MapConfirmButton></MapObjectFooter>
+   <div className="flex items-center justify-between"><h3 className="text-xs opacity-70">物件詳情</h3>{'center' in entry&&<MapLockButton value={entry.lock} onChange={lock=>{onMode('view');onEdit({type:'lock',id:entry.id,value:lock});}}/>}</div>
+   <OutlinedField label="名稱"><input disabled={'lock' in entry&&entry.lock==='full'} aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
+   {'color' in entry&&<label className="flex items-center justify-between">色彩<input disabled={'lock' in entry&&entry.lock==='full'} aria-label="色彩" type="color" value={entry.color} onChange={event=>onEdit({type:'color',id:entry.id,value:event.target.value})}/></label>}
+   <MapObjectFooter>{'center' in entry&&typeof entry.center==='number'&&<button onClick={()=>onLocate(entry.center as number)}>定位</button>}<MapConfirmButton disabled={'lock' in entry&&entry.lock==='full'} message={'要刪除「'+entry.name+'」及其地圖配置嗎？'} onConfirm={()=>{onEdit({type:'remove',id:entry.id});onMode('view');}}>刪除</MapConfirmButton></MapObjectFooter>
   </section>)}
 
    </>}
