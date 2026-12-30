@@ -8,7 +8,7 @@ export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓�
 export const mapStyles:[MapStyle,string,string][]=[['terrain','地形','Terrain'],['antique','古典','Antique'],['modern','現代','Modern'],['nautical','航海','Nautical'],['blueprint','藍圖','Blueprint'],['night','夜間','Night']];
 export const mapOverlays:[MapOverlay,string,string][]=[['borders','邊界','Borders'],['currents','洋流','Currents'],['rivers','河流','Rivers'],['lakes','湖泊','Lakes'],['plates','板塊','Plates'],['provinces','省份','Provinces'],['names','地名','Names'],['towns','城鎮','Towns'],['roads','道路','Roads'],['contours','等高線','Contours'],['depthContours','等深線','Depth contours'],['geology','海底地質','Seafloor geology'],['pack','Pack','Pack']];
 export function modeAvailable(mode:MapDisplayMode,drawing:GlobalMapDrawing){
- if(mode==='political')return !!drawing.human?.states.length;
+ if(mode==='political')return !!drawing.scalarMesh?.heights;
  if(mode==='culture')return !!drawing.human?.cultures.length;
  if(mode==='terrain'||mode==='outline')return true;
  if(mode==='heightmap')return !!drawing.scalarMesh?.heights;
@@ -21,7 +21,8 @@ export function overlayAvailable(overlay:MapOverlay,drawing:GlobalMapDrawing){
  if(overlay==='borders')return !!drawing.human?.states.length;
  if(overlay==='provinces')return !!drawing.human?.provinces.length;
  if(overlay==='roads')return !!drawing.human?.roads.length;
- if(overlay==='towns')return false;
+ if(overlay==='towns')return !!drawing.human?.landmarks?.some(e=>e.kind==='town'&&e.center!==null);
+ if(overlay==='names')return !!(drawing.human?.states.length||drawing.human?.cultures.length||drawing.human?.landmarks?.length);
  if(overlay==='currents')return !!drawing.climate;
  if(overlay==='plates')return !!drawing.plates;
  if(overlay==='geology')return !!drawing.geology;
