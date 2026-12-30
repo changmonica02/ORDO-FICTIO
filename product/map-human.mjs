@@ -108,7 +108,7 @@ export function changeHumanGeography(value,drawing,layer,action){
   if(['rename','color','notes','remove','paint','moveCenter'].includes(action.type)&&value[layer].some(e=>e.id===selected&&e.lock==='full'))throw new Error('請先解除完整鎖定');
   if(action.type==='expand'||action.type==='generate'){
     if(layer==='roads')throw new Error('道路須點選起終點');
-    next=action.type==='expand'?expandHuman(value,drawing,layer):generateHuman(value,drawing,layer,action.count);
+    next=action.type==='expand'?expandHuman(value,drawing,layer):generateHuman(value,drawing,layer,action.count,action.append===true);
   }else if(action.type==='paint'){
     if(layer==='roads')throw new Error('道路須點選起終點');
     if(!selected)throw new Error('請先選擇項目');
