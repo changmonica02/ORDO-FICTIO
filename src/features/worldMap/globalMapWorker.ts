@@ -94,7 +94,18 @@ self.onmessage=(event:MessageEvent<{id:number;action:'preview'|'generate'|'load'
    }else{
     const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:Uint8Array.from(environment.geography.ocean),coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
     if(!project.naturalGeography&&(action==='generate'||action==='initializeNatural'))project.naturalGeography=generateNaturalGeography(pack,climate,project.settings.seed,event.data.language) as GlobalMapProject['naturalGeography'];
-    if(action==='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climate,project.settings.seed,event.data.language,{lakes:project.naturalGeography?.lakes}) as GlobalMapProject['naturalGeography'];
+    if(action==='regenerateRivers'){
+     const old=project.naturalGeography;
+     const retained=new Set(old?.rivers.filter(r=>r.lock&&r.lock!=='none').map(r=>r.id)??[]);
+     // Keep downstream dependencies as well, so protected mouths never become dangling references.
+     for(const id of retained){const parent=old?.rivers.find(r=>r.id===id)?.parentId;if(parent)retained.add(parent);}
+     const generated=generateNaturalGeography(pack,climate,project.settings.seed,event.data.language,{lakes:old?.lakes}) as NonNullable<GlobalMapProject['naturalGeography']>;
+     if(retained.size&&old){
+      const rivers=[...old.rivers.filter(r=>retained.has(r.id)),...generated.rivers.filter(r=>!retained.has(r.id))];
+      const ids=new Set(rivers.map(r=>r.id));
+      project.naturalGeography={...generated,rivers:rivers.map(r=>r.parentId&&!ids.has(r.parentId)?{...r,parentId:null}:r),lakes:generated.lakes.map(l=>({...l,inletIds:rivers.filter(r=>r.mouthLakeId===l.id).map(r=>r.id),outletId:rivers.find(r=>r.sourceLakeId===l.id)?.id??null}))};
+     }else project.naturalGeography=generated;
+    }
     if(action==='editNatural'){if(!project.naturalGeography||!event.data.patch)throw Error('Missing natural feature');project.naturalGeography=editNaturalGeography(pack,climate,project.naturalGeography,event.data.patch);}
     if(project.naturalGeography){
      const hydro=deriveHydrology(pack,climate,project.naturalGeography,{repairProjection:action!=='editRivers'||event.data.project?.riverEdit?.geometryChanged===false});
