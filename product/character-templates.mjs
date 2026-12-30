@@ -11,12 +11,12 @@ const group = (title, contents) => section("group", title, { contents });
 const prose = (title) => section("rich_text", title, { richText: "" });
 const gridTable=(title,headers,rows,types=[])=>{
  const grid=createTable(Math.max(2,rows.length+1),headers.length);
- grid.compact=true;grid.fitWidth=headers.length<=6;
+ grid.compact=true;grid.sizeMode='auto';grid.fitWidth=false;
  grid.rows.forEach(r=>r.height=28);
- grid.columns.forEach((c,i)=>{const type=types[i];c.width=type==='checkbox'?48:type==='long_text'?220:type==='number'?70:type==='option'?85:i===0?135:110;});
+ grid.columns.forEach((c,i)=>{const type=types[i];c.width=Math.max(type==='checkbox'?44:type==='long_text'?300:type==='number'?76:type==='option'?96:i===0?145:120,String(headers[i]).length*14+16);c.defaults={type:type??'text',editable:true,style:{fontSize:13,wrap:type==='long_text'}};});
  const put=(r,c,value,type=types[c]??'text',editable=true)=>Object.assign(grid.cells[r][c],{type,value,editable});
- headers.forEach((v,c)=>{put(0,c,v,'text',false);grid.cells[0][c].style={bold:true,background:'#29466f',color:'#ffffff',align:'center',fontSize:13}});
- rows.forEach((row,r)=>row.forEach((v,c)=>{put(r+1,c,v,types[c],c!==0||types[0]==='text');grid.cells[r+1][c].style={background:r%2?'#e6e8eb':'#ffffff',color:'#172338',wrap:true,align:types[c]==='number'||types[c]==='checkbox'?'center':'left',fontSize:13};}));
+ headers.forEach((v,c)=>{put(0,c,v,'text',false);grid.cells[0][c].style={bold:true,background:'#29466f',color:'#ffffff',align:'center',fontSize:13,wrap:false}});
+ rows.forEach((row,r)=>row.forEach((v,c)=>{put(r+1,c,v,types[c],c!==0||types[0]==='text');grid.cells[r+1][c].style={background:r%2?'#e6e8eb':'#ffffff',color:'#172338',wrap:types[c]==='long_text',align:types[c]==='number'||types[c]==='checkbox'?'center':'left',fontSize:13};}));
  return section('character_table',title,{grid});
 };
 const formula=(c,source)=>Object.assign(c,{type:'formula',value:'',editable:false,formula:source,style:{...c.style,background:'#dce8c5',color:'#172338',bold:true}});
@@ -126,8 +126,9 @@ export function createDnd5eTemplate() {
     for(const row of t.grid.cells.slice(1)){row[0].editable=false;row[1].choices=abilities.map(a=>a[1]);const modifier=abilities.reduceRight((fallback,a,i)=>'IF('+ref(row[1])+'="'+a[1]+'",'+ref(score.grid.cells[i+1][2])+','+fallback+')','0');formula(row[4],modifier+'+IF('+ref(row[3])+',2,IF('+ref(row[2])+',1,0))*'+ref(training.grid.cells[1][1]));}
     return t;
   };
-  const spells=editableGrid('所有法術（來源資料）',['已準備','法術名稱','環級','學派','施法時間','射程','效果','持續時間','專注','儀式','聲音','姿勢','材料','花費材料'],['checkbox','text','number','option','text','text','long_text','text','checkbox','checkbox','checkbox','checkbox','checkbox','text'],40);
-  for(const [i,row] of spells.grid.cells.slice(1).entries()){row[2].value=Math.floor(i/4);row[2].editable=false;row[3].choices=['防護','咒法','預言','惑控','塑能','幻術','死靈','變化'];}
+  const spells=editableGrid('所有法術（來源資料）',['已準備','法術名稱','環級','學派','施法時間','射程','效果','持續時間','專注','儀式','聲音','姿勢','材料','花費材料'],['checkbox','text','number','option','text','text','long_text','text','checkbox','checkbox','checkbox','checkbox','checkbox','text'],100);
+  for(const [i,row] of spells.grid.cells.slice(1).entries()){row[2].value=Math.floor(i/10);row[2].editable=true;row[3].choices=['防護','咒法','預言','惑控','塑能','幻術','死靈','變化'];}
+  spells.grid.columns[3].defaults.choices=['防護','咒法','預言','惑控','塑能','幻術','死靈','變化'];
   const levels=Array.from({length:10},(_,i)=>i===0?'戲法':i+'環');
   const spellView=(level,preparedOnly=false)=>{const t=projection(levels[level]+(preparedOnly?' · 已準備':''),spells,[{columnId:spells.grid.columns[2].id,operator:'=',value:level},...(preparedOnly?[{columnId:spells.grid.columns[0].id,operator:'=',value:true}]:[])]);
    t.grid.visibleColumnIds=spells.grid.columns.filter((_,i)=>i!==2).map(c=>c.id);t.grid.compact=true;return t;};
@@ -199,6 +200,51 @@ export function createCoc7eTemplate() {
   };
 }
 
+
+const DND_PAGE_LAYOUTS={
+ '角色卡':[['冒險者','@portrait'],['六項能力','職業與等級','熟練加值','移動與資源'],['豁免','生命值','戰鬥數值','負重'],['技能與熟練','護甲與盾牌','死亡豁免'],['武器表','筆記'],['特殊攻擊','特殊防禦'],['特性與專長','語言與熟練']],
+ '裝備與物品':[['穿戴與物品','背包','貨幣'],['備用物品','魔法物品','裝備負重'],['個性、理念、羈絆與缺點','背景故事'],['語言與工具熟練']],
+ '法術表':[['施法資訊','剩餘法術位'],...Array.from({length:10},(_,i)=>[i===0?'戲法 · 已準備':i+'環 · 已準備'])],
+ '法術書':[['施法資料','每日法術位'],...Array.from({length:5},(_,i)=>[i===0?'戲法':(i*2)+'環',(i*2+1)+'環']),['所有法術（來源資料）']],
+ '坐騎':[['坐騎資料','坐騎物品']],
+ '團務紀錄卡':[['冒險小隊'],['冒險紀錄','人物關係與線索']],
+ '角色簡卡':[['角色簡卡','能力調整值'],['目前法術']],
+};
+const COC_PAGE_LAYOUTS={
+ '調查員':[['調查員資料','@portrait'],['八項能力','狀態'],['其他狀態'],['技能（一般／困難／極難）','專業技能與語言']],
+ '人物背景':[['個人描述','思想與信念'],['重要之人','意義非凡之地'],['珍視之物','特質'],['傷疤、恐懼與躁狂']],
+ '戰鬥與狀態':[['生命與理智','傷勢與瘋狂'],['戰鬥武器']],
+ '物品與資產':[['攜帶物品','資產'],['裝備與重要文件']],
+ '調查紀錄':[['案件線索'],['線索與推論','接觸的神話存在','典籍與法術']],
+ '調查員簡卡':[['調查員簡卡','八項能力']],
+};
+function trpgLayout(contents,allComponents,templateId,pageTitle){
+ const bands=(templateId==='dnd5e'?DND_PAGE_LAYOUTS:COC_PAGE_LAYOUTS)[pageTitle]??[];
+ const remaining=new Set(contents),layouts={};let y=0;
+ const size=c=>{
+  if(c.type==='character_table'){
+   const g=c.grid,source=g.sourceId?allComponents.find(t=>t.id===g.sourceId)?.grid:g;
+   const cols=source.columns.filter(col=>!g.visibleColumnIds||g.visibleColumnIds.includes(col.id));
+   const width=cols.reduce((n,col)=>n+(g.columnWidths?.[col.id]??col.width),0);
+   // Dynamic views reserve room for their source subset; blank views can grow as data is entered.
+   const rows=g.sourceId&&g.filters?.length?Math.min(source.rows.length,11):source.rows.length;
+   c.grid.sizeMode='auto';c.grid.fitWidth=false;c.appearance={...c.appearance,padding:false};
+   return {w:Math.ceil((width+4)/16),h:Math.ceil(source.rows.slice(0,rows).reduce((n,r)=>n+r.height,0)/16)+4};
+  }
+  if(c.type==='image')return {w:14,h:18,fixedHeight:18};
+  if(c.type==='key_value')return {w:c.title==='冒險者'||c.title==='調查員資料'?48:24,h:Math.max(8,Math.ceil((c.keyValues?.length??1)/(c.columnCount??2))*3+4)};
+  return {w:24,h:10,fixedHeight:10};
+ };
+ for(const band of [...bands,...contents.map(c=>[c.type==='image'?'@portrait':c.title])]){
+  let x=0,height=0;
+  for(const key of band){const c=[...remaining].find(c=>key==='@portrait'?c.type==='image':c.title===key);if(!c)continue;remaining.delete(c);
+   const {w,h,fixedHeight}=size(c);layouts[c.id]={x,y,w,h:fixedHeight??null};x+=w+2;height=Math.max(height,h);
+  }
+  if(height)y+=height+2;
+ }
+ return layouts;
+}
+
 const templates = [
   ['blank','空白角色卡',createBlankTemplate],
   ['oc','OC角卡',createOriginalCharacterTemplate],
@@ -227,18 +273,10 @@ export function builtInCharacterData(templateId,itemId,name) {
     if(page.id)page.sections=[root];else data.sections=[root];
     let x=0,y=0,rowHeight=0;
     for(const component of contents){
-      const trpg=['dnd5e','coc7e'].includes(templateId);
-      const source=component.grid?.sourceId?allComponents.find(c=>c.id===component.grid.sourceId):component;
-      const table=source?.grid;
-      const count=component.grid?.visibleColumnIds?.length??table?.columns.length??0;
-      const compactWidths={'冒險者':24,'調查員資料':24,'六項能力':9,'職業與等級':17,'熟練加值':10,'生命值':10,'戰鬥數值':16,'負重':10,'護甲與盾牌':18,'死亡豁免':18,'豁免':15,'技能與熟練':15,'武器表':21,'移動與資源':18,'穿戴與物品':18,'背包':18,'備用物品':18,'貨幣':18,'裝備負重':18,'魔法物品':36,'施法資料':18,'每日法術位':18,'施法資訊':18,'剩餘法術位':18,'八項能力':16,'狀態':14,'其他狀態':36,'戰鬥武器':36,'技能（一般／困難／極難）':24};
-      const wide=component.type==='gallery'||component.type==='character_table'&&count>=8;
-      const w=trpg?(compactWidths[component.title]??(wide?36:component.type==='image'?12:component.type==='character_table'?Math.min(36,Math.max(12,count*4)):18)):(component.type==='gallery'?36:component.type==='image'?12:component.type==='key_value'&&component.keyValues?.length>=8?24:18);
-      const visibleRows=component.grid?.sourceId&&component.grid.filters?.length?Math.min(table?.rows.length??2,6):table?.rows.length??2;
-      const h=component.type==='image'?15:component.type==='key_value'?Math.max(4,Math.ceil((component.keyValues?.length??1)/(component.columnCount??2))*2+3):component.type==='character_table'?Math.max(5,Math.ceil(visibleRows*1.45)+3):8;
+      const w=component.type==='gallery'?36:component.type==='image'?12:component.type==='key_value'&&component.keyValues?.length>=8?24:18;
+      const h=component.type==='image'?15:component.type==='key_value'?Math.max(4,Math.ceil((component.keyValues?.length??1)/(component.columnCount??2))*2+3):8;
       if(x+w>36){x=0;y+=rowHeight;rowHeight=0;}
       data.componentLayouts[component.id]={x,y,w,h:component.type==='image'?15:null};
-      if(trpg&&component.type==='character_table'){component.appearance={...component.appearance,padding:false};}
       if(templateId==='oc'&&!page.id){const layout=OC_BASE_LAYOUT[contents.indexOf(component)];if(layout)data.componentLayouts[component.id]={...layout};}
       if(templateId==='oc'&&page.id){
         const presets={"人物設定":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,13,11],[14,8,22,11],[0,20,25,1],[26,20,10,1],[0,21,36,1],[0,23,21,23],[21,23,15,23],[0,47,21,19],[21,47,15,19],[0,67,25,1],[26,67,10,1],[0,68,36,1],[0,70,36,16],[0,87,25,1],[26,87,10,1],[0,88,36,1],[0,90,24,23],[25,90,11,23],[0,114,36,18]],"能力與素質":[[0,0,30,3],[0,3,36,1],[31,0,5,3],[0,5,25,1],[26,5,10,1],[0,6,36,1],[0,8,10,12],[10,8,10,12],[20,8,16,12],[0,21,25,1],[26,21,10,1],[0,22,36,1],[0,24,11,13],[12,24,11,13],[24,24,11,13],[0,38,11,13],[12,38,11,13],[24,38,11,13],[0,53,23,15],[24,53,12,15]]};
@@ -255,6 +293,7 @@ export function builtInCharacterData(templateId,itemId,name) {
       }
       if(component.type==='key_value'&&component.title!=='角色配色')component.columnCount??=2;
     }
+    if(['dnd5e','coc7e'].includes(templateId))Object.assign(data.componentLayouts,trpgLayout(contents,allComponents,templateId,page.title??data.basePageTitle));
   }
   validateCharacterBlocks(data);
   return data;

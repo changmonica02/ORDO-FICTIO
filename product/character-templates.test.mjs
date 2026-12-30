@@ -141,9 +141,22 @@ test('OC 雙頁採參考圖緊湊網格與雙欄生活能力配置',()=>{
 test('TRPG 模板使用非全寬混合配置、分環引用與獨立來源',()=>{
  for(const name of ['dnd5e','coc7e']){
   const data=builtInCharacterData(name,'layout','');const pages=[{sections:data.sections},...data.tabs];
-  for(const page of pages){const contents=page.sections.flatMap(b=>b.contents);assert.ok(contents.every(c=>{const p=data.componentLayouts[c.id];return p.x>=0&&p.x+p.w<=36;}));}
+  for(const page of pages){const contents=page.sections.flatMap(b=>b.contents);assert.ok(contents.every(c=>{const p=data.componentLayouts[c.id];return p.x>=0&&p.x+p.w<=4096&&p.w>0;}));}
   const main=data.sections.flatMap(b=>b.contents).filter(c=>c.type==='character_table');
   assert.ok(main.filter(c=>data.componentLayouts[c.id].w<36).length>=3);
-  if(name==='dnd5e'){const book=data.tabs.find(p=>p.title==='法術書').sections[0].contents;assert.equal(book.filter(c=>c.grid?.sourceId).length,10);const source=book.find(c=>c.title==='所有法術（來源資料）');assert.equal(source.grid.cells[5][2].value,1);}
+  if(name==='dnd5e'){const book=data.tabs.find(p=>p.title==='法術書').sections[0].contents;assert.equal(book.filter(c=>c.grid?.sourceId).length,10);const source=book.find(c=>c.title==='所有法術（來源資料）');assert.equal(source.grid.cells[11][2].value,1);assert.equal(source.grid.cells.length,101);}
+ }
+});
+
+test('TRPG 各頁使用實際欄寬排版而非強制 36 欄，保留 OC 排版',()=>{
+ for(const [system,count] of [['dnd5e',7],['coc7e',6]]){
+  const data=builtInCharacterData(system,'wide','角色');
+  assert.equal(data.tabs.length+1,count);
+  assert.ok(Object.values(data.componentLayouts).some(b=>b.x+b.w>36));
+  for(const page of [{sections:data.sections},...data.tabs])for(const c of page.sections.flatMap(b=>b.contents??[]))if(c.type==='character_table'){
+   assert.equal(c.grid.sizeMode,'auto');assert.equal(c.grid.fitWidth,false);
+   if(!c.grid.sourceId)assert.ok(data.componentLayouts[c.id].w*16>=c.grid.columns.reduce((n,col)=>n+col.width,0));
+  }
+  validateCharacterBlocks(data);
  }
 });

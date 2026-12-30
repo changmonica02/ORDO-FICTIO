@@ -1,5 +1,6 @@
-import {unifiedTableInspector,refreshTableViews} from './character-table-view.mjs';
-import {selectedCells,tablesIn,tableResults} from './character-table.mjs';
+import {floatingCharacterOverlay} from './character-editor-overlay.mjs';
+import {unifiedTableInspector,refreshTableViews,refreshTableSnapshots} from './character-table-view.mjs';
+import {selectedCells,tablesIn,tableResults,tableSizeMode,releaseTableWorkbook} from './character-table.mjs';
 import {noteColorControl,lastNoteColor} from './note-colors.mjs';
 import {NOTE_TOOL_GROUPS,noteToolLayer,isRetiredNoteComponent} from './note-tools.mjs';
 import {renderNoteDiagram,mountNoteAnnotations} from './note-diagram-editor.mjs';
@@ -15,7 +16,7 @@ import {
   newCharacterComponent, stabilizeCharacterFields, planCharacterDeletion,
   updateCharacterFieldValue, updateCharacterFieldDefinition, validateCharacterBlocks, characterFieldDependents, resizeCharacterFieldColumns, normalizePaletteValue, paletteBackground, characterAlignmentGroups, characterAlignmentChange, characterFieldArrangement, characterFieldArrangementChange, characterFieldLines,
 } from './character-blocks.mjs';
-import {NOTE_GRID_COLUMNS,noteComponentLayer,sameGridLayer,mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
+import {CHARACTER_GRID_LIMIT,NOTE_GRID_COLUMNS,noteComponentLayer,sameGridLayer,mountCharacterGrid,characterGridDrag,fitCharacterImageBox,readCharacterGridStyle,writeCharacterGridStyle} from './character-grid.mjs';
 import {createActionMenu,closeActionMenu,bindActionMenu} from './action-menu.mjs';
 import {dialogHeader,searchField,segmentedControl,showInterfaceDialog,choiceContent} from './interface.mjs';
 import {renderCharacterComponent,fitCharacterInlineInput} from './character-view.mjs';
@@ -514,11 +515,13 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const getPages=()=>characterPages(data,{wardrobe:canShowWardrobe});
   const previousTab=selectedTabs.get(item.id);
   let activeTab=getPages().some(tab=>tab.id===previousTab)?previousTab:getPages()[0]?.id??'base';
+  const pageScrollPositions=new Map();
   const selectPage=id=>{
+    if(scrollHost)pageScrollPositions.set(activeTab,{left:scrollHost.scrollLeft,top:scrollHost.scrollTop});
     activeTab=id;selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;
     scrollTop=0;selectedTabs.set(item.id,id);
   };
-  const tableSelections=new Map();
+  const tableSelections=new Map(),tableScrollPositions=new Map();
   let editable=mode!=='read', editingMode=editable?mode:'use', scrollTop=0, renderedPage;
   const collapsedBlocks=new Set();
   const narrowTools=()=>typeof matchMedia==='function'&&matchMedia('(max-width: 899px)').matches;
@@ -553,16 +556,18 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(!host.isConnected||!host.clientWidth||!host.clientHeight)return;
       const style=getComputedStyle(host),width=Math.max(1,host.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0));
       const left=host.scrollLeft,top=host.scrollTop;
-      content.style.width=width+'px';
+      const elasticGrid=!independentNote&&content.querySelector('[data-elastic-grid=true]');
+      const logicalWidth=elasticGrid?Math.max(36*16,elasticGrid.characterGrid?.width??36*16)+80:width;
+      content.style.width=logicalWidth+'px';
       content.style.maxWidth='none';
-      content.style.setProperty('--character-sheet-margin',characterCanvasMetrics(width,0,canvasZoom).margin+'px');
+      content.style.setProperty('--character-sheet-margin',(elasticGrid?40:characterCanvasMetrics(width,0,canvasZoom).margin)+'px');
       content.style.transform='scale('+canvasZoom+')';if(independentNote){pan.style.width=Math.max(width,width*canvasZoom)+'px';pan.style.minWidth='0';}
-      const size=characterCanvasMetrics(width,content.offsetHeight,canvasZoom);
+      const size=characterCanvasMetrics(logicalWidth,content.offsetHeight,canvasZoom);if(elasticGrid){pan.style.width=Math.max(width,size.width)+'px';pan.style.justifyItems='start';}
       stage.style.width=size.width+'px';
       stage.style.height=size.height+'px';
       if(!initialized){
         initialized=true;
-        host.scrollLeft=Math.max(0,(size.width-width)/2);
+        host.scrollLeft=elasticGrid?0:Math.max(0,(size.width-width)/2);
         host.scrollTop=0;
       }else{
         if(host.scrollLeft!==left)host.scrollLeft=left;
@@ -571,7 +576,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     };
     const anchor=(x,y)=>{const bounds=stage.getBoundingClientRect();return {x:(x-bounds.left)/canvasZoom,y:(y-bounds.top)/canvasZoom};};
     const apply=(value,x,y,local=anchor(x,y))=>{
-      canvasZoom=Math.max(.5,Math.min(3,value));update();
+      canvasZoom=Math.max(independentNote?.5:.2,Math.min(3,value));update();
       const after=stage.getBoundingClientRect();
       host.scrollLeft+=after.left+local.x*canvasZoom-x;host.scrollTop+=after.top+local.y*canvasZoom-y;
       root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent=Math.round(canvasZoom*100)+'%';});
@@ -580,23 +585,23 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     host.canvasZoomBy=(factor)=>{const {x,y}=center();apply(canvasZoom*factor,x,y);};
     host.canvasZoomReset=()=>{const {x,y}=center();apply(defaultCanvasZoom(),x,y);};
     const resetTo=(value,preserveY=false)=>{const top=host.scrollTop/canvasZoom;canvasZoom=value;update();host.scrollLeft=0;host.scrollTop=preserveY?top*canvasZoom:0;root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent=Math.round(canvasZoom*100)+'%';});};
-    host.canvasZoomFit=({preserveY=false}={})=>resetTo(1,preserveY);
+    host.canvasZoomFit=({preserveY=false}={})=>resetTo(independentNote?1:Math.max(.2,Math.min(3,(host.clientWidth-32)/Math.max(1,content.offsetWidth))),preserveY);
     host.canvasZoomBest=()=>resetTo(defaultCanvasZoom(),true);
     if(mode==='read'){
       let drag,suppressClick=false;
       host.addEventListener('pointerdown',event=>{
         if(event.pointerType!=='mouse'||event.button!==0||event.shiftKey||!characterReadPanTarget(event.target))return;
         suppressClick=false;
-        if(host.scrollWidth<=host.clientWidth+1)return;
-        drag={id:event.pointerId,x:event.clientX,left:host.scrollLeft,moved:false};
+        if(host.scrollWidth<=host.clientWidth+1&&host.scrollHeight<=host.clientHeight+1)return;
+        drag={id:event.pointerId,x:event.clientX,y:event.clientY,left:host.scrollLeft,top:host.scrollTop,moved:false};
       });
       host.addEventListener('pointermove',event=>{
         if(!drag||event.pointerId!==drag.id)return;
         if(!(event.buttons&1)){drag=undefined;delete host.dataset.readDragging;return;}
-        const dx=event.clientX-drag.x;
-        if(!drag.moved&&Math.abs(dx)<4)return;
+        const dx=event.clientX-drag.x,dy=independentNote?0:event.clientY-drag.y;
+        if(!drag.moved&&Math.hypot(dx,dy)<4)return;
         if(!drag.moved){drag.moved=true;host.setPointerCapture?.(event.pointerId);host.dataset.readDragging='true';}
-        event.preventDefault();host.scrollLeft=drag.left-dx;
+        event.preventDefault();host.scrollLeft=drag.left-dx;host.scrollTop=drag.top-dy;
       });
       const endDrag=event=>{
         if(!drag||event.pointerId!==drag.id)return;
@@ -635,6 +640,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   root.setGridStyle=style=>{root.dataset.gridStyle=writeCharacterGridStyle(style);};
   root.setMode=next=>{
     if(next===mode)return;
+    const horizontalScroll=(scrollHost?.scrollLeft??0)/canvasZoom;
     const logicalScroll=(scrollHost?scrollHost.scrollTop-(scrollHost.canvasPanOrigin?.y??0):scrollTop)/canvasZoom;
     if(mode!=='read'){editingMode=mode;editCanvasZoom=canvasZoom;}
     mode=next==='read'?'read':editingMode;
@@ -646,7 +652,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     render();
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       const currentScroll=root.querySelector('.character-workbench .character-content-scroll');
-      if(currentScroll)currentScroll.scrollTop=previousScroll+(currentScroll.canvasPanOrigin?.y??0);
+      if(currentScroll){currentScroll.scrollTop=previousScroll+(currentScroll.canvasPanOrigin?.y??0);currentScroll.scrollLeft=horizontalScroll*canvasZoom;}
     }));
   };
   const refreshValues=()=>{
@@ -820,6 +826,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     drawForm();showInterfaceDialog(modal);
   };
   const render=()=>{
+    for(const table of root.querySelectorAll?.('.character-unified-table')??[]){const scroll=table.querySelector('.character-table-scroll');if(scroll&&table.tableContext)tableScrollPositions.set(table.tableContext.id,{left:scroll.scrollLeft,top:scroll.scrollTop});}
     for(const observer of observers)observer.disconnect();
     observers=[];
     if(scrollHost&&renderedPage===activeTab){
@@ -831,7 +838,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     const generation=++renderGeneration;
     const samePage=renderedPage===activeTab;
-    if(!samePage)scrollPositions.delete('.character-content-scroll');
+    if(!samePage){scrollPositions.delete('.character-content-scroll');const saved=pageScrollPositions.get(activeTab);if(saved)scrollPositions.set('.character-content-scroll',saved);}
     for(const selector of scrollRegions){
       const region=root.querySelector?.(selector);
       if(region&&!region.hidden&&(samePage||selector!=='.character-content-scroll'))
@@ -887,6 +894,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       scrollHost?.updateCanvasZoom?.();
       for(const grid of root.querySelectorAll?.('.character-placement-grid')??[])grid.characterGrid?.sync?.();
       scrollHost?.updateCanvasZoom?.();
+      for(const table of root.querySelectorAll?.('.character-unified-table')??[]){const pos=tableScrollPositions.get(table.tableContext?.id),scroll=table.querySelector('.character-table-scroll');if(pos&&scroll){scroll.scrollLeft=pos.left;scroll.scrollTop=pos.top;}}
       const restored=[];
       for(const selector of scrollRegions){
         const region=root.querySelector?.(selector),position=scrollPositions.get(selector);
@@ -1454,7 +1462,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       if(editable&&supportsDashboard)empty.append(button('＋ 新增元件',()=>openPicker()));
       content.append(empty);
     }
-    const snapshot=data;const formulaResults=tableResults(snapshot,values=>{if(data===snapshot)refreshTableViews(root,snapshot,values);});
+    const snapshot=data;const formulaResults=tableResults(snapshot,values=>{if(data===snapshot)refreshTableViews(root,snapshot,values);},true);
     const diagramSelected=independentNote&&dashboard&&characterHierarchy(blocks).find(c=>c.id===selectedComponent&&['note_graph','note_geometry'].includes(c.type));
     const editMarks=independentNote&&dashboard&&activeNoteLayer==='mark'&&
       !lockedNoteLayers.has('mark')&&!hiddenNoteLayers.has('mark');
@@ -1563,7 +1571,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         else target.append(mapBlock??(viewComponent?renderCharacterComponent(viewComponent,formulaResults,
           {assets,onAssetPreview,icon,onMusicPlayback,fieldDefinitions:data.fieldDefinitions,fieldValues:data.fieldValues,
             editable:editable&&isCardWork(item.kind),
-            tableOptions:{data,tapToEdit:true,selected:dashboard&&selectedComponent===component.id,selection:tableSelections.get(component.id)??[],editable:editable&&isCardWork(item.kind)&&(!dashboard||selectedComponent===component.id),onSelect:(from,to,ids)=>{const source=tablesIn(data).find(t=>t.id===component.grid.sourceId);const g=source?.grid??component.grid;tableSelections.set(component.id,ids??selectedCells(g,from,to).map(c=>c.id));if(narrowTools())showProperties();render();},onGridChange:grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();},onCellChange:(sourceId,cellId,value)=>{const source=tablesIn(data).find(t=>t.id===sourceId);if(!source)return;const next=structuredClone(data);const walk=nodes=>{for(const n of nodes??[]){if(n.id===sourceId){const cell=n.grid.cells.flat().find(c=>c.id===cellId);if(cell&&cell.editable!==false&&(cell.type!=='number'||value===''||Number.isFinite(value)))cell.value=value;}walk(n.contents)}};walk(next.sections);for(const page of next.tabs??[])walk(page.sections);commit(next);render();}},
+            tableOptions:{data,tapToEdit:true,selected:dashboard&&selectedComponent===component.id,selection:tableSelections.get(component.id)??[],editable:editable&&isCardWork(item.kind)&&(!dashboard||selectedComponent===component.id),onSelect:(from,to,ids)=>{const source=tablesIn(data).find(t=>t.id===component.grid.sourceId);const g=source?.grid??component.grid;tableSelections.set(component.id,ids??selectedCells(g,from,to).map(c=>c.id));if(narrowTools())showProperties();render();},onGridChange:grid=>{commit(updateAt(data,activeTab,component.id,current=>({...current,grid})));render();},onCellChange:(sourceId,cellId,value)=>{const source=tablesIn(data).find(t=>t.id===sourceId);if(!source)return;const next=structuredClone(data);const walk=nodes=>{for(const n of nodes??[]){if(n.id===sourceId){const cell=n.grid.cells.flat().find(c=>c.id===cellId);if(cell&&cell.editable!==false&&(cell.type!=='number'||value===''||Number.isFinite(value)))cell.value=value;}walk(n.contents)}};walk(next.sections);for(const page of next.tabs??[])walk(page.sections);if(commit(next)){const revision=data,values=tableResults(revision,res=>{if(data===revision)refreshTableViews(root,revision,res);},true);refreshTableSnapshots(root,revision,values);}}},
             onTextChange:editable&&component.type==='plain_text'?plainText=>{commit(updateAt(data,activeTab,component.id,current=>({...current,plainText})));const input=right.querySelector?.('[data-plain-text-inspector]');if(input)input.value=plainText;}:undefined,
             onTextActivate:dashboard&&component.type==='plain_text'?()=>{if(selectedComponent!==component.id){selectComponent(component.id);return;}findComponent(component.id)?.querySelector('.character-plain-text-value')?.beginCharacterFieldEdit?.();}:undefined,
             onEditRequest:dashboard&&selectedComponent===component.id&&
@@ -1670,13 +1678,14 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             if(data.componentLayouts?.[component.id]?.locked||(independentNote&&lockedNoteLayers.has(noteComponentLayer(component.type))))return;
             const layout=data.componentLayouts??{},prior=layout[component.id]??{};
             const position={...prior,...patch};
+            if(!independentNote&&component.type==='character_table'&&tableSizeMode(component.grid)==='auto'&&(['w','h'].some(axis=>Object.hasOwn(patch,axis)&&patch[axis]!==grid.characterGrid?.placed?.get(component.id)?.[axis])))data=updateAt(data,activeTab,component.id,current=>({...current,grid:{...current.grid,sizeMode:'fixed',fitWidth:false}}));
             if(independentNote&&component.type==='note_text'&&Object.hasOwn(patch,'w')&&patch.w!==grid.characterGrid?.placed?.get(component.id)?.w) data=updateAt(data,activeTab,component.id,current=>({...current,noteAutoWidth:false}));
             const focused=document.activeElement?.dataset.gridHandle;
             if(selectedComponent!==component.id)inspectorField=undefined;
             selectedComponent=component.id;
             commit({...data,componentLayouts:{...layout,[component.id]:position}});
             render();
-            if(focused)findComponent(component.id)?.querySelector('[data-grid-handle="'+focused+'"]')?.focus({preventScroll:true});
+            if(focused)queueMicrotask(()=>root.querySelector('[data-grid-handle="'+focused+'"]')?.focus({preventScroll:true}));
           };
           const moveOptions={
             moveIds:()=>[selectedComponent,...additionalSelection].filter(id=>!data.componentLayouts?.[id]?.locked&&grid.characterGrid?.placed?.has(id)),
@@ -1688,7 +1697,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           };
           if(selected&&!locked){
             characterGridDrag(target,grid,component.id,'move',updatePosition,{...moveOptions,direct:true});
-            card.mountMoveHandle=handle=>characterGridDrag(handle,grid,component.id,'move',updatePosition,moveOptions);
+            card.mountMoveHandle=handle=>characterGridDrag(handle,grid,component.id,'move',updatePosition,{...moveOptions,card});
           }
           card.updateCharacterPosition=updatePosition;
           card.ondragover=event=>{
@@ -1709,7 +1718,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             const updatePosition=card.updateCharacterPosition;
             const controls=node('div',null,{className:'character-selection-tools'});
             card.dataset.selected='true';
-            card.append(controls);
+            const chrome=independentNote?card:node('div',null,{className:'character-component-chrome'});
+            chrome.append(controls);
+            if(!independentNote)observers.push(floatingCharacterOverlay(card,grid,chrome));
             if(card.mountMoveHandle){const move=workspaceButton('移動元件','move',()=>{});move.classList.add('character-grid-handle','character-move-handle');move.dataset.gridHandle='move';controls.append(move);card.mountMoveHandle(move);}
             for(const control of target.querySelectorAll('.character-field-add,.character-inline-add,.character-content-edit,.character-container-add')){
               if(control.closest('.character-grid-cell')===card)controls.append(control);
@@ -1723,8 +1734,8 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
             ]){
               const handle=workspaceButton(label,'resize',()=>{});
               handle.classList.add('character-grid-handle','character-edge-handle','character-handle-'+direction);
-              handle.dataset.gridHandle=key;handle.replaceChildren();card.append(handle);
-              characterGridDrag(handle,grid,component.id,'resize-'+direction,updatePosition);
+              handle.dataset.gridHandle=key;handle.replaceChildren();chrome.append(handle);
+              characterGridDrag(handle,grid,component.id,'resize-'+direction,updatePosition,{card});
             }
             if(hasSingleImage){const replace=target.querySelector('.character-replace-image-action');if(replace)controls.append(replace);}
              const selectedField=component.keyValues?.some(entry=>entry.fieldId===inspectorField)?data.fieldDefinitions?.[inspectorField]:undefined;
@@ -2035,7 +2046,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
                 const row=node('label',label,{className:'character-boolean-setting'});row.append(control);return row;
               };
               const arrangement=node('fieldset',null,{className:'character-inspector-group'});arrangement.setAttribute('aria-label','尺寸與排列');
-              const resizeDimension=(axis,value)=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(1,Math.min(axis==='w'?state.columns-box.x:4096,Math.round(Number(value)||box[axis])));const patch={x:box.x,y:box.y,w:box.w,h:box.h,[axis]:n,height:null};if(!independentNote&&[...state.placed].some(([id,b])=>id!==component.id&&sameGridLayer(state.layers,component.id,id)&&patch.x<b.x+b.w&&b.x<patch.x+patch.w&&patch.y<b.y+b.h&&b.y<patch.y+patch.h))return;updatePosition(patch);};
+              const resizeDimension=(axis,value)=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(1,Math.min(axis==='w'?(state.limit??state.columns)-box.x:4096,Math.round(Number(value)||box[axis])));const patch={x:box.x,y:box.y,w:box.w,h:box.h,[axis]:n,height:null};if(!independentNote&&[...state.placed].some(([id,b])=>id!==component.id&&sameGridLayer(state.layers,component.id,id)&&patch.x<b.x+b.w&&b.x<patch.x+patch.w&&patch.y<b.y+b.h&&b.y<patch.y+patch.h))return;updatePosition(patch);};
               if(grid.dataset.pageGrid==='true'){const dimensions=node('div',null,{className:'character-inspector-dimensions'});for(const [axis,label] of [['w','寬度（格）'],['h','高度（格）']]){const control=field(label,data.componentLayouts?.[component.id]?.[axis]??'',value=>resizeDimension(axis,value),{type:'number',min:1,disabled:Boolean(data.componentLayouts?.[component.id]?.locked)||additionalSelection.size>0});dimensions.append(control);const input=control.querySelector('input');queueMicrotask(()=>{const box=grid.characterGrid?.placed?.get(component.id);if(box&&input)input.value=box[axis];});}arrangement.append(dimensions);}
               if(noteTextInspector){arrangement.prepend(node('strong','位置與尺寸'));const position=node('div',null,{className:'character-inspector-dimensions'});for(const [axis,label] of [['x','X'],['y','Y']]){const control=field(label,data.componentLayouts?.[component.id]?.[axis]??0,value=>{const state=grid.characterGrid,box=state?.placed?.get(component.id);if(!box)return;const n=Math.max(0,Math.min(axis==='x'?state.columns-box.w:4096,Math.round(Number(value)||0)));updatePosition({...box,[axis]:n});},{type:'number',min:0,disabled:Boolean(data.componentLayouts?.[component.id]?.locked)});position.append(control);queueMicrotask(()=>{const box=grid.characterGrid?.placed?.get(component.id);if(box)control.querySelector('input').value=box[axis];});}arrangement.insertBefore(position,arrangement.children[1]??null);if(component.type==='note_text')arrangement.append(node('span','寬度模式'),segmentedControl('寬度模式',[['auto','自動'],['fixed','固定']],component.noteAutoWidth?'auto':'fixed',v=>{commit(updateAt(data,activeTab,component.id,current=>({...current,noteAutoWidth:v==='auto'})));render();}));settings.classList.add('note-text-inspector');}settings.append(arrangement);const appearance=node('fieldset',null,{className:'character-inspector-group'});appearance.setAttribute('aria-label','外觀');
               const layout=Array.from(right.querySelectorAll('fieldset')).find(group=>group.querySelector('legend')?.textContent==='欄位排列');
@@ -2430,7 +2441,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
-      if(independentNote)workbench.classList.add('note-workbench');
+      if(independentNote)workbench.classList.add('note-workbench');else workbench.dataset.elasticCanvas='true';
       const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:(kinds[item.kind]??'角色卡')+'內容'});
       const headerDecoration=decoration('header'),footerDecoration=decoration('footer');if(headerDecoration)content.prepend(headerDecoration);if(footerDecoration)content.append(footerDecoration);
       const zoomable=!special&&typeof ResizeObserver!=='undefined';
@@ -2561,7 +2572,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         dismiss.hidden=left.hidden; // Only the left component picker is modal.
         workbench.append(dismiss);
         contentScroll.addEventListener('click',event=>{
-          if(!selectedComponent||event.target.closest('button, input, textarea, select, a, summary, [contenteditable], [data-component-id], [data-block-id] header, .work-actions-menu'))return;
+          if(!selectedComponent||event.target.closest('button, input, textarea, select, a, summary, [contenteditable], [data-component-id], [data-block-id] header, .work-actions-menu,.character-floating-overlay'))return;
           selectComponent(undefined);
         });
         // The editor owns the shortcut only while its focused canvas is active.
@@ -2606,7 +2617,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
           const state=destinationGrid?.characterGrid;
           const occupied=state?.placed?[...state.placed.values()]:(parent.contents??[]).map(component=>data.componentLayouts?.[component.id]).filter(box=>box&&box.h!=null);
           if(independentNote&&characterHierarchy(clipboard?.components??[]).some(c=>isRetiredNoteComponent(c.type)))return;
-          const result=pasteCharacterSelection(data,clipboard,activeTab,parent.id,{columns:state?.columns??(independentNote?NOTE_GRID_COLUMNS:36),occupied});
+          const result=pasteCharacterSelection(data,clipboard,activeTab,parent.id,{columns:state?.limit??state?.columns??(independentNote?NOTE_GRID_COLUMNS:CHARACTER_GRID_LIMIT),occupied});
           if(!result.ids.length)return;
           commit(result.data);selectedComponent=result.ids[0];additionalSelection=new Set(result.ids.slice(1));inspectorField=undefined;inspectorSection='component';render();focusCanvas();
           findComponent(selectedComponent)?.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -2847,5 +2858,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     installView();
     return root;
   };
+  if(typeof MutationObserver!=='undefined'&&!independentNote){
+    const watcher=new MutationObserver(()=>{if(root.isConnected){watcher.connected=true;return;}if(watcher.connected){watcher.disconnect();releaseTableWorkbook(data);for(const observer of observers)observer.disconnect();}});
+    watcher.observe(document.body,{childList:true,subtree:true});queueMicrotask(()=>{watcher.connected=Boolean(root.isConnected);});
+  }
   return render();
 }

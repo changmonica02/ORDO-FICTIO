@@ -122,3 +122,11 @@ test('formula fitting preserves a readable floor and respects neighbors',async()
 test('note automatic widths fit natural text and manual widths remain unchanged',async()=>{const {noteResolvedWidth}=await import('./character-grid.mjs');assert.equal(noteResolvedWidth({natural:50,preferred:2,unit:10,columns:72,auto:true,inset:2}),6);assert.equal(noteResolvedWidth({natural:50,preferred:2,unit:10,columns:72}),2);assert.equal(noteResolvedWidth({natural:500,preferred:2,unit:10,columns:72,x:69,auto:true}),3);});
 
 test('note free placement retains explicit overlapping coordinates and supports group moves',()=>{const p=placeCharacterComponents([{id:'a',layer:'text',span:8,height:16,position:{x:2,y:2}},{id:'b',layer:'text',span:8,height:16,position:{x:2,y:2}},{id:'c',layer:'text',span:8,height:16}],72,8,{free:true});assert.equal(p.get('a').y,2);assert.equal(p.get('b').y,2);assert.equal(characterGroupMove(p,['a'],72,1,0,{free:true}).get('a').x,3);});
+test('角色畫布的初始 36 欄不是右側邊界；筆記維持原本限制',async()=>{
+ const {characterGridColumns,CHARACTER_GRID_LIMIT}=await import('./character-grid.mjs');
+ assert.equal(characterGridColumns([]),36);
+ assert.equal(characterGridColumns([{position:{x:54,w:20}}]),76);
+ const box={x:34,y:4,w:2,h:3};
+ assert.equal(characterGridPatch(box,CHARACTER_GRID_LIMIT,'move',20,0,16,true).x,54);
+ assert.equal(characterGridPatch(box,36,'move',20,0,16,true),null);
+});

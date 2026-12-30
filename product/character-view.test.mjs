@@ -4,7 +4,7 @@ import {renderCharacterComponent,characterAlignmentDragWidth} from './character-
 
 test('統一表格日常編輯使用來源 ID 且公式唯讀',async()=>{
  const {createTable}=await import('./character-table.mjs');const {renderUnifiedTable}=await import('./character-table-view.mjs');const previous=globalThis.document;
- class Element{constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={};}append(...children){this.children.push(...children);}setAttribute(){}}
+ class Element{constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.style={};}append(...children){this.children.push(...children);}setAttribute(){}removeAttribute(){}}
  globalThis.document={createElement:tag=>new Element(tag)};
  try{const grid=createTable(1,3),[name,count,result]=grid.cells[0];Object.assign(name,{value:'舊名'});Object.assign(count,{type:'number',value:3});Object.assign(result,{type:'formula',formula:'1+5'});const changes=[];const root=renderUnifiedTable({id:'source',grid},new Map([[result.id,{value:6}]]),{editable:true,onCellChange:(...args)=>changes.push(args)});const cells=root.children[0].children[0].children[1].children[0].children;const input=cells[0].children[0];input.value='新名';input.onchange();assert.deepEqual(changes,[['source',name.id,'新名']]);assert.equal(cells[2].children[0].tagName,'OUTPUT');}finally{globalThis.document=previous;}
 });

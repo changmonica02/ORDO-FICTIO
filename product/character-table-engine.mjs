@@ -1,9 +1,9 @@
-import {Univer,LocaleType,mergeLocales,CellValueType} from '@univerjs/core';
+import {Univer,LocaleType,mergeLocales,CellValueType,LifecycleService,LifecycleStages,ICommandService} from '@univerjs/core';
 import {FUniver} from '@univerjs/core/facade';
 import {UniverRenderEnginePlugin} from '@univerjs/engine-render';
 import {UniverFormulaEnginePlugin,FormulaDataModel} from '@univerjs/engine-formula';
 import {UniverDocsPlugin} from '@univerjs/docs';
-import {UniverSheetsPlugin} from '@univerjs/sheets';
+import {UniverSheetsPlugin,SetRangeValuesMutation} from '@univerjs/sheets';
 import {UniverSheetsFormulaPlugin,CalculationMode} from '@univerjs/sheets-formula';
 import {UniverSheetsNumfmtPlugin} from '@univerjs/sheets-numfmt';
 import EngineLocale from '@univerjs/engine-formula/locale/en-US';
@@ -16,10 +16,21 @@ import '@univerjs/sheets-formula/facade';
 import '@univerjs/sheets-numfmt/facade';
 import {tablesIn,cellAt,engineFormula,columnName} from './character-table.mjs';
 
-export async function evaluateWorkbook(data){
+let active=null,queue=Promise.resolve(),idleTimer;
+export function releaseWorkbook(){clearTimeout(idleTimer);if(active){active.univer.dispose();active=null;}}
+export function releaseWorkbookFor(ids){
+ const next=queue.then(()=>{if(active&&JSON.stringify(Object.keys(active.source))===JSON.stringify(ids))releaseWorkbook();});queue=next.catch(()=>{});
+ return next;
+}
+export function evaluateWorkbook(data){
+ const snapshot=structuredClone(data);
+ const next=queue.then(()=>calculateWorkbook(snapshot));queue=next.catch(()=>{});
+ return next;
+}
+async function calculateWorkbook(data){
  const tables=tablesIn(data).filter(t=>!t.grid.sourceId),out=new Map();
- if(!tables.some(t=>t.grid.cells.some(row=>row.some(c=>c.type==='formula'))))return out;
- const index=new Map(),sheets={},order=[],unitId='character_'+crypto.randomUUID();
+ if(!tables.some(t=>t.grid.cells.some(row=>row.some(c=>c.type==='formula')))){releaseWorkbook();return out;}
+ const index=new Map(),sheets={},order=[];
  tables.forEach((table,i)=>{const name='T'+(i+1);order.push(table.id);table.grid.cells.forEach((row,r)=>row.forEach((cell,c)=>index.set(cell.id,{table:table.id,name,r,c})));sheets[table.id]={id:table.id,name,rowCount:table.grid.rows.length,columnCount:table.grid.columns.length,cellData:{},mergeData:table.grid.merges.map(m=>{const cells=m.ids.map(id=>cellAt(table.grid,id));return {startRow:Math.min(...cells.map(p=>p.r)),endRow:Math.max(...cells.map(p=>p.r)),startColumn:Math.min(...cells.map(p=>p.c)),endColumn:Math.max(...cells.map(p=>p.c))};})};});
  // Stable-ID dependency preflight: reject circular formulas rather than accepting Univer's
  // cached circular result. Range dependencies include formula cells between endpoints.
@@ -47,20 +58,51 @@ export async function evaluateWorkbook(data){
   else if(cell.value!==''&&cell.value!=null)v={v:typeof cell.value==='boolean'?Number(cell.value):cell.value,t:typeof cell.value==='boolean'?CellValueType.BOOLEAN:typeof cell.value==='number'?CellValueType.NUMBER:CellValueType.STRING};
   if(v)(sheets[table.id].cellData[r]??={})[c]=v;
  }
- const univer=new Univer({locale:LocaleType.EN_US,locales:{[LocaleType.EN_US]:mergeLocales(EngineLocale,SheetLocale,FormulaLocale,NumfmtLocale)}});
+ const topology=JSON.stringify(tables.map(t=>[t.id,t.grid.rows.map(r=>r.id),t.grid.columns.map(c=>c.id),t.grid.cells.map(row=>row.map(c=>c.id)),t.grid.merges]));
+ // Source data, not the computed spill cells, is the authoritative revision.
+ const snapshot=Object.fromEntries(order.map(id=>[id,structuredClone(sheets[id].cellData)]));
+ clearTimeout(idleTimer);
  try{
-  univer.registerPlugin(UniverRenderEnginePlugin);
-  univer.registerPlugin(UniverFormulaEnginePlugin);
-  univer.registerPlugin(UniverDocsPlugin);
-  univer.registerPlugin(UniverSheetsPlugin);
-  univer.registerPlugin(UniverSheetsFormulaPlugin,{initialFormulaComputing:CalculationMode.FORCED});
-  univer.registerPlugin(UniverSheetsNumfmtPlugin);
-  const api=FUniver.newAPI(univer),workbook=api.createWorkbook({id:unitId,name:'Character',sheetOrder:order,sheets});
-  // Forced initialization already schedules the workbook. Wait for it before issuing
-  // a second calculation, avoiding a restart while initial data is applied.
-  const calculator=api.getFormula();
-  await calculator.onCalculationResultApplied(15000);
-  calculator.executeCalculation();
+  if(active?.topology!==topology)releaseWorkbook();
+  if(active){
+   const changes={};
+   for(const id of order)for(let r=0;r<sheets[id].rowCount;r++)for(let c=0;c<sheets[id].columnCount;c++){
+    const before=active.source[id]?.[r]?.[c],after=snapshot[id]?.[r]?.[c];
+    if(JSON.stringify(before)!==JSON.stringify(after))((changes[id]??={})[r]??={})[c]={v:null,f:null,p:null,t:null,...after};
+   }
+   // An authoritative write into an existing spill area must invalidate that array,
+   // including its cached range. Rebuild only for this exceptional structural conflict.
+   const spillModel=active.univer.__getInjector().get(FormulaDataModel).getArrayFormulaRange()[active.unitId]??{};
+   if(Object.entries(changes).some(([id,rows])=>Object.entries(rows).some(([r,cols])=>Object.keys(cols).some(c=>Object.values(spillModel[id]??{}).some(anchors=>Object.values(anchors).some(rect=>Number(r)>=rect.startRow&&Number(r)<=rect.endRow&&Number(c)>=rect.startColumn&&Number(c)<=rect.endColumn))))))releaseWorkbook();
+   else{
+    const commands=active.univer.__getInjector().get(ICommandService);
+    for(const [id,cellValue] of Object.entries(changes)){
+     if(!commands.syncExecuteCommand(SetRangeValuesMutation.id,{unitId:active.unitId,subUnitId:id,cellValue}))throw Error('無法更新公式工作簿');
+    }
+    active.source=snapshot;
+   }
+  }
+  if(!active){
+   const unitId='character_'+crypto.randomUUID();
+   const univer=new Univer({locale:LocaleType.EN_US,locales:{[LocaleType.EN_US]:mergeLocales(EngineLocale,SheetLocale,FormulaLocale,NumfmtLocale)}});
+   try{
+    univer.registerPlugin(UniverRenderEnginePlugin);
+    univer.registerPlugin(UniverFormulaEnginePlugin);
+    univer.registerPlugin(UniverDocsPlugin);
+    univer.registerPlugin(UniverSheetsPlugin);
+    univer.registerPlugin(UniverSheetsFormulaPlugin,{initialFormulaComputing:CalculationMode.NO_CALCULATION});
+    univer.registerPlugin(UniverSheetsNumfmtPlugin);
+    const api=FUniver.newAPI(univer),workbook=api.createWorkbook({id:unitId,name:'Character',sheetOrder:order,sheets});
+    // Univer 1.7 starts FormulaCalculationTriggerController immediately only in
+    // Node. Browser headless never mounts a renderer, so explicitly finish its lifecycle.
+    const lifecycle=univer.__getInjector().get(LifecycleService);
+    if(lifecycle.stage<LifecycleStages.Rendered)lifecycle.stage=LifecycleStages.Rendered;
+    const calculator=api.getFormula();
+    active={univer,workbook,calculator,unitId,topology,source:snapshot};
+    calculator.executeCalculation();
+   }catch(error){univer.dispose();active=null;throw error;}
+  }
+  const {univer,workbook,calculator,unitId}=active;
   await calculator.onCalculationResultApplied(15000);
   // The public range API exposes effective values; the pinned engine model supplies spill ownership.
   const model=univer.__getInjector().get(FormulaDataModel),ranges=model.getArrayFormulaRange()[unitId]??{};
@@ -81,5 +123,6 @@ export async function evaluateWorkbook(data){
    }));
   }
   return out;
- }finally{univer.dispose();}
+ }catch(error){releaseWorkbook();throw error;}
+ finally{if(active){idleTimer=setTimeout(releaseWorkbook,120000);idleTimer.unref?.();}}
 }

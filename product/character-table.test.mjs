@@ -42,3 +42,11 @@ test('引用的欄順序、欄寬、樣式、唯讀設定獨立且保留來源�
  assert.equal(grid.cells[0][0].id,a.grid.cells[0][1].id);assert.equal(grid.cells[0][0].style.background,'#abcdef');assert.equal(grid.cells[0][0].editable,false);assert.equal(a.grid.cells[0][1].editable,true);
  const {remapTable}=await import('./character-table.mjs');assert.deepEqual(remapTable(view.grid,new Map([[y.id,'new-y']])).columnOrder,['new-y',x.id]);
 });
+
+test('長駐工作簿允許數值變更、清空、公式替換而不保留舊結果',async()=>{
+ const {a,data}=make();set(a,0,0,4);const id=formula(data,a,0,1,'=A1*2');
+ assert.equal((await evaluateTables(data)).get(id).value,8);
+ set(a,0,0,7);assert.equal((await evaluateTables(data)).get(id).value,14);
+ a.grid.cells[0][0].value='';assert.equal((await evaluateTables(data)).get(id).value,0);
+ formula(data,a,0,1,'=10+2');assert.equal((await evaluateTables(data)).get(id).value,12);
+});

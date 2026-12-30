@@ -4,8 +4,9 @@ export const CELL_TYPES=['text','long_text','number','checkbox','option','color'
 export const columnName=n=>{let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s};
 export const address=(r,c)=>columnName(c)+(r+1);
 const empty=(defaults={})=>({type:'text',editable:true,...structuredClone(defaults),value:defaults.type==='checkbox'?false:'',id:uid()});
+export const tableSizeMode=g=>g.sizeMode??(g.fitWidth?'fit':'fixed');
 export function createTable(rows=2,cols=2){
- return {rows:Array.from({length:rows},()=>({id:uid(),height:32})),columns:Array.from({length:cols},()=>({id:uid(),width:120})),cells:Array.from({length:rows},()=>Array.from({length:cols},empty)),merges:[]};
+ return {sizeMode:'auto',rows:Array.from({length:rows},()=>({id:uid(),height:32})),columns:Array.from({length:cols},()=>({id:uid(),width:120})),cells:Array.from({length:rows},()=>Array.from({length:cols},empty)),merges:[]};
 }
 export function tablesIn(data){const list=[];const walk=(nodes,page)=>{for(const n of nodes??[]){if(n.type==='character_table')list.push({...n,page});walk(n.contents,page)}};walk(data.sections,data.basePageTitle??'基本資料');for(const p of data.tabs??[])walk(p.sections,p.title);return list}
 export function cellAt(table,id){for(const [r,row] of table.cells.entries()){const c=row.findIndex(x=>x.id===id);if(c>=0)return {r,c,cell:row[c]}}return null}
@@ -19,7 +20,7 @@ export function changeTableSize(grid,axis,delta,index){
 }
 export function selectedCells(grid,from,to=from){const a=cellAt(grid,from),b=cellAt(grid,to);if(!a||!b)return [];return grid.cells.slice(Math.min(a.r,b.r),Math.max(a.r,b.r)+1).flatMap(row=>row.slice(Math.min(a.c,b.c),Math.max(a.c,b.c)+1))}
 export function mergeTableCells(grid,ids){const g=structuredClone(grid),set=new Set(ids);if(ids.length<2)return g;const p=ids.map(id=>cellAt(g,id));if(p.some(x=>!x)||set.size!==ids.length||(Math.max(...p.map(x=>x.r))-Math.min(...p.map(x=>x.r))+1)*(Math.max(...p.map(x=>x.c))-Math.min(...p.map(x=>x.c))+1)!==ids.length)throw Error('請選取矩形範圍');if(g.merges.some(m=>m.ids.some(id=>set.has(id))))throw Error('請先取消原有合併');g.merges.push({ids:g.cells.flat().filter(c=>set.has(c.id)).map(c=>c.id)});return g}
-export function validateTable(grid){if(!grid||!grid.rows?.length||!grid.columns?.length||grid.rows.length>200||grid.columns.length>200||grid.cells?.length!==grid.rows.length)throw Error('表格尺寸不合法');const ids=new Set([...grid.rows,...grid.columns].map(x=>x.id));if(ids.size!==grid.rows.length+grid.columns.length||ids.has(undefined))throw Error('列欄識別不合法');for(const row of grid.cells){if(row.length!==grid.columns.length)throw Error('表格欄數不一致');for(const c of row){if(!c.id||ids.has(c.id)||!CELL_TYPES.includes(c.type))throw Error('儲存格不合法');ids.add(c.id);if(c.type==='number'&&c.value!==''&&!Number.isFinite(c.value))throw Error('數值不合法')}}}
+export function validateTable(grid){if(grid?.sizeMode!=null&&!['auto','fixed','fit'].includes(grid.sizeMode))throw Error('表格尺寸模式不合法');if(!grid||!grid.rows?.length||!grid.columns?.length||grid.rows.length>200||grid.columns.length>200||grid.cells?.length!==grid.rows.length)throw Error('表格尺寸不合法');const ids=new Set([...grid.rows,...grid.columns].map(x=>x.id));if(ids.size!==grid.rows.length+grid.columns.length||ids.has(undefined))throw Error('列欄識別不合法');for(const row of grid.cells){if(row.length!==grid.columns.length)throw Error('表格欄數不一致');for(const c of row){if(!c.id||ids.has(c.id)||!CELL_TYPES.includes(c.type))throw Error('儲存格不合法');ids.add(c.id);if(c.type==='number'&&c.value!==''&&!Number.isFinite(c.value))throw Error('數值不合法')}}}
 export function remapTable(grid,map){const g=structuredClone(grid);const id=x=>map.get(x)??x;for(const a of [...g.rows,...g.columns,...g.cells.flat()])a.id=id(a.id);for(const c of g.cells.flat())if(c.formula)c.formula=c.formula.replace(/@\{([^}|]+)(\|[^}]+)?\}/g,(_,v,flags)=>'@{'+id(v)+(flags??'')+'}');for(const m of g.merges)m.ids=m.ids.map(id);if(g.sourceId)g.sourceId=id(g.sourceId);for(const rule of [...(g.filters??[]),...(g.sorts??[])])rule.columnId=id(rule.columnId);for(const key of ['visibleColumnIds','columnOrder'])if(g[key])g[key]=g[key].map(id);for(const key of ['columnWidths','styleOverrides'])if(g[key])g[key]=Object.fromEntries(Object.entries(g[key]).map(([k,v])=>[id(k),v]));return g}
 // Only reference tokenization belongs here; all expression evaluation is delegated to Univer.
 const refPattern=/"(?:[^"]|"")*"|@\{([^}|]+)(?:\|([rc]+))?\}|(?:(?:'((?:[^']|'')*)'|([A-Za-z_][\w.]*))!)?(\$?)([A-Za-z]+)(\$?)([1-9]\d*)(?![\w.(])/g;
@@ -79,30 +80,39 @@ export function engineFormula(source,component,index){
 export async function evaluateTables(data){return (await import('./character-table-engine.mjs')).evaluateWorkbook(data);}
 // Reuse calculation results for identical workbook inputs, including layout/style-only edits.
 // Keep at most four input revisions; never share mutable source cells with an in-flight engine.
-const caches=new WeakMap(), revisions=new Map();
+const caches=new WeakMap(), revisions=new Map(),lastGood=new Map();
 let calculationQueue=Promise.resolve();
 export function tableCalculationKey(data){
  return JSON.stringify(tablesIn(data).filter(t=>!t.grid.sourceId).map(t=>[t.id,t.grid.merges,t.grid.cells.map(row=>row.map(c=>[c.id,c.type,c.type==='formula'?c.formula:c.value]))]));
 }
-export function tableResults(data,onReady){
- let entry=caches.get(data);
+export function releaseTableWorkbook(data){
+ const source=tablesIn(data).filter(t=>!t.grid.sourceId);
+ if(source.some(t=>t.grid.cells.flat().some(c=>c.type==='formula')))calculationQueue=calculationQueue.then(async()=>{await (await import('./character-table-engine.mjs')).releaseWorkbookFor(source.map(t=>t.id));}).catch(console.error);
+}
+const latestRevisions=new Map();
+export function tableResults(data,onReady,latestOnly=false){
+ let entry=caches.get(data);if(entry?.results.state==='superseded'){caches.delete(data);entry=null;}
  if(!entry){
   const key=tableCalculationKey(data);
   entry=revisions.get(key);
   if(!entry){
-   const results=new Map();entry={results,listeners:new Set()};results.state='ready';
+   const sourceKey=JSON.stringify(tablesIn(data).filter(t=>!t.grid.sourceId).map(t=>[t.id,t.grid.cells.map(row=>row.map(c=>c.id))]));
+   if(latestOnly)latestRevisions.set(sourceKey,key);
+   const results=new Map(lastGood.get(sourceKey)??[]);results.hasPrevious=lastGood.has(sourceKey);entry={results,listeners:new Set()};results.state='ready';
    revisions.set(key,entry);
    if(revisions.size>4)revisions.delete(revisions.keys().next().value);
    const snapshot=structuredClone(data),formulas=tablesIn(snapshot).filter(t=>!t.grid.sourceId).flatMap(t=>t.grid.cells.flat().filter(c=>c.type==='formula'));
+   if(!formulas.length)results.clear();
    if(formulas.length){
     results.state='pending';
-    const finish=(values,state)=>{for(const [id,result] of values)results.set(id,result);results.state=state;const listeners=[...entry.listeners];entry.listeners.clear();for(const listener of listeners)try{listener(results);}catch(error){console.error(error);}};
+    const finish=(values,state)=>{results.clear();for(const [id,result] of values)results.set(id,result);results.state=state;if(state==='ready'){lastGood.set(sourceKey,new Map(results));results.hasPrevious=true;if(lastGood.size>4)lastGood.delete(lastGood.keys().next().value);}else revisions.delete(key);const listeners=[...entry.listeners];entry.listeners.clear();for(const listener of listeners)try{listener(results);}catch(error){console.error(error);}};
     // Univer's headless plugins have process-wide registries; do not overlap workbook lifecycles.
-    calculationQueue=calculationQueue.then(async()=>{try{finish(await evaluateTables(snapshot),'ready');}catch(error){finish(formulas.map(c=>[c.id,{error:'#ERROR! '+error.message}]),'error');}});
+    calculationQueue=calculationQueue.then(async()=>{try{if(latestOnly&&latestRevisions.get(sourceKey)!==key){finish(results,'superseded');return;}finish(await evaluateTables(snapshot),'ready');}catch(error){finish(formulas.map(c=>[c.id,{error:'#ERROR! '+error.message}]),'error');}});
    }
   }else{revisions.delete(key);revisions.set(key,entry);}
   caches.set(data,entry);
  }
+ if(latestOnly){const sourceKey=JSON.stringify(tablesIn(data).filter(t=>!t.grid.sourceId).map(t=>[t.id,t.grid.cells.map(row=>row.map(c=>c.id))]));latestRevisions.set(sourceKey,tableCalculationKey(data));if(latestRevisions.size>8)latestRevisions.delete(latestRevisions.keys().next().value);}
  if(onReady&&entry.results.state==='pending')entry.listeners.add(onReady);
  return entry.results;
 }
