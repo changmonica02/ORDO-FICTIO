@@ -38,8 +38,8 @@ export function snapSessionRiver(base:NaturalGeography,id:string,point:number[],
  const delta=(a:number,b:number)=>((a-b+540)%360)-180;
  let best:{river:River;index:number;point:number[];distance:number;t:number}|undefined;
  for(const target of base.rivers){if(!legal(target))continue;const limit=target.id===river.parentId?detach:attach;
- for(let i=1;i<target.geometry.length;i++){const a=target.geometry[i-1],b=target.geometry[i],dx=delta(b[0],a[0]),dy=b[1]-a[1],t=Math.max(0,Math.min(1,(delta(point[0],a[0])*dx+(point[1]-a[1])*dy)/(dx*dx+dy*dy||1))),p=[((a[0]+t*dx+540)%360)-180,a[1]+t*dy],d=Math.hypot(delta(point[0],p[0]),point[1]-p[1]);if(d<=limit&&(!best||d<best.distance))best={river:target,index:i,point:p,distance:d,t};}}
+ for(let i=1;i<target.geometry.length;i++){const a=target.geometry[i-1],b=target.geometry[i],dx=delta(b[0],a[0]),dy=b[1]-a[1],t=Math.max(0,Math.min(1,(delta(point[0],a[0])*dx+(point[1]-a[1])*dy)/(dx*dx+dy*dy||1))),p=[((a[0]+t*dx+540)%360)-180,a[1]+t*dy],d=Math.hypot(delta(point[0],p[0]),point[1]-p[1]);if(d<=limit&&(!best||(target.id===river.parentId&&best.river.id!==river.parentId)||(target.id===river.parentId)===(best.river.id===river.parentId)&&d<best.distance))best={river:target,index:i,point:p,distance:d,t};}}
  const end=best?.point??point;
  const next=patchSessionRiver(base,{id,geometry:river.geometry.map((p,i)=>i===river.geometry.length-1?end:p)});
- return {...next,rivers:next.rivers.map(r=>{if(r.id===id)return {...r,parentId:best?.river.id??null};if(best&&r.id===best.river.id&&r.lock!=='full'&&best.t>1e-6&&best.t<1-1e-6&&!r.geometry.some(p=>same(p,end))){const geometry=r.geometry.slice();geometry.splice(best.index,0,end);return {...r,geometry};}return r;})};
+ return {...next,rivers:next.rivers.map(r=>{if(r.id===id)return {...r,parentId:best?.river.id??null};if(best&&r.id===best.river.id&&r.lock!=='full'&&r.geometry.length<1000&&best.t>1e-6&&best.t<1-1e-6&&!r.geometry.some(p=>same(p,end))){const geometry=r.geometry.slice();geometry.splice(best.index,0,end);return {...r,geometry};}return r;})};
 }
