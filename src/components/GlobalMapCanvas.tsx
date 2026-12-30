@@ -2,10 +2,10 @@
 import { OutlinedField } from "./OutlinedField";
 import {categoricalRegions} from '../features/worldMap/core/categoricalRegions.mjs';
 import {createEcosystemPaths} from '../features/worldMap/ecosystemDrawing';
-import {assignment,isAnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
+import {assignment,isAnnotationLayer,nearestCell,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
 
 import {sphericalBrushRing,heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from '../features/worldMap/core/heightBrush.mjs';
-import {mapPalettes,elevationColors,elevationLevels,depthColors,depthLevels,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
+import {climateClass,ecosystemClass,mapPalettes,elevationColors,elevationLevels,depthColors,depthLevels,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
 import {climateColor,koppenName,KOPPEN_COLORS,RAIN_LEVELS,RAIN_COLORS,TEMPERATURE_LEVELS,TEMPERATURE_COLORS} from '../../experiments/spherical-grid/climate-display.mjs';
 import {buildScalarBands} from '../features/worldMap/core/scalarBands.mjs';
 import {buildRiverStrokes,riverLabelStyle,visibleRiverNetwork} from '../features/worldMap/core/riverDrawing.mjs';
@@ -25,8 +25,8 @@ function heightCellColor(height:number,ocean:boolean){
  const levels=ocean?depthLevels:elevationLevels,colors=ocean?depthColors:elevationColors;
  return colors[levels.filter(level=>height>=level).length];
 }
-export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,riverCreation,human,humanLayer,humanSelection,humanFocus,showHuman,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,display,editingHeight,lineStart,riverEditor}:{riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{points:number[][];onPoint:(point:[number,number])=>void};human?:HumanGeography;humanLayer?:HumanLayer;humanSelection?:number;humanFocus?:{cell:number};showHuman?:boolean;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:{rivers:{id:string;geometry:number[][];parentId:string|null;mouthLakeId:string|null;sourceLakeId:string|null}[];selectedId:string;geometry?:number[][];onSelect:(id:string)=>void;onChange:(geometry:number[][])=>void};drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>;lineStart?:[number,number]}){
- const onPaint=riverCreation?(lon:number,lat:number)=>riverCreation.onPoint([lon,lat]):onHumanPaint??heightPaint,onStroke=onHumanStroke??heightStroke;
+export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRiverIds,riverCreation,human,humanLayer,humanSelection,humanFocus,showHuman,onHumanSelect,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,display,editingHeight,lineStart,riverEditor}:{riverFocus?:number;riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{points:number[][];onPreview?:(point:[number,number],attach:number)=>[number,number];onPoint:(point:[number,number],attach:number)=>void};human?:HumanGeography;humanLayer?:HumanLayer;humanSelection?:number;humanFocus?:{cell:number};showHuman?:boolean;onHumanSelect?:(id:number)=>void;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:{rivers:{id:string;lock?:'none'|'generation'|'full';geometry:number[][];parentId:string|null;mouthLakeId:string|null;sourceLakeId:string|null}[];selectedId:string;geometry?:number[][];onSelect:(id:string)=>void;onChange:(geometry:number[][])=>void;onMouth:(point:number[],attach:number,detach:number)=>void;onBegin:()=>void;onEnd:()=>void};drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>;lineStart?:[number,number]}){
+ const onPaint=riverCreation?(lon:number,lat:number)=>riverCreation.onPoint([lon,lat],10/Math.max(riverScale,1e-6)):onHumanPaint??heightPaint,onStroke=onHumanStroke??heightStroke;
  const {language}=useLanguage(),text=globalMapText(language),canvas=useRef<HTMLCanvasElement>(null);
  const [view,commitView]=useState({zoom:1,x:0,y:0}),[size,setSize]=useState({w:800,h:400});
  const liveView=useRef(view),viewFrame=useRef<number|null>(null),settleTimer=useRef<number|null>(null);
@@ -81,8 +81,8 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
    const sst=climateLayer==='sst';
    return pathBands(sst?climate.sst:climate.temperature,TEMPERATURE_LEVELS.map(t=>t*10),TEMPERATURE_COLORS,sst?'sea':undefined);
   }
-  if(mesh.heights&&['terrain','heightmap','contours','currents','sst'].includes(climateLayer)){
-   const scientific=climateLayer==='heightmap'||climateLayer==='contours',custom=scientific?undefined:(palette.relief??['#17364e','#20506b','#2b6b86','#418fa6','#76b6c6','#b3d6d4','#8eb57a','#b4bf85','#bba776','#9e876c','#d1c6b5','#eeeae2']);
+  if(mesh.heights&&['terrain','heightmap','currents','sst'].includes(climateLayer)){
+   const scientific=climateLayer==='heightmap',custom=scientific?undefined:(palette.relief??['#17364e','#20506b','#2b6b86','#418fa6','#76b6c6','#b3d6d4','#8eb57a','#b4bf85','#bba776','#9e876c','#d1c6b5','#eeeae2']);
    return [
     ...pathBands(mesh.tintHeights??mesh.heights,custom?[-65,-45,-25,-10,-3]:depthLevels,custom?.slice(0,6)??depthColors,'sea'),
     ...pathBands(mesh.tintHeights??mesh.heights,custom?[2,5,10,20,40]:elevationLevels,custom?.slice(6)??elevationColors,'land'),
@@ -91,21 +91,24 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
   return [];
  },[drawing,fieldMonth,climateLayer,palette,editGrid]);
  const climateBands=useMemo(()=>{
-  const c=drawing.climate;if(!c||scalarLayers.length||['heightmap','terrain','contours','political','culture','currents','ecosystems','seabedEcosystems'].includes(climateLayer))return [];
+  const c=drawing.climate;if(!c||scalarLayers.length||['outline','heightmap','terrain','contours','political','culture','currents','ecosystems','seabedEcosystems'].includes(climateLayer))return [];
   const bands=new Map<string,number[][][]>();
   for(let i=0;i<c.rings.length;i++){
    if(climateLayer==='sst'&&!c.ocean[i])continue;
    const value=climateLayer==='koppen'?c.koppen[i]:climateLayer==='precipitation'?c.months[fieldMonth].precipitation[i]:climateLayer==='sst'?c.months[fieldMonth].sst[i]/10:c.months[fieldMonth].temperature[i]/10;
-   const color=climateColor(climateLayer,value);if(!bands.has(color))bands.set(color,[]);bands.get(color)!.push(c.rings[i]);
+   const color=climateLayer==='koppen'?climateClass(c.codes[value]??'Ocean',display?.classification==='sub').color:climateColor(climateLayer,value);if(!bands.has(color))bands.set(color,[]);bands.get(color)!.push(c.rings[i]);
   }
   return [...bands].map(([color,rings])=>({color,rings}));
- },[drawing,fieldMonth,climateLayer,scalarLayers]);
+ },[drawing,fieldMonth,climateLayer,scalarLayers,display?.classification]);
  const [localPack,setShowPack]=useState(false),[showHydrology,setShowHydrology]=useState(true);
  const showPack=display?.overlays.pack??localPack,showRivers=display?.overlays.rivers??showHydrology,showLakes=display?.overlays.lakes??showHydrology,showNames=display?.overlays.names??false;
  const ecosystemBands=useMemo(()=>{
   const n=drawing.natural;if(!n||!['ecosystems','seabedEcosystems'].includes(climateLayer))return [];
-  return createEcosystemPaths(n,climateLayer==='seabedEcosystems');
- },[drawing.natural,climateLayer]);
+  const paths=createEcosystemPaths(n,climateLayer==='seabedEcosystems');
+   
+   const catalog=n.ecosystems.habitatCatalog??n.ecosystems.catalog;
+   return paths.map(b=>{const c=catalog.find(c=>c[3]===b.color);return {...b,color:c?ecosystemClass(c,display?.classification==='sub').color:b.color};});
+ },[drawing.natural,climateLayer,display?.classification]);
  const surfacePaths=useMemo(()=>{
   const surface=drawing.surface;if(!surface||typeof Path2D==='undefined')return null;
   const make=(inverse:boolean)=>{const path=new Path2D();if(inverse)path.rect(-180,-90,360,180);for(const ring of surface.land)for(const shift of [-360,0,360]){ring.forEach(([x,y],i)=>i?path.lineTo(x+shift,y):path.moveTo(x+shift,y));path.closePath();}return path;};
@@ -174,21 +177,49 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
  const location=(clientX:number,clientY:number):[number,number]|null=>{const rect=canvas.current!.getBoundingClientRect(),view=liveView.current,s=Math.min(size.w/360,size.h/180)*view.zoom,period=360*s,pan=((view.x+period/2)%period+period)%period-period/2,longitude=(clientX-rect.left-size.w/2-pan)/s,latitude=-(clientY-rect.top-size.h/2-view.y)/s;return Math.abs(latitude)<=90?[((longitude+180)%360+360)%360-180,latitude]:null;};
  useEffect(()=>{if(!onStroke&&stroke.current){stroke.current=null;setStrokePreview(null);}},[onStroke]);
  const footprint=useMemo(()=>{
-  if(!hoverPoint||!(onPaint||onStroke)||!paintRadius||!Number.isFinite(paintRadius)||paintRadius<1||paintRadius>30)return '';
+  if(!hoverPoint||!(onPaint||onStroke)||!paintRadius||!Number.isFinite(paintRadius)||paintRadius<.5||paintRadius>30)return '';
   const s=Math.min(size.w/360,size.h/180)*view.zoom,period=360*s,pan=((view.x+period/2)%period+period)%period-period/2,copies=Math.ceil(size.w/period/2)+1,ring=sphericalBrushRing(...hoverPoint,paintRadius);
   return Array.from({length:copies*2+1},(_,index)=>ring.map(([lon,lat],i)=>`${i?'L':'M'}${size.w/2+pan+(lon+(index-copies)*360)*s},${size.h/2+view.y-lat*s}`).join(' ')).join(' ');
  },[hoverPoint,onPaint,onStroke,paintRadius,size,view]);
  const riverScale=Math.min(size.w/360,size.h/180)*view.zoom,riverPeriod=360*riverScale,riverPan=((view.x+riverPeriod/2)%riverPeriod+riverPeriod)%riverPeriod-riverPeriod/2;
  const riverScreen=(p:number[],shift=0)=>[size.w/2+riverPan+(p[0]+shift)*riverScale,size.h/2+view.y-p[1]*riverScale];
+ const pendingPaint=useRef<{id:number;x:number;y:number}|null>(null);
+ const [pointMenu,setPointMenu]=useState<{river:string;index:number;x:number;y:number}|null>(null);
+ const blankRiverTap=useRef<{id:number;x:number;y:number}|null>(null);
  const riverPoints=riverEditor?.geometry?.reduce<number[][]>((out,p)=>{const previous=out.at(-1)?.[0]??p[0];out.push([previous+((p[0]-previous+540)%360-180),p[1]]);return out;},[]);
  // Focus the chosen river so nearby routing anchors can be dragged separately.
  const territoryLayer=showHuman&&!isAnnotationLayer(humanLayer)?humanLayer:display?.overlays.provinces?'provinces':display?.mode==='culture'?'cultures':'states';
+ const terrainShade=useMemo(()=>{
+  const m=drawing.scalarMesh;if(!m?.heights||!m.neighbors||!m.cellRings||typeof Path2D==='undefined')return [];
+  const bands=Array.from({length:13},(_,i)=>({alpha:(i-6)*.035,path:new Path2D()}));
+  for(let i=0;i<m.points.length;i++){if(Number(m.heights[i])<0)continue;const p=m.points[i],lon=Math.atan2(p[1],p[0]),lat=Math.asin(p[2]),east=[-Math.sin(lon),Math.cos(lon),0],north=[-Math.sin(lat)*Math.cos(lon),-Math.sin(lat)*Math.sin(lon),Math.cos(lat)];let xx=0,xy=0,yy=0,xz=0,yz=0;
+   for(const j of m.neighbors[i]??[]){const q=m.points[j],x=q.reduce((v,n,k)=>v+n*east[k],0)*6371,y=q.reduce((v,n,k)=>v+n*north[k],0)*6371,z=(Number(m.heights[j])-Number(m.heights[i]))*.1;xx+=x*x;xy+=x*y;yy+=y*y;xz+=x*z;yz+=y*z;}
+   const det=xx*yy-xy*xy;if(det<1e-9)continue;const dx=(yy*xz-xy*yz)/det,dy=(xx*yz-xy*xz)/det,light=(.707+.5*dx-.5*dy)/Math.hypot(1,dx,dy),index=Math.max(0,Math.min(12,Math.round(6+(light-.707)*24)));const ring=m.cellRings[i];if(!ring?.length)continue;for(const shift of [-360,0,360]){ring.forEach(([x,y],k)=>k?bands[index].path.lineTo(x+shift,y):bands[index].path.moveTo(x+shift,y));bands[index].path.closePath();}
+  }return bands;
+ },[drawing.scalarMesh]);
  const humanPaths=useMemo(()=>{
   const m=drawing.scalarMesh;if(!human||!m||!territoryLayer||territoryLayer==='roads'||typeof Path2D==='undefined')return null;
   const owners=human[assignment[territoryLayer]],fills=new Map<number,{color:string;path:Path2D}>(),borders=new Path2D();
   for(const e of human[territoryLayer])fills.set(e.id,{color:e.color,path:new Path2D()});
-  m.cellRings?.forEach((ring,i)=>{const fill=fills.get(owners[i]);if(!fill||!ring||Number(m.heights?.[i])<0)return;ring.forEach(([x,y],j)=>j?fill.path.lineTo(x,y):fill.path.moveTo(x,y));fill.path.closePath();});
-  m.neighbors?.forEach((ns,i)=>{if(!owners[i])return;for(const j of ns){if(j<i||owners[i]===owners[j])continue;const a=m.cellRings?.[i],b=m.cellRings?.[j];if(!a||!b)continue;const edge=a.filter(p=>b.some(q=>Math.abs(p[1]-q[1])<1e-6&&Math.abs(((p[0]-q[0]+540)%360)-180)<1e-6));if(edge.length===2){borders.moveTo(...edge[0] as [number,number]);borders.lineTo(...edge[1] as [number,number]);}}});
+  // Coastal cells with a submerged center can still intersect the actual land surface.
+  // Extend the nearest adjacent land assignment for rendering only; the land clip
+  // below removes the submerged portion. Unassigned land competes equally.
+  const visualOwners=Array.from({length:m.points.length},(_,i)=>owners[i]??0);
+  for(let i=0;i<visualOwners.length;i++){
+   if(Number(m.heights?.[i])>=0)continue;
+   visualOwners[i]=0;
+   const p=m.points[i];if(!p)continue;
+   let nearest=-1,best=-Infinity;
+   for(const j of m.neighbors?.[i]??[]){
+    if(Number(m.heights?.[j])<0||!m.points[j])continue;
+    const q=m.points[j],score=p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+    if(score>best||(score===best&&j<nearest)){best=score;nearest=j;}
+   }
+   if(nearest>=0)visualOwners[i]=owners[nearest]??0;
+  }
+  m.cellRings?.forEach((ring,i)=>{const fill=fills.get(visualOwners[i]);if(!fill||!ring)return;for(const shift of [-360,0,360]){ring.forEach(([x,y],j)=>j?fill.path.lineTo(x+shift,y):fill.path.moveTo(x+shift,y));fill.path.closePath();}});
+
+  m.neighbors?.forEach((ns,i)=>{for(const j of ns){if(j<=i||visualOwners[i]===visualOwners[j]||(!visualOwners[i]&&!visualOwners[j]))continue;const a=m.cellRings?.[i],b=m.cellRings?.[j];if(!a||!b)continue;const edge=a.filter(p=>b.some(q=>Math.abs(p[1]-q[1])<1e-6&&Math.abs(((p[0]-q[0]+540)%360)-180)<1e-6));if(edge.length===2){const [a,b]=edge;const bx=a[0]+((b[0]-a[0]+540)%360)-180;for(const shift of [-360,0,360]){borders.moveTo(a[0]+shift,a[1]);borders.lineTo(bx+shift,b[1]);}}}});
   return {fills:[...fills.values()],borders};
  },[human,drawing.scalarMesh,territoryLayer]);
  const religionPaths=useMemo(()=>{
@@ -236,7 +267,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
   setView({zoom,x:-(west+east)/2*scale+Math.min(150,size.w*.15),y:(south+north)/2*scale});
  // Geometry changes are drafts; retain the camera while dragging a control point.
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[riverEditor?.selectedId]);
+ },[riverFocus]);
  const riverDrag=useRef<{pointer:number;index:number;geometry:number[][];riverId:string}|null>(null);
  const pointers=useRef(new Map<number,{x:number;y:number}>());
  useEffect(()=>{const el=canvas.current!;const observer=new ResizeObserver(([entry])=>setSize({w:Math.max(1,entry.contentRect.width),h:Math.max(1,entry.contentRect.height)}));observer.observe(el);return()=>observer.disconnect();},[]);
@@ -245,9 +276,9 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
     for(const [color,path] of editCells.fills){ctx.fillStyle=color;ctx.fill(path,'evenodd');}
     return;
    }
-   ctx.fillStyle=palette.land;
+   ctx.fillStyle=climateLayer==='outline'?'#a2ba81':['contours','political','culture'].includes(climateLayer)?'#f1eddf':palette.land;
    if(surfacePaths)ctx.fill(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();}
-   if(!drawing.scalarMesh&&drawing.relief)for(const [index,band] of drawing.relief.entries()){
+   if(!['outline','contours'].includes(climateLayer)&&!drawing.scalarMesh&&drawing.relief)for(const [index,band] of drawing.relief.entries()){
     ctx.save();if(surfacePaths)ctx.clip(index<6?surfacePaths.sea:surfacePaths.land,'evenodd');ctx.fillStyle=palette.relief?.[index]??band.color;ctx.beginPath();
     for(const ring of band.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}
     ctx.fill();ctx.restore();
@@ -259,7 +290,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
     ctx.fill(band.path,'evenodd');
     ctx.restore();
    }
-   if(surfacePaths?.hasShore&&['terrain','heightmap','contours','currents'].includes(climateLayer)){
+   if(surfacePaths?.hasShore&&['terrain','currents'].includes(climateLayer)){
     ctx.save();
     ctx.clip(surfacePaths.sea,'evenodd');
     ctx.lineJoin='round';
@@ -275,6 +306,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
     }
     ctx.restore();
    }
+   if(climateLayer==='terrain'&&surfacePaths){ctx.save();ctx.clip(surfacePaths.land,'evenodd');for(const band of terrainShade){if(!band.alpha)continue;ctx.globalAlpha=Math.abs(band.alpha);ctx.fillStyle=band.alpha>0?'#fff8dc':'#233328';ctx.fill(band.path);}ctx.restore();}
    for(const band of climateBands){ctx.fillStyle=band.color;ctx.beginPath();for(const ring of band.rings)for(const shift of [-360,0,360]){ring.forEach(([x,y],i)=>i?ctx.lineTo(x+shift,y):ctx.moveTo(x+shift,y));ctx.closePath();}ctx.fill();}
    for(const band of ecosystemBands){ctx.save();if(surfacePaths)ctx.clip(surfacePaths[band.clip],'evenodd');ctx.fillStyle=band.color;ctx.fill(band.path,'evenodd');ctx.restore();}
  },[drawing,palette,surfacePaths,scalarLayers,climateLayer,climateBands,ecosystemBands,editCells]);
@@ -286,7 +318,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
   if(el.width!==width)el.width=width;
   if(el.height!==height)el.height=height;
   ctx.setTransform(1,0,0,1,0,0);
-  ctx.scale(ratio,ratio);ctx.fillStyle=palette.ocean;ctx.fillRect(0,0,size.w,size.h);
+  ctx.scale(ratio,ratio);ctx.fillStyle=climateLayer==='outline'?'#b1d3df':climateLayer==='contours'?'#c5dce5':palette.ocean;ctx.fillRect(0,0,size.w,size.h);
   const s=Math.min(size.w/360,size.h/180)*view.zoom;
   const period=360*s,pan=((view.x+period/2)%period+period)%period-period/2;
   ctx.translate(size.w/2+pan,size.h/2+view.y);ctx.scale(s,-s);
@@ -301,7 +333,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
    overview.height=180*overviewScale;
    const overviewContext=overview.getContext('2d');
    if(overviewContext){
-    overviewContext.fillStyle=palette.ocean;
+    overviewContext.fillStyle=climateLayer==='outline'?'#b1d3df':climateLayer==='contours'?'#c5dce5':palette.ocean;
     overviewContext.fillRect(0,0,overview.width,overview.height);
     overviewContext.setTransform(overviewScale,0,0,-overviewScale,180*overviewScale,90*overviewScale);
     paintBase(overviewContext,overviewScale/ratio);
@@ -321,7 +353,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
     // The overview already has exactly this resolution. Repainting its full
     // ecosystem paths into identical tiles only repeats expensive tessellation.
     ctx.save();ctx.translate(-180,90);ctx.scale(1,-1);ctx.drawImage(baseTiles.overview,0,0,360,180);ctx.restore();
-   }else if(!baseTiles.overview||!drawBaseTiles(ctx,left,right,bottom,top,tileResolution,ratio,baseTiles.tiles,paintBase,palette.ocean,baseTiles.overview,tileBudget)){
+   }else if(!baseTiles.overview||!drawBaseTiles(ctx,left,right,bottom,top,tileResolution,ratio,baseTiles.tiles,paintBase,climateLayer==='outline'?'#b1d3df':climateLayer==='contours'?'#c5dce5':palette.ocean,baseTiles.overview,tileBudget)){
     paintBase(ctx,s);
    }
    if(editGrid){
@@ -352,8 +384,9 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
    }else{
     ctx.beginPath();for(const [a,b] of drawing.coast){ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);}ctx.stroke();
    }
-   if(climateLayer==='contours'&&drawing.contours){
-    for(const band of drawing.contours){if(band.height===0&&surfacePaths)continue;ctx.strokeStyle=band.height<0?'#3a7895':palette.line;ctx.lineWidth=(band.height===0?1.2:.6)/s;ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);}ctx.stroke();}
+   const contourLabelCells=new Set<string>();
+   if((climateLayer==='contours'||display?.overlays.contours||display?.overlays.depthContours)&&drawing.contours){
+    for(const band of drawing.contours){if(climateLayer!=='contours'&&(band.height<0?!display?.overlays.depthContours:!display?.overlays.contours))continue;if(band.height===0&&surfacePaths)continue;ctx.strokeStyle=band.height<0?'#3a7895':palette.line;ctx.lineWidth=(band.height===0?1.2:.6)/s;ctx.beginPath();for(const [a,b] of band.lines){ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);}ctx.stroke();if(view.zoom>=1.5&&band.height!==0){for(const [a,b] of band.lines){const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;if(x<left||x>right||y<bottom||y>top||Math.hypot(b[0]-a[0],b[1]-a[1])*s<5)continue;const key=Math.floor(x*s/90)+':'+Math.floor(y*s/55);if(contourLabelCells.has(key))continue;contourLabelCells.add(key);ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.font=`${10/s}px sans-serif`;ctx.textAlign='center';ctx.lineWidth=3/s;ctx.strokeStyle=band.height<0?'#c5dce5':'#f1eddf';ctx.fillStyle=band.height<0?'#245c78':'#42513b';const label=`${band.height} m`;ctx.strokeText(label,0,0);ctx.fillText(label,0,0);ctx.restore();}}}
    }
    if(showPlates&&drawing.tectonicSymbols){
     const colors:Record<string,string>={subduction:'#a52938',collision:'#8c3b84','mid-ocean-ridge':'#007c91',rift:'#007c91',transform:'#aa6d18',diffuse:'#777'};
@@ -455,7 +488,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
    if(human&&territoryLayer&&drawing.scalarMesh&&(showHuman||territoryFill||display?.overlays.borders||display?.overlays.roads)){
     const m=drawing.scalarMesh;
     if(territoryLayer!=='roads'){
-     if(humanPaths){ctx.globalAlpha=.42;if(territoryFill)for(const fill of humanPaths.fills){ctx.fillStyle=fill.color;ctx.fill(fill.path);}ctx.globalAlpha=1;ctx.strokeStyle='#25354b';ctx.lineWidth=.8/s;ctx.stroke(humanPaths.borders);}
+     if(humanPaths){ctx.save();if(surfacePaths)ctx.clip(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.clip('evenodd');}ctx.globalAlpha=display?.mode==='political'||display?.mode==='culture'?1:.42;if(territoryFill)for(const fill of humanPaths.fills){ctx.fillStyle=fill.color;ctx.fill(fill.path);}ctx.globalAlpha=1;ctx.strokeStyle='#25354b';ctx.lineWidth=.8/s;ctx.stroke(humanPaths.borders);ctx.restore();}
      ctx.font=`${13/s}px sans-serif`;ctx.fillStyle='#172734';ctx.textAlign='center';for(const e of (showHuman||display?.overlays.names?human[territoryLayer]:[])){const p=m.points[e.center];if(!p)continue;const x=Math.atan2(p[1],p[0])*180/Math.PI,y=Math.asin(p[2])*180/Math.PI;ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.fillText(e.name,0,0);ctx.restore();}
     }
     ctx.strokeStyle='#80452c';ctx.lineWidth=1.8/s;ctx.setLineDash([4/s,2/s]);for(const road of (showHuman||display?.overlays.roads?human.roads:[])){ctx.beginPath();let previous:number|undefined;road.cells.forEach((c,i)=>{const p=m.points[c];let x=Math.atan2(p[1],p[0])*180/Math.PI;const y=Math.asin(p[2])*180/Math.PI;if(previous!==undefined){while(x-previous>180)x-=360;while(x-previous< -180)x+=360;}i?ctx.lineTo(x,y):ctx.moveTo(x,y);previous=x;});ctx.stroke();}ctx.setLineDash([]);
@@ -467,7 +500,7 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
    if(settleTimer.current===null&&!pointers.current.size)refreshTiles(pass=>pass+1);
   });
   return()=>{if(refineFrame.current!==null){window.cancelAnimationFrame(refineFrame.current);refineFrame.current=null;}};
- },[sourceCellGeometry,humanPaths,territoryLayer,human,humanLayer,humanSelection,religionPaths,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,baseTiles,paintBase,tilePass,editGrid,previewCells]);
+ },[sourceCellGeometry,terrainShade,humanPaths,territoryLayer,human,humanLayer,humanSelection,religionPaths,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,baseTiles,paintBase,tilePass,editGrid,previewCells]);
  const moveCamera=useCallback((factor:number,fromX=0,fromY=0,toX=fromX,toY=fromY)=>setView(v=>{
   const zoom=Math.max(1,Math.min(32,v.zoom*factor)),scale=zoom/v.zoom;
   const y=toY+(v.y-fromY)*scale,limit=size.h*zoom/2;
@@ -497,7 +530,9 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
   if(pointers.current.delete(id)&&!pointers.current.size&&settleTimer.current===null)refreshTiles(pass=>pass+1);
  };
  return <div className="relative h-full min-h-56 w-full overflow-hidden rounded-lg bg-[#b1d3df]">
-  <canvas ref={canvas} data-global-map-canvas data-height-editing={editGrid||undefined} tabIndex={0} aria-label={text('title')} className="h-full min-h-56 w-full touch-none outline-offset-[-3px]" style={{cursor:onPaint||onStroke?'crosshair':'grab'}} onKeyDown={e=>{if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault();if(e.key==='+'||e.key==='=')zoom(1.5);if(e.key==='-')zoom(1/1.5);if(e.key==='0')setView({zoom:1,x:0,y:0});if(e.key.startsWith('Arrow'))setView(v=>({...v,x:v.x+(e.key==='ArrowLeft'?40:e.key==='ArrowRight'?-40:0),y:v.y+(e.key==='ArrowUp'?40:e.key==='ArrowDown'?-40:0)}));}} onPointerDown={e=>{if(e.button!==0)return;if(riverEditor){const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;let best=12,id='';for(const r of riverEditor.rivers)for(const line of [r.geometry])for(let i=1;i<line.length;i++)for(const shift of [-720,-360,0,360,720]){const a=riverScreen(line[i-1],shift),b=riverScreen(line[i],shift),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))),distance=Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);if(distance<best){best=distance;id=r.id;}}if(id){riverEditor.onSelect(id);return;}}if(onStroke){if(stroke.current)return;const p=location(e.clientX,e.clientY);if(p){stroke.current={id:e.pointerId,points:[p]};setStrokePreview([p]);e.currentTarget.setPointerCapture(e.pointerId);}return;}if(onPaint){const p=location(e.clientX,e.clientY);if(p)onPaint(...p);return;}e.currentTarget.setPointerCapture(e.pointerId);setHoverPoint(null);if(pointers.current.size>=2)return;pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}} onPointerMove={e=>{
+  <canvas ref={canvas} data-global-map-canvas data-height-editing={editGrid||undefined} tabIndex={0} aria-label={text('title')} className="h-full min-h-56 w-full touch-none outline-offset-[-3px]" style={{cursor:onPaint||onStroke?'crosshair':'grab'}} onKeyDown={e=>{if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault();if(e.key==='+'||e.key==='=')zoom(1.5);if(e.key==='-')zoom(1/1.5);if(e.key==='0')setView({zoom:1,x:0,y:0});if(e.key.startsWith('Arrow'))setView(v=>({...v,x:v.x+(e.key==='ArrowLeft'?40:e.key==='ArrowRight'?-40:0),y:v.y+(e.key==='ArrowUp'?40:e.key==='ArrowDown'?-40:0)}));}} onPointerDown={e=>{if(e.button!==0&&e.button!==1)return;blankRiverTap.current=null;if(e.pointerType==='touch'&&pointers.current.size){pendingPaint.current=null;stroke.current=null;setStrokePreview(null);e.currentTarget.setPointerCapture(e.pointerId);if(pointers.current.size<2)pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});return;}if(e.pointerType==='touch'||e.button===1){e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}if(e.button===1)return;if(riverEditor){const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;let best=12,id='';for(const r of riverEditor.rivers)for(const line of [r.geometry])for(let i=1;i<line.length;i++)for(const shift of [-720,-360,0,360,720]){const a=riverScreen(line[i-1],shift),b=riverScreen(line[i],shift),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))),distance=Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);if(distance<best){best=distance;id=r.id;}}if(id){riverEditor.onSelect(id);return;}if(!pointers.current.size)blankRiverTap.current={id:e.pointerId,x:e.clientX,y:e.clientY};}if(onStroke){if(stroke.current)return;const p=location(e.clientX,e.clientY);if(p){stroke.current={id:e.pointerId,points:[p]};setStrokePreview([p]);e.currentTarget.setPointerCapture(e.pointerId);}return;}if(onPaint||onHumanSelect){pendingPaint.current={id:e.pointerId,x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId);return;}e.currentTarget.setPointerCapture(e.pointerId);setHoverPoint(null);if(pointers.current.size>=2)return;pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}} onPointerMove={e=>{
+  const pending=pendingPaint.current;if(pending&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)>6)pendingPaint.current=null;
+  const tap=blankRiverTap.current;if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>6)blankRiverTap.current=null;
    if(onPaint||onStroke||(climateLayer==='heightmap'&&!pointers.current.size))setHoverPoint(location(e.clientX,e.clientY));
    if(stroke.current?.id===e.pointerId){const p=location(e.clientX,e.clientY);if(p){const points=stroke.current.points,last=points.at(-1)!;if(Math.hypot(((p[0]-last[0]+540)%360-180)*Math.cos(p[1]*Math.PI/180),p[1]-last[1])>Math.min(.5,(paintRadius??1)/4)){if(points.length===256)stroke.current.points=points.filter((_,i)=>i%2===0);stroke.current.points.push(p);setStrokePreview([...stroke.current.points]);}}return;}
    const old=pointers.current.get(e.pointerId);if(!old)return;
@@ -507,16 +542,17 @@ export default function GlobalMapCanvas({drawing,riverDrafts,hiddenRiverIds,rive
    }
    else setView(v=>({...v,x:v.x+e.clientX-old.x,y:Math.max(-size.h*v.zoom/2,Math.min(size.h*v.zoom/2,v.y+e.clientY-old.y))}));
    pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  }} onPointerLeave={()=>setHoverPoint(null)} onPointerUp={e=>{if(stroke.current?.id===e.pointerId){const points=stroke.current.points,end=location(e.clientX,e.clientY),last=points.at(-1)!;if(end&&points.length<256&&Math.hypot(end[0]-last[0],end[1]-last[1])>1e-6)points.push(end);stroke.current=null;setStrokePreview(null);onStroke?.(points);}endNavigation(e.pointerId);}} onPointerCancel={e=>{if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}} onLostPointerCapture={e=>{if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}}/>
+  }} onPointerLeave={()=>setHoverPoint(null)} onPointerUp={e=>{const pending=pendingPaint.current;pendingPaint.current=null;if(pending?.id===e.pointerId&&pointers.current.size<2&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<=6){const p=location(e.clientX,e.clientY);if(p){if(onPaint)onPaint(...p);else if(onHumanSelect&&human&&humanLayer&&!isAnnotationLayer(humanLayer)&&humanLayer!=='roads'){const i=nearestCell(drawing,...p);onHumanSelect(i>=0&&Number(drawing.scalarMesh?.heights?.[i])>=0?human[assignment[humanLayer]][i]??0:0);}}}const tap=blankRiverTap.current;blankRiverTap.current=null;if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=6)riverEditor?.onSelect('');if(stroke.current?.id===e.pointerId){const points=stroke.current.points,end=location(e.clientX,e.clientY),last=points.at(-1)!;if(end&&points.length<256&&Math.hypot(end[0]-last[0],end[1]-last[1])>1e-6)points.push(end);stroke.current=null;setStrokePreview(null);onStroke?.(points);}endNavigation(e.pointerId);}} onPointerCancel={e=>{blankRiverTap.current=null;pendingPaint.current=null;if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}} onLostPointerCapture={e=>{blankRiverTap.current=null;pendingPaint.current=null;if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}}/>
   {(riverDrafts?.length||riverCreation?.points.length)?<svg aria-label="河流編輯草稿" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${size.w} ${size.h}`}>
-   {[...(riverDrafts??[]).filter(r=>r.id!==riverEditor?.selectedId),...(riverCreation?[{id:'creating',geometry:riverCreation.points}]:[])].map(r=>{
+   {[...(riverDrafts??[]).filter(r=>r.id!==riverEditor?.selectedId),...(riverCreation?[{id:'creating',geometry:riverCreation.points.length&&hoverPoint?[...riverCreation.points,riverCreation.onPreview?.(hoverPoint,10/Math.max(riverScale,1e-6))??hoverPoint]:riverCreation.points}]:[])].map(r=>{
     const points=r.geometry.reduce<number[][]>((out,p)=>{const previous=out.at(-1)?.[0]??p[0];out.push([previous+((p[0]-previous+540)%360-180),p[1]]);return out;},[]);
     return [-720,-360,0,360,720].map(shift=><g key={`${r.id}:${shift}`}><polyline points={points.map(p=>riverScreen(p,shift).join(',')).join(' ')} fill="none" stroke="#ea9d25" strokeWidth={3} strokeDasharray={r.id==='creating'?'6 3':undefined}/>{r.id==='creating'&&points.map((p,i)=>{const [x,y]=riverScreen(p,shift);return <circle key={i} cx={x} cy={y} r={4} fill="white" stroke="#195a91" strokeWidth={2}/>;})}</g>);
    })}
   </svg>:null}
   {riverEditor&&riverPoints&&<svg aria-label={language==='zh-TW'?'河流向量編輯':'River vector editor'} className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${size.w} ${size.h}`}>
-   {[-720,-360,0,360,720].map(shift=><g key={shift}>{riverPoints.slice(1).map((p,i)=>{const a=riverScreen(riverPoints[i],shift),b=riverScreen(p,shift);return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ea9d25" strokeWidth={5} opacity={.8}/>;})}{riverPoints.map((p,i)=>{const [x,y]=riverScreen(p,shift),feature=riverEditor.rivers.find(r=>r.id===riverEditor.selectedId),locked=(i===0&&!!feature?.sourceLakeId)||(i===riverPoints.length-1&&!!(feature?.parentId||feature?.mouthLakeId));return <circle key={`${riverEditor.selectedId}:${i}`} data-river-control={i} data-river-id={riverEditor.selectedId} cx={x} cy={y} r={6} fill={locked?'#94a3b8':'white'} stroke="#195a91" strokeWidth={2} role="button" tabIndex={0} aria-label={`${language==='zh-TW'?'控制點':'Control point'} ${i+1}${locked?' 🔒':''}`} className="pointer-events-auto cursor-move touch-none" onKeyDown={e=>{if(locked||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();const next=riverEditor.geometry!.map(p=>[...p]),step=e.shiftKey?.5:.1;next[i]=[((next[i][0]+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0)+540)%360)-180,Math.max(-90,Math.min(90,next[i][1]+(e.key==='ArrowUp'?step:e.key==='ArrowDown'?-step:0)))];riverEditor.onChange(next);}} onPointerDown={e=>{e.stopPropagation();if(locked||e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);riverDrag.current={pointer:e.pointerId,index:i,riverId:riverEditor.selectedId,geometry:riverEditor.geometry!.map(p=>[...p])};}} onPointerMove={e=>{const drag=riverDrag.current;if(drag?.pointer!==e.pointerId||drag.riverId!==riverEditor.selectedId)return;const pos=location(e.clientX,e.clientY);if(pos){drag.geometry[drag.index]=pos;riverEditor.onChange(drag.geometry.map(p=>[...p]));}}} onPointerUp={e=>{if(riverDrag.current?.pointer===e.pointerId){riverDrag.current=null;if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}} onPointerCancel={e=>{if(riverDrag.current?.pointer===e.pointerId)riverDrag.current=null;}} onLostPointerCapture={e=>{if(riverDrag.current?.pointer===e.pointerId)riverDrag.current=null;}}/>;})}</g>)}
+   {[-720,-360,0,360,720].map(shift=><g key={shift}>{riverPoints.slice(1).map((p,i)=>{const a=riverScreen(riverPoints[i],shift),b=riverScreen(p,shift);return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ea9d25" strokeWidth={5} opacity={.8} className="pointer-events-auto cursor-crosshair" onClick={e=>{e.stopPropagation();const geometry=riverEditor.geometry;if(!geometry||geometry.length>=1000||riverEditor.rivers.find(r=>r.id===riverEditor.selectedId)?.lock==='full')return;const rect=e.currentTarget.ownerSVGElement!.getBoundingClientRect(),x=(e.clientX-rect.left)*size.w/rect.width,y=(e.clientY-rect.top)*size.h/rect.height,dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));if(t<=0.001||t>=0.999)return;const lon=riverPoints[i][0]+t*(p[0]-riverPoints[i][0]),lat=riverPoints[i][1]+t*(p[1]-riverPoints[i][1]);const next=geometry.map(p=>[...p]);next.splice(i+1,0,[((lon+540)%360)-180,lat]);riverEditor.onChange(next);}}/>;})}{riverPoints.map((p,i)=>{const [x,y]=riverScreen(p,shift),feature=riverEditor.rivers.find(r=>r.id===riverEditor.selectedId),locked=feature?.lock==='full'||(i===0&&!!feature?.sourceLakeId)||(i===riverPoints.length-1&&!!(feature?.mouthLakeId));const special=i===0||i===riverPoints.length-1||riverEditor.rivers.some(r=>r.parentId===riverEditor.selectedId&&r.geometry.length&&Math.abs(((r.geometry.at(-1)![0]-p[0]+540)%360)-180)<1e-6&&Math.abs(r.geometry.at(-1)![1]-p[1])<1e-6);const remove=()=>{if(special||locked||!riverEditor.geometry||riverEditor.geometry.length<=2)return;riverEditor.onChange(riverEditor.geometry.filter((_,j)=>j!==i).map(p=>[...p]));};return <g key={`${riverEditor.selectedId}:${i}`} data-river-control={i} data-river-id={riverEditor.selectedId} role="button" tabIndex={0} aria-label={`${language==='zh-TW'?'控制點':'Control point'} ${i+1}${locked?' 🔒':''}`} className="pointer-events-auto cursor-move touch-none" onContextMenu={e=>{e.preventDefault();e.stopPropagation();if(!special&&!locked)setPointMenu({river:riverEditor.selectedId,index:i,x,y});}} onKeyDown={e=>{if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();e.stopPropagation();remove();return;}if(locked||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();const next=riverEditor.geometry!.map(p=>[...p]),step=e.shiftKey?.5:.1;next[i]=[((next[i][0]+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0)+540)%360)-180,Math.max(-90,Math.min(90,next[i][1]+(e.key==='ArrowUp'?step:e.key==='ArrowDown'?-step:0)))];riverEditor.onChange(next);}} onPointerDown={e=>{e.stopPropagation();setPointMenu(!special&&!locked?{river:riverEditor.selectedId,index:i,x,y}:null);if(locked||e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);riverEditor.onBegin();riverDrag.current={pointer:e.pointerId,index:i,riverId:riverEditor.selectedId,geometry:riverEditor.geometry!.map(p=>[...p])};}} onPointerMove={e=>{const drag=riverDrag.current;if(drag?.pointer!==e.pointerId||drag.riverId!==riverEditor.selectedId)return;const pos=location(e.clientX,e.clientY);if(pos){setPointMenu(null);drag.geometry[drag.index]=pos;if(drag.index===drag.geometry.length-1)riverEditor.onMouth(pos,10/riverScale,18/riverScale);else riverEditor.onChange(drag.geometry.map(p=>[...p]));}}} onPointerUp={e=>{if(riverDrag.current?.pointer===e.pointerId){riverDrag.current=null;riverEditor.onEnd();if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}} onPointerCancel={e=>{if(riverDrag.current?.pointer===e.pointerId){riverDrag.current=null;riverEditor.onEnd();}}} onLostPointerCapture={e=>{if(riverDrag.current?.pointer===e.pointerId){riverDrag.current=null;riverEditor.onEnd();}}}><circle cx={x} cy={y} r={12} fill="transparent"/>{special?<path d={`M${x} ${y-6} L${x+6} ${y} L${x} ${y+6} L${x-6} ${y} Z`} fill={locked?'#94a3b8':'white'} stroke="#195a91" strokeWidth={2}/>:<circle cx={x} cy={y} r={4.5} fill="white" stroke="#195a91" strokeWidth={2}/>}</g>;})}</g>)}
   </svg>}
+  {pointMenu&&riverEditor?.selectedId===pointMenu.river&&riverEditor.geometry&&riverEditor.geometry.length>2&&<button type="button" className="absolute z-30 rounded border bg-[var(--color-bg)] px-3 py-2 text-sm shadow" style={{left:Math.max(0,Math.min(size.w-100,pointMenu.x+12)),top:Math.max(0,Math.min(size.h-44,pointMenu.y+12))}} onClick={()=>{const g=riverEditor.geometry!,i=pointMenu.index,p=g[i];if(i>0&&i<g.length-1&&p&&!riverEditor.rivers.some(r=>r.parentId===riverEditor.selectedId&&r.geometry.length&&Math.abs(((r.geometry.at(-1)![0]-p[0]+540)%360)-180)<1e-6&&Math.abs(r.geometry.at(-1)![1]-p[1])<1e-6))riverEditor.onChange(g.filter((_,j)=>j!==i));setPointMenu(null);}}>刪除控制點</button>}
   {footprint&&<svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full"><path d={footprint} fill="none" stroke="white" strokeWidth={3}/><path d={footprint} fill="none" stroke="#172734" strokeWidth={1.5} strokeDasharray="5 3"/></svg>}
   {!display&&drawing.climate&&<div className="absolute left-2 top-2 flex max-w-[55%] flex-wrap gap-1 rounded-md bg-[var(--color-bg)]/95 p-1 text-sm">
    <OutlinedField label={language==='zh-TW'?'氣候圖層':'Climate layer'}><select className="min-h-11 max-w-full bg-[var(--color-bg)]" aria-label={language==='zh-TW'?'氣候圖層':'Climate layer'} value={climateLayer} onChange={e=>setClimateLayer(e.target.value)}>{[['terrain','地形','Terrain'],['heightmap','高度圖','Elevation'],['currents','表層洋流','Surface currents'],['sst','海表溫度 SST','Sea surface temperature'],['temperature','月均溫 °C','Monthly temperature °C'],['precipitation','月降水 mm','Monthly precipitation mm'],['koppen','柯本（全年）','Köppen (annual)'],...(drawing.natural?[['ecosystems','IUCN 潛在生態','IUCN potential ecosystems'],['seabedEcosystems','IUCN 海床生態','IUCN seabed ecosystems']]:[])].map(([v,z,en])=><option key={v} value={v}>{language==='zh-TW'?z:en}</option>)}</select></OutlinedField>
