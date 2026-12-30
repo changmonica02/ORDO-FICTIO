@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {MapObjectList,MapObjectFooter,MapConfirmButton} from './MapObjectSidebar';
 import {OutlinedField} from './OutlinedField';
 import {changeHumanGeography,humanLayerLabels} from '../../product/map-human.mjs';
 import {isAnnotationLayer,type AnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
@@ -14,7 +15,7 @@ type Props={
 export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,selected,onSelect,onEdit,radius,onRadius,onLocate,disabled,error}:Props){
  const [count,setCount]=useState(12);
  const [categoryOpen,setCategoryOpen]=useState(false);
- const [query,setQuery]=useState('');
+
  const route=layer==='roads';
  const layers=Object.keys(humanLayerLabels) as HumanLayer[];
  return <fieldset disabled={disabled} className="space-y-3 text-sm [&_button]:min-h-11 [&_button]:rounded [&_button]:px-2 [&_button]:hover:bg-current/5 [&_input]:min-h-11 [&_select]:min-h-11">
@@ -104,24 +105,23 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
     <input aria-label="生成數量" type="number" min={1} max={128} value={count} className="w-20 bg-transparent"
       onChange={event=>setCount(Math.max(1,Math.min(128,Number(event.target.value)||1)))}/>
    </OutlinedField>
-   <button onClick={()=>{if(confirm('要取代目前圖層的項目與分布嗎？'))onEdit({type:'generate',count});}}>生成並取代本層</button>
-   <button onClick={()=>{if(confirm('要以現有中心重新推演此圖層的分布嗎？'))onEdit({type:'expand',id:selected});}}>重新推演分布</button>
+   <MapConfirmButton message="要取代目前圖層的項目與分布嗎？" onConfirm={()=>onEdit({type:'generate',count})}>生成並取代本層</MapConfirmButton>
+   <MapConfirmButton message="要以現有中心重新推演此圖層的分布嗎？" onConfirm={()=>onEdit({type:'expand',id:selected})}>重新推演分布</MapConfirmButton>
   </>}
-  <input aria-label="搜尋物件" placeholder="搜尋名稱" value={query} onChange={e=>setQuery(e.target.value)} className="w-full rounded border bg-transparent px-2"/>
-  <div className="max-h-48 overflow-y-auto">
-   {value[layer].filter(entry=>entry.name.toLowerCase().includes(query.toLowerCase())).map(entry=><button key={entry.id} className="block w-full truncate text-left aria-pressed:bg-current/10" aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>{entry.name}</button>)}
+  <MapObjectList items={value[layer]} selected={selected} label={humanLayerLabels[layer]} onSelect={id=>{onSelect(id);onMode('view');}}/>
+  {value[layer].filter(entry=>entry.name.toLowerCase().includes(query.toLowerCase())).map(entry=><button key={entry.id} className="block w-full truncate text-left aria-pressed:bg-current/10" aria-pressed={selected===entry.id} onClick={()=>{onSelect(entry.id);onMode('view');}}>{entry.name}</button>)}
   </div>
   {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="space-y-2 border-t border-current/10 pt-2">
    <h3 className="text-xs opacity-70">物件詳情</h3>
    <OutlinedField label="名稱"><input aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
    {'color' in entry&&<label className="flex items-center justify-between">色彩<input aria-label="色彩" type="color" value={entry.color} onChange={event=>onEdit({type:'color',id:entry.id,value:event.target.value})}/></label>}
-   <div className="flex justify-between">{'center' in entry&&typeof entry.center==='number'&&<button onClick={()=>onLocate(entry.center as number)}>定位</button>}<button onClick={()=>{if(confirm('要刪除「'+entry.name+'」及其地圖配置嗎？')){onEdit({type:'remove',id:entry.id});onMode('view');}}}>刪除</button></div>
+   <MapObjectFooter>{'center' in entry&&typeof entry.center==='number'&&<button onClick={()=>onLocate(entry.center as number)}>定位</button>}<MapConfirmButton message={'要刪除「'+entry.name+'」及其地圖配置嗎？'} onConfirm={()=>{onEdit({type:'remove',id:entry.id});onMode('view');}}>刪除</MapConfirmButton></MapObjectFooter>
   </section>)}
 
    </>}
   </>:<div className="grid gap-1">
    {layers.map((key)=><button key={key} className="text-left" onClick={()=>{
-    onLayer(key);setQuery('');setCategoryOpen(true);
+    onLayer(key);setCategoryOpen(true);
    }}>{humanLayerLabels[key]}</button>)}
   </div>}
   {error&&<p role="alert" className="text-red-600">{error}</p>}
