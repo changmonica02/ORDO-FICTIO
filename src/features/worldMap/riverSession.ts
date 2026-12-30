@@ -6,13 +6,14 @@ export function patchSessionRiver(base:NaturalGeography,patch:NaturalFeaturePatc
  if(patch.lock!==undefined)return {...base,rivers:base.rivers.map(r=>r.id===patch.id?{...r,lock:patch.lock}:r)};
  if(river.lock==='full')return base;
  if(patch.name!==undefined&&patch.name.length>160||patch.notes!==undefined&&patch.notes.length>10000)throw Error('資料過長');
+ if(patch.geometry&&base.rivers.some(r=>r.lock==='full'&&r.parentId===river.id&&!patch.geometry!.some(p=>same(p,r.geometry.at(-1)!))))throw Error('此操作會移動鎖定支流的匯流點');
  if(patch.geometry&&(patch.geometry.length<2||patch.geometry.length>1000||patch.geometry.some(p=>p.length!==2||!p.every(Number.isFinite)||Math.abs(p[0])>180||Math.abs(p[1])>90)))throw Error('河道控制點無效');
  const next:River={...river,...(patch.name!==undefined?{name:patch.name}:{}),...(patch.notes!==undefined?{notes:patch.notes}:{}),...(patch.geometry?{geometry:patch.geometry.map(p=>[...p])}:{})};
  return {...base,rivers:base.rivers.map(r=>{
   if(r.id===river.id)return next;
   if(!patch.geometry||r.parentId!==river.id)return r;
   const index=river.geometry.findIndex(p=>same(p,r.geometry.at(-1)!));
-  if(index<0||patch.geometry.length!==river.geometry.length)return r;
+  if(r.lock==='full'||index<0||patch.geometry.length!==river.geometry.length)return r;
   return {...r,geometry:r.geometry.map((p,i)=>i===r.geometry.length-1?[...patch.geometry![index]]:p)};
  })};
 }
@@ -40,5 +41,5 @@ export function snapSessionRiver(base:NaturalGeography,id:string,point:number[],
  for(let i=1;i<target.geometry.length;i++){const a=target.geometry[i-1],b=target.geometry[i],dx=delta(b[0],a[0]),dy=b[1]-a[1],t=Math.max(0,Math.min(1,(delta(point[0],a[0])*dx+(point[1]-a[1])*dy)/(dx*dx+dy*dy||1))),p=[((a[0]+t*dx+540)%360)-180,a[1]+t*dy],d=Math.hypot(delta(point[0],p[0]),point[1]-p[1]);if(d<=limit&&(!best||d<best.distance))best={river:target,index:i,point:p,distance:d,t};}}
  const end=best?.point??point;
  const next=patchSessionRiver(base,{id,geometry:river.geometry.map((p,i)=>i===river.geometry.length-1?end:p)});
- return {...next,rivers:next.rivers.map(r=>{if(r.id===id)return {...r,parentId:best?.river.id??null};if(best&&r.id===best.river.id&&best.t>1e-6&&best.t<1-1e-6&&!r.geometry.some(p=>same(p,end))){const geometry=r.geometry.slice();geometry.splice(best.index,0,end);return {...r,geometry};}return r;})};
+ return {...next,rivers:next.rivers.map(r=>{if(r.id===id)return {...r,parentId:best?.river.id??null};if(best&&r.id===best.river.id&&r.lock!=='full'&&best.t>1e-6&&best.t<1-1e-6&&!r.geometry.some(p=>same(p,end))){const geometry=r.geometry.slice();geometry.splice(best.index,0,end);return {...r,geometry};}return r;})};
 }
