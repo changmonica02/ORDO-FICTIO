@@ -2,7 +2,7 @@ import {useState} from "react";
 import { OutlinedField } from "./OutlinedField";
 import type {NaturalGeography,NaturalFeaturePatch} from '../features/worldMap/globalMapProject';
 export default function GlobalRiverTools({rivers,selectedId,onSelect,onMode,disabled,onPatch,onDelete,creating,pointCount,onCreate,onFinishCreate,onCancelCreate,onRemovePoint,onLocate}:{
- rivers:NaturalGeography['rivers'];selectedId:string;onSelect:(id:string)=>void;mode:'data'|'vectors';onMode:(mode:'data'|'vectors')=>void;disabled:boolean;onPatch:(patch:NaturalFeaturePatch)=>void;onDelete:(id:string)=>void;creating:boolean;pointCount:number;onCreate:()=>void;onFinishCreate:()=>void;onCancelCreate:()=>void;onRemovePoint:()=>void;parentId:string;onParent:(id:string)=>void;dirty:boolean;onSave:()=>void;onCancel:()=>void;onRegenerate:()=>void;onLocate:()=>void;
+ rivers:NaturalGeography['rivers'];selectedId:string;onSelect:(id:string)=>void;onMode:(mode:'data'|'vectors')=>void;disabled:boolean;onPatch:(patch:NaturalFeaturePatch)=>void;onDelete:(id:string)=>void;creating:boolean;pointCount:number;onCreate:()=>void;onFinishCreate:()=>void;onCancelCreate:()=>void;onRemovePoint:()=>void;onLocate:()=>void;
 }){
  const river=rivers.find(r=>r.id===selectedId);
  const [query,setQuery]=useState('');
