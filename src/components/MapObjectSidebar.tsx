@@ -1,4 +1,6 @@
-import {useState,type ReactNode} from 'react';
+import {createContext,useContext,useState,type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
+const FooterContext=createContext<HTMLElement|null>(null);
 import {Lock,LockOpen,ShieldCheck} from 'lucide-react';
 export type MapObjectLock='none'|'generation'|'full';
 export function MapLockButton({value='none',onChange}:{value?:MapObjectLock;onChange:(v:MapObjectLock)=>void}){
@@ -10,14 +12,15 @@ export function MapObjectList<T extends {id:string|number;name:string;lock?:MapO
  const [query,setQuery]=useState('');
  return <><input aria-label={'搜尋'+label} placeholder={'搜尋'+label} value={query} onChange={e=>setQuery(e.target.value)} className="min-h-11 w-full rounded border bg-transparent px-2"/><div className="min-h-0 max-h-48 overflow-y-auto" aria-label={label+'清單'}>{items.filter(x=>x.name.toLowerCase().includes(query.toLowerCase())).map(x=><button type="button" key={x.id} disabled={disabled} aria-pressed={selected===x.id} className="flex w-full items-center gap-2 text-left aria-pressed:bg-current/10" onClick={()=>onSelect(x.id)}><span className="min-w-0 flex-1 truncate">{x.name||'未命名'}</span>{x.lock==='full'?<Lock size={14}/>:x.lock==='generation'?<ShieldCheck size={14}/>:null}</button>)}</div></>;
 }
-export function MapObjectFooter({children}:{children:ReactNode}){return <div className="sticky bottom-0 z-10 flex shrink-0 justify-between gap-2 border-t border-current/10 bg-[var(--color-bg)] pt-2">{children}</div>;}
+export function MapObjectFooter({children}:{children:ReactNode}){const target=useContext(FooterContext);const content=<div className="flex shrink-0 justify-between gap-2 border-t border-current/10 bg-[var(--color-bg)] p-2">{children}</div>;return target?createPortal(content,target):content;}
 export function MapConfirmButton({children,message,onConfirm,disabled=false}:{children:ReactNode;message:string;onConfirm:()=>void;disabled?:boolean}){
  const [open,setOpen]=useState(false);
  return <><button type="button" disabled={disabled} onClick={()=>setOpen(true)}>{children}</button>{open&&<div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4" onClick={()=>setOpen(false)}><section role="alertdialog" aria-modal="true" aria-label="確認操作" className="w-full max-w-sm rounded-xl bg-[var(--color-bg)] p-4 shadow-xl" onClick={e=>e.stopPropagation()}><p>{message}</p><div className="mt-4 flex justify-end gap-3"><button type="button" autoFocus onClick={()=>setOpen(false)}>取消</button><button type="button" onClick={()=>{setOpen(false);onConfirm();}}>確認</button></div></section></div>}</>;
 }
 
 export function MapSidebar({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
- return <aside id="global-map-side-panel" aria-label={title} className="absolute left-16 top-2 z-20 flex max-h-[calc(100%_-_4.5rem)] w-[min(18rem,calc(100%_-_4.5rem))] flex-col overflow-hidden rounded-xl bg-[var(--color-bg)] shadow-lg ring-1 ring-black/10 sm:left-[4.25rem] sm:top-3 sm:w-[min(19rem,calc(100%_-_5rem))]"><header className="flex shrink-0 items-center justify-between border-b border-current/10 pl-3 pr-1"><h2 className="font-semibold">{title}</h2><button type="button" aria-label="關閉面板" className="min-h-11 min-w-11" onClick={onClose}>×</button></header><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{children}</div></aside>;
+ const [footer,setFooter]=useState<HTMLDivElement|null>(null);
+ return <aside id="global-map-side-panel" aria-label={title} className="absolute left-16 top-2 z-20 flex max-h-[calc(100%_-_4.5rem)] w-[min(18rem,calc(100%_-_4.5rem))] flex-col overflow-hidden rounded-xl bg-[var(--color-bg)] shadow-lg ring-1 ring-black/10 sm:left-[4.25rem] sm:top-3 sm:w-[min(19rem,calc(100%_-_5rem))]"><header className="flex shrink-0 items-center justify-between border-b border-current/10 pl-3 pr-1"><h2 className="font-semibold">{title}</h2><button type="button" aria-label="關閉面板" className="min-h-11 min-w-11" onClick={onClose}>×</button></header><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"><FooterContext.Provider value={footer}>{children}</FooterContext.Provider></div><div ref={setFooter} className="shrink-0"/></aside>;
 }
 export function MapEditToolbar({busy,canUndo,canRedo,onUndo,onRedo,onCancel,onFinish,canCancel=true}:{busy:boolean;canUndo:boolean;canRedo:boolean;onUndo:()=>void;onRedo:()=>void;onCancel:()=>void;onFinish:()=>void;canCancel?:boolean}){
  return <div role="toolbar" aria-label="地圖編輯" className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 gap-1 rounded-lg border bg-[var(--color-bg)] p-2 text-sm"><button disabled={busy||!canUndo} onClick={onUndo}>復原</button><button disabled={busy||!canRedo} onClick={onRedo}>重做</button><button disabled={busy||!canCancel} onClick={onCancel}>取消</button><button disabled={busy} onClick={onFinish}>完成編輯</button></div>;
