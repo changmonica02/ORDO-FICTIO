@@ -249,7 +249,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     for(const [color,path] of editCells.fills){ctx.fillStyle=color;ctx.fill(path,'evenodd');}
     return;
    }
-   ctx.fillStyle=climateLayer==='outline'?'#a2ba81':climateLayer==='contours'?'#f1eddf':palette.land;
+   ctx.fillStyle=climateLayer==='outline'?'#a2ba81':['contours','political','culture'].includes(climateLayer)?'#f1eddf':palette.land;
    if(surfacePaths)ctx.fill(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();}
    if(!['outline','contours'].includes(climateLayer)&&!drawing.scalarMesh&&drawing.relief)for(const [index,band] of drawing.relief.entries()){
     ctx.save();if(surfacePaths)ctx.clip(index<6?surfacePaths.sea:surfacePaths.land,'evenodd');ctx.fillStyle=palette.relief?.[index]??band.color;ctx.beginPath();
@@ -461,7 +461,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    if(human&&territoryLayer&&drawing.scalarMesh&&(showHuman||territoryFill||display?.overlays.borders||display?.overlays.roads)){
     const m=drawing.scalarMesh;
     if(territoryLayer!=='roads'){
-     if(humanPaths){ctx.globalAlpha=.42;if(territoryFill)for(const fill of humanPaths.fills){ctx.fillStyle=fill.color;ctx.fill(fill.path);}ctx.globalAlpha=1;ctx.strokeStyle='#25354b';ctx.lineWidth=.8/s;ctx.stroke(humanPaths.borders);}
+     if(humanPaths){ctx.save();if(surfacePaths)ctx.clip(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.clip('evenodd');}ctx.globalAlpha=display?.mode==='political'||display?.mode==='culture'?1:.42;if(territoryFill)for(const fill of humanPaths.fills){ctx.fillStyle=fill.color;ctx.fill(fill.path);}ctx.globalAlpha=1;ctx.strokeStyle='#25354b';ctx.lineWidth=.8/s;ctx.stroke(humanPaths.borders);ctx.restore();}
      ctx.font=`${13/s}px sans-serif`;ctx.fillStyle='#172734';ctx.textAlign='center';for(const e of (showHuman||display?.overlays.names?human[territoryLayer]:[])){const p=m.points[e.center];if(!p)continue;const x=Math.atan2(p[1],p[0])*180/Math.PI,y=Math.asin(p[2])*180/Math.PI;ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.fillText(e.name,0,0);ctx.restore();}
     }
     ctx.strokeStyle='#80452c';ctx.lineWidth=1.8/s;ctx.setLineDash([4/s,2/s]);for(const road of (showHuman||display?.overlays.roads?human.roads:[])){ctx.beginPath();let previous:number|undefined;road.cells.forEach((c,i)=>{const p=m.points[c];let x=Math.atan2(p[1],p[0])*180/Math.PI;const y=Math.asin(p[2])*180/Math.PI;if(previous!==undefined){while(x-previous>180)x-=360;while(x-previous< -180)x+=360;}i?ctx.lineTo(x,y):ctx.moveTo(x,y);previous=x;});ctx.stroke();}ctx.setLineDash([]);
