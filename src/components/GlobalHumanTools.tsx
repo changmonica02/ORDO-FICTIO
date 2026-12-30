@@ -97,7 +97,7 @@ export default function GlobalHumanTools({value,layer,onLayer,mode,onMode,select
     <input aria-label="生成數量" type="number" min={1} max={128} value={count} className="w-20 bg-transparent"
       onChange={event=>setCount(Math.max(1,Math.min(128,Number(event.target.value)||1)))}/>
    </OutlinedField>
-   <MapConfirmButton message="要取代目前圖層的項目與分布嗎？" onConfirm={()=>onEdit({type:'generate',count})}>生成並取代本層</MapConfirmButton>
+   <p className="text-xs opacity-70">既有項目：{value[layer].length}；鎖定：{value[layer].filter(e=>'lock' in e&&e.lock&&e.lock!=='none').length}</p><MapConfirmButton message="保留既有項目及領土，只在未歸屬陸地追加生成。" onConfirm={()=>onEdit({type:'generate',count,append:true})}>追加生成</MapConfirmButton><MapConfirmButton message="取代未鎖定項目及分布，保留鎖定項目。先顯示預覽。" onConfirm={()=>onEdit({type:'generate',count})}>生成並取代未鎖定項目</MapConfirmButton>
    <MapConfirmButton message="要以現有中心重新推演此圖層的分布嗎？" onConfirm={()=>onEdit({type:'expand',id:selected})}>重新推演分布</MapConfirmButton>
   </>}
   <MapObjectList items={value[layer]} selected={selected} label={humanLayerLabels[layer]} onLocate={id=>{const entry=value[layer].find(e=>e.id===id);if(entry&&'center' in entry&&typeof entry.center==='number')onLocate(entry.center);}} onSelect={id=>{onSelect(id);onMode('view');}}/>
