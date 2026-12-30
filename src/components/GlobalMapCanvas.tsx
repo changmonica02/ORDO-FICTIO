@@ -25,7 +25,7 @@ function heightCellColor(height:number,ocean:boolean){
  const levels=ocean?depthLevels:elevationLevels,colors=ocean?depthColors:elevationColors;
  return colors[levels.filter(level=>height>=level).length];
 }
-export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRiverIds,riverCreation,human,humanLayer,humanSelection,humanFocus,showHuman,onHumanSelect,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,display,editingHeight,lineStart,riverEditor}:{riverFocus?:number;riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{points:number[][];onPreview?:(point:[number,number],attach:number)=>[number,number];onPoint:(point:[number,number],attach:number)=>void};human?:HumanGeography;humanLayer?:HumanLayer;humanSelection?:number;humanFocus?:{cell:number};showHuman?:boolean;onHumanSelect?:(id:number)=>void;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:{editable?:boolean;selectedControl?:number;onControlSelect?:(index:number|undefined)=>void;rivers:{id:string;lock?:'none'|'generation'|'full';geometry:number[][];parentId:string|null;mouthLakeId:string|null;sourceLakeId:string|null}[];selectedId:string;geometry?:number[][];onSelect:(id:string)=>void;onChange:(geometry:number[][])=>void;onMouth:(point:number[],attach:number,detach:number)=>void;onBegin:()=>void;onEnd:()=>void};drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>;lineStart?:[number,number]}){
+export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRiverIds,riverCreation,human,humanLayer,humanSelection,humanFocus,showHuman,onHumanSelect,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,display,editingHeight,riverEditor}:{riverFocus?:number;riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{points:number[][];onPreview?:(point:[number,number],attach:number)=>[number,number];onPoint:(point:[number,number],attach:number)=>void};human?:HumanGeography;humanLayer?:HumanLayer;humanSelection?:number;humanFocus?:{cell:number};showHuman?:boolean;onHumanSelect?:(id:number)=>void;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:{editable?:boolean;selectedControl?:number;onControlSelect?:(index:number|undefined)=>void;rivers:{id:string;lock?:'none'|'generation'|'full';geometry:number[][];parentId:string|null;mouthLakeId:string|null;sourceLakeId:string|null}[];selectedId:string;geometry?:number[][];onSelect:(id:string)=>void;onChange:(geometry:number[][])=>void;onMouth:(point:number[],attach:number,detach:number)=>void;onBegin:()=>void;onEnd:()=>void};drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>}){
  const onPaint=riverCreation?(lon:number,lat:number)=>riverCreation.onPoint([lon,lat],10/Math.max(riverScale,1e-6)):onHumanPaint??heightPaint,onStroke=onHumanStroke??heightStroke;
  const {language}=useLanguage(),text=globalMapText(language),canvas=useRef<HTMLCanvasElement>(null);
  const [view,commitView]=useState({zoom:1,x:0,y:0}),[size,setSize]=useState({w:800,h:400});
@@ -158,9 +158,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   const grid={points:mesh.points,heights:mesh.heights,neighbors:mesh.neighbors,oceanMask:mesh.oceanMask};
   try{
    let changes:{id:number;height:number}[]=[];
-   if(editingHeight.tool==='line'){
-    if(lineStart&&hoverPoint)changes=heightBrushChanges(grid,{...editingHeight,longitude:lineStart[0],latitude:lineStart[1],end:hoverPoint});
-   }else{
+   {
     const points=strokePreview??(brushPoint?[brushPoint]:null);
     if(points){
      const stamps=sampleHeightStroke(editingHeight,points),stride=Math.ceil(stamps.length/24);
@@ -176,7 +174,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    }
    return {fills,lines};
   }catch{return null;}
- },[editGrid,editingHeight,mesh,onPaint,onStroke,lineStart,hoverPoint,brushPoint,strokePreview]);
+ },[editGrid,editingHeight,mesh,onPaint,onStroke,brushPoint,strokePreview]);
  const location=(clientX:number,clientY:number):[number,number]|null=>{const rect=canvas.current!.getBoundingClientRect(),view=liveView.current,s=Math.min(size.w/360,size.h/180)*view.zoom,period=360*s,pan=((view.x+period/2)%period+period)%period-period/2,longitude=(clientX-rect.left-size.w/2-pan)/s,latitude=-(clientY-rect.top-size.h/2-view.y)/s;return Math.abs(latitude)<=90?[((longitude+180)%360+360)%360-180,latitude]:null;};
  useEffect(()=>{if(!onStroke&&stroke.current){stroke.current=null;setStrokePreview(null);}},[onStroke]);
  const footprint=useMemo(()=>{
