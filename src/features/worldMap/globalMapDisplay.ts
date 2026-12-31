@@ -4,12 +4,11 @@ export type MapStyle='terrain'|'antique'|'modern'|'nautical'|'blueprint'|'night'
 export type MapOverlay='contours'|'depthContours'|'borders'|'currents'|'rivers'|'lakes'|'plates'|'provinces'|'names'|'towns'|'roads'|'geology'|'pack';
 export type GlobalMapDisplay={mode:MapDisplayMode;classification?:'main'|'sub';style:MapStyle;month:number;overlays:Record<MapOverlay,boolean>};
 export const newMapDisplay=():GlobalMapDisplay=>({mode:'outline',classification:'main',style:'terrain',month:0,overlays:{contours:false,depthContours:false,borders:false,currents:false,rivers:true,lakes:true,plates:false,provinces:false,names:false,towns:false,roads:false,geology:false,pack:false}});
-export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓圖','Outline'],['terrain','地形圖','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線圖','Contours'],['temperature','溫度圖','Temperature'],['precipitation','降雨圖','Precipitation'],['ecosystems','生態圖','Ecosystems'],['koppen','氣候圖','Climate'],['political','政治圖','Political'],['culture','文化圖','Culture'],['sst','海表溫度圖','Sea surface temperature'],['seabedEcosystems','海床生態圖','Seabed ecosystems']];
+export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓圖','Outline'],['terrain','地形圖','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線圖','Contours'],['temperature','溫度圖','Temperature'],['precipitation','降雨圖','Precipitation'],['ecosystems','生態圖','Ecosystems'],['koppen','氣候圖','Climate'],['political','政治圖','Political'],['culture','文化圖','Culture']];
 export const mapStyles:[MapStyle,string,string][]=[['terrain','地形','Terrain'],['antique','古典','Antique'],['modern','現代','Modern'],['nautical','航海','Nautical'],['blueprint','藍圖','Blueprint'],['night','夜間','Night']];
 export const mapOverlays:[MapOverlay,string,string][]=[['borders','邊界','Borders'],['currents','洋流','Currents'],['rivers','河流','Rivers'],['lakes','湖泊','Lakes'],['plates','板塊','Plates'],['provinces','省份','Provinces'],['names','地名','Names'],['towns','城鎮','Towns'],['roads','道路','Roads'],['contours','等高線','Contours'],['depthContours','等深線','Depth contours'],['geology','海底地質','Seafloor geology'],['pack','Pack','Pack']];
 export function modeAvailable(mode:MapDisplayMode,drawing:GlobalMapDrawing){
- if(mode==='political')return !!drawing.scalarMesh?.heights;
- if(mode==='culture')return !!drawing.human?.cultures.length;
+ if(mode==='political'||mode==='culture')return true;
  if(mode==='terrain'||mode==='outline')return true;
  if(mode==='heightmap')return !!drawing.scalarMesh?.heights;
  if(mode==='contours')return !!drawing.contours;

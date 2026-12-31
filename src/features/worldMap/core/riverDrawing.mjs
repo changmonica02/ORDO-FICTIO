@@ -8,7 +8,7 @@ export function buildRiverStrokes(river,month){
  let reach,last,peak=0,distance=0;
  for(const [index,[start,end]] of river.lines.entries()){
   const flow=river.segmentFlows?.[month]?.[index]??river.monthly[month]??0;
-  const dry=flow<.05;
+  const dry=!river.pending&&flow<.05;
   const a=last??start;
   const b=[end[0]+360*Math.round((a[0]-end[0])/360),end[1]];
   const length=Math.hypot((b[0]-a[0])*Math.cos((a[1]+b[1])*Math.PI/360),b[1]-a[1]);
@@ -17,7 +17,7 @@ export function buildRiverStrokes(river,month){
   else peak=Math.max(peak,flow);
   const widthAt=d=>Math.min(maxWidth,(.19+Math.log1p(peak/8)*.22)*(1-.58*Math.exp(-d/.7))*scale);
   if(!reach||reach.dry!==dry){
-   reach={points:[a],widths:[widthAt(distance)],dry};
+   reach={points:[a],widths:[widthAt(distance)],dry,pending:!!river.pending};
    reaches.push(reach);
   }else if(reach.points.length>1){
    // Interpolate across confluences instead of changing stroke width abruptly.
@@ -46,13 +46,13 @@ export function riverLabelStyle(river){
 
 // Visibility follows whole downstream networks, never isolated tributaries.
 /**
- * @template {{id:string,parentId?:string|null,streamOrder?:number,catchmentAreaKm2?:number,lengthKm?:number}} T
+ * @template {{id:string,parentId?:string|null,streamOrder?:number,catchmentAreaKm2?:number,lengthKm?:number,pending?:boolean}} T
  * @param {T[]} rivers
  * @param {boolean} showTributaries
  * @returns {T[]}
  */
 export function visibleRiverNetwork(rivers,showTributaries){
- const byId=new Map(rivers.map(r=>[r.id,r])),visible=new Set(rivers.filter(r=>showTributaries||(r.streamOrder??2)>=2||r.catchmentAreaKm2>=150000||r.lengthKm>=600).map(r=>r.id));
+ const byId=new Map(rivers.map(r=>[r.id,r])),visible=new Set(rivers.filter(r=>r.pending||showTributaries||(r.streamOrder??2)>=2||r.catchmentAreaKm2>=150000||r.lengthKm>=600).map(r=>r.id));
  for(const id of visible){let river=byId.get(id);const seen=new Set();while(river?.parentId&&!seen.has(river.parentId)){seen.add(river.parentId);visible.add(river.parentId);river=byId.get(river.parentId);}}
  return rivers.filter(r=>visible.has(r.id));
 }

@@ -2601,6 +2601,15 @@ function editor(k) {
         previousHeight:mapCheckpoint('height',active.id),
         previousRivers:mapCheckpoint('rivers',active.id),
         onClose:close,onError:handleDriveError,
+        attachmentScope:JSON.stringify([user?.id,profile?.permissionId,active.id]),
+        async readEnvironment(ref){
+          if(generation!==accountGeneration||!host.isConnected)throw new Error('地圖工作區已變更');
+          return dataAccess.readMapEnvironment(active.id,ref);
+        },
+        async saveEnvironment(ref,blob){
+          if(generation!==accountGeneration||!host.isConnected)throw new Error('地圖工作區已變更');
+          await dataAccess.saveMapEnvironment(active.id,ref,blob);
+        },
         async onSave(project,base,title){
           if(generation!==accountGeneration||!host.isConnected)throw new Error('地圖工作區已變更');
           await flush();

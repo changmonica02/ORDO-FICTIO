@@ -1,10 +1,14 @@
+import {encodeEnvironment,decodeEnvironment,environmentHash} from './environmentAttachment.mjs';
+import {categoricalRegions} from './core/categoricalRegions.mjs';
+import {toLonLat} from '../../../experiments/spherical-grid/spherical-pack.mjs';
+import {unwrapRing} from './globalMapGeometry';
+import {projectClimate} from '../../../experiments/spherical-grid/climate-display.mjs';
 import type {GenerationProgress} from './globalMapProgress';
 import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/heightBrush.mjs';
 import {applyGlobalHeightEdits} from '../../../experiments/spherical-grid/terrain-edits.mjs';
 import type {HeightBrush,HeightStroke} from './globalMapClient';
 import {generateSphericalPack,createPackedCoast} from '../../../experiments/spherical-grid/spherical-pack.mjs';
-import {generateNaturalGeography,deriveHydrology} from '../../../experiments/spherical-grid/pack-hydrology.mjs';
-import {editNaturalGeography,relinkNaturalRivers} from '../../../experiments/spherical-grid/natural-geography.mjs';
+import {generateNaturalGeography,deriveHydrology,resolveRiverPath} from '../../../experiments/spherical-grid/pack-hydrology.mjs';
 import {derivePackEcosystems} from '../../../experiments/spherical-grid/pack-ecosystems.mjs';
 import {projectNaturalGeography} from '../../../experiments/spherical-grid/natural-display.mjs';
 import {generateMonthlyClimate} from '../../../experiments/spherical-grid/monthly-climate.mjs';
@@ -16,16 +20,44 @@ import {validateGlobalMapProject,validateGlobalSettings,type GlobalMapProject,ty
 import {createGlobalMapDrawing,type NaturalMapDrawing} from './globalMapGeometry';
 import {analyzePlanetGeology} from '../../../experiments/spherical-grid/emergent-islands.mjs';
 let landPreviewCache:{key:string;draft:ReturnType<typeof createNaturalLand>}|undefined;
-let climateCache:{key:string;heights:number[];value:ReturnType<typeof generateMonthlyClimate>}|undefined;
+
 // Shoreline detail follows the saved physical reference, not editable seed provenance.
 let coastCache:{seed:number;mask:Uint8Array;surface:ReturnType<typeof createPackedCoast>}|undefined;
 function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid'],mask:Uint8Array,seed:number){
  if(coastCache?.seed!==seed||coastCache.mask.some((value,i)=>value!==mask[i]))coastCache={seed,mask,surface:createPackedCoast(grid,mask,seed)};
  return coastCache.surface;
 }
-let naturalCache:{climate:ReturnType<typeof generateMonthlyClimate>;key:string;drawing:NaturalMapDrawing}|undefined;
+const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
+type StoredEnvironment={climate:ReturnType<typeof projectClimate>;natural?:NaturalMapDrawing;tectonics:ReturnType<typeof analyzePlanetGeology>};
+let hydrated:{sha:string;source:string;result:StoredEnvironment}|undefined;
+const environmentSource=async(p:GlobalMapProject)=>environmentHash(new TextEncoder().encode(JSON.stringify([1,p.settings,p.islandGenesis,p.environmentTerrain??p.terrain,p.packSettings,geographyKey(p.environmentGeography??p.naturalGeography)])));
+function compact(result:StoredEnvironment){
+ const {climate,natural,tectonics}=result;
+ const climateData={...climate,rings:[]};
+ const {domains,boundaries,features,drawing,plateCount,version}=tectonics;
+ return {climate:climateData,tectonics:{domains:{owners:domains.owners,plates:domains.plates},boundaries:boundaries.map(({type,mode,start,end,normal,smoothedNormal,center,plates,subductingPlate,overridingPlate,activity,segmentId})=>({type,mode,start,end,normal,smoothedNormal,center,plates,subductingPlate,overridingPlate,activity,segmentId})),features:features&&{displaySegmentIds:features.displaySegmentIds,volcanoes:features.volcanoes.map(({cell})=>({cell})),islandChains:features.islandChains.map(({cells})=>({cells})),orogenProvinces:{activeCells:features.orogenProvinces.activeCells,historicalCells:features.orogenProvinces.historicalCells}},drawing,plateCount,version},natural:natural&&{...natural,pack:{...natural.pack,rings:[]},ecosystems:{...natural.ecosystems,landRegions:undefined,seaRegions:undefined,floorRegions:undefined}}};
+}
+function restoreGeometry(result:StoredEnvironment,environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject){
+ const {climate,tectonics,natural}=result,n=environment.grid.points.length;
+ if(climate?.version!==1||climate.months?.length!==12||climate.koppen?.length!==n||climate.ocean?.length!==n||!climate.months.every(m=>[m.sst,m.sstAnomaly,m.temperature,m.precipitation].every(a=>a?.length===n))||!Array.isArray(climate.streams)||!Array.isArray(climate.arrows)||tectonics?.domains?.owners?.length!==n||!Array.isArray(tectonics.domains.plates)||!Array.isArray(tectonics.boundaries)||!Array.isArray(tectonics.drawing)||tectonics.domains.owners.some(i=>i<0||i>=tectonics.domains.plates.length))throw Error('Invalid environment result');
+ if(natural){
+  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
+  const e=natural.ecosystems;
+  if(natural.pack.cells!==pack.points.length||natural.pack.gridParents.length!==pack.points.length||!natural.pack.gridParents.every((v,i)=>v===pack.gridRefs[i])||![e.landSurface,e.seaSurface,e.seaFloor].every(a=>a?.length===pack.points.length)||!e.habitatCatalog||!Array.isArray(natural.rivers)||!Array.isArray(natural.lakes))throw Error('Invalid environment pack');
+  const colors=e.habitatCatalog.map(c=>c[3]);
+  natural.pack.rings=pack.rings.map((r,i)=>unwrapRing(r.map(toLonLat),pack.points[i][2]>0?90:-90));
+  e.landRegions=categoricalRegions(pack,e.landSurface,colors);e.seaRegions=categoricalRegions(pack,e.seaSurface,colors);e.floorRegions=categoricalRegions(pack,e.seaFloor,colors);
+ }
+ return result;
+}
+function authoredDrawing(project:GlobalMapProject):NaturalMapDrawing|undefined{
+ const g=project.naturalGeography;if(!g)return;
+ return {pack:{cells:0,gridParents:new Uint32Array(),rings:[],detail:0},ecosystems:{surface:new Uint8Array(),seabed:new Uint8Array(),evidence:new Uint8Array(),catalog:[],scheme:'',level:0,subterraneanInferred:false},
+ rivers:g.rivers.map(r=>({id:r.id,name:r.name,parentId:r.parentId,lines:r.geometry.slice(1).map((b,i)=>unwrapRing([r.geometry[i],b])),monthly:[],catchmentAreaKm2:0,lengthKm:0,basinId:'',pending:true})),
+ lakes:g.lakes.map(l=>({id:l.id,name:l.name,rings:l.bed.filter(b=>b.floorM<l.waterLevelM).map(b=>unwrapRing(b.ring,b.position[1]>0?90:-90)),waterLevelM:l.waterLevelM,spillM:l.waterLevelM,areaKm2:0,months:[]}))};
+}
 // Worker has no storage, credentials or network calls. The parent owns all persistence.
-self.onmessage=(event:MessageEvent<{id:number;action:'preview'|'generate'|'load'|'editRivers'|'editNatural'|'rebuildPack'|'initializeNatural'|'regenerateRivers'|'editHeight'|'recalculateNature';previewFirst?:boolean;brush?:HeightBrush;stroke?:HeightStroke;patch?:NaturalFeaturePatch;language?:string;settings?:GlobalMapSettings;project?:GlobalMapProject}>)=>{
+self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'load'|'editRivers'|'editNatural'|'rebuildPack'|'initializeNatural'|'regenerateRivers'|'editHeight'|'recalculateNature';previewFirst?:boolean;brush?:HeightBrush;stroke?:HeightStroke;patch?:NaturalFeaturePatch;language?:string;settings?:GlobalMapSettings;project?:GlobalMapProject;environmentBlob?:Blob}>)=>{
  const {id,action}=event.data;
  const report=(progress:GenerationProgress)=>self.postMessage({id,progress});
  try {
@@ -73,33 +105,28 @@ self.onmessage=(event:MessageEvent<{id:number;action:'preview'|'generate'|'load'
    project.terrain=exportGlobalTerrainSnapshot(state) as GlobalMapProject['terrain'];
   }
 
-  if(action==='editRivers')delete project.riverEdit;
-  if(action==='recalculateNature')delete project.environmentTerrain;
+  const riverEdit=project.riverEdit;
+  if(action==='editRivers'){if(riverEdit?.geometryChanged)project.environmentGeography??=riverEdit.base;delete project.riverEdit;}
+  if(action==='recalculateNature'){delete project.environmentTerrain;delete project.environmentGeography;}
+  if(action==='regenerateRivers')delete project.environmentGeography;
   const environment=project.environmentTerrain?importGlobalTerrainSnapshot(project.environmentTerrain,{oceanMaskOnly:true}):state;
-  // Stable across ocean-only height edits, exports and reloads. Never
-  // recalculate / overwrite saved terrain when opening an existing map.
-  const tectonics=analyzePlanetGeology(state.grid,project.islandGenesis);
-  let climate;
-  if(project.climateVersion===2){
-   const key='climate-v2:'+(project.environmentTerrain??project.terrain).checksum;
-   if(climateCache?.key!==key||climateCache.heights.some((h,i)=>h!==environment.grid.heights[i]))climateCache={key,heights:Array.from(environment.grid.heights),value:generateMonthlyClimate(environment.grid,{onProgress:report})};
-   climate=climateCache!.value;
-  }
-  let natural;
-  if(project.packSettings&&climate){
+  const derive=['generate','recalculateNature','regenerateRivers','initializeNatural','rebuildPack'].includes(action);
+  if(action==='editNatural')throw Error('Natural geometry changes require an edit session');
+  let climate:StoredEnvironment['climate']|undefined,tectonics:StoredEnvironment['tectonics']|undefined,natural:NaturalMapDrawing|undefined,environmentBlob:Blob|undefined;
+  if(derive){
+   project.climateVersion=2;project.packSettings??={version:1,detail:1};
+   tectonics=analyzePlanetGeology(environment.grid,project.islandGenesis);
+   const climateModel=generateMonthlyClimate(environment.grid,{onProgress:report});
+   climate=projectClimate(environment.grid,climateModel,[]);
    report({stage:'hydrology',fraction:.90});
-   const keyForNatural=()=>JSON.stringify([project.settings.seed,environment.oceanSeed,project.packSettings,project.naturalGeography]);
-   if(action!=='editRivers'&&action!=='editNatural'&&action!=='regenerateRivers'&&naturalCache?.climate===climate&&naturalCache.key===keyForNatural()){
-    natural=naturalCache.drawing;
-   }else{
-    const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:Uint8Array.from(environment.geography.ocean),coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
-    if(!project.naturalGeography&&(action==='generate'||action==='initializeNatural'))project.naturalGeography=generateNaturalGeography(pack,climate,project.settings.seed,event.data.language) as GlobalMapProject['naturalGeography'];
-    if(action==='regenerateRivers'){
+   const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
+   if(!project.naturalGeography)project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language) as GlobalMapProject['naturalGeography'];
+   if(action==='regenerateRivers'){
      const old=project.naturalGeography;
      const retained=new Set(old?.rivers.filter(r=>r.lock&&r.lock!=='none').map(r=>r.id)??[]);
      // Keep downstream dependencies as well, so protected mouths never become dangling references.
      for(const id of retained){const parent=old?.rivers.find(r=>r.id===id)?.parentId;if(parent)retained.add(parent);}
-     const generated=generateNaturalGeography(pack,climate,project.settings.seed,event.data.language,{lakes:old?.lakes}) as NonNullable<GlobalMapProject['naturalGeography']>;
+     const generated=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{lakes:old?.lakes}) as NonNullable<GlobalMapProject['naturalGeography']>;
      if(retained.size&&old){
       const rivers=[...old.rivers.filter(r=>retained.has(r.id)),...generated.rivers.filter(r=>!retained.has(r.id))];
       const ids=new Set(rivers.map(r=>r.id));
@@ -109,23 +136,38 @@ self.onmessage=(event:MessageEvent<{id:number;action:'preview'|'generate'|'load'
       project.naturalGeography={...generated,rivers:rivers.map(r=>r.parentId&&!ids.has(r.parentId)?{...r,parentId:null}:r),lakes:generated.lakes.map(l=>({...l,inletIds:rivers.filter(r=>r.mouthLakeId===l.id).map(r=>r.id),outletId:rivers.find(r=>r.sourceLakeId===l.id)?.id??null}))};
      }else project.naturalGeography=generated;
     }
-    if(action==='editNatural'){if(!project.naturalGeography||!event.data.patch)throw Error('Missing natural feature');project.naturalGeography=editNaturalGeography(pack,climate,project.naturalGeography,event.data.patch);}
-    if(project.naturalGeography){
-     const hydro=deriveHydrology(pack,climate,project.naturalGeography,{repairProjection:!project.naturalGeography.rivers.some(r=>r.lock&&r.lock!=='none')&&(action!=='editRivers'||event.data.project?.riverEdit?.geometryChanged===false)});
-     if(action==='editRivers')project.naturalGeography=relinkNaturalRivers(pack,project.naturalGeography,hydro);
-     report({stage:'ecosystems',fraction:.95});
-     natural=projectNaturalGeography(pack,project.naturalGeography,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
-     naturalCache={climate,key:keyForNatural(),drawing:natural};
-    }
+   if(project.naturalGeography){
+    const base=project.environmentGeography??project.naturalGeography;
+    const hydro=deriveHydrology(pack,climateModel,base,{repairProjection:!project.naturalGeography.rivers.some(r=>r.lock&&r.lock!=='none')});
+    report({stage:'ecosystems',fraction:.95});
+    natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
    }
+   const source=await environmentSource(project),result={climate,natural,tectonics};
+   const encoded=await encodeEnvironment(source,compact(result));
+   project.environmentAttachment=encoded.reference as GlobalMapProject['environmentAttachment'];environmentBlob=encoded.blob;
+   hydrated={sha:encoded.reference.sha256,source,result};
+  }else if(project.environmentAttachment){
+   const ref=project.environmentAttachment,source=await environmentSource(project);
+   try{
+    if(hydrated?.sha!==ref.sha256||hydrated.source!==source){
+     if(!event.data.environmentBlob)throw Error('Missing environment attachment');
+     const stored=await decodeEnvironment(ref,event.data.environmentBlob,source) as StoredEnvironment;
+     hydrated={sha:ref.sha256,source,result:restoreGeometry(stored,environment,project)};
+    }
+    ({climate,natural,tectonics}=hydrated.result);
+   }catch{climate=undefined;natural=undefined;tectonics=undefined;}
   }
+  natural??=authoredDrawing(project);
+  if(action==='editRivers'&&riverEdit?.geometryChanged&&project.naturalGeography&&project.packSettings){const pack=generateSphericalPack(state.grid,{...project.packSettings,oceanMask:state.geography.ocean,coastSurface:packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed)});for(const river of project.naturalGeography.rivers){const old=riverEdit.base.rivers.find(r=>r.id===river.id);if(!old||JSON.stringify(old.geometry)!==JSON.stringify(river.geometry))resolveRiverPath(pack,river);}}
+  if(natural&&project.naturalGeography){const prior=project.environmentGeography;natural={...natural,rivers:project.naturalGeography.rivers.map(r=>{const old=natural!.rivers.find(v=>v.id===r.id),before=prior?.rivers.find(v=>v.id===r.id);if(old&&(!prior||before&&JSON.stringify(before.geometry)===JSON.stringify(r.geometry)))return {...old,name:r.name,parentId:r.parentId};const lines=r.geometry.slice(1).map((b,i)=>{const a=r.geometry[i];return [a,[a[0]+((b[0]-a[0]+540)%360)-180,b[1]]];});return {...old,id:r.id,name:r.name,parentId:r.parentId,lines,monthly:old?.monthly??[],segmentFlows:undefined,catchmentAreaKm2:old?.catchmentAreaKm2??0,lengthKm:old?.lengthKm??0,basinId:old?.basinId??'',pending:true};})};}
   validateGlobalMapProject(project);
   report({stage:'drawing',fraction:.98});
-  const drawing=createGlobalMapDrawing(state.grid,state.geography.ocean,[],tectonics,climate,packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed));
+  const drawing=createGlobalMapDrawing(state.grid,state.geography.ocean,[],tectonics,undefined,packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed));
+  if(climate)drawing.climate={...climate,rings:drawing.scalarMesh!.cellRings};
   drawing.natural=natural;
-  drawing.plateBoundaries=tectonics.drawing;
-  drawing.plateCount=tectonics.plateCount;
+  drawing.plateBoundaries=tectonics?.drawing;
+  drawing.plateCount=tectonics?.plateCount;
   report({stage:'complete',fraction:1});
-  self.postMessage({id,project,drawing});
+  self.postMessage({id,project,drawing,environmentBlob});
  }catch(error){self.postMessage({id,error:error instanceof Error?error.message:String(error)});}
 };

@@ -1,3 +1,4 @@
+import {validEnvironmentReference,verifyEnvironmentBlob} from '../src/features/worldMap/environmentAttachment.mjs';
 import {isPlayableMedia,readBoundedMedia,MEDIA_LIMIT,STREAM_CHUNK,readMediaChunk} from './media-playback.mjs';
 import {ImageBlobCache,imageCacheKey} from './image-display.mjs';
 import {imageDiagnostic as diag,imageDiagnosticError as diagError} from './image-diagnostics.mjs';
@@ -631,6 +632,33 @@ export class Drive {
       }
     }
     return rows;
+  }
+  async mapEnvironmentFiles(itemId,reference){
+    if(typeof itemId!=='string'||!itemId||itemId.length>120||!validEnvironmentReference(reference))throw new Error('地圖環境附件識別無效');
+    const query="appProperties has { key = 'fictioMapEnvironment' and value = '1' } and appProperties has { key = 'fictioItem' and value = "+quote(itemId)+" } and appProperties has { key = 'fictioDigest' and value = "+quote(reference.sha256)+" }";
+    const files=await this.list(query,'appDataFolder','id,size,appProperties');
+    return files.filter(f=>validDriveId(f.id)&&f.appProperties?.fictioMapEnvironment==='1'&&f.appProperties?.fictioItem===itemId&&f.appProperties?.fictioDigest===reference.sha256&&Number(f.size)===reference.bytes);
+  }
+  async readMapEnvironment(itemId,reference){
+    const files=await this.mapEnvironmentFiles(itemId,reference);
+    for(const file of files){
+      try{
+        const response=await this.request('files/'+encodeURIComponent(file.id),{params:{alt:'media'},format:'response'});
+        const reader=response.body.getReader(),parts=[];let size=0;
+        try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>reference.bytes)throw new Error('地圖環境附件大小不符');parts.push(value);}}
+        finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+        const blob=new Blob(parts);await verifyEnvironmentBlob(reference,blob);return blob;
+      }catch(error){if(error instanceof DriveConnectionError)throw error;}
+    }
+    return null;
+  }
+  async saveMapEnvironment(itemId,reference,blob){
+    await verifyEnvironmentBlob(reference,blob);
+    if(await this.readMapEnvironment(itemId,reference))return;
+    const file=await this.create({name:'map-environment-v1-'+reference.sha256+'.gz',parents:['appDataFolder'],
+      appProperties:{fictioMapEnvironment:'1',fictioItem:itemId,fictioDigest:reference.sha256}},
+      new Blob([blob],{type:'application/gzip'}));
+    if(!file?.id)throw new Error('無法確認地圖環境附件已儲存');
   }
   async reserveRevisionFiles(count=1) {
     const response=await this.request('files/generateIds',{params:{count,space:'appDataFolder',type:'files'}});

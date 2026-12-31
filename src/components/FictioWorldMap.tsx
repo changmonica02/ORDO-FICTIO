@@ -5,6 +5,8 @@ import GlobalWorldMapEditor from './GlobalWorldMapEditor';
 import WorldMapCreator from './WorldMapCreator';
 import {newMapDisplay} from '../features/worldMap/globalMapDisplay';
 import {globalMapBlob,readGlobalMapProject,type GlobalMapProject} from '../features/worldMap/globalMapProject';
+import {pendingEnvironment,storeDraftEnvironment,readDraftEnvironment,releaseDraftEnvironment} from '../features/worldMap/environmentPending';
+import type {EnvironmentReference} from '../features/worldMap/globalMapProject';
 import {rememberGeneratedMap} from '../features/worldMap/generatedMapHandoff';
 
 type MapItem={id:string;parent:string|null;title:string;project?:GlobalMapProject;mapDisplay?:Partial<ReturnType<typeof newMapDisplay>>};
@@ -15,6 +17,9 @@ type Workspace={
  checkpoint:Checkpoint;
  previousHeight:Checkpoint;
  previousRivers:Checkpoint;
+ attachmentScope:string;
+ readEnvironment:(ref:EnvironmentReference)=>Promise<Blob|null>;
+ saveEnvironment:(ref:EnvironmentReference,blob:Blob)=>Promise<void>;
  onSave:(project:GlobalMapProject,revision:string,title:string)=>Promise<string>;
  onClose:()=>void;
  onError:(error:Error)=>void;
@@ -28,7 +33,7 @@ type Workspace={
  onReconnect:()=>void;
 };
 
-export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,onSave,onClose,onError,onHistory,onWorldImages,onTrash,onExportWorld,maps,onSelect,driveState,onReconnect}:Workspace){
+export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,attachmentScope,readEnvironment,saveEnvironment,onSave,onClose,onError,onHistory,onWorldImages,onTrash,onExportWorld,maps,onSelect,driveState,onReconnect}:Workspace){
  const shadow=host.attachShadow({mode:'open'});
  const stylesheet=document.createElement('link');
  stylesheet.rel='stylesheet';
@@ -91,14 +96,28 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
  }
  const commit=async(project:GlobalMapProject,title:string,base=currentRevision)=>{
   if(!mounted)throw new Error('地圖工作區已關閉');
+  const ref=project.environmentAttachment;
+  if(ref&&ref.sha256!==currentItem.project?.environmentAttachment?.sha256){
+   const blob=pendingEnvironment(ref)??await readDraftEnvironment(attachmentScope,ref);
+   if(blob)await saveEnvironment(ref,blob);
+   else if(!await readEnvironment(ref))throw Error('地圖環境附件不完整；保留原版本，請重新計算後再儲存。');
+  }
   currentRevision=await onSave(project,base,title);
   currentItem={...currentItem,title,project};
+  if(ref)await releaseDraftEnvironment(attachmentScope,ref);
   return currentRevision;
  };
  const repository={
+  async loadEnvironment(ref:EnvironmentReference){
+   return await readDraftEnvironment(attachmentScope,ref)??await readEnvironment(ref);
+  },
   async stageDraft(_world:string,_id:string,base:string,blob:Blob){
    const project=await readGlobalMapProject(blob);
    if(!mounted)throw new Error('地圖工作區已關閉');
+   const ref=project.environmentAttachment,attachment=ref&&pendingEnvironment(ref);
+   if(ref&&attachment&&ref.sha256!==currentItem.project?.environmentAttachment?.sha256){
+    try{await storeDraftEnvironment(attachmentScope,ref,attachment);}catch{await saveEnvironment(ref,attachment);}
+   }
    checkpoint.save({project,revision:base});
    if(draft?.source!==checkpoint)draft?.source.clear();
    return 'current';
@@ -127,6 +146,7 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
     const project=value.format==='nexus-global-map'?value:value.project;
     await readGlobalMapProject(globalMapBlob(project));
     if(currentItem.project&&!confirm('要以匯入的地圖取代目前版本嗎？可從版本紀錄復原。'))return;
+    if(project.environmentAttachment&&project.environmentAttachment.sha256!==currentItem.project?.environmentAttachment?.sha256&&!await readEnvironment(project.environmentAttachment))delete project.environmentAttachment;
     await commit(project,name||currentItem.title,base);
     showEditor();
    }catch(error){onError(error instanceof Error?error:new Error(String(error)));}

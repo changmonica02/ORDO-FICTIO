@@ -1,3 +1,4 @@
+import {validEnvironmentReference} from './environmentAttachment.mjs';
 import {validateHuman,type HumanGeography} from './humanGeography';
 import {heightFieldChecksum,isTerrainHeight} from './core/terrainField.mjs';
 import {validateNaturalGeography} from '../../../experiments/spherical-grid/natural-geography.mjs';
@@ -10,13 +11,16 @@ export type IslandGenesis={version:1;cells:number[];chains:{id:string;kind:'volc
 export type NaturalGeography={version:1;rivers:{id:string;lock?:'none'|'generation'|'full';name:string;notes:string;geometry:number[][];parentId:string|null;sourceLakeId:string|null;mouthLakeId:string|null}[];
  lakes:{id:string;name:string;notes:string;waterLevelM:number;rim:{position:number[];heightM:number}[];bed:{position:number[];floorM:number;areaKm2:number;ring:number[][]}[];inletIds:string[];outletId:string|null}[];overlays:{id:string;name:string;description:string;geometry:number[][]}[]};
 export type NaturalFeaturePatch={id:string;lock?:'none'|'generation'|'full';name?:string;notes?:string;geometry?:number[][];waterLevelM?:number;bed?:number[][]};
+export type EnvironmentReference={version:1;sha256:string;bytes:number};
 export type GlobalMapProject = {
+ environmentAttachment?:EnvironmentReference;
  newRiverDraft?:{id:string;name:string;notes:string;points:number[][];attach:number};
  draftSession?:{version:1;kind:'height'|'river'|'human';wasDirty:boolean;base:Omit<GlobalMapProject,'draftSession'>};
  riverEdit?:{version:1;geometryChanged:boolean;wasDirty:boolean;base:NaturalGeography};
  humanGeography?:HumanGeography;
  format:'nexus-global-map';version:1;settings:GlobalMapSettings;geologyVersion?:4;islandGenesis?:IslandGenesis;climateVersion?:2;packSettings?:{version:1;detail:1|2};naturalGeography?:NaturalGeography;
  environmentTerrain?:GlobalMapProject['terrain'];
+ environmentGeography?:NaturalGeography;
  terrain:{format:'nexus-spherical-grid-prototype';version:2;frequency:60;cells:36002;
  heightScaleMetres:100;seaLevel:0;oceanSeed:number;revision:number;heights:number[];checksum:string};
 };
@@ -29,11 +33,13 @@ export function validateGlobalSettings(value:unknown):asserts value is GlobalMap
 export function validateGlobalMapProject(value:unknown):asserts value is GlobalMapProject {
  const p=value as GlobalMapProject;
  if(!p||p.format!=='nexus-global-map'||p.version!==1||(p.geologyVersion!==undefined&&p.geologyVersion!==4))throw Error('Unsupported global map version');
+ if(p.environmentAttachment!==undefined&&!validEnvironmentReference(p.environmentAttachment))throw Error('Invalid environment attachment reference');
  if(p.newRiverDraft!==undefined){const d=p.newRiverDraft;if(!d||typeof d.id!=='string'||!d.id||d.id.length>160||typeof d.name!=='string'||d.name.length>160||typeof d.notes!=='string'||d.notes.length>10000||!Number.isFinite(d.attach)||d.attach<0||!Array.isArray(d.points)||d.points.length>1000||d.points.some(q=>!Array.isArray(q)||q.length!==2||!q.every(Number.isFinite)||Math.abs(q[0])>180||Math.abs(q[1])>90))throw Error('Invalid new river draft');}
  if(p.draftSession!==undefined){const d=p.draftSession;if(!d||d.version!==1||!['height','river','human'].includes(d.kind)||typeof d.wasDirty!=='boolean'||!d.base||'draftSession' in d.base)throw Error('Invalid map draft session');validateGlobalMapProject(d.base);}
  if(p.climateVersion!==undefined&&p.climateVersion!==2)throw Error('Unsupported climate version');
  if(p.packSettings!==undefined&&(!p.packSettings||p.packSettings.version!==1||![1,2].includes(p.packSettings.detail)))throw Error('Unsupported Pack version');
  if(p.naturalGeography!==undefined){if(!p.packSettings||p.climateVersion!==2)throw Error('Natural geography requires Pack and climate');validateNaturalGeography(p.naturalGeography);}
+ if(p.environmentGeography!==undefined){if(!p.naturalGeography)throw Error('Missing current natural geography');validateNaturalGeography(p.environmentGeography);}
  if(p.riverEdit!==undefined){if(!p.riverEdit||p.riverEdit.version!==1||typeof p.riverEdit.geometryChanged!=='boolean'||typeof p.riverEdit.wasDirty!=='boolean'||!p.naturalGeography)throw Error('Invalid river edit session');validateNaturalGeography(p.riverEdit.base);}
  if(p.humanGeography!==undefined)validateHuman(p.humanGeography,36002);
  validateGlobalSettings(p.settings);

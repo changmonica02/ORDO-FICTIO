@@ -35,10 +35,10 @@ const browser=await engines[engine].launch(engine==='chromium'
   ?{args:['--no-sandbox'],executablePath:process.env.CHROMIUM_EXECUTABLE}:{});
 const widths=[[1366,850],[1180,820],[820,1180],[390,844]];
 
-async function fixture(context,dir,latency=0,sharedFiles=new Map(rows)){
+async function fixture(context,dir,latency=0,sharedFiles=new Map(rows),sharedAttachments=new Map()){
   const requests=[];
   const changeTokens=new Map();
-  const state={revoked:false,temporary:false,publicationOutage:false,external:false,files:sharedFiles,deleteFailures:new Set()};
+  const state={revoked:false,temporary:false,publicationOutage:false,external:false,files:sharedFiles,attachments:sharedAttachments,deleteFailures:new Set()};
   const {publication}=await import(pathToFileURL(join(dir,'..','api/public-character-card.js')).href);
   const multipartBodies=new Map();
   if(engine==='webkit'){
@@ -145,11 +145,21 @@ async function fixture(context,dir,latency=0,sharedFiles=new Map(rows)){
         requests.push('write');
         const bodyId=req.headers()['x-fictio-fixture-upload'];
         const body=req.postData()??multipartBodies.get(bodyId);
+        const binary=req.postDataBuffer();
         multipartBodies.delete(bodyId);
         if(state.writeFailure)return json({},503);
         assert.ok(body,'模擬 Drive 未取得上傳內容');
         const parts=[...body.matchAll(/Content-Type: application\/json(?:; charset=UTF-8)?\r\n\r\n([^\r\n]+)/g)];
-        const metadata=JSON.parse(parts[0][1]),record=JSON.parse(parts[1][1]);
+        const metadata=JSON.parse(parts[0][1]);
+        if(metadata.appProperties?.fictioMapEnvironment==='1'){
+          assert.ok(binary);
+          const start=binary.indexOf(Buffer.from('Content-Type: application/gzip\r\n\r\n'))+'Content-Type: application/gzip\r\n\r\n'.length;
+          const stop=binary.lastIndexOf(Buffer.from('\r\n--'));
+          const data=binary.subarray(start,stop),id=metadata.id??randomUUID();
+          state.attachments.set(id,{metadata,data});
+          return json({id,version:'1'});
+        }
+        const record=JSON.parse(parts[1][1]);
         const id=metadata.id??randomUUID();
         if(state.files.has(id))return json({},409);
         state.files.set(id,record);
@@ -157,6 +167,11 @@ async function fixture(context,dir,latency=0,sharedFiles=new Map(rows)){
       }
       if(url.pathname.endsWith('/files')){
         requests.push('index');
+        const q=url.searchParams.get('q')??'';
+        if(q.includes('fictioMapEnvironment')){
+          const digest=q.match(/fictioDigest' and value = '([^']+)'/)?.[1],work=q.match(/fictioItem' and value = '([^']+)'/)?.[1];
+          return json({files:[...state.attachments].filter(([,v])=>v.metadata.appProperties.fictioDigest===digest&&v.metadata.appProperties.fictioItem===work).map(([id,v])=>({id,size:String(v.data.length),appProperties:v.metadata.appProperties}))});
+        }
         const offset=Number(url.searchParams.get('pageToken')??0);
         const limit=Number(url.searchParams.get('pageSize')??100);
         const requestedRevision=url.searchParams.get('q')?.match(/fictioRevision' and value = '([^']+)'/)?.[1];
@@ -170,6 +185,7 @@ async function fixture(context,dir,latency=0,sharedFiles=new Map(rows)){
         const row=state.files.get(id);
         return json({id,version:'1',appProperties:{fictioRevision:row.id,fictioItem:row.item.id}});
       }
+      if(state.attachments.has(id)){requests.push('environment-body');return route.fulfill({status:200,body:state.attachments.get(id).data,headers:cors,contentType:'application/gzip'});}
       requests.push('body');
       return json(state.files.get(id)??{},state.files.has(id)?200:404);
     }
@@ -775,8 +791,19 @@ async function checkPublicInfo(dir){
 async function checkWorld(dir){
   const context=await browser.newContext({viewport:{width:1366,height:850}});
   const {state}=await fixture(context,dir);
+  const instrument=()=>{
+    const NativeWorker=window.Worker;
+    window.Worker=class extends NativeWorker{
+      constructor(...args){super(...args);this.addEventListener('message',e=>{
+        if(e.data?.progress)(window.mapProgress??=[]).push(e.data.progress.stage);
+        const d=e.data?.drawing;
+        if(d?.climate)window.environmentSummary={temperature:Array.from(d.climate.months[0].temperature.slice(0,100)),habitat:Array.from(d.natural.ecosystems.habitat.slice(0,100)),rivers:d.natural.rivers.map(r=>[r.id,r.monthly]),plateCount:d.plateCount};
+      });}
+    };
+  };
+  await context.addInitScript(instrument);
   const page=await context.newPage();
-  page.setDefaultTimeout(12000);
+  page.setDefaultTimeout(30000);
   const action=name=>page.getByRole('button',{name,exact:true});
   try{
     await page.goto(origin+'/#world');
@@ -789,19 +816,64 @@ async function checkWorld(dir){
     await checkWorkspaceHeader(header);
     const title=header.getByRole('heading',{name:'測試世界',exact:true});
     await checkMenu(page,action('更多操作'),false,title);
+    await action('顯示').click();
+    const rivers=page.getByRole('switch',{name:'河流',exact:true});
+    const previous=await rivers.getAttribute('aria-checked');
+    const previousKnob=await rivers.locator('.map-layer-track > span').evaluate(e=>getComputedStyle(e).transform);
+    await rivers.click();
+    assert.notEqual(await rivers.getAttribute('aria-checked'),previous);
+    await page.waitForTimeout(200);
+    assert.notEqual(await rivers.locator('.map-layer-track > span').evaluate(e=>getComputedStyle(e).transform),previousKnob);
+    await action('政治圖').click();
+    await action('文化圖').click();
+    await action('輪廓圖').click();
+    await action('關閉面板').click();
+    await header.getByRole('button',{name:/月$/}).click();
+    const month=page.getByRole('slider',{name:'月份'});
+    await month.focus();await month.press('End');
+    assert.match(await header.getByRole('button',{name:/隔年.*12/}).innerText(),/隔年/);
+    await page.keyboard.press('Escape');
+    await action('3D').click();
+    await page.locator('canvas[aria-label="3D"][data-globe-ready="true"]').waitFor();
+    await action('3D').click();
     await action('人文').click();
     await action('宗教').click();
-    page.once('dialog',modal=>modal.accept('星象信仰'));
-    await action('新增宗教').click();
+    await action('新增').click();
+    await page.getByLabel('名稱',{exact:true}).fill('星象信仰');
+    await page.getByRole('dialog').last().getByRole('button',{name:'新增',exact:true}).click();
     await page.getByRole('textbox',{name:'正文',exact:true}).fill('觀察星象與曆法。');
-    await action('返回 · 宗教').click();
+    await action('完成編輯').click();
+    await action('返回').click();
     await action('地標').click();
-    page.once('dialog',modal=>modal.accept('海港'));
-    await action('新增城鎮').click();
-    await action('海港 · 未配置').waitFor();
+    await action('新增').click();
+    await page.getByLabel('種類',{exact:true}).selectOption('town');
+    await page.getByLabel('名稱',{exact:true}).fill('海港');
+    await page.getByRole('dialog').last().getByRole('button',{name:'新增',exact:true}).click();
     await page.getByLabel('關聯條目',{exact:true}).selectOption('religions:1');
-    await action('星象信仰').click();
-    await action('海港').waitFor();
+    await action('完成編輯').click();
+    await action('返回').click();
+    await action('國家').click();
+    await action('新增').click();
+    const mapCanvas=page.locator('canvas[data-global-map-canvas]');
+    const points=await mapCanvas.evaluate(c=>{
+      const ctx=c.getContext('2d'),rect=c.getBoundingClientRect(),pixels=ctx.getImageData(0,0,c.width,c.height).data,points=[];
+      for(let y=Math.floor(c.height*.22);y<c.height*.8;y+=10)for(let x=Math.floor(c.width*.25);x<c.width*.86;x+=10){
+        const i=(y*c.width+x)*4;
+        if(pixels[i]===241&&pixels[i+1]===237&&pixels[i+2]===223&&points.every(p=>Math.hypot(p.x-x,p.y-y)>c.width*.09))points.push({x,y});
+        if(points.length>=3)return points.map(p=>({x:rect.x+p.x/c.width*rect.width,y:rect.y+p.y/c.height*rect.height}));
+      }
+      return points.map(p=>({x:rect.x+p.x/c.width*rect.width,y:rect.y+p.y/c.height*rect.height}));
+    });
+    assert.ok(points.length>=2,'need two distinct land locations');
+    await page.mouse.click(points[0].x,points[0].y);
+    await page.mouse.click(points[1].x,points[1].y);
+    await action('國家 1').click();
+    await action('筆刷').click();
+    await action('國家 2').click();
+    assert.equal(await action('筆刷').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.getByRole('dialog',{name:'離開編輯模式'}).count(),0);
+    await action('完成編輯').click();
+    await action('更多操作').click();
     await action('儲存').click();
     const saved=await Promise.race([
       (async()=>{for(let i=0;i<120;i++){
@@ -818,7 +890,32 @@ async function checkWorld(dir){
     assert.equal(saved.landmarks[0].center,null);
     assert.deepEqual(saved.religions[0].references,[{layer:'landmarks',id:1}]);
     assert.equal(saved.religions[0].body,'觀察星象與曆法。');
-    console.log('世界地圖 Worker、更多選單、人文條目關聯及儲存通過');
+    assert.equal(state.attachments.size,1,'同一環境結果不重複上傳');
+    const persisted=[...state.files.values()].findLast(r=>r.item.project?.humanGeography?.religions?.[0]?.body).item.project;
+    assert.ok(persisted.environmentAttachment);
+    const fresh=await browser.newContext({viewport:{width:1366,height:850}});
+    try{
+      const {requests}=await fixture(fresh,dir,0,state.files,state.attachments);
+      await fresh.addInitScript(instrument);
+      const device=await fresh.newPage();device.setDefaultTimeout(30000);
+      await device.goto(origin+'/#world');await settled(device);await openWork(device,'測試世界');
+      await device.getByRole('button',{name:'人文',exact:true}).waitFor({timeout:120000});
+      await device.waitForFunction(()=>!!window.environmentSummary);
+      assert.deepEqual(await device.evaluate(()=>window.environmentSummary),await page.evaluate(()=>window.environmentSummary),'跨裝置的氣候、生態、河流與板塊結果一致');
+      assert.ok(requests.includes('environment-body'),'新裝置從 Drive 取得附件');
+      assert.ok(!(await device.evaluate(()=>window.mapProgress??[])).some(s=>['ocean','climate','hydrology','ecosystems'].includes(s)),'開啟地圖不得推導');
+    }finally{await fresh.close();}
+    const missing=await browser.newContext({viewport:{width:1366,height:850}});
+    try{
+      await fixture(missing,dir,0,state.files,new Map());
+      await missing.addInitScript(instrument);
+      const device=await missing.newPage();device.setDefaultTimeout(30000);
+      await device.goto(origin+'/#world');await settled(device);await openWork(device,'測試世界');
+      await device.getByText('自然環境附件尚未建立或無法讀取；目前顯示已儲存地形與地理。請由更多操作手動重新計算自然環境。',{exact:true}).waitFor({timeout:120000});
+      assert.equal(await device.evaluate(()=>window.environmentSummary),undefined);
+      assert.ok(!(await device.evaluate(()=>window.mapProgress??[])).some(s=>['ocean','climate','hydrology','ecosystems'].includes(s)));
+    }finally{await missing.close();}
+    console.log('世界地圖 Worker、更多選單、人文條目關聯、儲存、跨裝置附件與附件缺失相容通過');
   }finally{await context.close();}
 }
 
@@ -827,6 +924,7 @@ try{
   if(process.env.FICTIO_BENCH_BASELINE){
     console.log(JSON.stringify({baseline:await benchmark(process.env.FICTIO_BENCH_BASELINE),updated:await benchmark(dir)},null,2));
   }
+  if(process.env.FICTIO_MAP_ONLY==='1'){await checkWorld(dir);}else{
   await checkPublicInfo(dir);
   await checkSharedShell(dir);
   if(engine==='chromium'&&process.env.FICTIO_SYNC_ONLY!=='1'){await checkNotePanels(dir);await checkNoteGeometry(dir);}
@@ -1350,6 +1448,7 @@ try{
     await context.close();
   }
   if(process.env.FICTIO_BROWSER_MAP==='1')await checkWorld(dir);
+  }
   }
 }finally{
   await browser.close();

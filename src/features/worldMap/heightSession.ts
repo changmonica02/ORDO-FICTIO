@@ -2,7 +2,7 @@ import {oceanConnected} from '../../../experiments/spherical-grid/pack.mjs';
 import {createCoastSurface} from './core/coastSurface.mjs';
 import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/heightBrush.mjs';
 import {heightChecksum,type GlobalMapProject} from './globalMapProject';
-import type {GlobalMapDrawing} from './globalMapGeometry';
+import {createHeightContours,type GlobalMapDrawing} from './globalMapGeometry';
 import type {HeightBrush,HeightStroke,GlobalMapResult} from './globalMapClient';
 
 /** Local source-grid preview only. No environment derivation or worker request. */
@@ -13,7 +13,8 @@ export function heightSessionDrawing(project:GlobalMapProject,drawing:GlobalMapD
  const oceanMask=oceanConnected(grid,project.terrain.oceanSeed) as Uint8Array;
  const coastChanged=mesh.triangles&&oceanMask.some((value,i)=>value!==mesh.oceanMask?.[i]);
  const surface=coastChanged?createCoastSurface(grid,oceanMask,{seed:project.terrain.oceanSeed}):drawing.surface;
- return {...drawing,surface,coast:surface?.coast??drawing.coast,
+ const area=mesh.areas;const total=area?Array.from(area).reduce((a,b)=>a+b,0):0;const land=area?Array.from(area).reduce((a,b,i)=>a+(oceanMask[i]?0:b),0):0;
+ return {...drawing,surface,land:mesh.cellRings?.filter((_,i)=>!oceanMask[i])??drawing.land,coast:surface?.coast??drawing.coast,landPercent:total?100*land/total:drawing.landPercent,contours:grid.triangles?.length&&grid.areas?createHeightContours({...grid,areas:Float64Array.from(grid.areas)}):drawing.contours,
   scalarMesh:{...grid,tintHeights:undefined,oceanMask}};
 
 }

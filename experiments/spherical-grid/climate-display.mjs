@@ -19,9 +19,19 @@ export function projectClimate(grid,model,rings){
   while(b[0]-a[0]>180)b[0]-=360;while(b[0]-a[0]<-180)b[0]+=360;
   arrows.push({cell:i,line:[a,b]});
  }
+ // Follow directed ocean flux on the real mesh, spacing seeds geographically.
+ const streams=[],used=new Set(),bins=new Set();
+ for(let seed=0;seed<grid.points.length;seed+=17){
+  const p=grid.points[seed],start=project(p),key=Math.floor(start[0]/9)+':'+Math.floor(start[1]/7);
+  if(bins.has(key)||used.has(seed)||grid.heights[seed]>=0||Math.abs(p[2])>.98)continue;
+  const cells=[],line=[],seen=new Set();let cell=seed,speed=0;
+  for(let j=0;j<28;j++){if(seen.has(cell)||grid.heights[cell]>=0)break;const velocity=Math.hypot(...model.ocean.vectors[cell]);if(velocity<.015)break;seen.add(cell);cells.push(cell);speed+=velocity;const q=project(grid.points[cell]);if(line.length){const prior=line.at(-1)[0];q[0]=prior+((q[0]-prior+540)%360)-180;}line.push(q);const next=downstream.get(cell);if(!next)break;cell=next.to;}
+  if(line.length<5)continue;bins.add(key);for(const i of cells)used.add(i);
+  for(const shift of [-360,0,360])streams.push({cells,line:line.map(([x,y])=>[x+shift,y]),speed:speed/cells.length});
+ }
  return {version:1,rings,ocean:Uint8Array.from(grid.heights,h=>h<0?1:0),months:model.months.map(m=>({
   sstAnomaly:Int16Array.from(m.sstAnomaly,x=>Math.round(x*10)),temperature:Int16Array.from(m.temperature,x=>Math.round(x*10)),sst:Int16Array.from(m.sst,x=>Math.round(x*10)),precipitation:Uint16Array.from(m.precipitation,x=>Math.min(65535,Math.round(x)))})),
-  koppen:model.koppen,arrows,codes:KOPPEN_CODES,diagnostics:{ocean:model.ocean.diagnostics,months:model.months.map(m=>m.diagnostics)}};
+  koppen:model.koppen,arrows,streams,codes:KOPPEN_CODES,diagnostics:{ocean:model.ocean.diagnostics,months:model.months.map(m=>m.diagnostics)}};
 }
 
 // Full names for presentation; compact codes remain stable model identifiers.

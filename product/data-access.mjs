@@ -1,4 +1,4 @@
-const METHODS={openImageLibrary:"openImageLibrary",saveImageLibraryIndex:"saveImageLibraryIndex",
+const METHODS={readMapEnvironment:"readMapEnvironment",saveMapEnvironment:"saveMapEnvironment",openImageLibrary:"openImageLibrary",saveImageLibraryIndex:"saveImageLibraryIndex",
  reconcileImageLibrary:"reconcileImageLibrary",addImageReference:"addImageReference",addImageReferences:"addImageReferences",
  pickImageLibraryImages:"pickImageLibraryImages",uploadImageLibraryImage:"uploadImageLibraryImage",
  uploadImageLibraryImages:"uploadImageLibraryImages",relinkImageReference:"relinkImageReference",
