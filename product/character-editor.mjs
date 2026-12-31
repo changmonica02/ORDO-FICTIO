@@ -517,7 +517,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   let activeTab=getPages().some(tab=>tab.id===previousTab)?previousTab:getPages()[0]?.id??'base';
   const pageScrollPositions=new Map();
   const selectPage=id=>{
-    if(scrollHost)pageScrollPositions.set(activeTab,{left:scrollHost.scrollLeft,top:scrollHost.scrollTop});
+    if(scrollHost)pageScrollPositions.set(activeTab,{left:scrollHost.scrollLeft/canvasZoom,top:scrollHost.scrollTop/canvasZoom});
     activeTab=id;selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;
     scrollTop=0;selectedTabs.set(item.id,id);
   };
@@ -540,10 +540,9 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
   const root=node('section',null,{className:'character-editor'+(supportsDashboard?' character-workspace':'')});
   let scrollHost;
   let keyboardBaseline=0,keyboardOpen=false;
-  const desktopCanvas=()=>typeof matchMedia==='function'&&matchMedia('(pointer: fine) and (hover: hover) and (min-width: 651px)').matches;
-  const defaultCanvasZoom=()=>independentNote?1:characterDefaultZoom(desktopCanvas());
+    const defaultCanvasZoom=()=>independentNote?1:Math.max(.5,Math.min(1.5,((typeof window!=='undefined'?window.innerWidth:900)-40)/(36*16+80)));
   const pageDecorationExpanded=new Map(),titleOptionsExpanded=new Map();
-  let editCanvasZoom=defaultCanvasZoom(),canvasZoom=editable?editCanvasZoom:independentNote?1:characterReadZoom(desktopCanvas());
+  let editCanvasZoom=defaultCanvasZoom(),canvasZoom=editCanvasZoom;
   // Zoom is a workspace preference, not a change to the character layout.
   const mountCanvasZoom=(host,content)=>{
     const stage=node('div',null,{className:'character-canvas-stage'});
@@ -553,18 +552,20 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     let initialized=false;
     host.canvasPanOrigin={x:0,y:0};
     const update=()=>{
-      if(!host.isConnected||!host.clientWidth||!host.clientHeight)return;
+      if(!host.isConnected||!host.clientWidth||(!host.clientHeight&&independentNote))return;
       const style=getComputedStyle(host),width=Math.max(1,host.clientWidth-(parseFloat(style.paddingLeft)||0)-(parseFloat(style.paddingRight)||0));
       const left=host.scrollLeft,top=host.scrollTop;
-      const elasticGrid=!independentNote&&content.querySelector('[data-elastic-grid=true]');
-      const logicalWidth=elasticGrid?Math.max(36*16,elasticGrid.characterGrid?.width??36*16)+80:width;
+      const grids=independentNote?[]:Array.from(content.querySelectorAll('[data-elastic-grid=true]'));
+      const elasticGrid=grids.length>0;
+      const logicalWidth=elasticGrid?Math.max(36*16,...grids.map(grid=>grid.characterGrid?.width??36*16))+80:width;
+      host.characterCanvasScale=canvasZoom;
       content.style.width=logicalWidth+'px';
       content.style.maxWidth='none';
       content.style.setProperty('--character-sheet-margin',(elasticGrid?40:characterCanvasMetrics(width,0,canvasZoom).margin)+'px');
       content.style.transform='scale('+canvasZoom+')';if(independentNote){pan.style.width=Math.max(width,width*canvasZoom)+'px';pan.style.minWidth='0';}
-      const size=characterCanvasMetrics(logicalWidth,content.offsetHeight,canvasZoom);if(elasticGrid){pan.style.width=Math.max(width,size.width)+'px';pan.style.justifyItems='start';}
+      const size=characterCanvasMetrics(logicalWidth,content.offsetHeight,canvasZoom);if(elasticGrid){pan.style.width=Math.max(width,size.width)+'px';pan.style.minWidth='0';pan.style.justifyItems='start';}
       stage.style.width=size.width+'px';
-      stage.style.height=size.height+'px';
+      stage.style.height=Math.ceil(size.height)+'px';
       if(!initialized){
         initialized=true;
         host.scrollLeft=elasticGrid?0:Math.max(0,(size.width-width)/2);
@@ -615,7 +616,11 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         event.preventDefault();window.getSelection?.()?.removeAllRanges();host.canvasZoomBest();
       });
     }
-    const observer=new ResizeObserver(update);observer.observe(host);observer.observe(content);observers.push(observer);
+    let framePending=false;
+    const observer=new ResizeObserver(()=>{
+      if(framePending)return;framePending=true;
+      (globalThis.requestAnimationFrame??queueMicrotask)(()=>{framePending=false;update();});
+    });observer.observe(host);observer.observe(content);observers.push(observer);
     let gesture,safariGesture;
     const measure=touches=>({distance:Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY),x:(touches[0].clientX+touches[1].clientX)/2,y:(touches[0].clientY+touches[1].clientY)/2});
     host.addEventListener('touchstart',event=>{if(event.touches.length!==2)return;if(event.cancelable)event.preventDefault();const m=measure(event.touches);gesture={...m,zoom:canvasZoom,local:anchor(m.x,m.y)};},{passive:false});
@@ -645,7 +650,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     if(mode!=='read'){editingMode=mode;editCanvasZoom=canvasZoom;}
     mode=next==='read'?'read':editingMode;
     editable=mode!=='read';
-    canvasZoom=independentNote?canvasZoom:editable?editCanvasZoom:characterReadZoom(desktopCanvas(),editCanvasZoom);
+    canvasZoom=independentNote?canvasZoom:editCanvasZoom;
     const previousScroll=logicalScroll*canvasZoom;
     if(!editable){selectedComponent=undefined;additionalSelection.clear();inspectorField=undefined;}
     scrollTop=previousScroll;
@@ -838,7 +843,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     const generation=++renderGeneration;
     const samePage=renderedPage===activeTab;
-    if(!samePage){scrollPositions.delete('.character-content-scroll');const saved=pageScrollPositions.get(activeTab);if(saved)scrollPositions.set('.character-content-scroll',saved);}
+    if(!samePage){scrollPositions.delete('.character-content-scroll');const saved=pageScrollPositions.get(activeTab);if(saved)scrollPositions.set('.character-content-scroll',{left:saved.left*canvasZoom,top:saved.top*canvasZoom});}
     for(const selector of scrollRegions){
       const region=root.querySelector?.(selector);
       if(region&&!region.hidden&&(samePage||selector!=='.character-content-scroll'))
@@ -2441,7 +2446,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     }
     if(supportsDashboard){
       const workbench=node('div',null,{className:'character-workbench'});
-      if(independentNote)workbench.classList.add('note-workbench');else workbench.dataset.elasticCanvas='true';
+      if(independentNote)workbench.classList.add('note-workbench');else if(content.querySelector?.('[data-elastic-grid=true]'))workbench.dataset.elasticCanvas='true';
       const contentScroll=node('div',null,{className:'character-content-scroll',tabIndex:0,ariaLabel:(kinds[item.kind]??'角色卡')+'內容'});
       const headerDecoration=decoration('header'),footerDecoration=decoration('footer');if(headerDecoration)content.prepend(headerDecoration);if(footerDecoration)content.append(footerDecoration);
       const zoomable=!special&&typeof ResizeObserver!=='undefined';

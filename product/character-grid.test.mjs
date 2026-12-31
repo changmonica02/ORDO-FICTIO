@@ -130,3 +130,11 @@ test('角色畫布的初始 36 欄不是右側邊界；筆記維持原本限制'
  assert.equal(characterGridPatch(box,CHARACTER_GRID_LIMIT,'move',20,0,16,true).x,54);
  assert.equal(characterGridPatch(box,36,'move',20,0,16,true),null);
 });
+
+test('自動表格寬度採邏輯像素，鎖定或相容模式保留配置寬度',async()=>{
+ const {characterTableSpan}=await import('./character-grid.mjs');
+ assert.equal(characterTableSpan({x:0,w:12,locked:true},720,16,4096,true),12);
+ assert.equal(characterTableSpan({x:0,w:12},720,16,4096,false),12);
+ assert.equal(characterTableSpan({x:0,w:12},720,16,4096,true),45);
+ assert.equal(characterTableSpan({x:4080,w:12},720,16,4096,true),16);
+});

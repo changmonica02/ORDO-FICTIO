@@ -205,7 +205,7 @@ const DND_PAGE_LAYOUTS={
  '角色卡':[['冒險者','@portrait'],['六項能力','職業與等級','熟練加值','移動與資源'],['豁免','生命值','戰鬥數值','負重'],['技能與熟練','護甲與盾牌','死亡豁免'],['武器表','筆記'],['特殊攻擊','特殊防禦'],['特性與專長','語言與熟練']],
  '裝備與物品':[['穿戴與物品','背包','貨幣'],['備用物品','魔法物品','裝備負重'],['個性、理念、羈絆與缺點','背景故事'],['語言與工具熟練']],
  '法術表':[['施法資訊','剩餘法術位'],...Array.from({length:10},(_,i)=>[i===0?'戲法 · 已準備':i+'環 · 已準備'])],
- '法術書':[['施法資料','每日法術位'],...Array.from({length:5},(_,i)=>[i===0?'戲法':(i*2)+'環',(i*2+1)+'環']),['所有法術（來源資料）']],
+ '法術書':[['施法資料','每日法術位'],...Array.from({length:10},(_,i)=>[i===0?'戲法':i+'環']),['所有法術（來源資料）']],
  '坐騎':[['坐騎資料','坐騎物品']],
  '團務紀錄卡':[['冒險小隊'],['冒險紀錄','人物關係與線索']],
  '角色簡卡':[['角色簡卡','能力調整值'],['目前法術']],
@@ -228,12 +228,16 @@ function trpgLayout(contents,allComponents,templateId,pageTitle){
    const width=cols.reduce((n,col)=>n+(g.columnWidths?.[col.id]??col.width),0);
    // Dynamic views reserve room for their source subset; blank views can grow as data is entered.
    const rows=g.sourceId&&g.filters?.length?Math.min(source.rows.length,11):source.rows.length;
-   c.grid.sizeMode='auto';c.grid.fitWidth=false;c.appearance={...c.appearance,padding:false};
-   return {w:Math.ceil((width+4)/16),h:Math.ceil(source.rows.slice(0,rows).reduce((n,r)=>n+r.height,0)/16)+4};
+   // Templates reserve the same width used by the renderer. The large editable
+   // source uses a bounded scroll window; reference tables keep independent width.
+   const largeSource=!g.sourceId&&source.rows.length>60;
+   c.grid.sizeMode=largeSource?'fixed':'fit';c.grid.fitWidth=!largeSource;c.appearance={...c.appearance,padding:false};
+   const h=Math.ceil(source.rows.slice(0,largeSource?24:rows).reduce((n,r)=>n+r.height,0)/16)+5;
+   return {w:Math.min(88,Math.ceil((width+8)/16)),h,...(largeSource?{fixedHeight:h}:{})};
   }
   if(c.type==='image')return {w:14,h:18,fixedHeight:18};
   if(c.type==='key_value')return {w:c.title==='冒險者'||c.title==='調查員資料'?48:24,h:Math.max(8,Math.ceil((c.keyValues?.length??1)/(c.columnCount??2))*3+4)};
-  return {w:24,h:10,fixedHeight:10};
+  return {w:24,h:10};
  };
  for(const band of [...bands,...contents.map(c=>[c.type==='image'?'@portrait':c.title])]){
   let x=0,height=0;

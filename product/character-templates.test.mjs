@@ -154,8 +154,10 @@ test('TRPG 各頁使用實際欄寬排版而非強制 36 欄，保留 OC 排版'
   assert.equal(data.tabs.length+1,count);
   assert.ok(Object.values(data.componentLayouts).some(b=>b.x+b.w>36));
   for(const page of [{sections:data.sections},...data.tabs])for(const c of page.sections.flatMap(b=>b.contents??[]))if(c.type==='character_table'){
-   assert.equal(c.grid.sizeMode,'auto');assert.equal(c.grid.fitWidth,false);
-   if(!c.grid.sourceId)assert.ok(data.componentLayouts[c.id].w*16>=c.grid.columns.reduce((n,col)=>n+col.width,0));
+   const large=!c.grid.sourceId&&c.grid.rows.length>60;
+   assert.equal(c.grid.sizeMode,large?'fixed':'fit');assert.equal(c.grid.fitWidth,!large);
+   assert.ok(data.componentLayouts[c.id].w<=88);
+   if(large)assert.ok(data.componentLayouts[c.id].h>0&&data.componentLayouts[c.id].h*16<c.grid.rows.reduce((n,row)=>n+row.height,0));
   }
   validateCharacterBlocks(data);
  }

@@ -1579,8 +1579,8 @@ body:has(.workspace[data-editing="true"])>.site-header{display:none!important;he
 .character-workspace .character-workbench>.character-canvas-zoom-controls{position:absolute;top:.35rem;left:50%;transform:translateX(-50%);z-index:2;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-control);padding:2px;max-width:calc(100% - 5rem);pointer-events:auto}
 .character-workspace .character-workbench>.character-canvas-zoom-controls>button{min-width:28px;min-height:28px}
 
-/* Touch-first devices use pinch gestures; compact viewports do not need zoom buttons. */
-@media (pointer:coarse), (hover:none), (max-width:650px){
+/* Large touch screens retain explicit zoom controls as an alternative to pinch. */
+@media (max-width:650px){
  .character-workspace .character-workbench>.character-canvas-zoom-controls{display:none}
 }
 
@@ -2439,7 +2439,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
  background-size:var(--character-column-pitch) var(--character-row-pitch)
 }
 .character-workspace[data-design=true][data-grid-style=dot] .character-placement-grid[data-elastic-grid=true]{background-image:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--line) 65%,transparent) 1px,transparent 1.5px)}
-.character-workspace .character-workbench[data-elastic-canvas] .character-canvas-stage>.character-editor-content[data-grid-sheet=true]{padding:64px 40px 16px;gap:8px;box-sizing:border-box}
+.character-workspace .character-workbench[data-elastic-canvas] .character-canvas-stage>.character-editor-content[data-grid-sheet=true]{padding:64px 40px 48px;gap:8px;box-sizing:border-box}
 .character-workspace .character-workbench[data-elastic-canvas] .character-content-scroll{touch-action:pan-x pan-y;overflow:auto}
 .character-workspace .character-workbench[data-elastic-canvas] .character-editor-component[data-component-selected=true],
 .character-workspace .character-workbench[data-elastic-canvas] .character-editor-component[data-component-selected=true] :is(.character-component,.character-component-title,.character-multi-field,table){touch-action:pan-x pan-y}
@@ -2456,7 +2456,7 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 }
 /* All table chrome is out of flow. Column/row widths derive from the real colgroup. */
 .character-unified-table{position:relative}
-.character-unified-table:not([data-size-mode=fixed])>.character-table-scroll{overflow:visible}
+.character-unified-table>.character-table-scroll{overflow:auto;max-width:100%;min-width:0}
 .character-unified-table[data-size-mode=fixed]>.character-table-scroll{overflow:auto;max-height:100%}
 .character-unified-table td{overflow-wrap:normal;word-break:normal;box-sizing:border-box}
 .character-unified-table td:has(>output){white-space:nowrap}
@@ -2472,9 +2472,9 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-table-row-headers>div{left:-32px;width:32px}
 .character-table-chrome :is(.character-table-column-headers,.character-table-row-headers) button{width:100%;height:100%;padding:0;border:0;min-height:0;min-width:0;font:inherit;background:transparent}
 .character-table-chrome [hidden]{display:none!important}
-.character-grid-fixed-height:has(.character-unified-table[data-size-mode=fixed])>.character-component{display:flex;flex-direction:column;height:100%;min-height:0}
-.character-grid-fixed-height .character-unified-table[data-size-mode=fixed]{flex:1;min-height:0;overflow:visible}
-.character-grid-fixed-height .character-unified-table[data-size-mode=fixed]>.character-table-scroll{height:100%;max-height:100%;overflow:auto}
+.character-grid-fixed-height:has(.character-unified-table)>.character-component{display:flex;flex-direction:column;height:100%;min-height:0}
+.character-grid-fixed-height .character-unified-table{flex:1;min-height:0;overflow:visible}
+.character-grid-fixed-height .character-unified-table>.character-table-scroll{height:100%;max-height:100%;overflow:auto}
 @media(max-width:899px){
  .character-workspace .character-workbench[data-elastic-canvas][data-mobile-sheet]{position:relative;grid-template-rows:minmax(0,1fr);--character-sheet-height:0px}
  .character-workspace .character-workbench[data-elastic-canvas][data-mobile-sheet][data-right=true]:not([data-sheet-keyboard]){--character-sheet-height:33dvh}
@@ -2490,3 +2490,16 @@ body:has(.character-workspace){height:100vh;height:100svh;overflow:hidden}
 .character-workspace .character-workbench[data-elastic-canvas] .character-editor-component:has(>.character-selection-toggle)>.character-component h3{padding-inline-end:0}
 
 .character-unified-table td[data-text-overflow=true]>span{position:relative;z-index:1;overflow:hidden;white-space:nowrap;pointer-events:none}
+
+/* The placement box owns content clipping; only the sibling editing layer may overflow. */
+.character-workspace .character-placement-grid[data-elastic-grid=true]>.character-grid-cell{max-width:none;min-width:0}
+.character-workspace .character-placement-grid[data-elastic-grid=true] .character-unified-table{width:100%;max-width:100%;min-width:0}
+.character-workspace .character-placement-grid[data-elastic-grid=true] .character-grid-fixed-height:has(.character-unified-table)>.character-component{max-height:100%;overflow:hidden}
+.character-workspace .character-placement-grid[data-elastic-grid=true] .character-grid-fixed-height .character-unified-table>.character-table-scroll{min-height:0;overflow:auto}
+.character-unified-table td[data-cell-type=long_text]>span{white-space:inherit;overflow-wrap:anywhere}
+.character-workspace .character-workbench[data-elastic-canvas]>.character-workbench-panel[hidden]{display:none!important}
+.character-workspace .character-workbench[data-elastic-canvas] .character-content-scroll{min-width:0;min-height:0;padding-inline:12px!important;scrollbar-gutter:stable}
+.character-workspace .character-floating-overlay{background:transparent;border:0;box-shadow:none}
+.character-workspace .character-component-chrome .character-selection-tools{position:absolute;inset:auto 0 100% auto;transform:none;margin:0}
+.character-workspace .character-placement-grid[data-elastic-grid=true]>.character-grid-cell>.character-editor-component{touch-action:pan-x pan-y}
+.character-workspace .character-table-chrome .character-table-tools{flex-wrap:wrap;max-width:100%;background:var(--paper,var(--white))}

@@ -15,12 +15,12 @@ export function renderUnifiedTable(component,results,options={}){
  const {data,selected=false,selection=[],editable=false,onSelect,onGridChange,onCellChange,assets=[],onAssetPreview=()=>{},tapToEdit=false}=options;
  const wrap=el('div');wrap.className='character-unified-table';const {grid:g,source}=data?tableProjection(component,data,results):{grid:component.grid,source:component};
  if(!source){wrap.append(el('p','來源表格不存在'));return wrap}
- const structural=selected&&!component.grid.sourceId;wrap.dataset.compact=String(!!g.compact);
+ const structural=selected&&!component.grid.sourceId&&g.cells.length>0;wrap.dataset.compact=String(!!g.compact);
  wrap.calculationSnapshot=data;wrap.tableContext={id:component.id,options};
  const scroll=el('div');scroll.className='character-table-scroll';const table=el('table'),cg=el('colgroup');const total=g.columns.reduce((sum,col)=>sum+col.width,0);
  const sizeMode=tableSizeMode(g),fit=sizeMode==='fit';
  wrap.dataset.sizeMode=sizeMode;wrap.dataset.naturalWidth=String(total);
- table.style.width=fit?'100%':total+'px';
+ table.style.width=fit?'100%':sizeMode==='fixed'?'max(100%, '+total+'px)':total+'px';
  for(const col of g.columns){const n=el('col');n.style.width=fit?(col.width/total*100)+'%':col.width+'px';cg.append(n)}table.append(cg);
  const body=el('tbody');let drag=null,suppressCellClick=false;const choose=(a,b)=>chooseRange(g,onSelect,a,b);
  const resizeHandle=(axis,index,header)=>{const handle=el('span');handle.className='character-table-resize '+axis;handle.setAttribute('aria-label',axis==='column'?'調整欄寬':'調整列高');let start=null;handle.onpointerdown=e=>{e.stopPropagation();e.preventDefault();const items=axis==='column'?g.columns:g.rows,key=axis==='column'?'width':'height';const size=items[index][key],rect=header.getBoundingClientRect(),scale=(axis==='column'?rect.width/header.offsetWidth:rect.height/header.offsetHeight)||1;start={point:axis==='column'?e.clientX:e.clientY,size,scale,value:size};handle.setPointerCapture(e.pointerId);};handle.onpointermove=e=>{if(!start)return;const delta=((axis==='column'?e.clientX:e.clientY)-start.point)/start.scale;start.value=Math.round(Math.max(axis==='column'?40:24,Math.min(axis==='column'?1000:500,start.size+delta)));if(axis==='column')cg.children[index].style.width=fit?(start.value/total*100)+'%':start.value+'px';else body.children[index].style.height=start.value+'px';};handle.onpointerup=e=>{e.stopPropagation();if(!start)return;const next=structuredClone(g);(axis==='column'?next.columns:next.rows)[index][axis==='column'?'width':'height']=start.value;start=null;onGridChange(next);};const cancel=()=>{if(!start)return;if(axis==='column')cg.children[index].style.width=fit?(start.size/total*100)+'%':start.size+'px';else body.children[index].style.height=start.size+'px';start=null;};handle.onpointercancel=cancel;handle.onlostpointercapture=cancel;return handle;};

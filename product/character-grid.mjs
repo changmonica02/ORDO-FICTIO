@@ -14,6 +14,13 @@ export function characterGridColumns(items,minimum=CHARACTER_GRID_COLUMNS){
 }
 export const NOTE_GRID_COLUMNS=72;
 export const CHARACTER_BASE_FONT_SIZE=16;
+// Explicit saved dimensions remain authoritative unless a table is intentionally auto-sized.
+// Auto-size only a root placement; nested/locked tables retain their allocation and scroll.
+export function characterTableSpan(position,natural,unit,columns,auto){
+  const preferred=position?.w??12;
+  if(!auto||position?.locked||!Number.isFinite(natural)||natural<=0)return Math.min(columns,preferred);
+  return Math.max(1,Math.min(columns-(position?.x??0),Math.ceil(natural/unit)));
+}
 export const CHARACTER_GRID_STYLE_KEY='fictio-character-grid-style';
 export function readCharacterGridStyle(){try{return localStorage.getItem(CHARACTER_GRID_STYLE_KEY)==='dot'?'dot':'square';}catch{return 'square';}}
 export function writeCharacterGridStyle(style){const value=style==='dot'?'dot':'square';try{localStorage.setItem(CHARACTER_GRID_STYLE_KEY,value);}catch{}return value;}
@@ -113,7 +120,8 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
     const inherited=parentGrid?.characterGrid?.unit;
     const pageColumns=layered?NOTE_GRID_COLUMNS:CHARACTER_GRID_COLUMNS;
     const unit=elastic?CHARACTER_BASE_FONT_SIZE:nested&&inherited>0?inherited:width/pageColumns;
-    if(!Number.isFinite(width)||!Number.isFinite(unit)||width<=0||unit<=0)return;
+    // An elastic root already knows its pitch; an initially collapsed stage must not prevent its first layout.
+    if(!Number.isFinite(unit)||unit<=0||(!elastic&&(!Number.isFinite(width)||width<=0)))return;
     let columns=elastic?characterGridColumns(entries.map(({component})=>({position:layouts?.[component.id],span:12})),Math.max(CHARACTER_GRID_COLUMNS,state.dragColumns??0)):nested?Math.max(1,Math.min(layered?pageColumns:CHARACTER_GRID_LIMIT,Math.floor(width/unit+1e-6))):pageColumns;
     if(elastic)grid.style.width=columns*unit+'px';
     const square=true, gap=0, columnPitch=unit;
@@ -124,15 +132,16 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
     grid.style.setProperty('--character-column-gap','0px');
     grid.style.setProperty('--character-row-pitch',unit+'px');
     if(!nested)grid.closest('.character-editor-content')?.style.setProperty('--character-page-unit',(layered?unit*2:unit)+'px');
-    Object.assign(state,{columns,unit,columnPitch,width,square,elastic,limit:elastic?CHARACTER_GRID_LIMIT:columns});
+    Object.assign(state,{columns,unit,columnPitch,width:elastic?columns*unit:width,square,elastic,limit:elastic?CHARACTER_GRID_LIMIT:columns});
     // Assign width before measuring intrinsic height, even on first render.
     const entriesWithSizes = entries.map(({component, card, body}) => {
       let position = layouts?.[component.id];
       const defaultWidth = component.type==='group'||component.type==='columns'?(elastic?CHARACTER_GRID_COLUMNS:columns):Math.min(columns,layered?24:12);
       const autoTable=elastic&&component.type==='character_table'&&body.querySelector('.character-unified-table[data-size-mode="auto"]');
-      const natural=autoTable&&!position?.locked?Number(autoTable.dataset.naturalWidth)+4:0;
-      const span = autoTable&&natural>0?Math.min(CHARACTER_GRID_LIMIT-(position?.x??0),Math.ceil((natural+(component.appearance?.padding===false?0:22))/unit)):position?.w??defaultWidth;
-      if(autoTable&&natural&&position&&!position.locked)position={...position,w:span,h:null};
+      const natural=autoTable&&!position?.locked?Number(autoTable.dataset.naturalWidth)+ (component.appearance?.padding===false?8:32):0;
+      const span = autoTable&&natural>0?characterTableSpan(position,natural,unit,CHARACTER_GRID_LIMIT,true):position?.w??defaultWidth;
+      // A fixed height is still a fixed outer box, even when columns auto-size.
+      if(autoTable&&natural&&position&&!position.locked)position={...position,w:span};
       if(elastic&&((position?.x??0)+span+2)>columns){columns=Math.min(CHARACTER_GRID_LIMIT,(position?.x??0)+span+2);grid.style.width=columns*unit+'px';}
       let w=Math.min(columns,Math.max(1,position?.w??span));
       if(square){card.style.height='auto';body.style.height='auto';card.style.width='';}
@@ -169,7 +178,7 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       const requested=(position?.h!=null?position.h*unit:undefined)??(naturalImageHeight||undefined);
       body.style.height=fixed&&!noteRoot?requested+'px':'auto';
       body.classList.toggle('character-grid-fixed-height',fixed);
-      const naturalHeight=characterLayoutSize(getComputedStyle(body),'height').border;
+      const naturalHeight=Math.max(characterLayoutSize(getComputedStyle(body),'height').border,elastic&&!fixed?body.scrollHeight:0);
       const height=noteRoot?Math.max(requested??0,naturalHeight,body.scrollHeight):fixed?requested:naturalHeight;
       return {id:component.id, position, span:w,layer:state.layers?.get(component.id), imageHeight:naturalImageHeight,height:Math.max(unit,height)};
     });
@@ -184,7 +193,7 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
       const rows=characterGridRows(placed,nested);
       const host=grid.closest('.character-content-scroll');
       const reading=grid.closest('.character-workspace[data-mode="read"]');
-      const visibleRows=nested||(reading&&!layered)?0:Math.ceil((host?.clientHeight??0)/unit);
+      const visibleRows=nested||(reading&&!layered)?0:Math.ceil((host?.clientHeight??0)/(unit*(elastic?(host?.characterCanvasScale??1):1)));
       const height=Math.max(rows,visibleRows,state.dragRows??0)*unit;
       grid.style.minHeight=height+'px';
       grid.style.height=height+'px';
@@ -198,7 +207,12 @@ export function mountCharacterGrid(grid, entries, layouts,{layered=false}={}) {
     grid.dispatchEvent(new Event('character-grid-layout'));
     } finally {syncing=false;}
   };
-  const observer = new ResizeObserver(sync);
+  // ResizeObserver callbacks must not synchronously resize their own targets.
+  let framePending=false;
+  const observer = new ResizeObserver(()=>{
+    if(framePending)return;framePending=true;
+    (globalThis.requestAnimationFrame??queueMicrotask)(()=>{framePending=false;sync();});
+  });
   observer.observe(grid);
   for (const {body} of entries) observer.observe(body);
   if(layered&&grid.ownerDocument.fonts?.ready)grid.ownerDocument.fonts.ready.then(()=>{if(grid.isConnected)sync();});
