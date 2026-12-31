@@ -563,7 +563,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
       content.style.maxWidth='none';
       content.style.setProperty('--character-sheet-margin',(elasticGrid?40:characterCanvasMetrics(width,0,canvasZoom).margin)+'px');
       content.style.transform='scale('+canvasZoom+')';if(independentNote){pan.style.width=Math.max(width,width*canvasZoom)+'px';pan.style.minWidth='0';}
-      const size=characterCanvasMetrics(logicalWidth,content.offsetHeight,canvasZoom);if(elasticGrid){pan.style.width=Math.max(width,size.width)+'px';pan.style.minWidth='0';pan.style.justifyItems='start';}
+      const size=characterCanvasMetrics(logicalWidth,content.offsetHeight,canvasZoom);if(elasticGrid){pan.style.width=Math.max(width,size.width)+'px';pan.style.minWidth='0';pan.style.justifyItems='center';}
       stage.style.width=size.width+'px';
       stage.style.height=Math.ceil(size.height)+'px';
       if(!initialized){
@@ -575,10 +575,10 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
         if(host.scrollTop!==top)host.scrollTop=top;
       }
     };
-    const anchor=(x,y)=>{const bounds=stage.getBoundingClientRect();return {x:(x-bounds.left)/canvasZoom,y:(y-bounds.top)/canvasZoom};};
+    const anchor=(x,y)=>{const bounds=content.getBoundingClientRect();return {x:(x-bounds.left)/canvasZoom,y:(y-bounds.top)/canvasZoom};};
     const apply=(value,x,y,local=anchor(x,y))=>{
       canvasZoom=Math.max(independentNote?.5:.2,Math.min(3,value));update();
-      const after=stage.getBoundingClientRect();
+      const after=content.getBoundingClientRect();
       host.scrollLeft+=after.left+local.x*canvasZoom-x;host.scrollTop+=after.top+local.y*canvasZoom-y;
       root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent=Math.round(canvasZoom*100)+'%';});
     };
@@ -586,7 +586,7 @@ export function renderCharacterEditor(item,data,{mode='use',onChange=()=>{},onSa
     host.canvasZoomBy=(factor)=>{const {x,y}=center();apply(canvasZoom*factor,x,y);};
     host.canvasZoomReset=()=>{const {x,y}=center();apply(defaultCanvasZoom(),x,y);};
     const resetTo=(value,preserveY=false)=>{const top=host.scrollTop/canvasZoom;canvasZoom=value;update();host.scrollLeft=0;host.scrollTop=preserveY?top*canvasZoom:0;root.querySelectorAll('[data-canvas-zoom-value]').forEach(control=>{control.textContent=Math.round(canvasZoom*100)+'%';});};
-    host.canvasZoomFit=({preserveY=false}={})=>resetTo(independentNote?1:Math.max(.2,Math.min(3,(host.clientWidth-32)/Math.max(1,content.offsetWidth))),preserveY);
+    host.canvasZoomFit=({preserveY=true}={})=>resetTo(independentNote?1:Math.max(.2,Math.min(3,(host.clientWidth-32)/Math.max(1,content.offsetWidth))),preserveY);
     host.canvasZoomBest=()=>resetTo(defaultCanvasZoom(),true);
     if(mode==='read'){
       let drag,suppressClick=false;
