@@ -5,6 +5,11 @@ export const detailThresholds=[1,2,4,8,16] as const;
 export function mapDetailLevel(zoom:number):MapDetailLevel{
  return zoom>=16?4:zoom>=8?3:zoom>=4?2:zoom>=2?1:0;
 }
+// Natural overlays use the same five levels, with a bounded viewport-size
+// correction for flat maps. The atlas already supplies a quantized zoom.
+export function naturalOverlayDetailLevel(zoom:number,width:number,atlas=false):MapDetailLevel{
+ return mapDetailLevel(zoom*(atlas?1:Math.max(.65,Math.min(1.5,width/800))));
+}
 const minimum:Record<MapDetailFeature,MapDetailLevel>={country:0,province:2,town:2,landmark:3,river:0,tributary:1,lake:1,road:2,custom:3,grid:4};
 export function detailVisible(feature:MapDetailFeature,level:MapDetailLevel,_mode:MapDetailMode='auto',editing=false):boolean{
  return editing||level>=minimum[feature];

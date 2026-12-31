@@ -1,6 +1,6 @@
-import {smoothContourBands,contourMajor,contourAnchors} from '../features/worldMap/mapContourGeometry';
-import {MapLabelIndex,labelOutlineWidth,labelTextWidth,paintLabelText,polylabel,territoryLabelPoint,lineLabelPoint,mapLabelStyles,type MapLabelCandidate} from '../features/worldMap/mapLabels';
-import {mapDetailLevel,detailVisible,featureVisible,pathHitDistance,landmarkMarkerSize} from '../features/worldMap/mapDetailLevel';
+import {smoothContourBands,contourMajor,contourIntervals,contourArc,contourAnchorGroups,contourParts,contourClearance,type ContourArc,type ContourAnchor} from '../features/worldMap/mapContourGeometry';
+import {MapLabelIndex,labelOutlineWidth,labelTextWidth,paintLabelText,polylabel,territoryLabelPoint,labelAppearance,labelFont,labelOrder,labelBudget,labelBounds,areaPlacements,pointPlacements,linePlacements,angleAllowed,uprightAngle,orderedPlacements,type LabelKind,type LabelPlacement,type MapLabelCandidate} from '../features/worldMap/mapLabels';
+import {mapDetailLevel,naturalOverlayDetailLevel,detailVisible,featureVisible,pathHitDistance,landmarkMarkerSize} from '../features/worldMap/mapDetailLevel';
 import MapPathEditor,{type MapPathEditorState} from './MapPathEditor';
 "use client";
 import { OutlinedField } from "./OutlinedField";
@@ -12,13 +12,13 @@ import {assignment,isAnnotationLayer,nearestCell,type HumanGeography,type HumanL
 import {sphericalBrushRing,heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from '../features/worldMap/core/heightBrush.mjs';
 import {mapClassification,climateClass,ecosystemClass,mapPalettes,elevationColors,elevationLevels,depthColors,depthLevels,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
 import {climateColor,koppenName,KOPPEN_COLORS,RAIN_LEVELS,RAIN_COLORS,TEMPERATURE_LEVELS,TEMPERATURE_COLORS} from '../../experiments/spherical-grid/climate-display.mjs';
-import {joinMapSegments} from '../features/worldMap/core/mapLinework.mjs';
+import {plateColors,geologyColors,currentColor,canonicalCurrents,boundaryGroups,periodicPath,periodicCopies,refineLine,nestedSelection,arcAnchor,oceanPredicate,boundaryGuard,selectCurrentRoutes} from '../features/worldMap/naturalOverlayGeometry';
 import {buildScalarBands} from '../features/worldMap/core/scalarBands.mjs';
 import {buildRiverStrokes,riverLabelStyle,visibleRiverNetwork} from '../features/worldMap/core/riverDrawing.mjs';
 import {drawBaseTiles} from '../features/worldMap/globalMapTiles';
 import {useEffect,useRef,useState,useMemo,useCallback,type SetStateAction} from 'react';
 import type {HeightBrush} from '../features/worldMap/globalMapClient';
-import type {GlobalMapDrawing} from '../features/worldMap/globalMapGeometry';
+import {createHeightContours,type GlobalMapDrawing} from '../features/worldMap/globalMapGeometry';
 import {useLanguage} from '../lib/LanguageContext';
 import {globalMapText} from '../features/worldMap/globalMapMessages';
 function cellPath(path:Path2D,ring:number[][]){
@@ -69,26 +69,6 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   }else mesh.cellRings.forEach((ring,i)=>{const color=colors[values[i]];if(!fills.has(color))fills.set(color,new Path2D());cellPath(fills.get(color)!,ring);});
   return {fills};
  },[editGrid,mesh]);
- const contourPaths=useMemo(()=>drawing.contours&&smoothContourBands(drawing.contours).map(band=>{
- const curves=band.curves,path=new Path2D();
- for(const points of curves){if(!points.length)continue;path.moveTo(...points[0]);for(const p of points.slice(1))path.lineTo(...p);}
- return {...band,path,curves};
- }),[drawing.contours]);
- const currentPaths=useMemo(()=>{
-  if(!showCurrents||!drawing.climate)return [];
-  const grouped=new Map<string,{path:Path2D;color:string;width:number;arrows:number[][]}>();
-  for(const stream of drawing.climate.streams??[]){
-   const points=stream.line;if(points.length<2||!stream.cells.length)continue;
-   const t=stream.cells.reduce((sum,i)=>sum+drawing.climate!.months[month].sstAnomaly[i],0)/stream.cells.length/10;
-   const color=t>.5?'#b75b4b':t<-.5?'#4279aa':'#59858b',width=stream.speed>.35?1.45:.85,key=color+width;
-   let group=grouped.get(key);if(!group){group={path:new Path2D(),color,width,arrows:[]};grouped.set(key,group);}
-   points.forEach(([x,y],i)=>i?group!.path.lineTo(x,y):group!.path.moveTo(x,y));
-   const i=Math.max(1,Math.floor(points.length*.65)),a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
-   if(len>.01)group.arrows.push([b[0],b[1],dx/len,dy/len]);
-  }
-  return [...grouped.values()];
- },[drawing.climate,month,showCurrents]);
- const platePaths=useMemo(()=>{const modes=new Map<string,number[][][]>();for(const edge of drawing.tectonicSymbols?.edges??[]){const group=modes.get(edge.mode)??[];group.push(...edge.lines);modes.set(edge.mode,group);}return [...modes].map(([mode,segments])=>{const path=new Path2D();for(const line of joinMapSegments(segments))for(const shift of [-360,0,360])line.forEach(([x,y],i)=>i?path.lineTo(x+shift,y):path.moveTo(x+shift,y));return {mode,path};});},[drawing.tectonicSymbols]);
  const fieldMonth=['sst','temperature','precipitation'].includes(climateLayer)?month:0;
  const scalarLayers=useMemo(()=>{
   const mesh=drawing.scalarMesh,climate=drawing.climate?.months[fieldMonth];
@@ -150,17 +130,76 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
  },[drawing]);
  const effectiveZoom=detailZoom??view.zoom;
  const detailLevel=mapDetailLevel(effectiveZoom),detailMode='auto' as const;
+ // Geometry is immutable and cached independently of month and pan.
+ const naturalLevel=naturalOverlayDetailLevel(effectiveZoom,size.w,detailZoom!==undefined);
+ const wetSegment=useMemo(()=>oceanPredicate(drawing.surface),[drawing.surface]);
+ const currentGeometry=useMemo(()=>canonicalCurrents(drawing.climate),[drawing.climate]);
+ const currentLOD=useMemo(()=>{
+  const selected=selectCurrentRoutes(currentGeometry,naturalLevel);
+  const guard=boundaryGuard(selected.map(g=>({id:g.id,line:g.line})));
+  const paths=selected.map(g=>{
+   const line=refineLine(g.line,naturalLevel,(a,b)=>wetSegment(a,b)&&guard(g.id,a,b));
+   return {...g,line,path:periodicPath([line]),anchors:[.35,.72].flatMap(f=>{const a=arcAnchor(line,f);return a?[a]:[];})};
+  });
+  const anchors=nestedSelection(paths.flatMap(g=>g.anchors.map(a=>({id:g.id,...a}))),a=>a.point,naturalLevel,15);
+  const byId=new Map<string,typeof anchors>();for(const a of anchors){const list=byId.get(a.id)??[];list.push(a);byId.set(a.id,list);}
+  return paths.map(g=>({...g,anchors:byId.get(g.id)??[]}));
+ },[currentGeometry,naturalLevel,wetSegment]);
+ const currentPaths=useMemo(()=>currentLOD.map(g=>({...g,color:currentColor(g.cells,drawing.climate?.months[month]?.sstAnomaly??[])})),[currentLOD,drawing.climate,month]);
+ const platePaths=useMemo(()=>{
+  // Exact ownership edges must not be displaced separately from their fills.
+  const groups=boundaryGroups(drawing.tectonicSymbols?.edges??[]);
+  return groups.map(g=>({...g,path:periodicPath([g.line])}));
+ },[drawing.tectonicSymbols]);
+ const plateFills=useMemo(()=>(drawing.plates??[]).map(plate=>{
+  const path=new Path2D();if(plate.inverse)path.rect(-180,-90,360,180);
+  for(const ring of plate.rings)cellPath(path,ring);
+  return {...plate,path};
+ }),[drawing.plates]);
+ const geologyGroups=useMemo(()=>boundaryGroups(drawing.geology?.segments??[]),[drawing.geology]);
+ const geologyGuard=useMemo(()=>boundaryGuard(geologyGroups),[geologyGroups]);
+ const geologyPaths=useMemo(()=>geologyGroups.map(g=>{
+  // The bounded simplification of marine lines is allowed only in water.
+  // The exact shared edge is retained when plate ownership is displayed.
+  const line=refineLine(g.line,naturalLevel,(a,b)=>wetSegment(a,b)&&geologyGuard(g.id,a,b));
+  return {...g,path:periodicPath([line]),exactPath:periodicPath([g.line])};
+ }),[geologyGroups,geologyGuard,naturalLevel,wetSegment]);
+ const plateMarks=useMemo(()=>nestedSelection([...(drawing.tectonicSymbols?.marks??[])].sort((a,b)=>b.activity-a.activity||a.boundaryIndex-b.boundaryIndex),m=>m.center,naturalLevel,20),[drawing.tectonicSymbols,naturalLevel]);
+ const geologyMarks=useMemo(()=>{
+  const ids=new Set(drawing.geology?.segments.filter(g=>g.mode==='subduction').map(g=>g.segmentId)??[]);
+  return nestedSelection((drawing.tectonicSymbols?.marks??[]).filter(m=>m.mode==='subduction'&&ids.has(m.segmentId)),m=>m.center,naturalLevel,14);
+ },[drawing.geology,drawing.tectonicSymbols,naturalLevel]);
+ const volcanoPoints=useMemo(()=>nestedSelection(drawing.geology?.volcanoes??[],p=>p,naturalLevel,9),[drawing.geology,naturalLevel]);
+ const islandPath=useMemo(()=>periodicPath(drawing.geology?.islandChains??[]),[drawing.geology]);
+ const islandPoints=useMemo(()=>nestedSelection(drawing.geology?.islandChains.flat()??[],p=>p,naturalLevel,4),[drawing.geology,naturalLevel]);
+ const legacyPlatePath=useMemo(()=>periodicPath(drawing.plateBoundaries??[]),[drawing.plateBoundaries]);
+ const contourLOD=contourIntervals(detailLevel);
+ const contourEnabled=!editGrid&&(climateLayer==='contours'||!!display?.overlays.contours);
+ // Geometry is derived only on visibility/LOD changes, never on a pan. The same
+ // tint field feeds the terrain color bands and the line extraction.
+ const contourPaths=useMemo(()=>{
+  if(!contourEnabled)return [];
+  const bands=mesh?.heights&&mesh.triangles.length&&detailLevel>0
+   ?createHeightContours(mesh,contourLOD.land,contourLOD.sea,mesh.tintHeights??mesh.heights)
+   :drawing.contours??[];
+  const scale=Math.max(1,2**detailLevel*2);
+  return smoothContourBands(bands,scale).map(band=>({
+   height:band.height,major:contourMajor(band.height,band.height<0?contourLOD.sea:contourLOD.land),
+   curves:band.curves.filter(p=>p.length>=2).map((points,index)=>{
+    const path=new Path2D();
+    let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;
+    points.forEach(([x,y],i)=>{i?path.lineTo(x,y):path.moveTo(x,y);west=Math.min(west,x);east=Math.max(east,x);south=Math.min(south,y);north=Math.max(north,y);});
+    return {id:band.height+':'+index,arc:contourArc(points),path,west,east,south,north};
+   })
+  }));
+ },[contourEnabled,mesh,drawing.contours,detailLevel,contourLOD.land,contourLOD.sea]);
+
+ const nearbyContour=useMemo(()=>contourClearance(contourPaths.flatMap(b=>b.curves)),[contourPaths]);
  const showTributaries=detailVisible('tributary',detailLevel,detailMode,!!riverEditor);
  const riverVisibilityKey=[...(hiddenRiverIds??[]),...(riverDrafts??[]).map(r=>r.id)].sort().join('|');
  const visibleRivers=useMemo(()=>visibleRiverNetwork(drawing.natural?.rivers??[],showTributaries).filter(r=>!hiddenRiverIds?.includes(r.id)&&!riverDrafts?.some(d=>d.id===r.id)&&featureVisible('river',detailLevel,detailMode,!!riverEditor,r.lengthKm/111*Math.min(size.w/360,size.h/180)*effectiveZoom)),[drawing,showTributaries,riverVisibilityKey,detailLevel,detailMode,riverEditor,size,effectiveZoom]);
  const lakeLabelPoints=useMemo(()=>new Map((drawing.natural?.lakes??[]).map(lake=>{const ring=lake.rings[0];if(!ring?.length)return [lake,undefined] as const;const anchor=ring[0][0];const rings=lake.rings.map(r=>r.map(([x,y])=>[anchor+((x-anchor+540)%360)-180,y] as [number,number]));return [lake,polylabel(rings)] as const;})),[drawing.natural?.lakes]);
- const riverLabels=useMemo(()=>visibleRivers.flatMap(river=>{
-  const line=river.lines[Math.floor(river.lines.length/2)];
-  if(!line||!river.name.trim())return [];
-  const [a,b]=line;
-  const longitude=a[0]+((b[0]-a[0]+540)%360-180)/2;const angle=Math.atan2(b[1]-a[1],((b[0]-a[0]+540)%360)-180);
-  return [{name:river.name,point:[((longitude+180)%360+360)%360-180,(a[1]+b[1])/2],length:river.lengthKm,angle,...riverLabelStyle(river)}];
- }).sort((a,b)=>a.minZoom-b.minZoom||b.length-a.length),[visibleRivers]);
+ const riverLabels=useMemo(()=>visibleRivers.filter(r=>r.lines.length&&r.name.trim()).map(r=>({id:r.id,name:r.name,points:[r.lines[0][0],...r.lines.map(line=>line[1])],length:r.lengthKm,...riverLabelStyle(r)})).sort((a,b)=>a.minZoom-b.minZoom||b.length-a.length),[visibleRivers]);
  const riverStrokes=useMemo(()=>visibleRivers.map(river=>buildRiverStrokes(river,month).map(reach=>{
   let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;
   for(const [x,y] of reach.points){west=Math.min(west,x);east=Math.max(east,x);south=Math.min(south,y);north=Math.max(north,y);}
@@ -285,6 +324,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
  },[human,drawing.scalarMesh]);
  const labelCells=useMemo(()=>{const m=drawing.scalarMesh;const result={states:new Map<number,number[]>(),provinces:new Map<number,number[]>()};if(!human||!m)return result;for(const layer of ['states','provinces'] as const){human[assignment[layer]].forEach((id,i)=>{if(!id||Number(m.heights?.[i])<0)return;const cells=result[layer].get(id)??[];cells.push(i);result[layer].set(id,cells);});}return result;},[human,drawing.scalarMesh]);
  const territoryLabelPoints=useMemo(()=>{const result={states:new Map<number,[number,number]>(),provinces:new Map<number,[number,number]>()};const m=drawing.scalarMesh;if(!human||!m?.cellRings)return result;for(const layer of ['states','provinces'] as const)for(const entry of human[layer]){const p=m.points[entry.center];if(!p)continue;const rings:[number,number][][]=[];for(const i of labelCells[layer].get(entry.id)??[]){const ring=m.cellRings[i];if(ring?.length)rings.push(ring.map(([x,y])=>[x,y]));}const best=territoryLabelPoint(rings,Math.atan2(p[1],p[0])*180/Math.PI);if(best)result[layer].set(entry.id,best);}return result;},[human,drawing.scalarMesh,labelCells]);
+ const customLabelRegions=useMemo(()=>{const result=new Map<object,{rings:[number,number][][];point:[number,number]}>();const mesh=drawing.scalarMesh;if(!mesh?.cellRings)return result;for(const layer of human?.customLayers??[])for(const entry of layer.entries){const rings=entry.cells.flatMap(i=>{const r=mesh.cellRings?.[i];return r?.length?[r.map(([a,b]):[number,number]=>[a,b])]:[];});const first=rings[0]?.[0];if(!first)continue;const point=territoryLabelPoint(rings,first[0]);if(point)result.set(entry,{rings,point});}return result;},[human,drawing.scalarMesh]);
  const territoryAreas=useMemo(()=>{
   const areas=new Map<number,number>();
   if(human&&territoryLayer&&territoryLayer!=='roads')for(const id of human[assignment[territoryLayer]])if(id)areas.set(id,(areas.get(id)??0)+1);
@@ -413,15 +453,19 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   const margin=2/s;
 
   const occupiedMapLabels=new MapLabelIndex();
-  const candidates:(MapLabelCandidate&{positions?:[number,number][];region?:Path2D;minFont?:number})[]=[];
+  const candidates:(MapLabelCandidate&{positions?:[number,number][];region?:Path2D;minFont?:number;contour?:{id:string;options:ContourAnchor[]}})[]=[];
   const projectedScale=detailZoom===undefined?s:Math.min(size.w/360,size.h/180)*effectiveZoom;
   const pathPixels=(points:readonly (readonly number[])[])=>points.reduce((sum,p,i)=>i?sum+Math.hypot(((p[0]-points[i-1][0]+540)%360)-180,p[1]-points[i-1][1])*projectedScale:sum,0);
   const lakeVisible=(lake:{rings:number[][][]})=>featureVisible('lake',detailLevel,detailMode,!!riverEditor,Math.max(0,...lake.rings.map(r=>pathPixels(r)/Math.PI)));
-  const queueLabel=(text:string,x:number,y:number,font:number,priority:number,color:string,weight?:string,outline?:string,angle?:number)=>{if(text.trim())candidates.push({text,x,y,font,priority,color,weight,outline,angle});};
-  const contourStrokes:{path:Path2D;k:number;color:string;width:number}[]=[];
-  const contourGaps:{x:number;y:number;angle:number;w:number;h:number}[]=[];
+  const darkLabels=display?.style==='night'||display?.style==='blueprint';
+   const appearance=(kind:LabelKind)=>labelAppearance(kind,darkLabels);
+   const queueLabel=(text:string,kind:LabelKind,key:string,placements:LabelPlacement[],font?:number,priority?:number,rank=0,region?:Path2D,minFont?:number)=>{if(!text.trim()||!placements.length)return;const a=placements[0],style=appearance(kind);candidates.push({...style,text,key,x:a.x,y:a.y,angle:a.angle,placements,font:font??style.font,priority:priority??style.priority,rank,region,minFont});};
+   const textWidth=(text:string,kind:LabelKind,font:number)=>{const st=appearance(kind);ctx.font=labelFont({...st,text,x:0,y:0},font/s);return labelTextWidth(ctx,text,st.spacing/s)*s;};
+   const queueLine=(text:string,kind:'river'|'road',key:string,points:readonly (readonly number[])[],font:number,k:number,rank:number)=>{const options=linePlacements(points,textWidth(text,kind,font),projectedScale,kind);const shift=options.length?360*Math.round(-options[0].x/360)+k*360:k*360;const placements=options.map(a=>({...a,x:a.x+shift}));queueLabel(text,kind,key,placements,font,undefined,rank);};
+  const contourStrokes:{id:string;path:Path2D;arc:ContourArc;k:number;shift:number;color:string;width:number}[]=[];
+  const contourGaps=new Map<string,[number,number][]>();
   const labelPaint:(()=>void)[]=[];
-  const deferredContours:{text:string;x:number;y:number;depth:boolean;angle:number}[]=[];
+
   for(let k=-copies;k<=copies;k++){
    if(Math.abs(pan+k*period)>size.w/2+period/2)continue;
    ctx.save();ctx.translate(k*360,0);if(surfacePaths){ctx.beginPath();ctx.rect(-180,-90,360,180);ctx.clip();}
@@ -444,17 +488,26 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     ctx.restore();
     continue;
    }
-   if(drawing.climate&&showCurrents){
-    ctx.save();if(surfacePaths){ctx.beginPath();ctx.rect(-180,-90,360,180);ctx.clip();ctx.clip(surfacePaths.sea,'evenodd');}
-    ctx.lineCap='round';ctx.lineJoin='round';
-    for(const group of currentPaths){ctx.strokeStyle=group.color;ctx.globalAlpha=.82;ctx.lineWidth=group.width/s;ctx.stroke(group.path);
-     ctx.beginPath();const arrows=new Set<string>(),head=3/s;
-     for(const [x,y,ux,uy] of group.arrows){if(x<left||x>right||y<bottom||y>top)continue;const key=Math.floor(x*s/55)+':'+Math.floor(y*s/38);if(arrows.has(key))continue;arrows.add(key);ctx.moveTo(x-ux*head-uy*head*.55,y-uy*head+ux*head*.55);ctx.lineTo(x,y);ctx.lineTo(x-ux*head+uy*head*.55,y-uy*head-ux*head*.55);}ctx.stroke();
-    }ctx.restore();
+   if(showPlates)for(const plate of plateFills){
+    ctx.globalAlpha=.19;ctx.fillStyle=plate.color;ctx.fill(plate.path,'evenodd');ctx.globalAlpha=1;
    }
-   if(showPlates&&drawing.plates)for(const plate of drawing.plates){
-    ctx.globalAlpha=.16;ctx.fillStyle=plate.color;ctx.beginPath();
-    for(const ring of plate.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();ctx.globalAlpha=1;
+   if(drawing.climate&&showCurrents){
+    ctx.save();if(surfacePaths)ctx.clip(surfacePaths.sea,'evenodd');
+    ctx.lineCap='round';ctx.lineJoin='round';
+    for(const group of currentPaths){
+     if(group.length*projectedScale<14)continue;
+     ctx.strokeStyle=group.color;ctx.globalAlpha=.88;
+     ctx.lineWidth=(.9+Math.min(1.2,Math.sqrt(Math.max(0,group.speed))*1.05))/s;ctx.stroke(group.path);
+     const head=(3.8+Math.min(1.2,group.speed))/s;
+     ctx.beginPath();
+     for(const {point,direction:[ux,uy]} of group.anchors){
+      for(const [[x,y]] of periodicCopies([point])){
+       if(x<left||x>right||y<bottom||y>top||!wetSegment([x-ux*head,y-uy*head],[x,y]))continue;
+       ctx.moveTo(x-ux*head-uy*head*.58,y-uy*head+ux*head*.58);ctx.lineTo(x,y);ctx.lineTo(x-ux*head+uy*head*.58,y-uy*head-ux*head*.58);
+      }
+     }
+     ctx.stroke();
+    }ctx.restore();
    }
    ctx.strokeStyle=palette.line;ctx.lineWidth=.7/s;
    if(surfacePaths?.hasShore){
@@ -462,40 +515,90 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    }else{
     ctx.beginPath();for(const [a,b] of drawing.coast){ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);}ctx.stroke();
    }
-   if((climateLayer==='contours'||display?.overlays.contours)&&contourPaths){
-    for(const band of contourPaths){if(climateLayer!=='contours'&&!display?.overlays.contours)continue;if(band.height===0&&surfacePaths)continue;const major=contourMajor(band.height);ctx.strokeStyle=band.height<0?(major?'#648fa8':'#8aaab8'):(major?'#687953':'#899775');ctx.lineWidth=(band.height===0?1.2:major?1:.5)/s;ctx.lineJoin='round';ctx.lineCap='round';if(onLabels)ctx.stroke(band.path);else contourStrokes.push({path:band.path,k,color:String(ctx.strokeStyle),width:ctx.lineWidth});
-     if(major)for(const curve of band.curves)for(const {x,y,angle} of contourAnchors(curve,s)){if(x<left+25/s||x>right-25/s||y<bottom+8/s||y>top-8/s)continue;deferredContours.push({text:String(band.height),x:x+k*360,y,depth:band.height<0,angle});}
+   if(contourEnabled){
+    for(const band of contourPaths){
+     if(band.height===0&&surfacePaths)continue;
+     const major=band.major,color=band.height<0?(major?'#648fa8':'#8aaab8'):(major?'#687953':'#899775'),width=(band.height===0?1.2:major?1:.55)/s;
+     for(const curve of band.curves){
+      if(curve.north<bottom||curve.south>top||(!major&&curve.arc.total*s<5))continue;
+      // Use continuous unwrapped geometry. Render each periodic copy intersecting the map window.
+      for(let shift=Math.ceil((left-curve.east)/360)*360;shift<=Math.floor((right-curve.west)/360)*360;shift+=360){
+       const id=curve.id+':'+k+':'+shift;
+       if(onLabels){ctx.save();ctx.translate(shift,0);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke(curve.path);ctx.restore();}
+       else contourStrokes.push({id,path:curve.path,arc:curve.arc,k,shift,color,width});
+       if(!major)continue;
+       const text=String(band.height);ctx.font=`${10/s}px sans-serif`;
+       const textWidth=ctx.measureText(text).width*s;
+       const groups=contourAnchorGroups(curve.arc,s,textWidth);
+       groups.forEach((group,slot)=>{
+        const options=group.map(a=>({...a,clearance:nearbyContour(curve.id,a.x,a.y,12/s)*s})).filter(a=>angleAllowed('contour',a.angle)&&a.clearance>=4&&a.x+shift>=left+(textWidth/2+6)/s&&a.x+shift<=right-(textWidth/2+6)/s&&a.y>=bottom+12/s&&a.y<=top-12/s)
+         .sort((a,b)=>(b.score+b.clearance/12)-(a.score+a.clearance/12)).map(a=>({...a,x:a.x+shift+k*360}));
+        if(!options.length)return;
+        const a=options[0];
+        candidates.push({...appearance('contour'),text,x:a.x,y:a.y,font:10,priority:100,color:band.height<0?'#245c78':'#42513b',outline:band.height<0?'#c5dce5':'#f1eddf',angle:a.angle,key:id+':'+slot,contour:{id,options}});
+       });
+      }
+     }
     }
    }
+   // Screen-sized glyphs use projected spherical vectors, not arbitrary
+   // screen directions. Local boundary movement and plate motion are distinct.
+   const drawArrow=(line:number[][],pixels:number,shift=0)=>{
+    if(line.length!==2)return;
+    const [a,b]=line,dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<1e-8)return;
+    const ux=dx/len,uy=dy/len,span=pixels/s,head=Math.min(span*.37,4/s);
+    const x=(a[0]+b[0])/2+shift,y=(a[1]+b[1])/2,bx=x+ux*span/2,by=y+uy*span/2;
+    ctx.beginPath();ctx.moveTo(x-ux*span/2,y-uy*span/2);ctx.lineTo(bx,by);
+    ctx.moveTo(bx-ux*head-uy*head*.65,by-uy*head+ux*head*.65);ctx.lineTo(bx,by);ctx.lineTo(bx-ux*head+uy*head*.65,by-uy*head-ux*head*.65);ctx.stroke();
+   };
+   const drawTooth=(tooth:number[][],shift:number)=>{
+    if(tooth.length!==3)return;
+    const [a,b,c]=tooth,x=(a[0]+c[0])/2+shift,y=(a[1]+c[1])/2,dx=c[0]-a[0],dy=c[1]-a[1],d=Math.hypot(dx,dy),tx=b[0]-(a[0]+c[0])/2,ty=b[1]-y,h=Math.hypot(tx,ty);
+    if(d<1e-8||h<1e-8)return;
+    ctx.beginPath();ctx.moveTo(x-dx/d*3/s,y-dy/d*3/s);ctx.lineTo(x+tx/h*5/s,y+ty/h*5/s);ctx.lineTo(x+dx/d*3/s,y+dy/d*3/s);ctx.closePath();ctx.fill();
+   };
+   const shiftsAt=(p:number[])=>[-360,0,360].filter(shift=>p[0]+shift>=-180-24/s&&p[0]+shift<=180+24/s);
    if(showPlates&&drawing.tectonicSymbols){
-    const colors:Record<string,string>={subduction:'#a52938',collision:'#8c3b84','mid-ocean-ridge':'#007c91',rift:'#007c91',transform:'#aa6d18',diffuse:'#777'};
-    const strokeLine=(line:number[][])=>{ctx.moveTo(line[0][0],line[0][1]);ctx.lineTo(line[1][0],line[1][1]);};
-    const arrow=(line:number[][])=>{
-     if(line.length!==2)return;
-     const [a,b]=line,dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<1e-8)return;
-     const ux=dx/len,uy=dy/len,head=Math.min(len*.35,4/s);
-     ctx.beginPath();strokeLine(line);ctx.moveTo(b[0]-ux*head-uy*head*.65,b[1]-uy*head+ux*head*.65);ctx.lineTo(...b as [number,number]);ctx.lineTo(b[0]-ux*head+uy*head*.65,b[1]-uy*head-ux*head*.65);ctx.stroke();
-    };
-    for(const edge of platePaths){ctx.strokeStyle=colors[edge.mode]??'#777';ctx.lineWidth=1.15/s;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke(edge.path);}
-    for(const mark of drawing.tectonicSymbols.marks){
-     ctx.fillStyle=ctx.strokeStyle=colors[mark.mode]??'#777';ctx.lineWidth=1.3/s;
-     if(mark.tooth.length){ctx.beginPath();mark.tooth.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill();}
-     for(const line of mark.arrows)arrow(line);
+    ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+    for(const edge of platePaths){ctx.strokeStyle=plateColors[edge.mode]??plateColors.diffuse;ctx.lineWidth=(edge.mode==='diffuse'?.7:1.25)/s;ctx.setLineDash(edge.mode==='diffuse'?[3/s,3/s]:[]);ctx.stroke(edge.path);}
+    ctx.setLineDash([]);
+    for(const mark of plateMarks){
+     ctx.fillStyle=ctx.strokeStyle=plateColors[mark.mode]??plateColors.diffuse;ctx.lineWidth=1.1/s;
+     for(const shift of shiftsAt(mark.center)){
+      if(mark.tooth.length)drawTooth(mark.tooth,shift+360*Math.round((mark.center[0]-mark.tooth[0][0])/360));
+      for(const line of mark.arrows)drawArrow(line,9,shift+360*Math.round((mark.center[0]-line[0][0])/360));
+     }
     }
-    ctx.strokeStyle=ctx.fillStyle='#172734';ctx.lineWidth=2/s;ctx.font=`${12/s}px sans-serif`;
-    for(const motion of drawing.tectonicSymbols.motion){arrow(motion.arrow);ctx.save();ctx.translate(motion.position[0]+3/s,motion.position[1]+5/s);ctx.scale(1,-1);ctx.fillText(language==='zh-TW'?`板塊 ${motion.plateId+1}`:`Plate ${motion.plateId+1}`,0,0);ctx.restore();}
+    ctx.strokeStyle='#172734';ctx.lineWidth=1.8/s;
+    for(const motion of drawing.tectonicSymbols.motion){
+     for(const shift of shiftsAt(motion.position)){
+      drawArrow(motion.arrow,14+Math.min(9,motion.relativeSpeed*100),shift);
+      const name=language==='zh-TW'?`板塊 ${motion.plateId+1}`:`Plate ${motion.plateId+1}`,font=appearance('plate').font;
+      queueLabel(name,'plate','plate:'+motion.plateId,pointPlacements(motion.position[0]+shift+k*360,motion.position[1],textWidth(name,'plate',font),font,projectedScale),font,undefined,drawing.plates?.find(p=>p.id===motion.plateId)?.areaPercent??0);
+     }
+    }
+    ctx.restore();
    }else if(showPlates&&drawing.plateBoundaries?.length){
-    ctx.beginPath();for(const line of drawing.plateBoundaries){if(line.length!==2)continue;ctx.moveTo(line[0][0],line[0][1]);ctx.lineTo(line[1][0],line[1][1]);}
-    ctx.strokeStyle='#ca4a38';ctx.lineWidth=1.5/s;ctx.stroke();
+    ctx.strokeStyle=plateColors.subduction;ctx.lineWidth=1.2/s;ctx.stroke(legacyPlatePath);
    }
    if(showGeology&&drawing.geology){
-    for(const seg of drawing.geology.segments){
-     ctx.beginPath();for(const line of seg.lines){ctx.moveTo(line[0][0],line[0][1]);ctx.lineTo(line[1][0],line[1][1]);}
-     ctx.strokeStyle=seg.mode==='subduction'?'#172b57':'#16b7c8';ctx.lineWidth=(1.5+seg.activity)/s;ctx.stroke();
+    ctx.save();if(surfacePaths)ctx.clip(surfacePaths.sea,'evenodd');
+    ctx.lineJoin='round';ctx.lineCap='round';
+    for(const seg of geologyPaths){
+     const ridge=seg.mode==='mid-ocean-ridge';
+     ctx.strokeStyle=ridge?geologyColors.ridge:geologyColors.trench;ctx.lineWidth=(ridge?3.4:1.6+Math.min(1,seg.activity))/s;ctx.stroke(showPlates?seg.exactPath:seg.path);
+     if(ridge){ctx.strokeStyle='#c6e6e6';ctx.lineWidth=1.15/s;ctx.stroke(showPlates?seg.exactPath:seg.path);}
     }
-    ctx.strokeStyle='#a746bc';ctx.lineWidth=2/s;ctx.setLineDash([4/s,3/s]);ctx.beginPath();
-    for(const chain of drawing.geology.islandChains)chain.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();ctx.setLineDash([]);
-    ctx.fillStyle='#ed7c2b';for(const [x,y] of drawing.geology.volcanoes){ctx.beginPath();ctx.arc(x,y,2.5/s,0,Math.PI*2);ctx.fill();}
+    ctx.fillStyle=geologyColors.trench;
+    for(const mark of geologyMarks)if(mark.tooth.length)for(const shift of shiftsAt(mark.center))drawTooth(mark.tooth,shift+360*Math.round((mark.center[0]-mark.tooth[0][0])/360));
+    ctx.fillStyle=geologyColors.volcano;ctx.strokeStyle='#fff4df';ctx.lineWidth=.75/s;
+    for(const p of volcanoPoints)for(const [[x,y]] of periodicCopies([p])){
+     const radius=(3.2+naturalLevel*.25)/s;ctx.beginPath();ctx.moveTo(x,y+radius);ctx.lineTo(x-radius*.92,y-radius*.68);ctx.lineTo(x+radius*.92,y-radius*.68);ctx.closePath();ctx.fill();ctx.stroke();
+    }
+    ctx.restore();
+    // Island-chain records connect existing island centers; never create
+    // fabricated volcanoes, islands or land geometry.
+    ctx.save();ctx.strokeStyle=geologyColors.island;ctx.lineWidth=1.3/s;ctx.setLineDash([3/s,3/s]);ctx.stroke(islandPath);ctx.setLineDash([]);ctx.fillStyle=geologyColors.island;for(const p of islandPoints)for(const [[x,y]] of periodicCopies([p])){ctx.beginPath();ctx.arc(x,y,1.9/s,0,Math.PI*2);ctx.fill();}ctx.restore();
    }
    if(drawing.natural){
     if(showLakes){
@@ -530,9 +633,9 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
      ctx.fillStyle=palette.ink;ctx.font=`${12/s}px sans-serif`;
      if(display?.overlays.riverNames)for(const river of riverLabels){
       if(effectiveZoom<river.minZoom)break;
-      queueLabel(river.name,river.point[0]+k*360,river.point[1],Math.max(10,Math.min(15,river.pixels)),mapLabelStyles.river.priority,mapLabelStyles.river.color,mapLabelStyles.river.weight,'#f1eddf',river.angle);
+      queueLine(river.name,'river','river:'+river.id,river.points,Math.max(10,Math.min(14,river.pixels)),k,river.length);
      }
-     if(display?.overlays.lakeNames)for(const lake of drawing.natural.lakes){if(!lakeVisible(lake))continue;const p=lakeLabelPoints.get(lake);if(p)queueLabel(lake.name,p[0]+k*360,p[1],mapLabelStyles.lake.font,mapLabelStyles.lake.priority,mapLabelStyles.lake.color,mapLabelStyles.lake.weight,'#f1eddf');}
+     if(display?.overlays.lakeNames)for(const lake of drawing.natural.lakes){if(!lakeVisible(lake))continue;const p=lakeLabelPoints.get(lake);if(p){const path=new Path2D();for(const ring of lake.rings){ring.forEach(([x,y],i)=>{const lon=p[0]+((x-p[0]+540)%360)-180+k*360;i?path.lineTo(lon,y):path.moveTo(lon,y);});path.closePath();}const pts:[number,number][]=[[p[0]+k*360,p[1]],...lake.rings[0].filter((_,i)=>i%Math.max(1,Math.ceil(lake.rings[0].length/8))===0).map(([x,y]):[number,number]=>[p[0]+k*360+((x-p[0]+540)%360-180)*.35,p[1]+(y-p[1])*.35])];queueLabel(lake.name,'lake','lake:'+lake.id,areaPlacements(pts,'lake'),13,undefined,pathPixels(lake.rings[0]),path,10);}}
 
     }
     if(showPack){ctx.strokeStyle='rgba(20,35,50,.32)';ctx.lineWidth=.35/s;ctx.beginPath();for(const ring of drawing.natural.pack.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.stroke();}
@@ -551,9 +654,9 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
      if(showHuman&&humanLayer==='landmarks'||display?.overlays.towns&&landmark.kind==='town'){
      ctx.beginPath();ctx.fillStyle=landmark.color;
      ctx.arc(x,y,landmarkMarkerSize(landmark.kind,detailLevel,landmark.id===humanSelection&&showHuman&&humanLayer==='landmarks')/2/s,0,2*Math.PI);
-     ctx.fill();ctx.lineWidth=1/s;ctx.strokeStyle='#fffdf8';ctx.stroke();}
+     ctx.fill();ctx.lineWidth=1/s;ctx.strokeStyle='#fffdf8';ctx.stroke();const sx=(x+k*360)*s+pan+size.w/2,sy=size.h/2+view.y-y*s,r=landmarkMarkerSize(landmark.kind,detailLevel,landmark.id===humanSelection&&showHuman&&humanLayer==='landmarks')/2;occupiedMapLabels.add({left:sx-r,right:sx+r,top:sy-r,bottom:sy+r});}
      ctx.save();ctx.translate(x+5/s,y+2/s);ctx.scale(1,-1);
-     if(showHuman&&humanLayer==='landmarks'||display?.overlays.townNames&&landmark.kind==='town')queueLabel(landmark.name,x+k*360+5/s,y+2/s,13,showHuman&&humanLayer==='landmarks'&&landmark.id===humanSelection?1000:landmark.kind==='town'?mapLabelStyles.town.priority:700,palette.ink,mapLabelStyles.town.weight,'#f1eddf');ctx.restore();
+     if(showHuman&&humanLayer==='landmarks'&&landmark.id===humanSelection||display?.overlays.townNames&&landmark.kind==='town'){const kind=landmark.kind==='town'?'town':'landmark',font=appearance(kind).font;queueLabel(landmark.name,kind,'landmark:'+landmark.id,pointPlacements(x+k*360,y,textWidth(landmark.name,kind,font),font,projectedScale),font,showHuman&&humanLayer==='landmarks'&&landmark.id===humanSelection?1000:undefined);}ctx.restore();
     }
    }
    const territoryFill=showHuman&&!customLayerId&&!isAnnotationLayer(humanLayer)||display?.mode==='political'||display?.overlays.provinces;
@@ -563,24 +666,25 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
      {const political=display?.mode==='political';const editingTerritory=showHuman&&!customLayerId&&!isAnnotationLayer(humanLayer);const country=political||display?.overlays.borders||editingTerritory&&territoryLayer==='states';const province=display?.overlays.provinces||editingTerritory&&territoryLayer==='provinces';ctx.save();if(surfacePaths)ctx.clip(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.clip('evenodd');}for(const [enabled,paths,alpha] of [[country,administrativePaths.states,political?1:.25],[province,administrativePaths.provinces,.25]] as const){if(!enabled||!paths)continue;ctx.globalAlpha=alpha;for(const fill of paths.fills){ctx.fillStyle=fill.color;ctx.fill(fill.path);}}ctx.globalAlpha=1;ctx.strokeStyle='#25354b';if(province&&administrativePaths.provinces){ctx.lineWidth=.6/s;ctx.stroke(administrativePaths.provinces.borders);}if(country&&administrativePaths.states){ctx.lineWidth=.9/s;ctx.stroke(administrativePaths.states.borders);}ctx.restore();}
      ctx.fillStyle='#172734';ctx.textAlign='center';
     }
-    for(const layer of ['states','provinces'] as const){const editing=showHuman&&territoryLayer===layer;if(!editing&&!(layer==='states'?display?.overlays.stateNames:display?.overlays.provinceNames))continue;
+    for(const layer of ['states','provinces'] as const){const editing=showHuman&&territoryLayer===layer;const names=layer==='states'?display?.overlays.stateNames:display?.overlays.provinceNames;if(!editing&&!names)continue;
      for(const e of human[layer]){const cells=labelCells[layer].get(e.id)??[];const p=m.points[e.center];if(!p||!cells.length||!e.name.trim())continue;
       const country=layer==='states',selected=editing&&e.id===humanSelection,available=Math.sqrt(cells.length*64800/m.points.length)*projectedScale;
-      if(!featureVisible(country?'country':'province',detailLevel,detailMode,!!editing,available))continue;
-      const minFont=country?16:12,font=Math.min(country?36:22,Math.max(minFont,Math.sqrt(available)*(country?2.6:1.7)));
+      if(!names&&!selected)continue;
+       if(!featureVisible(country?'country':'province',detailLevel,detailMode,!!editing,available))continue;
+      const minFont=country?15:11,font=Math.min(country?32:19,Math.max(minFont,Math.sqrt(available)*(country?2.4:1.5)));
       const x=Math.atan2(p[1],p[0])*180/Math.PI+k*360,y=Math.asin(p[2])*180/Math.PI;
       const positions:[number,number][]=[[x,y]];
       for(const i of cells){const q=m.points[i];if(!q)continue;let lon=Math.atan2(q[1],q[0])*180/Math.PI+k*360;while(lon-x>180)lon-=360;while(lon-x< -180)lon+=360;positions.push([lon,Math.asin(q[2])*180/Math.PI]);}
       const best=territoryLabelPoints[layer].get(e.id);const bx=best?x+((best[0]-x+540)%360)-180:x,by=best?.[1]??y;positions.sort((a,b)=>Math.hypot(a[0]-bx,a[1]-by)-Math.hypot(b[0]-bx,b[1]-by));if(best)positions.unshift([bx,by]);
-      candidates.push({text:e.name,x,y,font,priority:selected?1000:country?800:600,color:'#172734',weight:country||selected?'600':'500',outline:'#f1eddf',spacing:country?mapLabelStyles.country.spacing:0,key:layer+':'+e.id,positions,region:administrativePaths[layer]?.byId.get(e.id)?.path,minFont});
+      queueLabel(e.name,country?'country':'province',layer+':'+e.id,areaPlacements(positions,country?'country':'province'),font,selected?1000:undefined,cells.length,administrativePaths[layer]?.byId.get(e.id)?.path,minFont);
      }
     }
-    ctx.strokeStyle='#80452c';ctx.lineWidth=1.8/s;ctx.setLineDash([4/s,2/s]);for(const road of (showHuman&&humanLayer==='roads'||display?.overlays.roads||display?.overlays.roadNames?human.roads:[])){if(!featureVisible('road',detailLevel,detailMode,!!showHuman&&humanLayer==='roads',pathPixels(road.geometry)))continue;ctx.beginPath();let previous:number|undefined;road.geometry.forEach(([lon,y],i)=>{let x=lon;if(previous!==undefined){while(x-previous>180)x-=360;while(x-previous< -180)x+=360;}i?ctx.lineTo(x,y):ctx.moveTo(x,y);previous=x;});if(display?.overlays.roads||showHuman&&humanLayer==='roads')ctx.stroke();if(display?.overlays.roadNames||showHuman&&humanLayer==='roads'){const p=lineLabelPoint(road.geometry.map(([x,y]):[number,number]=>[x,y]));const mid=Math.max(1,Math.floor(road.geometry.length/2));const a=road.geometry[mid-1],b=road.geometry[mid];const angle=a&&b?Math.atan2(b[1]-a[1],((b[0]-a[0]+540)%360)-180):0;if(p)queueLabel(road.name,p[0]+k*360,p[1],mapLabelStyles.road.font,mapLabelStyles.road.priority,mapLabelStyles.road.color,mapLabelStyles.road.weight,'#f1eddf',angle);}}ctx.setLineDash([]);
+    ctx.strokeStyle='#80452c';ctx.lineWidth=1.8/s;ctx.setLineDash([4/s,2/s]);for(const road of (showHuman&&humanLayer==='roads'||display?.overlays.roads||display?.overlays.roadNames?human.roads:[])){if(!featureVisible('road',detailLevel,detailMode,!!showHuman&&humanLayer==='roads',pathPixels(road.geometry)))continue;ctx.beginPath();let previous:number|undefined;road.geometry.forEach(([lon,y],i)=>{let x=lon;if(previous!==undefined){while(x-previous>180)x-=360;while(x-previous< -180)x+=360;}i?ctx.lineTo(x,y):ctx.moveTo(x,y);previous=x;});if(display?.overlays.roads||showHuman&&humanLayer==='roads')ctx.stroke();if(display?.overlays.roadNames||showHuman&&humanLayer==='roads'&&road.id===humanSelection){queueLine(road.name,'road','road:'+road.id,road.geometry,11,k,pathPixels(road.geometry));}}ctx.setLineDash([]);
    }
    if(drawing.scalarMesh){
     const points=drawing.scalarMesh.points;
-    const entries=(human?.customLayers??[]).flatMap(l=>showHuman&&l.id===customLayerId?visibleCustomEntries:display?.customOverlays?.[l.id]?.names?l.entries:[]).sort((a,b)=>b.cells.length-a.cells.length);
-    for(const entry of entries){
+    const entries=(human?.customLayers??[]).flatMap(l=>(showHuman&&l.id===customLayerId?visibleCustomEntries.filter(e=>display?.customOverlays?.[l.id]?.names||e.id===customBrush?.id):display?.customOverlays?.[l.id]?.names?l.entries:[]).map(entry=>({entry,layerId:l.id}))).sort((a,b)=>b.entry.cells.length-a.entry.cells.length);
+    for(const {entry,layerId} of entries){
      if(!entry.cells.length)continue;
      const center=[0,0,0];for(const i of entry.cells){const p=points[i];if(p)for(let j=0;j<3;j++)center[j]+=p[j];}
      let best=-Infinity,anchor:number[]|undefined;for(const i of entry.cells){const p=points[i];if(!p)continue;const dot=p[0]*center[0]+p[1]*center[1]+p[2]*center[2];if(dot>best){best=dot;anchor=p;}}
@@ -588,39 +692,42 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
      const x=Math.atan2(anchor[1],anchor[0])*180/Math.PI,y=Math.asin(anchor[2])*180/Math.PI,font=12;
      ctx.save();ctx.font=font/s+'px sans-serif';ctx.textAlign='center';const w=ctx.measureText(entry.name).width*s,sx=x*s+pan+k*period+size.w/2,sy=size.h/2+view.y-y*s;
      const box={left:sx-w/2,right:sx+w/2,top:sy-font,bottom:sy+3};
-     queueLabel(entry.name,x+k*360,y,font,customBrush?.id===entry.id?1000:500,'#172734',undefined,'#f1eddf');ctx.restore();
+     const geometry=customLabelRegions.get(entry),rings=geometry?.rings??[];const p=geometry?.point??[x,y];const region=new Path2D();for(const ring of rings){ring.forEach(([a,b],i)=>{const lon=p[0]+((a-p[0]+540)%360)-180+k*360;i?region.lineTo(lon,b):region.moveTo(lon,b);});region.closePath();}queueLabel(entry.name,'custom','custom:'+layerId+':'+entry.id,areaPlacements([[p[0]+k*360,p[1]],[x+k*360,y]],'custom'),font,customBrush?.id===entry.id?1000:undefined,entry.cells.length,rings.length?region:undefined,10);ctx.restore();
     }
    }
    if(humanPreview){ctx.save();ctx.globalAlpha=.85;ctx.fillStyle=humanPreview.color;ctx.fill(humanPreview.path);ctx.restore();}
    ctx.restore();
   }
-  for(const item of deferredContours)queueLabel(item.text,item.x,item.y,10,100,item.depth?'#245c78':'#42513b',undefined,item.depth?'#c5dce5':'#f1eddf',item.angle);
-  if(onLabels){const unique=new Map<string,MapLabelCandidate>();for(const item of candidates){const x=((item.x+180)%360+360)%360-180;unique.set(`${item.text}:${x.toFixed(5)}:${item.y.toFixed(5)}:${item.priority}`,{...item,x});}onLabels([...unique.values()]);}
+  if(onLabels){const unique=new Map<string,MapLabelCandidate>();for(const item of candidates){const x=((item.x+180)%360+360)%360-180;const {contour,region,...candidate}=item;const shift=x-item.x;const placements=(contour?.options??item.placements)?.map(a=>({...a,x:a.x+shift}));unique.set(item.key??`${item.text}:${x.toFixed(5)}:${item.y.toFixed(5)}:${item.priority}`,{...candidate,x,placements});}onLabels([...unique.values()]);}
   const nextLabels=new Map<string,[number,number]>();
-  if(!onLabels)for(const item of candidates.sort((a,b)=>b.priority-a.priority)){
+  const budget=labelBudget(size.w,size.h);let count=0;
+   if(!onLabels)for(const item of candidates.sort(labelOrder)){if(count>=budget&&item.priority<1000)continue;
    let placed=false;
    for(let font=item.font;font>=(item.minFont??item.font)&&!placed;font=Math.max(item.minFont??item.font,font-2)){
-    ctx.font=`${item.weight??'400'} ${font/s}px sans-serif`;const w=labelTextWidth(ctx,item.text,(item.spacing??0)/s)*s;
-    const positions=item.priority===100?[[item.x,item.y] as [number,number]]:item.positions??([[0,0],[0,-14],[0,14],[12,0],[-12,0]].map(([dx,dy])=>[item.x+dx/s,item.y-dy/s] as [number,number]));
-    const key=item.key?item.key+':'+Math.round(item.x/360):JSON.stringify([item.text,item.x,item.y,item.priority]);const previous=previousLabels.current.get(key);
-    for(const [x,y] of previous?[previous,...positions]:positions){const sx=x*s+pan+size.w/2,sy=size.h/2+view.y-y*s,angle=item.angle===undefined?0:(((-item.angle+Math.PI/2)%Math.PI+Math.PI)%Math.PI)-Math.PI/2,hw=Math.abs(Math.cos(angle))*w/2+Math.abs(Math.sin(angle))*font,hh=Math.abs(Math.sin(angle))*w/2+Math.abs(Math.cos(angle))*font,box={left:sx-hw-2,right:sx+hw+2,top:sy-hh-2,bottom:sy+hh+4};
-     if(box.left<0||box.right>size.w||box.top<0||box.bottom>size.h||occupiedMapLabels.overlaps(box))continue;
-     if(item.region){ctx.save();ctx.setTransform(1,0,0,1,0,0);const fits=[-1,0,1].every(dx=>[0,.5,1].every(dy=>ctx.isPointInPath(item.region!,x+dx*(w/2+2)/s,y+(dy*font-2)/s)));ctx.restore();if(!fits)continue;}
-     occupiedMapLabels.add(box);if(item.priority===100)contourGaps.push({x,y,angle,w:(w+8)/s,h:(font*2+4)/s});labelPaint.push(()=>{ctx.font=`${item.weight??'400'} ${font/s}px sans-serif`;ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.rotate(angle);ctx.textAlign='center';ctx.fillStyle=item.color;if(item.outline){ctx.lineWidth=labelOutlineWidth(font)/s;ctx.strokeStyle=item.outline;paintLabelText(ctx,item.text,0,0,(item.spacing??0)/s,true);}paintLabelText(ctx,item.text,0,0,(item.spacing??0)/s);ctx.restore();});nextLabels.set(key,[x,y]);placed=true;break;
+    ctx.font=labelFont(item,font/s);const w=labelTextWidth(ctx,item.text,(item.spacing??0)/s)*s;
+    const positions=item.contour?item.contour.options:item.placements??(item.positions??[[item.x,item.y]]).map(([x,y])=>({x,y,angle:item.angle??0}));
+     const key=item.key?item.key+':'+Math.round(item.x/360):JSON.stringify([item.text,item.x,item.y,item.priority]);const previous=previousLabels.current.get(key);
+     const ordered=orderedPlacements(positions,previous,s);
+     for(const pos of ordered){const {x,y}=pos,anchor=item.contour?.options.find(a=>a.x===x&&a.y===y),labelAngle=pos.angle;const sx=x*s+pan+size.w/2,sy=size.h/2+view.y-y*s,angle=uprightAngle(-labelAngle),box=labelBounds(sx,sy,w,font,angle);
+      if(item.kind&&!angleAllowed(item.kind,labelAngle))continue;
+      if(box.left<0||box.right>size.w||box.top<0||box.bottom>size.h||occupiedMapLabels.overlaps(box))continue;
+      if(item.region){ctx.save();ctx.setTransform(1,0,0,1,0,0);const fits=[-1,-.5,0,.5,1].every(dx=>[-1,0,1].every(dy=>{const u=dx*(w/2+2)/s,v=dy*font*.58/s;return ctx.isPointInPath(item.region!,x+Math.cos(labelAngle)*u-Math.sin(labelAngle)*v,y+Math.sin(labelAngle)*u+Math.cos(labelAngle)*v,'evenodd');}));ctx.restore();if(!fits)continue;}
+      occupiedMapLabels.add(box);count++;if(item.contour&&anchor){const gaps=contourGaps.get(item.contour.id)??[];gaps.push([anchor.distance-(w/2+5)/s,anchor.distance+(w/2+5)/s]);contourGaps.set(item.contour.id,gaps);}labelPaint.push(()=>{ctx.font=labelFont(item,font/s);ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.rotate(angle);ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=item.color;if(item.outline){ctx.lineWidth=labelOutlineWidth(font)/s;ctx.strokeStyle=item.outline;paintLabelText(ctx,item.text,0,0,(item.spacing??0)/s,true);}paintLabelText(ctx,item.text,0,0,(item.spacing??0)/s);ctx.restore();});nextLabels.set(key,[x,y]);placed=true;break;
     }
     if(font===(item.minFont??item.font))break;
    }
   }
   if(!onLabels){
    ctx.save();
-   for(const g of contourGaps){
-    const clip=new Path2D();clip.rect(-360*(copies+2),-180,720*(copies+2),360);
-    const c=Math.cos(-g.angle),d=Math.sin(-g.angle);
-    const corners=[[-g.w/2,-g.h/2],[g.w/2,-g.h/2],[g.w/2,g.h/2],[-g.w/2,g.h/2]];
-    corners.forEach(([u,v],i)=>{const x=g.x+u*c-v*d,y=g.y+u*d+v*c;i?clip.lineTo(x,y):clip.moveTo(x,y);});clip.closePath();ctx.clip(clip,'evenodd');
-   }
    ctx.lineJoin='round';ctx.lineCap='round';
-   for(const line of contourStrokes){ctx.save();ctx.translate(line.k*360,0);ctx.beginPath();ctx.rect(-180,-90,360,180);ctx.clip();ctx.strokeStyle=line.color;ctx.lineWidth=line.width;ctx.stroke(line.path);ctx.restore();}
+   for(const line of contourStrokes){
+    ctx.save();ctx.translate(line.k*360,0);ctx.beginPath();ctx.rect(-180,-90,360,180);ctx.clip();ctx.translate(line.shift,0);
+    ctx.strokeStyle=line.color;ctx.lineWidth=line.width;
+    const gaps=contourGaps.get(line.id);
+    if(!gaps?.length)ctx.stroke(line.path);
+    else{ctx.beginPath();for(const part of contourParts(line.arc,gaps))part.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();}
+    ctx.restore();
+   }
    ctx.restore();for(const paint of labelPaint)paint();previousLabels.current=nextLabels;
   }
   onFrame?.(el);
@@ -629,7 +736,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    if(settleTimer.current===null&&!pointers.current.size)refreshTiles(pass=>pass+1);
   });
   return()=>{if(refineFrame.current!==null){window.cancelAnimationFrame(refineFrame.current);refineFrame.current=null;}};
- },[detailLevel,detailMode,effectiveZoom,editingHeight,riverEditor,onHumanStroke,territoryAreas,labelCells,territoryLabelPoints,currentPaths,platePaths,contourPaths,sourceCellGeometry,terrainShade,administrativePaths,territoryLayer,human,humanLayer,humanSelection,customLayerPaths,customLayerId,customBrush,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,lakeLabelPoints,baseTiles,paintBase,tilePass,editGrid,previewCells,humanPreview,onFrame,onLabels,visibleLandmarks,visibleCustomEntries]);
+ },[detailLevel,naturalLevel,detailMode,effectiveZoom,contourEnabled,editingHeight,riverEditor,onHumanStroke,territoryAreas,labelCells,territoryLabelPoints,customLabelRegions,currentPaths,platePaths,plateFills,plateMarks,geologyPaths,geologyMarks,volcanoPoints,islandPath,islandPoints,legacyPlatePath,wetSegment,contourPaths,nearbyContour,sourceCellGeometry,terrainShade,administrativePaths,territoryLayer,human,humanLayer,humanSelection,customLayerPaths,customLayerId,customBrush,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,lakeLabelPoints,baseTiles,paintBase,tilePass,editGrid,previewCells,humanPreview,onFrame,onLabels,visibleLandmarks,visibleCustomEntries]);
  const moveCamera=useCallback((factor:number,fromX=0,fromY=0,toX=fromX,toY=fromY)=>setView(v=>{
   const zoom=Math.max(1,Math.min(32,v.zoom*factor)),scale=zoom/v.zoom;
   const y=toY+(v.y-fromY)*scale,limit=size.h*zoom/2;
@@ -693,9 +800,9 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    {drawing.geology&&<label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={showGeology} onChange={e=>setShowGeology(e.currentTarget.checked)}/>{language==='zh-TW'?'海底地質':'Seafloor geology'}</label>}
    {drawing.natural&&<><label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={showPack} onChange={e=>setShowPack(e.currentTarget.checked)}/>Pack ({drawing.natural.pack.cells.toLocaleString()})</label><label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={showHydrology} onChange={e=>setShowHydrology(e.currentTarget.checked)}/>{language==='zh-TW'?'河流與湖泊':'Rivers and lakes'}</label></>}
   </details>}
-  {showGeology&&drawing.geology&&<p className="absolute right-2 top-28 max-w-64 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?'青：中洋脊　深藍：海溝　橘：海底火山　紫：島鏈':'Cyan: ridges · Blue: trenches · Orange: volcanoes · Purple: island chains'}</p>}
-  {showPlates&&drawing.tectonicSymbols&&<p className="absolute left-2 top-36 max-w-52 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?'紅齒：上覆側，紅箭頭：隱沒方向｜紫：碰撞｜青：張裂｜褐：錯動｜黑箭頭：板塊移動（示意）':'Red teeth: overriding side; red arrows: subduction · Purple: collision · Cyan: spreading · Brown: transform · Black: plate motion (schematic)'}</p>}
-  {showPlates&&drawing.plates&&<p className="absolute bottom-2 right-2 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?`${drawing.plates.length} 個主板塊｜面積 ${Math.min(...drawing.plates.map(p=>p.areaPercent)).toFixed(1)}–${Math.max(...drawing.plates.map(p=>p.areaPercent)).toFixed(1)}%`:`${drawing.plates.length} major plates`}</p>}
+  {!display&&showGeology&&drawing.geology&&<p className="absolute right-2 top-28 max-w-64 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?'青：中洋脊　深藍：海溝　橘：海底火山　紫：島鏈':'Cyan: ridges · Blue: trenches · Orange: volcanoes · Purple: island chains'}</p>}
+  {!display&&showPlates&&drawing.tectonicSymbols&&<p className="absolute left-2 top-36 max-w-52 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?'紅齒：上覆側，紅箭頭：隱沒方向｜紫：碰撞｜青：張裂｜褐：錯動｜黑箭頭：板塊移動（示意）':'Red teeth: overriding side; red arrows: subduction · Purple: collision · Cyan: spreading · Brown: transform · Black: plate motion (schematic)'}</p>}
+  {!display&&showPlates&&drawing.plates&&<p className="absolute bottom-2 right-2 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?`${drawing.plates.length} 個主板塊｜面積 ${Math.min(...drawing.plates.map(p=>p.areaPercent)).toFixed(1)}–${Math.max(...drawing.plates.map(p=>p.areaPercent)).toFixed(1)}%`:`${drawing.plates.length} major plates`}</p>}
   {hoverHeight!==undefined&&(climateLayer==='heightmap'||onPaint||onStroke)&&<output className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?'海拔':'Elevation'} {hoverHeight.toLocaleString()} m</output>}
   <div className="absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-[var(--color-bg)] p-1 shadow-sm [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:!rounded-full [&_button]:!border-0 [&_button]:!shadow-none [&_button]:!bg-transparent [&_button]:p-0"><button type="button" aria-label={text('zoomOut')} onClick={()=>zoom(1/1.5)}>−</button><span className="min-w-12 text-center text-sm font-medium tabular-nums" aria-live="polite">{effectiveZoom.toFixed(1)}×</span><button type="button" aria-label={text('zoomIn')} onClick={()=>zoom(1.5)}>＋</button><span aria-hidden="true" className="h-6 w-px bg-current/15"/><button type="button" aria-label={text('reset')} title={text('reset')} onClick={()=>setView({zoom:1,x:0,y:0})}><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="mx-auto"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button></div>
  </div>;

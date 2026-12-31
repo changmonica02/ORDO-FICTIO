@@ -1,5 +1,6 @@
+import {categoricalRegions} from './core/categoricalRegions.mjs';
 import {createCoastSurface} from './core/coastSurface.mjs';
-import {smoothDisplayHeights} from './core/scalarBands.mjs';
+import {smoothDisplayHeights,traceScalarLoops} from './core/scalarBands.mjs';
 export type NaturalMapDrawing={
  pack:{cells:number;gridParents:Uint32Array;rings:number[][][];detail:number};
  ecosystems:{landRegions?:{color:string;rings:number[][][];inverse:boolean}[];seaRegions?:{color:string;rings:number[][][];inverse:boolean}[];floorRegions?:{color:string;rings:number[][][];inverse:boolean}[];habitat?:Uint8Array;habitatCatalog?:string[][];landSurface?:Uint8Array;seaSurface?:Uint8Array;seaFloor?:Uint8Array;surface:Uint8Array;seabed:Uint8Array;evidence:Uint8Array;catalog:string[][];scheme:string;level:number;subterraneanInferred:boolean};
@@ -9,8 +10,8 @@ export type NaturalMapDrawing={
 import {projectClimate} from '../../../experiments/spherical-grid/climate-display.mjs';
 import {createTectonicSymbols} from '../../../experiments/spherical-grid/tectonic-drawing.mjs';
 /** Spherical Voronoi cell polygons, projected only for display; no heights are changed. */
-export type GlobalMapDrawing={human?:import('./humanGeography').HumanGeography;scalarMesh?:{areas?:ArrayLike<number>;points:number[][];triangles:number[][];heights?:ArrayLike<number>;tintHeights?:Float64Array;cellRings?:number[][][];oceanMask?:Uint8Array;neighbors?:number[][]};surface?:ReturnType<typeof createCoastSurface>;contours?:{height:number;lines:number[][][]}[];land:number[][][];coast:number[][][];landPercent:number;natural?:NaturalMapDrawing;climate?:ReturnType<typeof projectClimate>;plateBoundaries?:number[][][];plateCount?:number;tectonicSymbols?:ReturnType<typeof createTectonicSymbols>;relief?:{color:string;rings:number[][][]}[];plates?:{id:number;areaPercent:number;color:string;rings:number[][][]}[];
- geology?:{segments:{mode:string;activity:number;lines:number[][][]}[];volcanoes:number[][];islandChains:number[][][];activeMountains:number;historicalMountains:number}};
+export type GlobalMapDrawing={human?:import('./humanGeography').HumanGeography;scalarMesh?:{areas?:ArrayLike<number>;points:number[][];triangles:number[][];heights?:ArrayLike<number>;tintHeights?:Float64Array;cellRings?:number[][][];oceanMask?:Uint8Array;neighbors?:number[][]};surface?:ReturnType<typeof createCoastSurface>;contours?:{height:number;lines:number[][][];curves?:[number,number][][]}[];land:number[][][];coast:number[][][];landPercent:number;natural?:NaturalMapDrawing;climate?:ReturnType<typeof projectClimate>;plateBoundaries?:number[][][];plateCount?:number;tectonicSymbols?:ReturnType<typeof createTectonicSymbols>;relief?:{color:string;rings:number[][][]}[];plates?:{id:number;areaPercent:number;color:string;rings:number[][][];inverse?:boolean}[];
+ geology?:{segments:{mode:string;activity:number;lines:number[][][];segmentId?:number;plates?:number[];lower?:number|null;upper?:number|null}[];volcanoes:number[][];islandChains:number[][][];activeMountains:number;historicalMountains:number}};
 type Grid={points:number[][];triangles:number[][];areas:Float64Array;neighbors?:number[][];heights?:ArrayLike<number>};
 const dot=(a:number[],b:number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const sub=(a:number[],b:number[])=>a.map((v,i)=>v-b[i]);
@@ -44,7 +45,7 @@ export function createGlobalMapDrawing(grid:Grid,ocean:Uint8Array,_coast:{start:
  const relief=palette.map(color=>({color,rings:[] as number[][][]}));
  const totalArea=grid.areas.reduce((s,a)=>s+a,0);
  const plates=tectonics?.domains.plates.map(p=>({id:p.id,areaPercent:p.areaPercent??100*p.areaKm2/totalArea,
-  color:`hsl(${Math.round(p.id*137.508)%360} 48% 65%)`,rings:[] as number[][][]}));
+  color:`hsl(${Math.round(p.id*137.508)%360} 48% 65%)`,rings:[] as number[][][],inverse:false}));
  for(let i=0;i<grid.points.length;i++){
   total+=grid.areas[i];if(!ocean[i])area+=grid.areas[i];
   if(ocean[i]&&!grid.heights&&!plates)continue;
@@ -53,34 +54,45 @@ export function createGlobalMapDrawing(grid:Grid,ocean:Uint8Array,_coast:{start:
   const ring=unwrapRing(around[i].map(project),p[2]>0?90:-90);
   cellRings[i]=ring;
   if(!ocean[i])land.push(ring);
-  if(plates&&tectonics)plates[tectonics.domains.owners[i]].rings.push(ring);
+
   if(grid.heights){
    const h=grid.heights[i];
    const band=h<0?(h< -65?0:h< -45?1:h< -25?2:h< -10?3:h< -3?4:5):6+[2,5,10,20,40].filter(level=>h>=level).length;
    relief[band].rings.push(ring);
   }
  }
+ // Trace exact unsmoothed ownership rings; their Voronoi vertices are the
+ // same as the physical boundary graph, including triple junctions.
+ if(plates&&tectonics)for(const region of categoricalRegions(grid,tectonics.domains.owners,plates.map(p=>p.color))){
+  const plate=plates[region.value];if(plate){plate.rings=region.rings;plate.inverse=region.inverse;}
+ }
+ const displayIds=new Set(tectonics?.features?.displaySegmentIds??[]);
  const geology=tectonics?.features?{
-  segments:tectonics.boundaries.filter(b=>['subduction','mid-ocean-ridge'].includes(b.mode)&&tectonics.features!.displaySegmentIds.includes(b.segmentId!)).map(b=>({mode:b.mode,activity:b.activity??0,lines:[unwrapRing([project(b.start),project(b.end)])]})),
+  segments:tectonics.boundaries.filter(b=>['subduction','mid-ocean-ridge'].includes(b.mode)&&displayIds.has(b.segmentId!)).map(b=>({mode:b.mode,activity:b.activity??0,segmentId:b.segmentId,plates:b.plates,lower:b.subductingPlate,upper:b.overridingPlate,lines:[unwrapRing([project(b.start),project(b.end)])]})),
   volcanoes:tectonics.features.volcanoes.map(v=>project(grid.points[v.cell])),
   islandChains:tectonics.features.islandChains.map(c=>unwrapRing(c.cells.map(i=>project(grid.points[i])))),
   activeMountains:tectonics.features.orogenProvinces.activeCells,historicalMountains:tectonics.features.orogenProvinces.historicalCells}:undefined;
  const surface=packedCoast??createCoastSurface(grid,ocean);
  const tintHeights=grid.heights?smoothDisplayHeights(grid,grid.heights):undefined;
- return {land,surface,scalarMesh:grid.heights||climate?{areas:grid.areas,points:grid.points,triangles:grid.triangles,heights:grid.heights,tintHeights,cellRings,oceanMask:ocean,neighbors:grid.neighbors}:undefined,plates,geology,contours:grid.heights?createHeightContours(grid):undefined,climate:climate?projectClimate(grid,climate,cellRings):undefined,tectonicSymbols:tectonics?.version===3?createTectonicSymbols(grid,tectonics):undefined,relief:grid.heights?relief:undefined,coast:surface.coast,landPercent:area/total*100};
+ return {land,surface,scalarMesh:grid.heights||climate?{areas:grid.areas,points:grid.points,triangles:grid.triangles,heights:grid.heights,tintHeights,cellRings,oceanMask:ocean,neighbors:grid.neighbors}:undefined,plates,geology,contours:grid.heights?createHeightContours(grid,1000,1000,tintHeights):undefined,climate:climate?projectClimate(grid,climate,cellRings):undefined,tectonicSymbols:tectonics?.version===3?createTectonicSymbols(grid,tectonics):undefined,relief:grid.heights?relief:undefined,coast:surface.coast,landPercent:area/total*100};
 }
 
-/** Piecewise-linear isolines on spherical triangles; never draw whole cell borders as contours. */
-export function createHeightContours(grid:Grid){
- const bands=[-65,-45,-25,-10,-3,0,1,2,5,10,20,40,60].map(height=>({height:height*100,lines:[] as number[][][]}));
- if(!grid.heights)return bands;
- for(const face of grid.triangles){
-  const heights=face.map(i=>grid.heights![i]),low=Math.min(...heights),high=Math.max(...heights);
-  for(const band of bands){const level=band.height/100;if(level<=low||level>high)continue;
-   const hits:number[][]=[];
-   for(let i=0;i<3;i++){const j=(i+1)%3,a=heights[i],b=heights[j];if((a<level)===(b<level))continue;const t=(level-a)/(b-a),p=grid.points[face[i]],q=grid.points[face[j]];hits.push(project(unit(p.map((v,k)=>v+(q[k]-v)*t))));}
-   if(hits.length===2)band.lines.push(unwrapRing(hits));
-  }
+/** Fixed intervals in metres. The source height unit is 100 m; display heights are derived, never persisted. */
+export function createHeightContours(grid:Pick<Grid,'points'|'triangles'|'heights'>,landStep=1000,seaStep=1000,values=grid.heights){
+ const bands:{height:number;lines:number[][][];curves:[number,number][][]}[]=[];
+ if(!values||!values.length)return bands;
+ let low=Infinity,high=-Infinity;
+ for(let i=0;i<values.length;i++){low=Math.min(low,values[i]*100);high=Math.max(high,values[i]*100);}
+ const levels:number[]=[];
+ for(let h=Math.ceil(low/seaStep)*seaStep;h<0;h+=seaStep)levels.push(h);
+ if(low<=0&&high>=0)levels.push(0);
+ for(let h=landStep;h<=high;h+=landStep)levels.push(h);
+ const samples=Array.from(values);
+ for(const height of levels){
+  const curves=(traceScalarLoops(grid,samples,height/100,true) as number[][][]).map(loop=>unwrapRing(loop.map(project)) as [number,number][]);
+  // Keep the legacy segment contract for other consumers; the renderer uses complete rings.
+  const lines=curves.flatMap(curve=>curve.slice(1).map((p,i)=>[curve[i],p]));
+  bands.push({height,lines,curves});
  }
  return bands;
 }

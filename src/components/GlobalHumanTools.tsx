@@ -1,6 +1,6 @@
 import {useState} from 'react';
-import {ArrowLeft,X,LocateFixed,Lock,LockOpen} from 'lucide-react';
-import {MapObjectList,MapConfirmButton,MapLockButton,MapColor,MapNotes,MapGenerationAction} from './MapObjectSidebar';
+import {ArrowLeft,X,LocateFixed,Lock,LockOpen,Flag,Map,Route,MapPin} from 'lucide-react';
+import {MapObjectList,MapConfirmButton,MapLockButton,MapColor,MapNotes,MapGenerationAction,MapCategoryRow} from './MapObjectSidebar';
 import {OutlinedField} from './OutlinedField';
 import {changeHumanGeography,humanLayerLabels} from '../../product/map-human.mjs';
 import {isAnnotationLayer,type AnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
@@ -20,7 +20,7 @@ export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLaye
 
  const route=layer==='roads';
  const layers=(Object.keys(humanLayerLabels) as HumanLayer[]);
- return <fieldset disabled={disabled} className="flex min-h-0 flex-col gap-2 text-sm [&_button]:min-h-11 [&_button]:rounded [&_button]:px-2 [&_button]:hover:bg-current/5 [&_input]:min-h-11 [&_select]:min-h-11">
+ return <fieldset disabled={disabled} className="flex min-h-0 flex-col gap-1 text-sm [&_button]:!min-h-9 [&_button]:rounded [&_button]:px-2 [&_button]:hover:bg-current/5 [&_input]:!min-h-9 [&_select]:!min-h-9">
   {categoryOpen?<>
    {isAnnotationLayer(layer)?<>
     <MapObjectList<(typeof value)[AnnotationLayer][number]> items={value[layer]??[]} selected={selected} label={humanLayerLabels[layer]} onSelect={onSelect}/>{(value[layer]??[]).filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="space-y-1">
@@ -75,7 +75,7 @@ export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLaye
    <MapConfirmButton message="要以現有中心重新推演此圖層的分布嗎？" onConfirm={()=>{setGenerationOpen(false);onEdit({type:'expand',id:selected});}}>重新推演分布</MapConfirmButton></section></div>}
   </>}
   <MapObjectList<(typeof value)[typeof layer][number]> items={layer==='provinces'?value.provinces.map(e=>({...e,name:(value.states.find(s=>s.id===e.parent)?.name??'')+' / '+e.name})):value[layer]} selected={selected} label={humanLayerLabels[layer]} onLocate={id=>{const entry=value[layer].find(e=>e.id===id);if(entry&&'center' in entry&&typeof entry.center==='number')onLocate(entry.center);}} onSelect={id=>{onSelect(id);}}/>
-  {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="shrink-0 space-y-2 border-t border-current/10 pt-2">
+  {value[layer].filter(entry=>entry.id===selected).map(entry=><section key={entry.id} className="shrink-0 space-y-1 border-t border-current/10 pt-1">
    <div className="flex items-center justify-between"><h3 className="min-w-0 flex-1 truncate font-medium">{entry.name}</h3>{'center' in entry&&typeof entry.center==='number'&&<button type="button" aria-label="定位" className="!border-0 !shadow-none" onClick={()=>onLocate(entry.center as number)}><LocateFixed size={17}/></button>}{<MapLockButton value={entry.lock} onChange={lock=>{onEdit({type:'lock',id:entry.id,value:lock});}}/>}</div>
    {layer==='provinces'&&'parent' in entry&&<p className="text-xs opacity-70">所屬國家：{value.states.find(s=>s.id===entry.parent)?.name}</p>}
    <OutlinedField label="名稱"><input disabled={'lock' in entry&&entry.lock==='full'} aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
@@ -84,10 +84,8 @@ export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLaye
   </section>)}
 
    </>}
-  </>:<div className="grid gap-1">
-   {layers.map((key)=><button key={key} className="text-left" onClick={()=>{
-    onLayer(key);
-   }}>{humanLayerLabels[key]}</button>)}
+  </>:<div className="grid gap-0.5">
+   {layers.map(key=>{const Icon=key==='states'?Flag:key==='provinces'?Map:key==='roads'?Route:MapPin;return <MapCategoryRow key={key} icon={<Icon size={16}/>} label={humanLayerLabels[key]} disabled={disabled} onClick={()=>onLayer(key)}/>;})}
   </div>}
   {error&&<p role="alert" className="text-red-600">{error}</p>}
  </fieldset>;

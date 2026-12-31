@@ -2,7 +2,10 @@
 // so neighbouring faces share vertices even across the longitude seam.
 import {insideProjectedRing,projectShoreRing} from './coastSurface.mjs';
 
-export function traceScalarBand(mesh,values,level){
+/** Trace on mesh-edge identities before projecting: no longitude seam ambiguity. */
+export function traceScalarLoops(mesh,values,level,resolveVertices=false){
+ // A symbolic threshold offset resolves exact-height vertices without changing stored heights.
+ if(resolveVertices)level-=1e-8;
  const {points,triangles}=mesh;
  const crossings=new Map();
  const edge=(a,b)=>{
@@ -36,8 +39,14 @@ export function traceScalarBand(mesh,values,level){
    previous=current;
    current=next;
   }while(current&&current!==start&&!current.visited);
-  if(current===start&&loop.length>=3)rings.push(projectShoreRing([...loop,loop[0]]));
+  if(current===start&&loop.length>=3)rings.push([...loop,loop[0]]);
  }
+ return rings;
+}
+
+export function traceScalarBand(mesh,values,level){
+ const {points}=mesh;
+ const rings=traceScalarLoops(mesh,values,level).map(projectShoreRing);
  // A real sample settles which side of the loops is above the threshold,
  // including polar caps and levels that cover the entire sphere.
  const probeIndex=values.findIndex((value,i)=>value!==level&&Math.abs(points[i][2])<.999999);
