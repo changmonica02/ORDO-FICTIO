@@ -6,7 +6,7 @@ const project=p=>[Math.atan2(p[1],p[0])*180/Math.PI,Math.asin(Math.max(-1,Math.m
 export function traceOceanStreams(grid,ocean){
  const {points,neighbors,heights}=grid,{vectors}=ocean;
  if(!neighbors||!vectors?.length)return [];
- const wet=i=>heights[i]<0;
+ const wet=i=>ocean.oceanMask?Boolean(ocean.oceanMask[i]):heights[i]<0;
  const speeds=vectors.map(v=>Math.hypot(...v));
  // Walk the connected mesh to locate the nearest cell; interpolation is
  // tangent-projected and uses only wet neighbours, never across land.

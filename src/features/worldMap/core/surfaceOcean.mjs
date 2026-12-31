@@ -1,27 +1,26 @@
 // Nexus surface circulation: wind and coastal boundary currents, followed by
 // a finite-volume pressure projection on each connected spherical ocean.
 import {dot,cross,unit,clamp,km,sphericalField} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
-export const tangent=(p,q)=>unit(q.map((x,k)=>x-p[k]*dot(p,q)));
-export function localBasis(p){const east=unit(Math.abs(p[2])<.999999?[-p[1],p[0],0]:[0,1,0]);return {east,north:unit(cross(p,east))};}
-export function seasonalWind(p,month=2.5,b=localBasis(p)){
- const lat=Math.asin(clamp(p[2]))*180/Math.PI,season=Math.cos(2*Math.PI*(month-6)/12),shift=8*season,a=Math.abs(lat-shift),sign=Math.sign(lat-shift)||1;
- const west=6*Math.tanh((a-30)/5)*Math.tanh((62-a)/6),polar=.5+.5*Math.tanh((a-60)/5),north=(1-polar)*(-sign*2.8*Math.tanh((30-a)/6))-polar*sign*2.5;
- return b.east.map((v,k)=>v*west+b.north[k]*north);
-}
-export function coastalOceanContext(grid){
+import {tangent,localBasis,seasonalWind} from './surfaceAtmosphere.mjs';
+export {tangent,localBasis,seasonalWind};
+export function coastalOceanContext(grid,oceanMask=grid.heights.map(h=>h<0?1:0)){
  const coast=[],landAt=new Int32Array(grid.points.length);landAt.fill(-1);
- for(let i=0;i<grid.points.length;i++)if(grid.heights[i]<0){const j=grid.neighbors[i].find(j=>grid.heights[j]>=0);if(j!==undefined){coast.push(i);landAt[i]=j;}}
- const field=sphericalField(grid,coast,{allowed:i=>grid.heights[i]<0});
- return {...field,landAt};
+ for(let i=0;i<grid.points.length;i++)if(oceanMask[i]){const land=grid.neighbors[i].filter(j=>!oceanMask[j]);if(land.length){coast.push(i);landAt[i]=land[0];}}
+ const field=sphericalField(grid,coast,{allowed:i=>Boolean(oceanMask[i])});
+ const normals=grid.points.map((p,i)=>{if(landAt[i]<0)return [0,0,0];const sum=[0,0,0];for(const j of grid.neighbors[i])if(!oceanMask[j]){const t=tangent(p,grid.points[j]);for(let k=0;k<3;k++)sum[k]+=t[k];}const length=Math.hypot(...sum);return length>1e-8?sum.map(v=>v/length):[0,0,0];});
+ return {...field,landAt,normals};
 }
-export function surfaceForcing(grid,{boundaryCurrents=true}={}){
- const coast=boundaryCurrents?coastalOceanContext(grid):null;
+export function surfaceForcing(grid,{boundaryCurrents=true,month=null,oceanMask=grid.heights.map(h=>h<0?1:0),coastalContext=null}={}){
+ const coast=boundaryCurrents?(coastalContext??coastalOceanContext(grid,oceanMask)):null;
  return grid.points.map((p,i)=>{
-  if(grid.heights[i]>=0)return [0,0,0];
-  const basis=localBasis(p),wind=[0,0,0];for(let m=0;m<12;m++){const w=seasonalWind(p,m,basis);for(let k=0;k<3;k++)wind[k]+=w[k]/12;}
+  if(!oceanMask[i])return [0,0,0];
+  const basis=localBasis(p),wind=[0,0,0];for(let m=0;m<(month===null?12:1);m++){const w=seasonalWind(p,month??m,basis);for(let k=0;k<3;k++)wind[k]+=w[k]/(month===null?12:1);}
   const right=cross(wind,p),f=p[2],v=wind.map((w,k)=>.035*(w+1.1*f*right[k])/(1+.8*f*f));
   if(coast&&coast.nearest[i]>=0){
-   const land=coast.landAt[coast.nearest[i]],toward=tangent(p,grid.points[land]),orientation=dot(toward,basis.east),distance=coast.distance[i];
+   const source=coast.nearest[i],q=grid.points[source],normal=coast.normals[source],denom=1+dot(q,p);
+   // Parallel transport the coastal tangent along the shortest spherical arc.
+   const transported=denom>1e-8?normal.map((v,k)=>v-dot(normal,p)/denom*(q[k]+p[k])):[0,0,0];
+   const orientation=dot(transported,basis.east),distance=coast.distance[i];
    const west=Math.max(0,-orientation)*Math.exp(-distance/350),east=Math.max(0,orientation)*Math.exp(-distance/900);
    const latitude=Math.abs(Math.asin(clamp(f))*180/Math.PI),subtropical=Math.exp(-(((latitude-30)/14)**2)),subpolar=Math.exp(-(((latitude-56)/10)**2));
    const poleward=Math.sign(f)*(subtropical-.8*subpolar)*(.55*west-.14*east);
@@ -30,14 +29,18 @@ export function surfaceForcing(grid,{boundaryCurrents=true}={}){
   return v;
  });
 }
-export function generateSurfaceOcean(grid,{iterations=1200,tolerance=1e-8,boundaryCurrents=true}={}){
- const n=grid.points.length,edges=[],forcing=surfaceForcing(grid,{boundaryCurrents}),degree=new Float64Array(n),counts=new Uint8Array(n),b=new Float64Array(n);
- for(let i=0;i<n;i++)if(grid.heights[i]<0)for(const j of grid.neighbors[i])if(j>i&&grid.heights[j]<0){
+export function generateSurfaceOcean(grid,{iterations=1200,tolerance=1e-8,boundaryCurrents=true,month=null,oceanMask=grid.heights.map(h=>h<0?1:0),coastalContext=null}={}){
+ if(oceanMask.length!==grid.points.length||Array.from(oceanMask).some((v,i)=>v&&grid.heights[i]>=0))throw Error('Invalid ocean mask');
+ const n=grid.points.length,edges=[],forcing=surfaceForcing(grid,{boundaryCurrents,month,oceanMask,coastalContext}),degree=new Float64Array(n),counts=new Uint8Array(n),b=new Float64Array(n);
+ for(let i=0;i<n;i++)if(oceanMask[i])for(const j of grid.neighbors[i])if(j>i&&oceanMask[j]){
   const d=km(grid.points[i],grid.points[j]),ti=tangent(grid.points[i],grid.points[j]),tj=tangent(grid.points[j],grid.points[i]);
   // Dual face width from the two cell areas and their center separation.
-  const width=2*(grid.areas[i]/grid.neighbors[i].length+grid.areas[j]/grid.neighbors[j].length)/d,conductance=width/d;
-  const flux=.5*(dot(forcing[i],ti)-dot(forcing[j],tj))*width;
-  edges.push({i,j,d,ti,tj,width,conductance,flux});b[i]+=flux;b[j]-=flux;degree[i]+=conductance;degree[j]+=conductance;counts[i]++;counts[j]++;
+  const width=2*(grid.areas[i]/grid.neighbors[i].length+grid.areas[j]/grid.neighbors[j].length)/d;
+  // Effective surface-layer opening, not full-depth ocean transport.
+  const depthM=100*Math.min(-grid.heights[i],-grid.heights[j]);
+  const opening=clamp(depthM/100,0.01,1),exchangeWidth=width*opening,conductance=exchangeWidth/d;
+  const flux=.5*(dot(forcing[i],ti)-dot(forcing[j],tj))*exchangeWidth;
+  edges.push({i,j,d,ti,tj,width,exchangeWidth,conductance,flux});b[i]+=flux;b[j]-=flux;degree[i]+=conductance;degree[j]+=conductance;counts[i]++;counts[j]++;
  }
  const pressure=new Float64Array(n),r=b.slice(),z=Float64Array.from(r,(v,i)=>v/(degree[i]||1)),p=z.slice(),ap=new Float64Array(n);
  const from=Uint32Array.from(edges,e=>e.i),to=Uint32Array.from(edges,e=>e.j);
@@ -63,5 +66,7 @@ export function generateSurfaceOcean(grid,{iterations=1200,tolerance=1e-8,bounda
   for(let k=0;k<3;k++){vectors[e.i][k]+=2*speed*e.ti[k]/(counts[e.i]||1);vectors[e.j][k]-=2*speed*e.tj[k]/(counts[e.j]||1);}
  }
  const speeds=vectors.map(v=>Math.hypot(...v));
- return {version:2,edges,vectors,diagnostics:{iterations:steps,relativeDivergence:initial?Math.sqrt(sumdot(divergence,divergence))/initial:0,maxSpeed:Math.max(...speeds),boundaryCurrents},speedUnits:'m/s (parameterized)',fluxUnits:'km m/s'};
+ const relativeDivergence=initial?Math.sqrt(sumdot(divergence,divergence))/initial:0;
+ let restrictedEdges=0,maxCellDivergence=0;for(const e of edges)if(e.exchangeWidth<e.width)restrictedEdges++;for(let i=0;i<n;i++)maxCellDivergence=Math.max(maxCellDivergence,Math.abs(divergence[i]));
+ return {version:2,edges,vectors,oceanMask,diagnostics:{iterations:steps,relativeDivergence,converged:relativeDivergence<=tolerance,maxCellDivergence,restrictedEdges,wetEdges:edges.length,maxSpeed:speeds.reduce((a,b)=>Math.max(a,b),0),boundaryCurrents},speedUnits:'m/s (parameterized)',fluxUnits:'km m/s'};
 }

@@ -1,8 +1,8 @@
 import {km} from './geologic-fields.mjs';
-// Simplified monthly Thornthwaite PET + soil bucket, units mm/month.
+// Monthly radiation-based PET + soil bucket, units mm/month.
 // Method / limitations: https://doi.org/10.5194/essd-14-163-2022
 export const MONTH_DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
-export function potentialEvapotranspiration(temperature,latitude){
+export function thornthwaitePET(temperature,latitude){
  const I=temperature.reduce((s,t)=>s+(Math.max(0,t)/5)**1.514,0),a=6.75e-7*I**3-7.71e-5*I**2+.01792*I+.49239;
  return temperature.map((t,m)=>{
   if(t<=0||!I)return 0;
@@ -12,19 +12,87 @@ export function potentialEvapotranspiration(temperature,latitude){
   return Math.max(0,normal*length/12*MONTH_DAYS[m]/30);
  });
 }
-export function monthlyWaterBalance(temperature,precipitation,latitude,{capacityMm=150}={}){
- const capacity=Math.max(60,Math.min(240,capacityMm));
- const pet=potentialEvapotranspiration(temperature,latitude),runoff=Array(12).fill(0),aet=Array(12).fill(0),soil=Array(12).fill(0),snow=Array(12).fill(0),storageChange=Array(12).fill(0),snowChange=Array(12).fill(0);let storage=capacity/2,snowpack=0;
- // Spin a periodic climatological bucket, retaining cold-season snowfall.
- for(let year=0;year<8;year++)for(let m=0;m<12;m++){
-  const initialSoil=storage,initialSnow=snowpack;
-  const p=precipitation[m],cold=temperature[m]<=0;if(cold)snowpack+=p;
-  const melt=Math.min(snowpack,Math.max(0,temperature[m])*MONTH_DAYS[m]*2);snowpack-=melt;
-  const water=(cold?0:p)+melt,quick=.12*water;storage+=water-quick;
-  aet[m]=Math.min(storage,pet[m]);storage-=aet[m];runoff[m]=quick+Math.max(0,storage-capacity);storage=Math.min(capacity,storage);
-  soil[m]=storage;snow[m]=snowpack;storageChange[m]=storage-initialSoil;snowChange[m]=snowpack-initialSnow;
+// Priestley–Taylor-style equilibrium evaporation with estimated net radiation.
+// Optional humidity and wind forcing use a reference-surface Penman–Monteith approximation.
+export function potentialEvapotranspiration(temperature,latitude,{relativeHumidity,windMps,elevationM=0}={}){
+ const lat=latitude*Math.PI/180,pressure=101.3*Math.pow(Math.max(.1,(293-.0065*Math.max(0,elevationM))/293),5.26),gamma=.000665*pressure;
+ return temperature.map((t,m)=>{
+  if(t<=0)return 0;
+  const decl=23.44*Math.PI/180*Math.sin(2*Math.PI*(m-2.5)/12);
+  const h=Math.acos(Math.max(-1,Math.min(1,-Math.tan(lat)*Math.tan(decl))));
+  const ra=Math.max(0,1361*86400/1e6/Math.PI*(h*Math.sin(lat)*Math.sin(decl)+Math.cos(lat)*Math.cos(decl)*Math.sin(h)));
+  const rn=.45*ra,es=.6108*Math.exp(17.27*t/(t+237.3)),delta=4098*es/(t+237.3)**2;
+  const rh=relativeHumidity?.[m],u=windMps?.[m];
+  const daily=Number.isFinite(rh)&&Number.isFinite(u)?
+   (.408*delta*rn+gamma*900/(t+273)*Math.max(0,u)*es*(1-Math.max(0,Math.min(1,rh))))/(delta+gamma*(1+.34*Math.max(0,u))):
+   1.26*.408*delta*rn/(delta+gamma);
+  return Math.max(0,daily)*MONTH_DAYS[m];
+ });
+}
+export function soilMoistureStress(storage,capacity){
+ return Math.max(0,Math.min(1,storage/(.5*capacity)));
+}
+// Climatological snow water equivalent, not glacier dynamics.
+export const SEASONAL_WATER_PARAMETERS=Object.freeze({maxYears:8,closureMm:.1,snowTemperature:-2,rainTemperature:2,meltDegreeDay:2});
+export function snowfallFraction(t){
+ const p=SEASONAL_WATER_PARAMETERS;
+ return Math.max(0,Math.min(1,(p.rainTemperature-t)/(p.rainTemperature-p.snowTemperature)));
+}
+export function monthlySolarRadiation(latitude,m){
+ const lat=latitude*Math.PI/180,decl=23.44*Math.PI/180*Math.sin(2*Math.PI*(m-2.5)/12);
+ const a=Math.sin(lat)*Math.sin(decl),b=Math.cos(lat)*Math.cos(decl);
+ const h=b<1e-12?(a>0?Math.PI:0):Math.acos(Math.max(-1,Math.min(1,-a/b)));
+ return Math.max(0,1361*86400/1e6/Math.PI*(h*a+b*Math.sin(h)));
+}
+// Monthly-scale terrain proxies; no storm intensity or surveyed aquifer data.
+export const LAND_WATER_PARAMETERS=Object.freeze({minimumQuickFraction:.03,slopeGain:.25,saturationGain:.45,frozenGain:.35,rechargeDays:90,baseflowDays:120,fieldCapacityFraction:.6});
+export function landWaterStep(storage,groundwater,water,pet,capacity,temperature,slope,days){
+ const p=LAND_WATER_PARAMETERS,clamp01=x=>Math.max(0,Math.min(1,x));
+ const saturation=clamp01(storage/capacity),frozen=clamp01(-temperature/5);
+ const quickFraction=Math.min(.95,p.minimumQuickFraction+p.slopeGain*clamp01(slope/.08)+p.saturationGain*saturation**3+p.frozenGain*frozen);
+ const quick=water*quickFraction,infiltration=water-quick;
+ storage+=infiltration;
+ const overflow=Math.max(0,storage-capacity);storage-=overflow;
+ const aet=Math.min(storage,pet*soilMoistureStress(storage,capacity));storage-=aet;
+ const recharge=Math.max(0,storage-capacity*p.fieldCapacityFraction)*(1-Math.exp(-days/p.rechargeDays))*(1-frozen);
+ storage-=recharge;
+ // Release only existing groundwater; new recharge contributes from next month.
+ const baseflow=groundwater*(1-Math.exp(-days/p.baseflowDays));
+ groundwater+=recharge-baseflow;
+ return {storage,groundwater,aet,quick,overflow,infiltration,recharge,baseflow,runoff:quick+overflow+baseflow};
+}
+export function monthlyWaterBalance(temperature,precipitation,latitude,{capacityMm=150,...forcing}={}){
+ const capacity=Math.max(60,Math.min(240,capacityMm)),p=SEASONAL_WATER_PARAMETERS;
+ const pet=potentialEvapotranspiration(temperature,latitude,forcing),runoff=Array(12).fill(0),aet=Array(12).fill(0),soil=Array(12).fill(0),snow=Array(12).fill(0),storageChange=Array(12).fill(0),snowChange=Array(12).fill(0);
+ const groundwater=Array(12).fill(0),groundwaterChange=Array(12).fill(0),quickRunoff=Array(12).fill(0),overflowRunoff=Array(12).fill(0),infiltration=Array(12).fill(0),recharge=Array(12).fill(0),baseflow=Array(12).fill(0);
+ const slope=Math.max(0,forcing.effectiveSlope??forcing.slope??0);
+ const snowfall=Array(12).fill(0),rainfall=Array(12).fill(0),snowmelt=Array(12).fill(0),budgetError=Array(12).fill(0);
+ const meltPotential=temperature.map((t,m)=>Math.max(0,t)*MONTH_DAYS[m]*p.meltDegreeDay*(.5+Math.min(1,monthlySolarRadiation(latitude,m)/40)));
+ let storage=capacity/2,snowpack=0,groundwaterStorage=0,groundwaterClosure=0,years=0,converged=false,soilClosure=0,snowClosure=0,previousAccumulation=null,previousMinimum=null,perennialAccumulation=false;
+ for(let year=0;year<p.maxYears;year++){
+  const startSoil=storage,startSnow=snowpack,startGroundwater=groundwaterStorage;let minimumSnow=snowpack;
+  for(let m=0;m<12;m++){
+   const initialSoil=storage,initialSnow=snowpack,initialGroundwater=groundwaterStorage,precip=precipitation[m];
+   snowfall[m]=precip*snowfallFraction(temperature[m]);rainfall[m]=precip-snowfall[m];
+   snowpack+=snowfall[m];
+   const melt=Math.min(snowpack,meltPotential[m]);snowpack-=melt;snowmelt[m]=melt;
+   const step=landWaterStep(storage,groundwaterStorage,rainfall[m]+melt,pet[m],capacity,temperature[m],slope,MONTH_DAYS[m]);
+   storage=step.storage;groundwaterStorage=step.groundwater;aet[m]=step.aet;runoff[m]=step.runoff;
+   groundwater[m]=groundwaterStorage;groundwaterChange[m]=groundwaterStorage-initialGroundwater;
+   quickRunoff[m]=step.quick;overflowRunoff[m]=step.overflow;infiltration[m]=step.infiltration;recharge[m]=step.recharge;baseflow[m]=step.baseflow;
+   soil[m]=storage;snow[m]=snowpack;storageChange[m]=storage-initialSoil;snowChange[m]=snowpack-initialSnow;
+   budgetError[m]=precip-aet[m]-runoff[m]-storageChange[m]-snowChange[m]-groundwaterChange[m];
+   minimumSnow=Math.min(minimumSnow,snowpack);
+  }
+  years=year+1;groundwaterClosure=Math.abs(groundwaterStorage-startGroundwater);soilClosure=Math.abs(storage-startSoil);const accumulation=snowpack-startSnow;snowClosure=Math.abs(accumulation);
+  // Stable positive annual accumulation is a separate regime, not periodic snow closure.
+  perennialAccumulation=previousAccumulation!==null&&previousMinimum>p.closureMm&&minimumSnow>p.closureMm&&accumulation>p.closureMm&&Math.abs(accumulation-previousAccumulation)<=p.closureMm;
+  converged=soilClosure<=p.closureMm&&groundwaterClosure<=p.closureMm&&snowClosure<=p.closureMm;
+  if(converged||(soilClosure<=p.closureMm&&groundwaterClosure<=p.closureMm&&perennialAccumulation))break;
+  previousAccumulation=accumulation;previousMinimum=minimumSnow;
  }
- return {capacityMm:capacity,pet,aet,runoff,soil,snow,storageChange,snowChange,annualDeficit:pet.reduce((s,x,m)=>s+Math.max(0,x-aet[m]),0),snowAccumulationMm:snowChange.reduce((s,x)=>s+x,0)};
+ const result={capacityMm:capacity,pet,aet,runoff,soil,snow,storageChange,snowChange,snowfall,rainfall,snowmelt,groundwater,groundwaterChange,quickRunoff,overflowRunoff,infiltration,recharge,baseflow,annualDeficit:pet.reduce((s,x,m)=>s+Math.max(0,x-aet[m]),0),snowAccumulationMm:snowChange.reduce((s,x)=>s+x,0),seasonalDiagnostics:{years,converged,perennialAccumulation,soilClosureMm:soilClosure,groundwaterClosureMm:groundwaterClosure,snowClosureMm:snowClosure,maxBudgetErrorMm:Math.max(...budgetError.map(Math.abs))}};
+ result.waterIndicators=ecologicalWaterIndicators(temperature,precipitation,result);return result;
 }
 // This is a Level-2 potential-ecosystem model, not a surveyed GET assignment.
 // Azgaar's 13 classes inform climate / river moisture concepts only, not IDs.
@@ -33,38 +101,74 @@ export const ECOSYSTEMS=[
  ['T3','Shrublands and shrubby woodlands','灌叢與灌木疏林','#b1a66c'],['T4','Savannas and grasslands','莽原與草原','#b8c47d'],['T5','Deserts and semi-deserts','沙漠與半沙漠','#dcc18d'],['T6','Polar-alpine','極地與高山生態','#c5cccf'],
  ['F1','Rivers and streams','河流與溪流','#278ec2'],['F2','Lakes','湖泊','#4e9ec3'],['M1','Marine shelf','海洋大陸棚','#76bac8'],['M2','Pelagic ocean waters','遠洋水域','#376e9d'],['M3','Deep sea floors','深海海床','#264964'],['S1','Subterranean lithic','地下岩石生態系統','#8d7a8b'],['TF1','Palustrine wetlands','內陸沼澤濕地','#589e8a']
 ];
+export function ecologicalThermalIndicators(t){
+ if(t.length!==12||!Array.from(t).every(Number.isFinite))throw RangeError('Expected 12 monthly temperatures');
+ const days=[31,28,31,30,31,30,31,31,30,31,30,31];
+ return {growingDays:t.reduce((s,x,m)=>s+(x>5?days[m]:0),0),degreeDays5:t.reduce((s,x,m)=>s+Math.max(0,x-5)*days[m],0),warmMonths:t.filter(x=>x>=10).length,hot:Math.max(...t),cold:Math.min(...t)};
+}
+// Monthly actual water availability, with a precipitation proxy for legacy inputs.
+export function vegetationWaterStress(t,p,water){
+ const capacity=water.capacityMm??150;
+ const actual=water.aet?.length===12&&Array.from(water.aet).every(x=>Number.isFinite(x)&&x>=0);
+ const soil=water.soil?.length===12&&Array.from(water.soil).every(x=>Number.isFinite(x)&&x>=0);
+ let demand=0,supply=0,dryMonths=0,severeMonths=0,streak=0,longest=0;
+ const stress=Array.from(t,(temp,m)=>{
+  const pet=water.pet[m],aet=actual?Math.min(pet,water.aet[m]):Math.min(pet,p[m]);
+  const ratio=pet>1?aet/pet:1,saturation=soil?Math.min(1,water.soil[m]/Math.max(1,capacity)):null;
+  const active=temp>5&&pet>1;
+  if(active){demand+=pet;supply+=aet;}
+  const dry=active&&ratio<.75&&(saturation===null||saturation<.5);
+  if(dry)dryMonths++;
+  if(active&&ratio<.5)severeMonths++;
+  return dry;
+ });
+ for(let m=0;m<24;m++){streak=stress[m%12]?Math.min(12,streak+1):0;longest=Math.max(longest,streak);}
+ return {growingSatisfaction:demand>1?supply/demand:1,dryMonths,severeMonths,longestDrySeason:longest,actual};
+}
 export function classifyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=false,river=false,wetland=false}={}){
  if(ocean)return depth<=200?'M1':'M2';if(lake)return 'F2';if(river)return 'F1';
  const hot=Math.max(...t),cold=Math.min(...t),mean=t.reduce((s,x)=>s+x,0)/12,annual=p.reduce((s,x)=>s+x,0),pet=water.pet.reduce((s,x)=>s+x,0),aridity=pet>1?annual/pet:Infinity;
  // Growing-season moisture matters more than winter rain/snow: a wet winter
  // must not turn summer-dry lowlands into evergreen forest.
- const growing=t.map((x,m)=>x>5?m:-1).filter(m=>m>=0),warm=t.filter(x=>x>=10).length;
- const demand=growing.reduce((s,m)=>s+water.pet[m],0),supply=growing.reduce((s,m)=>s+p[m],0),growingRatio=demand>1?supply/demand:aridity;
- const dry=growing.filter(m=>water.pet[m]>p[m]*1.5).length;
+ const thermal=ecologicalThermalIndicators(t),growing=Array.from(t,(x,m)=>x>5?m:-1).filter(m=>m>=0),warm=thermal.warmMonths;
+ const moisture=vegetationWaterStress(t,p,water),growingRatio=moisture.growingSatisfaction;
+ const dry=moisture.dryMonths;
  const deficit=Number.isFinite(water.annualDeficit)?water.annualDeficit/Math.max(1,pet):Math.max(0,1-aridity);
- if(hot<10)return 'T6';
+ if(hot<10||thermal.degreeDays5<150)return 'T6';
  if(wetland)return 'TF1';
  // Include cold deserts even where low PET alone suggests abundant moisture.
  const seasonalThreshold=Math.max(100,20*mean+140);
- if(aridity<.35||annual<seasonalThreshold*.5||(aridity<.5&&deficit>.45))return 'T5';
+ if((aridity<.25&&growingRatio<.55)||(annual<seasonalThreshold*.5&&growingRatio<.55)||(aridity<.4&&deficit>.55&&moisture.severeMonths>=3))return 'T5';
  const tropical=cold>=18&&warm>=10;
  if(tropical){
-  if(aridity>=.8&&growingRatio>=.75&&dry<=4&&annual>=1000)return 'T1';
+  if(aridity>=.65&&growingRatio>=.78&&moisture.longestDrySeason<=5&&moisture.severeMonths<=3&&annual>=800)return 'T1';
   return aridity<.5&&annual<350?'T5':'T4';
  }
- if(dry>=3&&(growingRatio<.8||deficit>.3))return hot>20&&cold>12?'T4':'T3';
- if(aridity<.65||growingRatio<.65||annual<400)return 'T4';
+ if(thermal.degreeDays5<350)return 'T6';
+ if(dry>=3&&(growingRatio<.8||deficit>.3)&&cold>=0&&hot>=18&&aridity>=.45)return 'T3';
+ if(growingRatio<.72||aridity<.45||moisture.longestDrySeason>=5)return 'T4';
  return 'T2';
 }
 
 /** Terrain proxy, not a soil survey. Heights are metres; distances are km. */
+// Diagnostic indicators; classification thresholds remain unchanged.
+export function ecologicalWaterIndicators(temperature,precipitation,water){
+ const sum=a=>a.reduce((s,x)=>s+x,0),pet=sum(water.pet),aet=sum(water.aet),p=sum(precipitation);
+ let growingPET=0,growingAET=0,streak=0,longest=0;
+ for(let m=0;m<24;m++){const i=m%12;if(m<12&&temperature[i]>=5){growingPET+=water.pet[i];growingAET+=water.aet[i];}streak=water.pet[i]>0&&water.aet[i]<.5*water.pet[i]?Math.min(12,streak+1):0;longest=Math.max(longest,streak);}
+ return {aridity:pet>0?p/pet:null,annualDemandSatisfaction:pet>0?aet/pet:null,growingDemandSatisfaction:growingPET>0?growingAET/growingPET:null,meanSoilSaturation:sum(water.soil)/12/water.capacityMm,consecutiveDeficitMonths:longest,snowmeltFraction:p>0?sum(water.snowmelt)/p:null,baseflowFraction:sum(water.runoff)>0?sum(water.baseflow)/sum(water.runoff):null};
+}
 export function terrainWaterCapacity(pack,i){
- const h=pack.heights[i],neighbors=pack.neighbors[i].filter(j=>pack.heights[j]>=0);
- if(!neighbors.length)return {capacityMm:150,slope:0,relativeHeightM:0};
+ const h=pack.heights[i],neighbors=pack.neighbors[i].filter(j=>pack.oceanMask?!pack.oceanMask[j]:pack.heights[j]>=0);
+ if(!neighbors.length)return {capacityMm:150,slope:0,relativeHeightM:0,elevationM:h};
  const slope=Math.max(...neighbors.map(j=>Math.abs(h-pack.heights[j])/Math.max(1,km(pack.points[i],pack.points[j])*1000)));
  const relativeHeightM=h-neighbors.reduce((s,j)=>s+pack.heights[j],0)/neighbors.length;
- const capacityMm=Math.max(60,Math.min(240,180-2200*slope-Math.max(0,relativeHeightM)*.07+Math.min(60,Math.max(0,-relativeHeightM)*.12)));
- return {capacityMm,slope,relativeHeightM};
+ const samples=neighbors.map(j=>({height:pack.heights[j],distance:Math.max(1,km(pack.points[i],pack.points[j])*1000)}));
+ const weight=samples.reduce((s,v)=>s+1/v.distance,0);
+ const effectiveSlope=Math.sqrt(samples.reduce((s,v)=>s+((h-v.height)/v.distance)**2/v.distance,0)/weight);
+ const effectiveRelativeHeight=h-samples.reduce((s,v)=>s+v.height/v.distance,0)/weight;
+ const capacityMm=Math.max(60,Math.min(240,180-2200*effectiveSlope-Math.max(0,effectiveRelativeHeight)*.07+Math.min(60,Math.max(0,-effectiveRelativeHeight)*.12)));
+ return {capacityMm,slope,relativeHeightM,effectiveSlope,effectiveRelativeHeight,elevationM:h};
 }
 // Climate-estimated habitat descriptions, deliberately distinct from official
 // GET Level 3 identifiers: fire, soils, species and land use are not observed.
@@ -95,17 +199,17 @@ export const HABITATS=[
  ['deep-floor','Deep sea floors','深海海床','#264964','M3'],
 ];
 export function classifyPotentialHabitat(t,p,water,options={}){
- const biome=classifyPotentialEcosystem(t,p,water,options),hot=Math.max(...t),cold=Math.min(...t),mean=t.reduce((s,x)=>s+x,0)/12,annual=p.reduce((s,x)=>s+x,0),pet=water.pet.reduce((s,x)=>s+x,0),aridity=annual/Math.max(1,pet),dry=t.filter((x,m)=>x>5&&water.pet[m]>p[m]*1.5).length;
+ const biome=classifyPotentialEcosystem(t,p,water,options),hot=Math.max(...t),cold=Math.min(...t),mean=t.reduce((s,x)=>s+x,0)/12,annual=p.reduce((s,x)=>s+x,0),pet=water.pet.reduce((s,x)=>s+x,0),aridity=annual/Math.max(1,pet),moisture=vegetationWaterStress(t,p,water),dry=moisture.dryMonths;
  const elevation=options.elevation??0;
  if(biome==='M1')return 'shelf';if(biome==='M2')return 'ocean';if(biome==='F2')return 'lake';if(biome==='TF1')return 'wetland';
- if(biome==='T6')return hot<0||mean<0&&water.snow?.every(x=>x>50)?'snow-ice':elevation>=1500?'alpine':'tundra';
- if(biome==='T5')return aridity>=.2&&annual>=100?'semi-desert':mean<12?'cold-desert':'hot-desert';
- if(biome==='T1')return elevation>=800?'montane-forest':Math.min(...p)>=60&&dry<=2?'rainforest':'seasonal-forest';
+ if(biome==='T6')return hot<=0||(water.snow?.length===12&&water.snow.every(x=>x>50)&&hot<5)?'snow-ice':elevation>=1500?'alpine':'tundra';
+ if(biome==='T5')return aridity>=.2&&moisture.growingSatisfaction>=.25?'semi-desert':mean<12?'cold-desert':'hot-desert';
+ if(biome==='T1')return elevation>=800?'montane-forest':moisture.growingSatisfaction>=.92&&moisture.longestDrySeason<=1&&moisture.severeMonths===0?'rainforest':'seasonal-forest';
  if(biome==='T2'){
-  if(cold< -3||mean<7)return 'boreal';
-  if(annual>=1400&&aridity>1.2&&dry<=1&&hot<24)return 'temperate-rainforest';
+  if(cold< -3&&(mean<7||ecologicalThermalIndicators(t).degreeDays5<1200))return 'boreal';
+  if(annual>=1400&&aridity>1.2&&moisture.growingSatisfaction>=.9&&dry<=1&&hot<24)return 'temperate-rainforest';
   if(cold>=8&&hot>=22)return 'evergreen';return 'deciduous';
  }
  if(biome==='T3')return cold>=12?'dry-shrub':'seasonal-shrub';
- if(cold>=15)return 'savanna';if(aridity>=.7&&dry>=3)return 'woodland';return aridity<.65?'steppe':'grassland';
+ if(cold>=15)return 'savanna';if(aridity>=.5&&moisture.growingSatisfaction>=.6&&dry>=2&&hot>=15)return 'woodland';return aridity<.5||moisture.growingSatisfaction<.55?'steppe':'grassland';
 }

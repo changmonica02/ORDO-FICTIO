@@ -4,7 +4,8 @@ export function buildRiverStrokes(river,month){
  const reaches=[];
  // Taper headwaters and compress the flow scale in short coastal basins.
  const scale=river.parentId?0.8:1;
- const maxWidth=(river.lengthKm??600)<300?1.05:1.9;
+ const order=river.streamOrder??1;
+ const maxWidth=(river.lengthKm??600)<300?1.05:Math.min(3.2,1.4+.35*order);
  let reach,last,peak=0,distance=0;
  for(const [index,[start,end]] of river.lines.entries()){
   const flow=river.segmentFlows?.[month]?.[index]??river.monthly[month]??0;
@@ -15,7 +16,7 @@ export function buildRiverStrokes(river,month){
   if(length<1e-9)continue;
   if(dry)peak=0;
   else peak=Math.max(peak,flow);
-  const widthAt=d=>Math.min(maxWidth,(.19+Math.log1p(peak/8)*.22)*(1-.58*Math.exp(-d/.7))*scale);
+  const widthAt=d=>Math.min(maxWidth,(.19+Math.log1p(peak/4)*.30)*(1-.58*Math.exp(-d/.7))*scale);
   if(!reach||reach.dry!==dry){
    reach={points:[a],widths:[widthAt(distance)],dry,pending:!!river.pending};
    reaches.push(reach);
@@ -52,7 +53,7 @@ export function riverLabelStyle(river){
  * @returns {T[]}
  */
 export function visibleRiverNetwork(rivers,showTributaries){
- const byId=new Map(rivers.map(r=>[r.id,r])),visible=new Set(rivers.filter(r=>r.pending||showTributaries||(r.streamOrder??2)>=2||r.catchmentAreaKm2>=150000||r.lengthKm>=600).map(r=>r.id));
+ const byId=new Map(rivers.map(r=>[r.id,r])),visible=new Set(rivers.filter(r=>r.pending||showTributaries||(r.streamOrder??2)>=3||r.catchmentAreaKm2>=150000||r.lengthKm>=600).map(r=>r.id));
  for(const id of visible){let river=byId.get(id);const seen=new Set();while(river?.parentId&&!seen.has(river.parentId)){seen.add(river.parentId);visible.add(river.parentId);river=byId.get(river.parentId);}}
  return rivers.filter(r=>visible.has(r.id));
 }

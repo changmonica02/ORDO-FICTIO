@@ -12,10 +12,11 @@ export function climateColor(layer,value){
 }
 export function projectClimate(grid,model,rings){
  const project=p=>[Math.atan2(p[1],p[0])*180/Math.PI,Math.asin(Math.max(-1,Math.min(1,p[2])))*180/Math.PI];
+ const oceanMask=model.ocean.oceanMask??Uint8Array.from(grid.heights,h=>h<0?1:0);
  const arrows=[],downstream=new Map();
  for(const e of model.ocean.edges){const from=e.flux>0?e.i:e.j,to=e.flux>0?e.j:e.i,old=downstream.get(from);if(!old||Math.abs(e.flux)>old.flux)downstream.set(from,{to,flux:Math.abs(e.flux)});}
  for(let i=0;i<grid.points.length;i+=37){
-  const p=grid.points[i],v=model.ocean.vectors[i],speed=Math.hypot(...v),next=downstream.get(i);if(!next||speed<.015||Math.abs(p[2])>.98||grid.heights[i]>=0)continue;
+  const p=grid.points[i],v=model.ocean.vectors[i],speed=Math.hypot(...v),next=downstream.get(i);if(!next||speed<.015||Math.abs(p[2])>.98||!oceanMask[i]||!oceanMask[next.to])continue;
   const a=project(p),b=project(grid.points[next.to]);
   while(b[0]-a[0]>180)b[0]-=360;while(b[0]-a[0]<-180)b[0]+=360;
   arrows.push({cell:i,line:[a,b]});
@@ -29,10 +30,10 @@ export function projectClimate(grid,model,rings){
   const used=new Set(),bins=new Set();
   for(let seed=0;seed<grid.points.length;seed+=17){
    const p=grid.points[seed],start=project(p),key=Math.floor(start[0]/9)+':'+Math.floor(start[1]/7);
-   if(bins.has(key)||used.has(seed)||grid.heights[seed]>=0||Math.abs(p[2])>.98)continue;
+   if(bins.has(key)||used.has(seed)||!oceanMask[seed]||Math.abs(p[2])>.98)continue;
    const cells=[],line=[],seen=new Set();let cell=seed,speed=0;
    for(let j=0;j<28;j++){
-    if(seen.has(cell)||grid.heights[cell]>=0)break;
+    if(seen.has(cell)||!oceanMask[cell])break;
     const velocity=Math.hypot(...model.ocean.vectors[cell]);if(velocity<.015)break;
     seen.add(cell);cells.push(cell);speed+=velocity;
     const q=project(grid.points[cell]);if(line.length){const prior=line.at(-1)[0];q[0]=prior+((q[0]-prior+540)%360)-180;}line.push(q);
@@ -42,7 +43,7 @@ export function projectClimate(grid,model,rings){
    for(const shift of [-360,0,360])streams.push({cells,line:line.map(([x,y])=>[x+shift,y]),speed:speed/cells.length});
   }
  }
- return {version:1,rings,ocean:Uint8Array.from(grid.heights,h=>h<0?1:0),months:model.months.map(m=>({
+ return {version:1,rings,ocean:Uint8Array.from(oceanMask),months:model.months.map(m=>({
   sstAnomaly:Int16Array.from(m.sstAnomaly,x=>Math.round(x*10)),temperature:Int16Array.from(m.temperature,x=>Math.round(x*10)),sst:Int16Array.from(m.sst,x=>Math.round(x*10)),precipitation:Uint16Array.from(m.precipitation,x=>Math.min(65535,Math.round(x)))})),
   koppen:model.koppen,arrows,streams,codes:KOPPEN_CODES,diagnostics:{ocean:model.ocean.diagnostics,months:model.months.map(m=>m.diagnostics)}};
 }

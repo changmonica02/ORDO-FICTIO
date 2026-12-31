@@ -602,7 +602,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    }
    if(drawing.natural){
     if(showLakes){
-     for(const lake of drawing.natural.lakes){if(!lakeVisible(lake))continue;ctx.fillStyle=lake.months[month]?.dry?'#a6c2c7':'#5794ae';ctx.beginPath();for(const ring of lake.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();}
+     for(const lake of drawing.natural.lakes){if(!lakeVisible(lake))continue;ctx.fillStyle=lake.months[month]?.dry?'#a6c2c7':'#5794ae';ctx.beginPath();for(const ring of (!lake.shoreInverse&&lake.shoreRings?.length?lake.shoreRings:lake.rings)){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill(!lake.shoreInverse&&lake.shoreRings?.length?'evenodd':'nonzero');}
     }
     if(showRivers){
      ctx.save();

@@ -51,11 +51,11 @@ export function createPackedCoast(grid,ocean,seed=0){
 
 export function generateSphericalPack(grid,{detail=1,oceanMask=Uint8Array.from(grid.heights,h=>h<0?1:0),coastSurface=createPackedCoast(grid,oceanMask)}={}){
  if(![1,2].includes(detail))throw RangeError('Pack detail must be 1 or 2');
- const coast=grid.heights.map((h,i)=>grid.neighbors[i].some(j=>(grid.heights[j]<0)!==(h<0))?1:0);
+ const coast=grid.heights.map((h,i)=>grid.neighbors[i].some(j=>!!oceanMask[j]!==!!oceanMask[i])?1:0);
  const points=[],gridRefs=[],sources=[],heights=[],keys=[];
  const add=(p,source,key)=>{points.push(p);sources.push(source);gridRefs.push(source[0]);heights.push(source.reduce((s,i)=>s+grid.heights[i]*100,0)/source.length);keys.push(key);};
- for(let i=0;i<grid.points.length;i++)if(grid.heights[i]>=0||coast[i]||i%24===0||grid.neighbors[i].some(j=>coast[j]))add(grid.points[i],[i],'g:'+i);
- for(let i=0;i<grid.points.length;i++)if(coast[i])for(const j of grid.neighbors[i])if(j>i&&coast[j]&&(grid.heights[i]<0)===(grid.heights[j]<0)){
+ for(let i=0;i<grid.points.length;i++)if(!oceanMask[i]||coast[i]||i%24===0||grid.neighbors[i].some(j=>coast[j]))add(grid.points[i],[i],'g:'+i);
+ for(let i=0;i<grid.points.length;i++)if(coast[i])for(const j of grid.neighbors[i])if(j>i&&coast[j]&&!!oceanMask[i]===!!oceanMask[j]){
   add(unit(grid.points[i].map((x,k)=>x+grid.points[j][k])),[i,j],`e:${i}:${j}`);
   if(detail===2){add(unit(grid.points[i].map((x,k)=>2*x+grid.points[j][k])),[i],`e:${i}:${j}:a`);add(unit(grid.points[i].map((x,k)=>x+2*grid.points[j][k])),[j],`e:${i}:${j}:b`);}
  }
@@ -64,7 +64,8 @@ export function generateSphericalPack(grid,{detail=1,oceanMask=Uint8Array.from(g
  // Sparse deep-sea Voronoi polygons must not inflate catchment / rainfall area.
  const counts=new Uint16Array(grid.points.length);for(const source of sources)for(const g of source)counts[g]++;
  const catchmentAreas=Float64Array.from(sources,source=>source.reduce((s,g)=>s+grid.areas[g]/counts[g],0));
- const pack={version:1,detail,coastSurface,points,...mesh,gridRefs:Uint32Array.from(gridRefs),sources,keys,heights:Float64Array.from(heights),catchmentAreas};
+ const sourceAreas=sources.map(source=>source.map(g=>grid.areas[g]/counts[g]));
+ const pack={version:1,detail,oceanMask:Uint8Array.from(sources,s=>oceanMask[s[0]]?1:0),sourceAreas,coastSurface,points,...mesh,gridRefs:Uint32Array.from(gridRefs),sources,keys,heights:Float64Array.from(heights),catchmentAreas};
  const build=ids=>{if(!ids.length)return null;const depth=Math.ceil(Math.log2(ids.length)),axis=depth%3;ids.sort((a,b)=>points[a][axis]-points[b][axis]||a-b);const m=ids.length>>1;return {i:ids[m],axis,left:build(ids.slice(0,m)),right:build(ids.slice(m+1))};};
  const tree=build(points.map((_,i)=>i));
  pack.findCell=position=>{
@@ -74,6 +75,7 @@ export function generateSphericalPack(grid,{detail=1,oceanMask=Uint8Array.from(g
  return pack;
 }
 export function samplePackClimate(pack,climate){
- return climate.months.map(m=>({temperature:Float32Array.from(pack.sources,s=>s.reduce((a,g)=>a+m.temperature[g],0)/s.length),precipitation:Float32Array.from(pack.sources,s=>s.reduce((a,g)=>a+m.precipitation[g],0)/s.length)}));
+ const sample=field=>field?Float32Array.from(pack.sources,(s,i)=>pack.sourceAreas?s.reduce((a,g,k)=>a+field[g]*pack.sourceAreas[i][k],0)/pack.catchmentAreas[i]:s.reduce((a,g)=>a+field[g],0)/s.length):undefined;
+ return climate.months.map(m=>({relativeHumidity:sample(m.relativeHumidity),windMps:sample(m.windMps),temperature:sample(m.temperature),precipitation:Float32Array.from(pack.sources,(s,i)=>pack.sourceAreas? s.reduce((a,g,k)=>a+m.precipitation[g]*pack.sourceAreas[i][k],0)/pack.catchmentAreas[i]:s.reduce((a,g)=>a+m.precipitation[g],0)/s.length)}));
 }
 export const pathLength=points=>points.slice(1).reduce((s,p,i)=>s+km(fromLonLat(points[i]),fromLonLat(p)),0);
