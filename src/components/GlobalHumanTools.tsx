@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {ArrowLeft,X,LocateFixed,Lock,LockOpen} from 'lucide-react';
-import {MapObjectList,MapConfirmButton,MapLockButton,MapColor,MapNotes} from './MapObjectSidebar';
+import {MapObjectList,MapConfirmButton,MapLockButton,MapColor,MapNotes,MapGenerationAction} from './MapObjectSidebar';
 import {OutlinedField} from './OutlinedField';
 import {changeHumanGeography,humanLayerLabels} from '../../product/map-human.mjs';
 import {isAnnotationLayer,type AnnotationLayer,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
@@ -66,7 +66,7 @@ export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLaye
     </section>)}
    </>:<>
   
-  {!route&&<><button type="button" className="w-full text-left !border-0 !shadow-none" onClick={()=>setGenerationOpen(true)}>生成與分布設定</button>{generationOpen&&<div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section role="alertdialog" aria-modal="true" aria-label="生成與分布設定" className="grid w-full max-w-sm gap-3 rounded-xl bg-[var(--color-bg)] p-4 shadow-xl"><header className="flex items-center justify-between"><h3>生成與分布設定</h3><button type="button" aria-label="關閉" onClick={()=>setGenerationOpen(false)}><X size={18}/></button></header>
+  {!route&&<><MapGenerationAction onOpen={()=>setGenerationOpen(true)}/>{generationOpen&&<div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section role="alertdialog" aria-modal="true" aria-label="生成與分布設定" className="grid w-full max-w-sm gap-3 rounded-xl bg-[var(--color-bg)] p-4 shadow-xl"><header className="flex items-center justify-between"><h3>生成與分布設定</h3><button type="button" aria-label="關閉" onClick={()=>setGenerationOpen(false)}><X size={18}/></button></header>
    <OutlinedField className="flex items-center gap-2" label="生成數量">
     <input aria-label="生成數量" type="number" min={1} max={128} value={count} className="w-20 bg-transparent"
       onChange={event=>setCount(Math.max(1,Math.min(128,Number(event.target.value)||1)))}/>
@@ -79,7 +79,7 @@ export default function GlobalHumanTools({categoryOpen,onBack,value,layer,onLaye
    <div className="flex items-center justify-between"><h3 className="min-w-0 flex-1 truncate font-medium">{entry.name}</h3>{'center' in entry&&typeof entry.center==='number'&&<button type="button" aria-label="定位" className="!border-0 !shadow-none" onClick={()=>onLocate(entry.center as number)}><LocateFixed size={17}/></button>}{<MapLockButton value={entry.lock} onChange={lock=>{onEdit({type:'lock',id:entry.id,value:lock});}}/>}</div>
    {layer==='provinces'&&'parent' in entry&&<p className="text-xs opacity-70">所屬國家：{value.states.find(s=>s.id===entry.parent)?.name}</p>}
    <OutlinedField label="名稱"><input disabled={'lock' in entry&&entry.lock==='full'} aria-label="名稱" maxLength={100} className="w-full bg-transparent px-2" value={entry.name} onChange={event=>onEdit({type:'rename',id:entry.id,value:event.target.value})}/></OutlinedField>
-   {'color' in entry&&<MapColor disabled={entry.lock==='full'} value={entry.color} onChange={value=>onEdit({type:'color',id:entry.id,value})}/>}
+   {layer!=='provinces'&&'color' in entry&&<MapColor disabled={entry.lock==='full'} value={entry.color} onChange={value=>onEdit({type:'color',id:entry.id,value})}/>}
    {<MapNotes disabled={entry.lock==='full'} value={entry.notes??''} onChange={value=>onEdit({type:'notes',id:entry.id,value})}/>}
   </section>)}
 

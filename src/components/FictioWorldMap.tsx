@@ -3,13 +3,13 @@ import {createRoot} from 'react-dom/client';
 import FeatureIcon from './FeatureIcon';
 import GlobalWorldMapEditor from './GlobalWorldMapEditor';
 import WorldMapCreator from './WorldMapCreator';
-import {newMapDisplay} from '../features/worldMap/globalMapDisplay';
+import {normalizeMapDisplay,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
 import {globalMapBlob,readGlobalMapProject,type GlobalMapProject} from '../features/worldMap/globalMapProject';
 import {pendingEnvironment,storeDraftEnvironment,readDraftEnvironment,releaseDraftEnvironment} from '../features/worldMap/environmentPending';
 import type {EnvironmentReference} from '../features/worldMap/globalMapProject';
 import {rememberGeneratedMap} from '../features/worldMap/generatedMapHandoff';
 
-type MapItem={id:string;parent:string|null;title:string;project?:GlobalMapProject;mapDisplay?:Partial<ReturnType<typeof newMapDisplay>>};
+type MapItem={id:string;parent:string|null;title:string;project?:GlobalMapProject;mapDisplay?:Partial<GlobalMapDisplay>};
 type Checkpoint={load:()=>any;save:(value:any)=>void;clear:()=>void};
 type Workspace={
  item:MapItem;
@@ -75,12 +75,8 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
  }
  let draft=drafts();
  const displayKey='fictio-map-view:'+item.id;
- const defaults=newMapDisplay();
- const legacy=item.mapDisplay as Record<string,unknown>|undefined;
- const overlays=Object.fromEntries(Object.entries(defaults.overlays).map(([key,value])=>[key,
-  typeof legacy?.[key]==='boolean'?legacy[key]:value])) as typeof defaults.overlays;
- const initialDisplay={...defaults,...item.mapDisplay,overlays:{...overlays,...item.mapDisplay?.overlays}};
- try{const saved=sessionStorage.getItem(displayKey);if(saved)Object.assign(initialDisplay,JSON.parse(saved));}catch{}
+ let initialDisplay=normalizeMapDisplay(item.mapDisplay);
+ try{const saved=sessionStorage.getItem(displayKey);if(saved)initialDisplay=normalizeMapDisplay({...item.mapDisplay,...JSON.parse(saved)});}catch{}
  function DriveControls(){
   const [state,setState]=useState(driveState);
   useEffect(()=>{

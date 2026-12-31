@@ -6,18 +6,18 @@ export function mapDetailLevel(zoom:number):MapDetailLevel{
  return zoom>=16?4:zoom>=8?3:zoom>=4?2:zoom>=2?1:0;
 }
 const minimum:Record<MapDetailFeature,MapDetailLevel>={country:0,province:2,town:2,landmark:3,river:0,tributary:1,lake:1,road:2,custom:3,grid:4};
-export function detailVisible(feature:MapDetailFeature,level:MapDetailLevel,mode:MapDetailMode='auto',editing=false):boolean{
- return editing||mode==='full'||level>=minimum[feature];
+export function detailVisible(feature:MapDetailFeature,level:MapDetailLevel,_mode:MapDetailMode='auto',editing=false):boolean{
+ return editing||level>=minimum[feature];
 }
 export function detailTextureSize(level:MapDetailLevel,maxTextureSize=4096):number{
  return Math.min(maxTextureSize,level>=3?4096:level>=1?2048:1024);
 }
 
 export function featureVisible(feature:MapDetailFeature,level:MapDetailLevel,mode:MapDetailMode,editing:boolean,pixels?:number):boolean{
- if(editing||mode==='full')return true;
+ if(editing)return true;
  if(pixels!==undefined&&Number.isFinite(pixels)){
   if(pixels<2)return false;
-  if(pixels>=24&&feature!=='grid')return true;
+  if(feature!=='grid'&&feature!=='town'&&feature!=='landmark')return pixels>=({country:8,province:10,river:12,tributary:12,lake:5,road:12,custom:10}[feature]);
  }
  return detailVisible(feature,level,mode);
 }

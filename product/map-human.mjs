@@ -1,6 +1,6 @@
 import {manageCustomLayers,paintReferencedCustomLayer,resolveCustomLayer} from '../src/features/worldMap/customMapLayers.ts';
 // The editing operations use the original NEXUS geography engine.
-import {assignment,emptyHuman,expandHuman,generateHuman,isAnnotationLayer,landBrushCells,nearestCell,paintHuman,roadPath,validateHuman} from '../src/features/worldMap/humanGeography.ts';
+import {assignment,assignNewCountryColors,defaultCountryColor,emptyHuman,expandHuman,generateHuman,isAnnotationLayer,landBrushCells,nearestCell,paintHuman,roadPath,validateHuman} from '../src/features/worldMap/humanGeography.ts';
 
 export {emptyHuman};
 export const humanLayerLabels={states:'國家',provinces:'省份',roads:'路線',landmarks:'地標'};
@@ -126,6 +126,7 @@ export function changeHumanGeography(value,drawing,layer,action){
     const owners=value[key].length?value[key].slice():Array(mesh.heights.length).fill(0);owners[cell]=selected;
     next={...value,[key]:owners,[layer]:value[layer].map(e=>e.id===selected?{...e,center:cell}:e)};
   }else if(action.type==='rename'||action.type==='color'||action.type==='notes'||action.type==='remove'){
+    if(layer==='provinces'&&action.type==='color')throw new Error('省份色彩由系統自動分配');
     if(!value[layer].some(entity=>entity.id===selected))throw new Error('找不到人文項目');
     const items=action.type==='remove'?value[layer].filter(entity=>entity.id!==selected)
       :value[layer].map(entity=>entity.id===selected?{...entity,[action.type==='rename'?'name':action.type==='notes'?'notes':'color']:action.value}:entity);
@@ -150,10 +151,10 @@ export function changeHumanGeography(value,drawing,layer,action){
       const parent=layer==='provinces'?value.state[cell]??0:0;
       if(layer==='provinces'&&!parent)throw new Error('請在已有國境內建立省份');
       if(value[layer].some(entity=>entity.center===cell))throw new Error('此地格已有中心');
-      const color='#'+((selected*2654435761)>>>0).toString(16).padStart(6,'0').slice(-6);
+      const color=defaultCountryColor(selected);
       const key=assignment[layer],owners=value[key].length?value[key].slice():Array(mesh.heights.length).fill(0);
       if(owners[cell]&&(layer!=='states'||value.province[cell]||value.states.some(e=>e.id===owners[cell]&&e.lock&&e.lock!=='none')))throw new Error('請在未受保護的陸地建立中心');
-      owners[cell]=selected;next={...value,[key]:owners,[layer]:[...value[layer],{id:selected,name,color,center:cell,parent}]};if(layer==='states')next=expandHuman(next,drawing,layer);
+      owners[cell]=selected;next={...value,[key]:owners,[layer]:[...value[layer],{id:selected,name,color,center:cell,parent}]};if(layer==='states')next=assignNewCountryColors(expandHuman(next,drawing,layer),drawing,[selected]);
     }
   }
   if(layer==='states')next=preserveProvinces(value,next);

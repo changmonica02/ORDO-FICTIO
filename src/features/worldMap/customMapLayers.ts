@@ -113,6 +113,7 @@ export type CustomLayerAction =
   | {type:'createLayer'; layer:CustomMapLayer}
   | {type:'removeLayer'; layerId:string}
   | {type:'renameLayer'; layerId:string; name:string}
+  | {type:'configureLayer'; layerId:string; settings:Pick<CustomMapLayer,'name'|'distribution'|'mode'|'reference'>}
   | {type:'createEntry'; layerId:string; entry:CustomLayerEntry}
   | {type:'removeEntry'; layerId:string; entryId:number}
   | {type:'patchEntry'; layerId:string; entryId:number; patch:Partial<Pick<CustomLayerEntry,'name'|'color'|'locked'|'referenceIds'|'notes'>>};
@@ -130,6 +131,12 @@ export function manageCustomLayers(layers:CustomMapLayer[], action:CustomLayerAc
     } else {
       let updated:CustomMapLayer;
       if(action.type==='renameLayer') updated={...layer,name:action.name.trim()};
+      else if(action.type==='configureLayer'){
+        const settings=action.settings;
+        const changed=layer.mode!==settings.mode||layer.reference!==settings.reference||layer.distribution!==settings.distribution;
+        if(changed&&layer.entries.some(e=>e.locked))throw Error('請先解除項目鎖定');
+        updated={...layer,...settings,name:settings.name.trim(),reference:settings.mode==='free'?null:settings.reference,entries:changed?layer.entries.map(e=>({...e,cells:[],referenceIds:[]})):layer.entries};
+      }
       else if(action.type==='createEntry') updated={...layer,entries:[...layer.entries,structuredClone(action.entry)]};
       else {
         const entry=layer.entries.find(e=>e.id===action.entryId);
@@ -144,4 +151,17 @@ export function manageCustomLayers(layers:CustomMapLayer[], action:CustomLayerAc
   }
   validateCustomLayers(next,cellCount);
   return next;
+}
+
+export function bestCustomLocation(cells:readonly number[],neighbors:readonly (readonly number[])[]):number|undefined{
+ const remaining=new Set(cells.filter(c=>Number.isInteger(c)&&c>=0&&c<neighbors.length));
+ let largest:number[]=[];
+ while(remaining.size){const first=remaining.values().next().value!;remaining.delete(first);const component=[first];for(let i=0;i<component.length;i++)for(const n of neighbors[component[i]]??[])if(remaining.delete(n))component.push(n);
+ if(component.length>largest.length||component.length===largest.length&&first<largest[0])largest=component;}
+ if(!largest.length)return undefined;
+ const inside=new Set(largest),distance=new Map<number,number>(),queue:number[]=[];
+ for(const c of largest)if(!(neighbors[c]?.length)||neighbors[c].some(n=>!inside.has(n))){distance.set(c,0);queue.push(c);}
+ if(!queue.length)return largest.reduce((a,b)=>Math.min(a,b));
+ for(let i=0;i<queue.length;i++){const c=queue[i];for(const n of neighbors[c]??[])if(inside.has(n)&&!distance.has(n)){distance.set(n,distance.get(c)!+1);queue.push(n);}}
+ return largest.reduce((a,b)=>(distance.get(b)??0)>(distance.get(a)??0)||distance.get(b)===distance.get(a)&&b<a?b:a);
 }
