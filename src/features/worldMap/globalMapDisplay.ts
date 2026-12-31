@@ -1,14 +1,15 @@
 import type {GlobalMapDrawing} from './globalMapGeometry';
-export type MapDisplayMode='outline'|'terrain'|'heightmap'|'contours'|'temperature'|'precipitation'|'ecosystems'|'koppen'|'political'|'culture'|'sst'|'seabedEcosystems';
+export type MapDisplayMode='outline'|'terrain'|'heightmap'|'contours'|'temperature'|'precipitation'|'ecosystems'|'koppen'|'political'|'sst'|'seabedEcosystems';
 export type MapStyle='terrain'|'antique'|'modern'|'nautical'|'blueprint'|'night';
 export type MapOverlay='contours'|'depthContours'|'borders'|'currents'|'rivers'|'lakes'|'plates'|'provinces'|'names'|'towns'|'roads'|'geology'|'pack';
-export type GlobalMapDisplay={mode:MapDisplayMode;classification?:'main'|'sub';style:MapStyle;month:number;overlays:Record<MapOverlay,boolean>};
+export type GlobalMapDisplay={detailMode?:'auto'|'full';mode:MapDisplayMode;classification?:'main'|'sub';classifications?:Partial<Record<MapDisplayMode,'main'|'sub'>>;style:MapStyle;month:number;overlays:Record<MapOverlay,boolean>};
+export const mapClassification=(display?:GlobalMapDisplay)=>display?.classifications?.[display.mode]??display?.classification??'main';
 export const newMapDisplay=():GlobalMapDisplay=>({mode:'outline',classification:'main',style:'terrain',month:0,overlays:{contours:false,depthContours:false,borders:false,currents:false,rivers:true,lakes:true,plates:false,provinces:false,names:false,towns:false,roads:false,geology:false,pack:false}});
-export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓圖','Outline'],['terrain','地形圖','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線圖','Contours'],['temperature','溫度圖','Temperature'],['precipitation','降雨圖','Precipitation'],['ecosystems','生態圖','Ecosystems'],['koppen','氣候圖','Climate'],['political','政治圖','Political'],['culture','文化圖','Culture']];
+export const displayModes:[MapDisplayMode,string,string][]=[['outline','輪廓圖','Outline'],['terrain','地形圖','Terrain'],['heightmap','高度圖','Elevation'],['contours','等高線圖','Contours'],['temperature','溫度圖','Temperature'],['precipitation','降雨圖','Precipitation'],['ecosystems','生態圖','Ecosystems'],['koppen','氣候圖','Climate'],['political','政治圖','Political']];
 export const mapStyles:[MapStyle,string,string][]=[['terrain','地形','Terrain'],['antique','古典','Antique'],['modern','現代','Modern'],['nautical','航海','Nautical'],['blueprint','藍圖','Blueprint'],['night','夜間','Night']];
 export const mapOverlays:[MapOverlay,string,string][]=[['borders','邊界','Borders'],['currents','洋流','Currents'],['rivers','河流','Rivers'],['lakes','湖泊','Lakes'],['plates','板塊','Plates'],['provinces','省份','Provinces'],['names','地名','Names'],['towns','城鎮','Towns'],['roads','道路','Roads'],['contours','等高線','Contours'],['depthContours','等深線','Depth contours'],['geology','海底地質','Seafloor geology'],['pack','Pack','Pack']];
 export function modeAvailable(mode:MapDisplayMode,drawing:GlobalMapDrawing){
- if(mode==='political'||mode==='culture')return true;
+ if(mode==='political')return true;
  if(mode==='terrain'||mode==='outline')return true;
  if(mode==='heightmap')return !!drawing.scalarMesh?.heights;
  if(mode==='contours')return !!drawing.contours;
@@ -21,7 +22,7 @@ export function overlayAvailable(overlay:MapOverlay,drawing:GlobalMapDrawing){
  if(overlay==='provinces')return !!drawing.human?.provinces.length;
  if(overlay==='roads')return !!drawing.human?.roads.length;
  if(overlay==='towns')return !!drawing.human?.landmarks?.some(e=>e.kind==='town'&&e.center!==null);
- if(overlay==='names')return !!(drawing.human?.states.length||drawing.human?.cultures.length||drawing.human?.landmarks?.length);
+ if(overlay==='names')return !!(drawing.human?.states.length||drawing.human?.customLayers?.some(layer=>layer.entries.length>0)||drawing.human?.landmarks?.length);
  if(overlay==='currents')return !!drawing.climate;
  if(overlay==='plates')return !!drawing.plates;
  if(overlay==='geology')return !!drawing.geology;

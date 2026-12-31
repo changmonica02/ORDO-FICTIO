@@ -1,8 +1,9 @@
+import {manageCustomLayers,paintReferencedCustomLayer,resolveCustomLayer} from '../src/features/worldMap/customMapLayers.ts';
 // The editing operations use the original NEXUS geography engine.
 import {assignment,emptyHuman,expandHuman,generateHuman,isAnnotationLayer,landBrushCells,nearestCell,paintHuman,roadPath,validateHuman} from '../src/features/worldMap/humanGeography.ts';
 
 export {emptyHuman};
-export const humanLayerLabels={states:'國家',provinces:'省份',cultures:'文化',religions:'宗教',roads:'路線',landmarks:'地標'};
+export const humanLayerLabels={states:'國家',provinces:'省份',roads:'路線',landmarks:'地標'};
 
 function preserveProvinces(current,next){
   if(next.provinces.length||!current.provinces.length)return next;
@@ -24,7 +25,7 @@ function changeAnnotations(value,drawing,layer,action,cellCount){
     if(list.some(entry=>entry.name===name))throw new Error('這個名稱已存在');
     const entry={id,name,color:'#'+((id*2654435761)>>>8).toString(16).padStart(6,'0').slice(-6),
       aliases:[],summary:'',body:''};
-    updated=[...list,layer==='religions'?{...entry,cells:[],visible:true}:
+    updated=[...list,
       {...entry,center:null,kind:action.kind==='town'?'town':'site',locked:false}];
   }else{
     const original=list.find(entry=>entry.id===id);
@@ -34,7 +35,7 @@ function changeAnnotations(value,drawing,layer,action,cellCount){
       case 'link':
       case 'unlink':{
         const target=action.target;
-        if(!isAnnotationLayer(target?.layer)||target.layer===layer&&target.id===id)throw new Error('請選擇其他地圖條目');
+        if(target?.layer!=='landmarks'||target.layer===layer&&target.id===id)throw new Error('請選擇其他地圖條目');
         if(!value[target.layer]?.some(entry=>entry.id===target.id))throw new Error('找不到關聯條目');
         const updateReference=(current,entryLayer,entryId,ref)=>{
           const matches=value=>value.layer===ref.layer&&value.id===ref.id;
@@ -51,17 +52,8 @@ function changeAnnotations(value,drawing,layer,action,cellCount){
       }
       case 'patch':
         patch=Object.fromEntries(Object.entries(action.patch??{}).filter(([key])=>
-          ['name','summary','body','aliases','color',layer==='religions'?'visible':'locked'].includes(key)));
+          ['name','summary','body','aliases','color','locked'].includes(key)));
         break;
-      case 'paint':{
-        if(layer!=='religions')throw new Error('此類型不支援筆刷');
-        const cells=new Set(original.cells);
-        for(const cell of landBrushCells(drawing,action.points,action.radius)){
-          if(action.erase)cells.delete(cell);else cells.add(cell);
-        }
-        patch={cells:[...cells]};
-        break;
-      }
       case 'place':{
         if(layer!=='landmarks'||original.locked)throw new Error('請先解除地標位置鎖定');
         const center=nearestCell(drawing,...action.point);
@@ -84,7 +76,7 @@ function changeAnnotations(value,drawing,layer,action,cellCount){
   }
   const next={...value,[layer]:updated};
   if(action.type==='remove'){
-    for(const key of ['religions','landmarks']){
+    for(const key of ['landmarks']){
       if(next[key])next[key]=next[key].map(entry=>entry.references?{...entry,
         references:entry.references.filter(ref=>ref.layer!==layer||ref.id!==action.id)}:entry);
     }
@@ -100,19 +92,31 @@ export function changeHumanGeography(value,drawing,layer,action){
   if(isAnnotationLayer(layer))return changeAnnotations(value,drawing,layer,action,mesh.heights.length);
   let next=value;
   let selected=action.id??0;
-  if(action.type==='lock'&&layer!=='roads'){
+  if(action.type==='lock'){
     if(!['none','generation','full'].includes(action.value))throw new Error('鎖定狀態無效');
     next={...value,[layer]:value[layer].map(e=>e.id===selected?{...e,lock:action.value}:e)};
     return {value:next,selected};
   }
   if(['rename','color','notes','remove','paint','moveCenter'].includes(action.type)&&value[layer].some(e=>e.id===selected&&e.lock==='full'))throw new Error('請先解除完整鎖定');
+  if(layer==='roads'&&(action.type==='createRoad'||action.type==='roadGeometry')){
+    const geometry=action.geometry;
+    if(!Array.isArray(geometry)||geometry.length<2||geometry.length>1000||geometry.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||Math.abs(p[0])>180||Math.abs(p[1])>90))throw Error('路線至少需要兩個有效控制點');
+    if(action.type==='createRoad'){
+      selected=Math.max(0,...value.roads.map(r=>r.id))+1;
+      next={...value,roads:[...value.roads,{id:selected,name:'路線 '+selected,geometry,notes:'',lock:'none'}]};
+    }else{
+      const road=value.roads.find(r=>r.id===selected);if(!road||road.lock==='full')throw Error('請先選取未鎖定路線');
+      next={...value,roads:value.roads.map(r=>r.id===selected?{...r,geometry}:r)};
+    }
+    validateHuman(next,mesh.heights.length);return {value:next,selected};
+  }
   if(action.type==='expand'||action.type==='generate'){
     if(layer==='roads')throw new Error('道路須點選起終點');
     next=action.type==='expand'?expandHuman(value,drawing,layer):generateHuman(value,drawing,layer,action.count,action.append===true);
   }else if(action.type==='paint'){
     if(layer==='roads')throw new Error('道路須點選起終點');
     if(!selected)throw new Error('請先選擇項目');
-    next=paintHuman(value,drawing,layer,selected,action.points,action.radius,action.erase===true);
+    next=paintHuman(value,drawing,layer,selected,action.points,action.radius,action.erase===true,action.free===true);
   }else if(action.type==='moveCenter'){
     if(layer==='roads')throw new Error('道路沒有中心');
     const entity=value[layer].find(e=>e.id===selected),cell=nearestCell(drawing,...action.point),key=assignment[layer];
@@ -141,18 +145,45 @@ export function changeHumanGeography(value,drawing,layer,action){
     const name=(layer==='roads'?'道路':humanLayerLabels[layer])+' '+selected;
     if(layer==='roads'){
       if(action.start===cell)throw new Error('請選擇不同的終點');
-      next={...value,roads:[...value.roads,{id:selected,name,cells:roadPath(drawing,action.start,cell)}]};
+      next={...value,roads:[...value.roads,{id:selected,name,geometry:roadPath(drawing,action.start,cell).map(i=>{const p=mesh.points[i];return [Math.atan2(p[1],p[0])*180/Math.PI,Math.asin(p[2])*180/Math.PI];})}]};
     }else{
       const parent=layer==='provinces'?value.state[cell]??0:0;
       if(layer==='provinces'&&!parent)throw new Error('請在已有國境內建立省份');
       if(value[layer].some(entity=>entity.center===cell))throw new Error('此地格已有中心');
       const color='#'+((selected*2654435761)>>>0).toString(16).padStart(6,'0').slice(-6);
       const key=assignment[layer],owners=value[key].length?value[key].slice():Array(mesh.heights.length).fill(0);
-      if(owners[cell])throw new Error('請在未歸屬陸地建立中心');
-      owners[cell]=selected;next={...value,[key]:owners,[layer]:[...value[layer],{id:selected,name,color,center:cell,parent}]};
+      if(owners[cell]&&(layer!=='states'||value.province[cell]||value.states.some(e=>e.id===owners[cell]&&e.lock&&e.lock!=='none')))throw new Error('請在未受保護的陸地建立中心');
+      owners[cell]=selected;next={...value,[key]:owners,[layer]:[...value[layer],{id:selected,name,color,center:cell,parent}]};if(layer==='states')next=expandHuman(next,drawing,layer);
     }
   }
   if(layer==='states')next=preserveProvinces(value,next);
+  if(next.customLayers&&(layer==='states'||layer==='provinces')){
+    next={...next,customLayers:next.customLayers.map(l=>{
+      if(!l.reference||l.mode==='free')return l;
+      const valid=new Set(next[l.reference].map(e=>e.id));
+      const cleaned={...l,entries:l.entries.map(e=>({...e,referenceIds:(e.referenceIds??[]).filter(id=>valid.has(id))}))};
+      return resolveCustomLayer(cleaned,next,mesh.heights.length);
+    })};
+  }
   validateHuman(next,mesh.heights.length);
   return {value:next,selected};
+}
+
+/** Custom layer edits use the same immutable geography snapshot as other map edits. */
+export function changeCustomGeography(value,drawing,action){
+  const mesh=drawing?.scalarMesh;
+  if(!mesh?.heights)throw Error('地格資料尚未準備完成');
+  const count=mesh.heights.length;
+  const layers=value.customLayers??[];
+  let next;
+  if(action.type==='paint'){
+    const layer=layers.find(l=>l.id===action.layerId);
+    if(!layer)throw Error('找不到自訂圖層');
+    const cells=landBrushCells(drawing,action.points,action.radius);
+    next=layers.map(l=>l===layer?paintReferencedCustomLayer(l,value,action.entryId,cells,count,action.erase===true):l);
+  }else next=manageCustomLayers(layers,action,count);
+  next=next.map(l=>resolveCustomLayer(l,value,count));
+  const result={...value,customLayers:next};
+  validateHuman(result,count);
+  return result;
 }

@@ -873,7 +873,6 @@ async function checkWorld(dir){
     assert.equal(await action('筆刷').getAttribute('aria-pressed'),'true');
     assert.equal(await page.getByRole('dialog',{name:'離開編輯模式'}).count(),0);
     await action('完成編輯').click();
-    await action('更多操作').click();
     await action('儲存').click();
     const saved=await Promise.race([
       (async()=>{for(let i=0;i<120;i++){

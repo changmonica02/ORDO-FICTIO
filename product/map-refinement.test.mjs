@@ -24,3 +24,12 @@ test('尚未手動計算的新河道保留可見線段，不偽造乾涸狀態',
  const strokes=buildRiverStrokes({pending:true,lines:[[[1,2],[3,4]]],monthly:[]},0);
  assert.ok(strokes.length&&strokes.every(s=>s.pending&&!s.dry));
 });
+
+import {identityGlobe,rotateGlobe} from '../src/features/worldMap/globeRotation.ts';
+test('球體拖曳跟隨畫面方向，且可跨過極點持續旋轉',()=>{
+ const start=identityGlobe(),right=rotateGlobe(start,.2,0),up=rotateGlobe(start,0,.2);
+ assert.ok(right[6]>0);assert.ok(up[7]>0);
+ const pole=rotateGlobe(start,0,Math.PI);assert.ok(pole[8]<-.99);
+ let matrix=start;for(let i=0;i<600;i++)matrix=rotateGlobe(matrix,.023,.015);
+ for(let i=0;i<9;i+=3)assert.ok(Math.abs(Math.hypot(...matrix.slice(i,i+3))-1)<.0001);
+});

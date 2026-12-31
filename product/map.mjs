@@ -6,7 +6,7 @@ import {ecosystemDrawBands} from '../src/features/worldMap/ecosystemDrawing.ts';
 import {displayModes,modeAvailable,elevationLevels,elevationColors,depthLevels,depthColors} from '../src/features/worldMap/globalMapDisplay.ts';
 
 export function availableMapModes(drawing){
-  const supported=['terrain','heightmap','contours','temperature','precipitation','ecosystems','koppen','political','culture'];
+  const supported=['terrain','heightmap','contours','temperature','precipitation','ecosystems','koppen','political'];
   return displayModes.filter(([mode])=>supported.includes(mode)&&modeAvailable(mode,drawing));
 }
 
@@ -285,13 +285,13 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
     });
     context.strokeStyle='#25354b';context.lineWidth=1;context.stroke();
   }
-  const visibleHumanLayer=humanLayer??(mode==='political'?'states':mode==='culture'?'cultures':undefined);
+  const visibleHumanLayer=humanLayer??(mode==='political'?'states':undefined);
   if(human&&visibleHumanLayer&&drawing.scalarMesh){
     const {points,cellRings}=drawing.scalarMesh;
     if(visibleHumanLayer==='roads'){
       context.beginPath();
       for(const road of human.roads){
-        const positions=road.cells.map(id=>points[id]).filter(Boolean).map(coordinates);
+        const positions=road.geometry;
         trace(unwrapRing(positions));
       }
       context.strokeStyle='#a5572b';context.lineWidth=1.8;context.stroke();
@@ -307,7 +307,7 @@ export function drawMap(canvas,drawing,{style='terrain',mode='terrain',month=0,r
   if(names){
     const labels=[];
     const points=drawing.scalarMesh?.points;
-    for(const entity of human?.[visibleHumanLayer==='cultures'||visibleHumanLayer==='provinces'?visibleHumanLayer:'states']??[]){
+    for(const entity of human?.[visibleHumanLayer==='provinces'?visibleHumanLayer:'states']??[]){
       if(points?.[entity.center])labels.push([entity.name,coordinates(points[entity.center])]);
     }
     for(const river of rivers?drawing.natural?.rivers??[]:[]){

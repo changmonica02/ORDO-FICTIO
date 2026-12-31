@@ -2589,7 +2589,6 @@ function editor(k) {
       mapWorkspace=mountWorldMap(host,{
         item:latest(),revision:displayedRevision?.id??'',
         driveState,onReconnect:()=>void reconnect().catch(handleDriveError),
-        onHistory:()=>showHistory(active.id),
         onWorldImages:()=>void worldImages().catch(handleDriveError),
         maps:[...(world.project?[world]:[]),...worldMaps],
         onTrash:()=>moveWorkToTrash(world.id).catch(handleDriveError),

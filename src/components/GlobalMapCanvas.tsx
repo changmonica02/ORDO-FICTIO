@@ -1,11 +1,15 @@
+import {MapLabelIndex,type MapLabelCandidate} from '../features/worldMap/mapLabels';
+import {mapDetailLevel,detailVisible,featureVisible,pathHitDistance,landmarkMarkerSize} from '../features/worldMap/mapDetailLevel';
+import MapPathEditor,{type MapPathEditorState} from './MapPathEditor';
 "use client";
 import { OutlinedField } from "./OutlinedField";
 import {categoricalRegions} from '../features/worldMap/core/categoricalRegions.mjs';
 import {createEcosystemPaths} from '../features/worldMap/ecosystemDrawing';
+import {changeHumanGeography,changeCustomGeography} from '../../product/map-human.mjs';
 import {assignment,isAnnotationLayer,nearestCell,type HumanGeography,type HumanLayer} from '../features/worldMap/humanGeography';
 
 import {sphericalBrushRing,heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from '../features/worldMap/core/heightBrush.mjs';
-import {climateClass,ecosystemClass,mapPalettes,elevationColors,elevationLevels,depthColors,depthLevels,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
+import {mapClassification,climateClass,ecosystemClass,mapPalettes,elevationColors,elevationLevels,depthColors,depthLevels,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
 import {climateColor,koppenName,KOPPEN_COLORS,RAIN_LEVELS,RAIN_COLORS,TEMPERATURE_LEVELS,TEMPERATURE_COLORS} from '../../experiments/spherical-grid/climate-display.mjs';
 import {joinMapSegments} from '../features/worldMap/core/mapLinework.mjs';
 import {buildScalarBands} from '../features/worldMap/core/scalarBands.mjs';
@@ -26,7 +30,7 @@ function heightCellColor(height:number,ocean:boolean){
  const levels=ocean?depthLevels:elevationLevels,colors=ocean?depthColors:elevationColors;
  return colors[levels.filter(level=>height>=level).length];
 }
-export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRiverIds,riverCreation,human,humanLayer,humanSelection,humanFocus,showHuman,onHumanSelect,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,brushPreviewActive,display,editingHeight,riverEditor,onFrame}:{onFrame?:(canvas:HTMLCanvasElement)=>void;riverFocus?:number;riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{points:number[][];onPreview?:(point:[number,number],attach:number)=>[number,number];onPoint:(point:[number,number],attach:number)=>void};human?:HumanGeography;humanLayer?:HumanLayer;humanSelection?:number;humanFocus?:{cell:number};showHuman?:boolean;onHumanSelect?:(id:number)=>void;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:{editable?:boolean;selectedControl?:number;onControlSelect?:(index:number|undefined)=>void;rivers:{id:string;lock?:'none'|'generation'|'full';geometry:number[][];parentId:string|null;mouthLakeId:string|null;sourceLakeId:string|null}[];selectedId:string;geometry?:number[][];onSelect:(id:string)=>void;onChange:(geometry:number[][])=>void;onMouth:(point:number[],attach:number,detach:number)=>void;onBegin:()=>void;onEnd:()=>void};drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;brushPreviewActive?:boolean;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>}){
+export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRiverIds,riverCreation,human,customLayerId,customBrush,humanBrush,humanLayer,humanSelection,humanFocus,showHuman,onHumanSelect,onHumanPaint,onHumanStroke,onPaint:heightPaint,onStroke:heightStroke,paintRadius,brushPreviewActive,display,editingHeight,riverEditor,onFrame,detailZoom,onLabels}:{onLabels?:(labels:MapLabelCandidate[])=>void;detailZoom?:number;onFrame?:(canvas:HTMLCanvasElement)=>void;riverFocus?:number;riverDrafts?:{id:string;geometry:number[][]}[];hiddenRiverIds?:string[];riverCreation?:{kind?:'road';points:number[][];onPreview?:(point:[number,number],attach:number)=>[number,number];onPoint:(point:[number,number],attach:number)=>void};human?:HumanGeography;customLayerId?:string;customBrush?:{id:number;mode:'paint'|'erase'|'view'};humanBrush?:{erase:boolean;free:boolean};humanLayer?:HumanLayer;humanSelection?:number;humanFocus?:{cell:number};showHuman?:boolean;onHumanSelect?:(id:number)=>void;onHumanPaint?:(lon:number,lat:number)=>void;onHumanStroke?:(points:[number,number][])=>void;riverEditor?:MapPathEditorState;drawing:GlobalMapDrawing;onPaint?:(longitude:number,latitude:number)=>void;onStroke?:(points:[number,number][])=>void;paintRadius?:number;brushPreviewActive?:boolean;display?:GlobalMapDisplay;editingHeight?:Omit<HeightBrush,'longitude'|'latitude'>}){
  const onPaint=riverCreation?(lon:number,lat:number)=>riverCreation.onPoint([lon,lat],10/Math.max(riverScale,1e-6)):onHumanPaint??heightPaint,onStroke=onHumanStroke??heightStroke;
  const {language}=useLanguage(),text=globalMapText(language),canvas=useRef<HTMLCanvasElement>(null);
  const [view,commitView]=useState({zoom:1,x:0,y:0}),[size,setSize]=useState({w:800,h:400});
@@ -63,11 +67,25 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   }else mesh.cellRings.forEach((ring,i)=>{const color=colors[values[i]];if(!fills.has(color))fills.set(color,new Path2D());cellPath(fills.get(color)!,ring);});
   return {fills};
  },[editGrid,mesh]);
- const contourPaths=useMemo(()=>{const occupied=new Set<string>();return drawing.contours?.map(band=>{
+ const contourPaths=useMemo(()=>{return drawing.contours?.map(band=>{
   const path=new Path2D(),anchors:number[][]=[];
-  for(const [a,b] of band.lines){path.moveTo(a[0],a[1]);path.lineTo(b[0],b[1]);const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2,key=Math.floor(x/12)+':'+Math.floor(y/9);if(!occupied.has(key)&&Math.hypot(b[0]-a[0],b[1]-a[1])>.3){occupied.add(key);anchors.push([x,y]);}}
+  for(const [a,b] of band.lines){path.moveTo(a[0],a[1]);path.lineTo(b[0],b[1]);const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;if(Math.hypot(b[0]-a[0],b[1]-a[1])>.12)anchors.push([x,y]);}
   return {...band,path,anchors};
  });},[drawing.contours]);
+ const currentPaths=useMemo(()=>{
+  if(!showCurrents||!drawing.climate)return [];
+  const grouped=new Map<string,{path:Path2D;color:string;width:number;arrows:number[][]}>();
+  for(const stream of drawing.climate.streams??[]){
+   const points=stream.line;if(points.length<2||!stream.cells.length)continue;
+   const t=stream.cells.reduce((sum,i)=>sum+drawing.climate!.months[month].sstAnomaly[i],0)/stream.cells.length/10;
+   const color=t>.5?'#b75b4b':t<-.5?'#4279aa':'#59858b',width=stream.speed>.35?1.45:.85,key=color+width;
+   let group=grouped.get(key);if(!group){group={path:new Path2D(),color,width,arrows:[]};grouped.set(key,group);}
+   points.forEach(([x,y],i)=>i?group!.path.lineTo(x,y):group!.path.moveTo(x,y));
+   const i=Math.max(1,Math.floor(points.length*.65)),a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+   if(len>.01)group.arrows.push([b[0],b[1],dx/len,dy/len]);
+  }
+  return [...grouped.values()];
+ },[drawing.climate,month,showCurrents]);
  const platePaths=useMemo(()=>{const modes=new Map<string,number[][][]>();for(const edge of drawing.tectonicSymbols?.edges??[]){const group=modes.get(edge.mode)??[];group.push(...edge.lines);modes.set(edge.mode,group);}return [...modes].map(([mode,segments])=>{const path=new Path2D();for(const line of joinMapSegments(segments))for(const shift of [-360,0,360])line.forEach(([x,y],i)=>i?path.lineTo(x+shift,y):path.moveTo(x+shift,y));return {mode,path};});},[drawing.tectonicSymbols]);
  const fieldMonth=['sst','temperature','precipitation'].includes(climateLayer)?month:0;
  const scalarLayers=useMemo(()=>{
@@ -99,15 +117,15 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   return [];
  },[drawing,fieldMonth,climateLayer,palette,editGrid]);
  const climateBands=useMemo(()=>{
-  const c=drawing.climate;if(!c||scalarLayers.length||['outline','heightmap','terrain','contours','political','culture','currents','ecosystems','seabedEcosystems'].includes(climateLayer))return [];
+  const c=drawing.climate;if(!c||scalarLayers.length||['outline','heightmap','terrain','contours','political','currents','ecosystems','seabedEcosystems'].includes(climateLayer))return [];
   const bands=new Map<string,number[][][]>();
   for(let i=0;i<c.rings.length;i++){
    if(climateLayer==='sst'&&!c.ocean[i])continue;
    const value=climateLayer==='koppen'?c.koppen[i]:climateLayer==='precipitation'?c.months[fieldMonth].precipitation[i]:(climateLayer==='sst'||(climateLayer==='temperature'&&(drawing.scalarMesh?.oceanMask?.[i]??c.ocean[i])))?c.months[fieldMonth].sst[i]/10:c.months[fieldMonth].temperature[i]/10;
-   const color=climateLayer==='koppen'?climateClass(c.codes[value]??'Ocean',display?.classification==='sub').color:climateColor(climateLayer,value);if(!bands.has(color))bands.set(color,[]);bands.get(color)!.push(c.rings[i]);
+   const color=climateLayer==='koppen'?climateClass(c.codes[value]??'Ocean',mapClassification(display)==='sub').color:climateColor(climateLayer,value);if(!bands.has(color))bands.set(color,[]);bands.get(color)!.push(c.rings[i]);
   }
   return [...bands].map(([color,rings])=>({color,rings}));
- },[drawing,fieldMonth,climateLayer,scalarLayers,display?.classification]);
+ },[drawing,fieldMonth,climateLayer,scalarLayers,mapClassification(display)]);
  const [localPack,setShowPack]=useState(false),[showHydrology,setShowHydrology]=useState(true);
  const showPack=display?.overlays.pack??localPack,showRivers=display?.overlays.rivers??showHydrology,showLakes=display?.overlays.lakes??showHydrology,showNames=display?.overlays.names??false;
  const ecosystemBands=useMemo(()=>{
@@ -115,8 +133,8 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   const paths=createEcosystemPaths(n,climateLayer==='seabedEcosystems');
    
    const catalog=n.ecosystems.habitatCatalog??n.ecosystems.catalog;
-   return paths.map(b=>{const c=catalog.find(c=>c[3]===b.color);return {...b,color:c?ecosystemClass(c,display?.classification==='sub').color:b.color};});
- },[drawing.natural,climateLayer,display?.classification]);
+   return paths.map(b=>{const c=catalog.find(c=>c[3]===b.color);return {...b,color:c?ecosystemClass(c,mapClassification(display)==='sub').color:b.color};});
+ },[drawing.natural,climateLayer,mapClassification(display)]);
  const surfacePaths=useMemo(()=>{
   const surface=drawing.surface;if(!surface||typeof Path2D==='undefined')return null;
   const make=(inverse:boolean)=>{const path=new Path2D();if(inverse)path.rect(-180,-90,360,180);for(const ring of surface.land)for(const shift of [-360,0,360]){ring.forEach(([x,y],i)=>i?path.lineTo(x+shift,y):path.moveTo(x+shift,y));path.closePath();}return path;};
@@ -128,9 +146,11 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   }
   return {land:make(surface.inverse),sea:make(!surface.inverse),shore,hasShore:!!surface.shorelines?.length};
  },[drawing]);
- const showTributaries=view.zoom>=1.8;
+ const effectiveZoom=detailZoom??view.zoom;
+ const detailLevel=mapDetailLevel(effectiveZoom),detailMode=display?.detailMode??'auto';
+ const showTributaries=detailVisible('tributary',detailLevel,detailMode,!!riverEditor);
  const riverVisibilityKey=[...(hiddenRiverIds??[]),...(riverDrafts??[]).map(r=>r.id)].sort().join('|');
- const visibleRivers=useMemo(()=>visibleRiverNetwork(drawing.natural?.rivers??[],showTributaries).filter(r=>!hiddenRiverIds?.includes(r.id)&&!riverDrafts?.some(d=>d.id===r.id)),[drawing,showTributaries,riverVisibilityKey]);
+ const visibleRivers=useMemo(()=>visibleRiverNetwork(drawing.natural?.rivers??[],showTributaries).filter(r=>!hiddenRiverIds?.includes(r.id)&&!riverDrafts?.some(d=>d.id===r.id)&&featureVisible('river',detailLevel,detailMode,!!riverEditor,r.lengthKm/111*Math.min(size.w/360,size.h/180)*effectiveZoom)),[drawing,showTributaries,riverVisibilityKey,detailLevel,detailMode,riverEditor,size,effectiveZoom]);
  const riverLabels=useMemo(()=>visibleRivers.flatMap(river=>{
   const line=river.lines[Math.floor(river.lines.length/2)];
   if(!line||!river.name.trim())return [];
@@ -161,6 +181,9 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
  },[drawing.scalarMesh,hoverPoint]);
  const stroke=useRef<{id:number;points:[number,number][]}|null>(null);
  const [strokePreview,setStrokePreview]=useState<[number,number][]|null>(null);
+ const previewFrame=useRef<number|null>(null);
+ const scheduleStrokePreview=()=>{if(previewFrame.current!==null)return;previewFrame.current=requestAnimationFrame(()=>{previewFrame.current=null;if(stroke.current)setStrokePreview([...stroke.current.points]);});};
+ useEffect(()=>()=>{if(previewFrame.current!==null)cancelAnimationFrame(previewFrame.current);},[]);
  const previewCells=useMemo(()=>{
   if(!editGrid||!editingHeight||!mesh?.heights||!mesh.cellRings||!mesh.neighbors||!(onPaint||onStroke))return null;
   const grid={points:mesh.points,heights:mesh.heights,neighbors:mesh.neighbors,oceanMask:mesh.oceanMask};
@@ -169,8 +192,8 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    {
     const points=strokePreview??(brushPoint?[brushPoint]:null);
     if(points){
-     const stamps=sampleHeightStroke(editingHeight,points),stride=Math.ceil(stamps.length/24);
-     changes=heightStrokeChanges(grid,stamps.filter((_,i)=>i%stride===0||i===stamps.length-1));
+     const stamps=sampleHeightStroke(editingHeight,points);
+     changes=heightStrokeChanges(grid,stamps);
     }
    }
    const fills=new Map<string,Path2D>(),lines=new Path2D();
@@ -183,6 +206,30 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    return {fills,lines};
   }catch{return null;}
  },[editGrid,editingHeight,mesh,onPaint,onStroke,brushPoint,strokePreview]);
+ const humanPreview=useMemo(()=>{
+  if(customLayerId&&customBrush&&customBrush.mode!=='view'&&strokePreview&&human&&onHumanStroke&&mesh?.cellRings){
+   try{
+    const layer=human.customLayers?.find(l=>l.id===customLayerId);
+    const entry=layer?.entries.find(e=>e.id===customBrush.id);
+    if(!entry)return null;
+    const next:HumanGeography=changeCustomGeography(human,drawing,{type:'paint',layerId:customLayerId,entryId:entry.id,points:strokePreview,radius:paintRadius??2,erase:customBrush.mode==='erase'});
+    const after=next.customLayers?.find(l=>l.id===customLayerId)?.entries.find(e=>e.id===entry.id);
+    const a=new Set(entry.cells),b=new Set(after?.cells??[]),path=new Path2D();
+    for(const i of new Set([...a,...b]))if(a.has(i)!==b.has(i)&&mesh.cellRings[i])cellPath(path,mesh.cellRings[i]);
+    return {path,color:customBrush.mode==='erase'?'#f1eddf':entry.color};
+   }catch{return null;}
+  }
+  if(!strokePreview||!humanBrush||!human||!humanLayer||!humanSelection||!onHumanStroke||!mesh?.cellRings)return null;
+  try{
+   const next:HumanGeography=changeHumanGeography(human,drawing,humanLayer,{type:'paint',id:humanSelection,points:strokePreview,radius:paintRadius??2,erase:humanBrush.erase,free:humanBrush.free}).value;
+   const path=new Path2D();
+   if(humanLayer!=='roads'&&humanLayer!=='landmarks'){
+    const key=assignment[humanLayer];next[key].forEach((id,i)=>{if(id!==(human[key][i]??0))cellPath(path,mesh.cellRings[i]);});
+   }
+   const color=human[humanLayer]?.find(e=>e.id===humanSelection&&'color' in e);
+   return {path,color:humanBrush.erase?'#f1eddf':color&&'color' in color?color.color:'#536f82'};
+  }catch{return null;}
+ },[strokePreview,customLayerId,customBrush,humanBrush?.erase,humanBrush?.free,human,humanLayer,humanSelection,mesh,drawing,paintRadius,onHumanStroke]);
  const location=(clientX:number,clientY:number):[number,number]|null=>{const rect=canvas.current!.getBoundingClientRect(),view=liveView.current,s=Math.min(size.w/360,size.h/180)*view.zoom,period=360*s,pan=((view.x+period/2)%period+period)%period-period/2,longitude=(clientX-rect.left-size.w/2-pan)/s,latitude=-(clientY-rect.top-size.h/2-view.y)/s;return Math.abs(latitude)<=90?[((longitude+180)%360+360)%360-180,latitude]:null;};
  useEffect(()=>{if(!onStroke&&stroke.current){stroke.current=null;setStrokePreview(null);}},[onStroke]);
  const footprint=useMemo(()=>{
@@ -192,11 +239,11 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
  },[brushPoint,brushActive,paintRadius,size,view]);
  const riverScale=Math.min(size.w/360,size.h/180)*view.zoom,riverPeriod=360*riverScale,riverPan=((view.x+riverPeriod/2)%riverPeriod+riverPeriod)%riverPeriod-riverPeriod/2;
  const riverScreen=(p:number[],shift=0)=>[size.w/2+riverPan+(p[0]+shift)*riverScale,size.h/2+view.y-p[1]*riverScale];
+ const visibleLandmarks=useMemo(()=> {const entries=(human?.landmarks??[]).filter(l=>l.center!==null&&(showHuman&&humanLayer==='landmarks'||display?.overlays.names||display?.overlays.towns&&l.kind==='town')&&featureVisible(l.kind==='town'?'town':'landmark',detailLevel,detailMode,!!showHuman&&humanLayer==='landmarks',landmarkMarkerSize(l.kind,detailLevel,l.id===humanSelection)));if(detailMode==='full'||showHuman&&humanLayer==='landmarks')return entries;const occupied=new Set<string>();const scale=Math.max(.01,Math.min(size.w/360,size.h/180)*effectiveZoom);return entries.slice().sort((a,b)=>Number(b.kind==='town')-Number(a.kind==='town')||a.id-b.id).filter(l=>{const p=l.center===null?undefined:drawing.scalarMesh?.points[l.center];if(!p)return false;const lon=Math.atan2(p[1],p[0])*180/Math.PI,lat=Math.asin(p[2])*180/Math.PI,key=Math.floor((lon+180)*scale/18)+':'+Math.floor((lat+90)*scale/18);if(occupied.has(key))return false;occupied.add(key);return true;});},[human?.landmarks,showHuman,humanLayer,display,detailLevel,detailMode,drawing.scalarMesh,size,effectiveZoom,humanSelection]);
  const pendingPaint=useRef<{id:number;x:number;y:number}|null>(null);
  const blankRiverTap=useRef<{id:number;x:number;y:number}|null>(null);
- const riverPoints=riverEditor?.geometry?.reduce<number[][]>((out,p)=>{const previous=out.at(-1)?.[0]??p[0];out.push([previous+((p[0]-previous+540)%360-180),p[1]]);return out;},[]);
  // Focus the chosen river so nearby routing anchors can be dragged separately.
- const territoryLayer=showHuman&&!isAnnotationLayer(humanLayer)?humanLayer:display?.mode==='culture'?'cultures':display?.overlays.provinces&&display?.mode!=='political'?'provinces':'states';
+ const territoryLayer=showHuman&&!isAnnotationLayer(humanLayer)?humanLayer:display?.overlays.provinces&&detailVisible('province',detailLevel,detailMode)?'provinces':'states';
  const terrainShade=useMemo(()=>{
   const m=drawing.scalarMesh;if(!m?.heights||!m.neighbors||!m.cellRings||typeof Path2D==='undefined')return [];
   const bands=Array.from({length:13},(_,i)=>({alpha:(i-6)*.035,path:new Path2D()}));
@@ -230,9 +277,21 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   m.neighbors?.forEach((ns,i)=>{for(const j of ns){if(j<=i||visualOwners[i]===visualOwners[j]||(!visualOwners[i]&&!visualOwners[j]))continue;const a=m.cellRings?.[i],b=m.cellRings?.[j];if(!a||!b)continue;const edge=a.filter(p=>b.some(q=>Math.abs(p[1]-q[1])<1e-6&&Math.abs(((p[0]-q[0]+540)%360)-180)<1e-6));if(edge.length===2){const [a,b]=edge;const bx=a[0]+((b[0]-a[0]+540)%360)-180;for(const shift of [-360,0,360]){borders.moveTo(a[0]+shift,a[1]);borders.lineTo(bx+shift,b[1]);}}}});
   return {fills:[...fills.values()],borders};
  },[human,drawing.scalarMesh,territoryLayer]);
- const religionPaths=useMemo(()=>{
-  if(!showHuman||humanLayer!=='religions')return [];
-  const entries=human?.religions?.filter(entry=>entry.visible)??[];
+ const territoryAreas=useMemo(()=>{
+  const areas=new Map<number,number>();
+  if(human&&territoryLayer&&territoryLayer!=='roads')for(const id of human[assignment[territoryLayer]])if(id)areas.set(id,(areas.get(id)??0)+1);
+  return areas;
+ },[human,territoryLayer]);
+ const nationalUnderlay=useMemo(()=>{
+  if(territoryLayer!=='provinces'||!human||!mesh?.cellRings)return [];
+  const fills=new Map(human.states.map(e=>[e.id,{color:e.color,path:new Path2D()}]));
+  mesh.cellRings.forEach((ring,i)=>{const f=fills.get(human.state[i]);if(f)cellPath(f.path,ring);});
+  return [...fills.values()];
+ },[territoryLayer,human,mesh]);
+ const visibleCustomEntries=useMemo(()=> (human?.customLayers?.find(l=>l.id===customLayerId)?.entries??[]).filter(e=>featureVisible('custom',detailLevel,detailMode,!!showHuman&&!!customLayerId,Math.sqrt(e.cells.length*64800/Math.max(1,drawing.scalarMesh?.points.length??1))*Math.min(size.w/360,size.h/180)*effectiveZoom)),[human?.customLayers,customLayerId,detailLevel,detailMode,showHuman,drawing.scalarMesh,size,effectiveZoom]);
+ const customLayerPaths=useMemo(()=>{
+  if(!showHuman||!customLayerId)return [];
+  const entries=visibleCustomEntries;
   const colors=new Map<number,number[]>();
   for(const entry of entries){
    const color=[1,3,5].map(index=>parseInt(entry.color.slice(index,index+2),16));
@@ -254,7 +313,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    path.closePath();paths.set(color,path);
   }
   return [...paths];
- },[showHuman,humanLayer,human?.religions,drawing.scalarMesh]);
+ },[showHuman,humanLayer,customLayerId,human?.customLayers,drawing.scalarMesh,visibleCustomEntries]);
  useEffect(()=>{
   if(!humanFocus||!size.w||!size.h)return;
   const point=drawing.scalarMesh?.points[humanFocus.cell];
@@ -276,7 +335,6 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
  // Geometry changes are drafts; retain the camera while dragging a control point.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[riverFocus]);
- const riverDrag=useRef<{pointer:number;index:number;geometry:number[][];riverId:string}|null>(null);
  const pointers=useRef(new Map<number,{x:number;y:number}>());
  useEffect(()=>{const el=canvas.current!;const observer=new ResizeObserver(([entry])=>setSize({w:Math.max(1,entry.contentRect.width),h:Math.max(1,entry.contentRect.height)}));observer.observe(el);return()=>observer.disconnect();},[]);
  const paintBase=useMemo(()=>(ctx:CanvasRenderingContext2D,scale:number)=>{
@@ -284,7 +342,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     for(const [color,path] of editCells.fills){ctx.fillStyle=color;ctx.fill(path,'evenodd');}
     return;
    }
-   ctx.fillStyle=climateLayer==='outline'?'#a2ba81':['contours','political','culture'].includes(climateLayer)?'#f1eddf':palette.land;
+   ctx.fillStyle=climateLayer==='outline'?'#a2ba81':['contours','political'].includes(climateLayer)?'#f1eddf':palette.land;
    if(surfacePaths)ctx.fill(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();}
    if(!['outline','contours'].includes(climateLayer)&&!drawing.scalarMesh&&drawing.relief)for(const [index,band] of drawing.relief.entries()){
     ctx.save();if(surfacePaths)ctx.clip(index<6?surfacePaths.sea:surfacePaths.land,'evenodd');ctx.fillStyle=palette.relief?.[index]??band.color;ctx.beginPath();
@@ -352,7 +410,14 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   const canRefine=!pointers.current.size&&settleTimer.current===null;
   const tileBudget={remaining:canRefine?1:0,pending:false};
   const margin=2/s;
-  const occupiedRiverLabels:{left:number;right:number;top:number;bottom:number}[]=[];
+  const contourLabelBoxes=new Set<string>();
+  const occupiedMapLabels=new MapLabelIndex();
+  const candidates:MapLabelCandidate[]=[];
+  const projectedScale=detailZoom===undefined?s:Math.min(size.w/360,size.h/180)*effectiveZoom;
+  const pathPixels=(points:readonly (readonly number[])[])=>points.reduce((sum,p,i)=>i?sum+Math.hypot(((p[0]-points[i-1][0]+540)%360)-180,p[1]-points[i-1][1])*projectedScale:sum,0);
+  const lakeVisible=(lake:{rings:number[][][]})=>featureVisible('lake',detailLevel,detailMode,!!riverEditor,Math.max(0,...lake.rings.map(r=>pathPixels(r)/Math.PI)));
+  const queueLabel=(text:string,x:number,y:number,font:number,priority:number,color:string,weight?:string,outline?:string)=>{if(text.trim())candidates.push({text,x,y,font,priority,color,weight,outline});};
+  const deferredContours:{box:{left:number;right:number;top:number;bottom:number};text:string;x:number;y:number;depth:boolean}[]=[];
   for(let k=-copies;k<=copies;k++){
    if(Math.abs(pan+k*period)>size.w/2+period/2)continue;
    ctx.save();ctx.translate(k*360,0);if(surfacePaths){ctx.beginPath();ctx.rect(-180,-90,360,180);ctx.clip();}
@@ -366,7 +431,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     paintBase(ctx,s);
    }
    if(editGrid){
-    if(view.zoom>=4&&sourceCellGeometry){ctx.beginPath();for(const cell of sourceCellGeometry)for(const shift of [-360,0,360]){if(cell.east+shift<left||cell.west+shift>right||cell.north<bottom||cell.south>top)continue;cell.ring.forEach(([x,y],i)=>i?ctx.lineTo(x+shift,y):ctx.moveTo(x+shift,y));ctx.closePath();}ctx.strokeStyle='rgba(20,62,68,.18)';ctx.lineWidth=.45/s;ctx.stroke();}
+    if(detailVisible('grid',detailLevel,detailMode,!!editingHeight)&&sourceCellGeometry){ctx.beginPath();for(const cell of sourceCellGeometry)for(const shift of [-360,0,360]){if(cell.east+shift<left||cell.west+shift>right||cell.north<bottom||cell.south>top)continue;cell.ring.forEach(([x,y],i)=>i?ctx.lineTo(x+shift,y):ctx.moveTo(x+shift,y));ctx.closePath();}ctx.strokeStyle='rgba(20,62,68,.18)';ctx.lineWidth=.45/s;ctx.stroke();}
     if(previewCells){
      for(const [color,path] of previewCells.fills){ctx.fillStyle=color;ctx.fill(path);}
      ctx.strokeStyle='rgba(21,58,65,.65)';ctx.lineWidth=.65/s;ctx.stroke(previewCells.lines);
@@ -378,9 +443,9 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    if(drawing.climate&&showCurrents){
     ctx.save();if(surfacePaths){ctx.beginPath();ctx.rect(-180,-90,360,180);ctx.clip();ctx.clip(surfacePaths.sea,'evenodd');}
     ctx.lineCap='round';ctx.lineJoin='round';
-    for(const stream of drawing.climate.streams??[]){const points=stream.line;if(points.length<2)continue;const t=stream.cells.reduce((sum,i)=>sum+drawing.climate!.months[month].sstAnomaly[i],0)/stream.cells.length/10;
-     ctx.strokeStyle=t>.5?'#c45d4b':t<-.5?'#386fba':'#527e83';ctx.lineWidth=(.8+Math.min(1.8,stream.speed*4))/s;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();
-     const i=Math.floor(points.length*.65),a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,head=3.5/s,ux=dx/len,uy=dy/len;ctx.beginPath();ctx.moveTo(b[0]-ux*head-uy*head*.6,b[1]-uy*head+ux*head*.6);ctx.lineTo(b[0],b[1]);ctx.lineTo(b[0]-ux*head+uy*head*.6,b[1]-uy*head-ux*head*.6);ctx.stroke();
+    for(const group of currentPaths){ctx.strokeStyle=group.color;ctx.globalAlpha=.82;ctx.lineWidth=group.width/s;ctx.stroke(group.path);
+     ctx.beginPath();const arrows=new Set<string>(),head=3/s;
+     for(const [x,y,ux,uy] of group.arrows){if(x<left||x>right||y<bottom||y>top)continue;const key=Math.floor(x*s/55)+':'+Math.floor(y*s/38);if(arrows.has(key))continue;arrows.add(key);ctx.moveTo(x-ux*head-uy*head*.55,y-uy*head+ux*head*.55);ctx.lineTo(x,y);ctx.lineTo(x-ux*head+uy*head*.55,y-uy*head-ux*head*.55);}ctx.stroke();
     }ctx.restore();
    }
    if(showPlates&&drawing.plates)for(const plate of drawing.plates){
@@ -395,7 +460,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    }
    if((climateLayer==='contours'||display?.overlays.contours||display?.overlays.depthContours)&&contourPaths){
     for(const band of contourPaths){if(climateLayer!=='contours'&&(band.height<0?!display?.overlays.depthContours:!display?.overlays.contours))continue;if(band.height===0&&surfacePaths)continue;ctx.strokeStyle=band.height<0?'#3a7895':palette.line;ctx.lineWidth=(band.height===0?1.2:.6)/s;ctx.stroke(band.path);
-     if(band.height!==0&&Math.abs(band.height)>=500&&s>=9){for(const [x,y] of band.anchors){if(x<left||x>right||y<bottom||y>top)continue;ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.font=`${10/s}px sans-serif`;ctx.textAlign='center';ctx.lineWidth=3/s;ctx.strokeStyle=band.height<0?'#c5dce5':'#f1eddf';ctx.fillStyle=band.height<0?'#245c78':'#42513b';ctx.strokeText(`${band.height} m`,0,0);ctx.fillText(`${band.height} m`,0,0);ctx.restore();}}
+     if(band.height!==0&&Math.abs(band.height)>=200&&s>=5){for(const [x,y] of band.anchors){if(x<left+25/s||x>right-25/s||y<bottom+8/s||y>top-8/s)continue;const key=Math.floor((x+k*360)*s/64)+':'+Math.floor(y*s/22);if(contourLabelBoxes.has(key))continue;ctx.font=`${10/s}px sans-serif`;const w=ctx.measureText(`${band.height} m`).width*s,sx=x*s+pan+k*period+size.w/2,sy=size.h/2+view.y-y*s;const box={left:sx-w/2,right:sx+w/2,top:sy-10,bottom:sy+3};if(box.left<0||box.right>size.w||box.top<0||box.bottom>size.h)continue;contourLabelBoxes.add(key);deferredContours.push({box,text:`${band.height} m`,x:x+k*360,y,depth:band.height<0});}}
     }
    }
    if(showPlates&&drawing.tectonicSymbols){
@@ -430,7 +495,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    }
    if(drawing.natural){
     if(showLakes){
-     for(const lake of drawing.natural.lakes){ctx.fillStyle=lake.months[month]?.dry?'#a6c2c7':'#5794ae';ctx.beginPath();for(const ring of lake.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();}
+     for(const lake of drawing.natural.lakes){if(!lakeVisible(lake))continue;ctx.fillStyle=lake.months[month]?.dry?'#a6c2c7':'#5794ae';ctx.beginPath();for(const ring of lake.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.fill();}
     }
     if(showRivers){
      ctx.save();
@@ -459,51 +524,78 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
     }
     if(showNames){
      ctx.fillStyle=palette.ink;ctx.font=`${12/s}px sans-serif`;
-     const label=(name:string,p:number[])=>{ctx.save();ctx.translate(p[0],p[1]);ctx.scale(1,-1);ctx.fillText(name,0,0);ctx.restore();};
      if(showRivers)for(const river of riverLabels){
-      if(view.zoom<river.minZoom)break;
-      const [lon,lat]=river.point,x=lon*s+pan+k*period+size.w/2,y=size.h/2+view.y-lat*s;
-      if(x<0||x>size.w||y<0||y>size.h)continue;
-      ctx.font=`${river.weight} ${river.pixels/s}px sans-serif`;
-      const textWidth=ctx.measureText(river.name).width*s;
-      const box={left:x+3,right:x+3+textWidth,top:y-river.pixels-3,bottom:y};
-      if(box.right>size.w||box.top<0||box.right>(180-lon)*s+x||occupiedRiverLabels.some(b=>box.left<b.right+4&&box.right>b.left-4&&box.top<b.bottom+3&&box.bottom>b.top-3))continue;
-      occupiedRiverLabels.push(box);
-      label(river.name,[lon+3/s,lat+2/s]);
+      if(detailMode!=='full'&&effectiveZoom<river.minZoom)break;
+      queueLabel(river.name,river.point[0]+k*360,river.point[1],river.pixels,300,palette.ink,String(river.weight));
      }
-     ctx.font=`${12/s}px sans-serif`;
-     if(showLakes)for(const lake of drawing.natural.lakes){const ring=lake.rings[0];if(ring?.length)label(lake.name,ring[0]);}
+     if(showLakes)for(const lake of drawing.natural.lakes){if(!lakeVisible(lake))continue;const ring=lake.rings[0];if(ring?.length)queueLabel(lake.name,ring[0][0]+k*360,ring[0][1],12,300,palette.ink);}
+
     }
     if(showPack){ctx.strokeStyle='rgba(20,35,50,.32)';ctx.lineWidth=.35/s;ctx.beginPath();for(const ring of drawing.natural.pack.rings){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.stroke();}
    }
-   if(religionPaths.length){
+   if(customLayerPaths.length){
     ctx.globalAlpha=.4;
-    for(const [color,path] of religionPaths){ctx.fillStyle=color;ctx.fill(path);}
+    for(const [color,path] of customLayerPaths){ctx.fillStyle=color;ctx.fill(path);}
     ctx.globalAlpha=1;
    }
    if((humanLayer==='landmarks'&&showHuman||display?.overlays.names||display?.overlays.towns)&&drawing.scalarMesh){
-    for(const landmark of human?.landmarks??[]){
-     if(landmark.center===null||(!showHuman&&(!display?.overlays.names&&!(display?.overlays.towns&&landmark.kind==='town'))))continue;
+    for(const landmark of visibleLandmarks){
+     if(!featureVisible(landmark.kind==='town'?'town':'landmark',detailLevel,detailMode,!!showHuman&&humanLayer==='landmarks',6)||landmark.center===null||(!showHuman&&(!display?.overlays.names&&!(display?.overlays.towns&&landmark.kind==='town'))))continue;
      const p=drawing.scalarMesh.points[landmark.center];
      if(!p)continue;
      const x=Math.atan2(p[1],p[0])*180/Math.PI,y=Math.asin(p[2])*180/Math.PI;
      ctx.beginPath();ctx.fillStyle=landmark.color;
-     ctx.arc(x,y,(landmark.id===humanSelection?5:3)/s,0,2*Math.PI);
+     ctx.arc(x,y,landmarkMarkerSize(landmark.kind,detailLevel,landmark.id===humanSelection&&showHuman&&humanLayer==='landmarks')/2/s,0,2*Math.PI);
      ctx.fill();ctx.lineWidth=1/s;ctx.strokeStyle='#fffdf8';ctx.stroke();
      ctx.save();ctx.translate(x+5/s,y+2/s);ctx.scale(1,-1);
-     ctx.fillStyle=palette.ink;ctx.font=12/s+'px sans-serif';if(showHuman||display?.overlays.names)ctx.fillText(landmark.name,0,0);ctx.restore();
+     if(showHuman||display?.overlays.names)queueLabel(landmark.name,x+k*360+5/s,y+2/s,12,showHuman&&humanLayer==='landmarks'&&landmark.id===humanSelection?1000:landmark.kind==='town'?400:700,palette.ink);ctx.restore();
     }
    }
-   const territoryFill=showHuman&&!isAnnotationLayer(humanLayer)||display?.mode==='political'||display?.mode==='culture'||display?.overlays.provinces;
-   if(human&&territoryLayer&&drawing.scalarMesh&&(showHuman||territoryFill||display?.overlays.borders||display?.overlays.roads)){
+   const territoryFill=showHuman&&!customLayerId&&!isAnnotationLayer(humanLayer)||display?.mode==='political'||display?.overlays.provinces;
+   if(human&&territoryLayer&&drawing.scalarMesh&&(!customLayerId&&showHuman||territoryFill||display?.overlays.borders||display?.overlays.roads)){
     const m=drawing.scalarMesh;
     if(territoryLayer!=='roads'){
-     if(humanPaths){ctx.save();if(surfacePaths)ctx.clip(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.clip('evenodd');}ctx.globalAlpha=display?.mode==='political'||display?.mode==='culture'?1:.42;if(territoryFill)for(const fill of humanPaths.fills){ctx.fillStyle=fill.color;ctx.fill(fill.path);}ctx.globalAlpha=1;ctx.strokeStyle='#25354b';ctx.lineWidth=.8/s;ctx.stroke(humanPaths.borders);ctx.restore();}
-     ctx.font=`${13/s}px sans-serif`;ctx.fillStyle='#172734';ctx.textAlign='center';for(const e of (showHuman||display?.overlays.names?human[territoryLayer]:[])){const p=m.points[e.center];if(!p)continue;const x=Math.atan2(p[1],p[0])*180/Math.PI,y=Math.asin(p[2])*180/Math.PI;ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.fillText(e.name,0,0);ctx.restore();}
+     if(humanPaths){ctx.save();if(surfacePaths)ctx.clip(surfacePaths.land,'evenodd');else{ctx.beginPath();for(const ring of drawing.land){ring.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();}ctx.clip('evenodd');}for(const fill of nationalUnderlay){ctx.fillStyle=fill.color;ctx.fill(fill.path);}ctx.globalAlpha=territoryLayer==='provinces'?.48:display?.mode==='political'?1:.42;if(territoryFill)for(const fill of humanPaths.fills){ctx.fillStyle=fill.color;ctx.fill(fill.path);}ctx.globalAlpha=1;ctx.strokeStyle='#25354b';ctx.lineWidth=.8/s;ctx.stroke(humanPaths.borders);ctx.restore();}
+     ctx.fillStyle='#172734';ctx.textAlign='center';
+     const entries=(showHuman||display?.overlays.names?human[territoryLayer]:[]).slice().sort((a,b)=>Number(b.id===humanSelection)-Number(a.id===humanSelection)||(territoryAreas.get(b.id)??0)-(territoryAreas.get(a.id)??0));
+     for(const e of entries){const p=m.points[e.center];if(!p)continue;const x=Math.atan2(p[1],p[0])*180/Math.PI,y=Math.asin(p[2])*180/Math.PI;
+      const area=(territoryAreas.get(e.id)??0)*64800/m.points.length,available=Math.sqrt(area)*projectedScale,selected=showHuman&&e.id===humanSelection;
+      const font=Math.min(21,Math.max(10,Math.sqrt(available)*1.8));ctx.font=`${selected?'600 ':''}${font/s}px sans-serif`;
+      const w=ctx.measureText(e.name).width*s,sx=x*s+pan+k*period+size.w/2,sy=size.h/2+view.y-y*s;
+      const box={left:sx-w/2,right:sx+w/2,top:sy-font,bottom:sy+3};
+      if(!featureVisible(territoryLayer==='states'?'country':'province',detailLevel,detailMode,selected||!!showHuman,available)||(!selected&&detailMode!=='full'&&available<w*.72))continue;
+      queueLabel(e.name,x+k*360,y,font,selected?1000:territoryLayer==='states'?800:600,'#172734',selected?'600':undefined,'#f1eddf');
+     }
+
     }
-    ctx.strokeStyle='#80452c';ctx.lineWidth=1.8/s;ctx.setLineDash([4/s,2/s]);for(const road of (showHuman||display?.overlays.roads?human.roads:[])){ctx.beginPath();let previous:number|undefined;road.cells.forEach((c,i)=>{const p=m.points[c];let x=Math.atan2(p[1],p[0])*180/Math.PI;const y=Math.asin(p[2])*180/Math.PI;if(previous!==undefined){while(x-previous>180)x-=360;while(x-previous< -180)x+=360;}i?ctx.lineTo(x,y):ctx.moveTo(x,y);previous=x;});ctx.stroke();}ctx.setLineDash([]);
+    ctx.strokeStyle='#80452c';ctx.lineWidth=1.8/s;ctx.setLineDash([4/s,2/s]);for(const road of (showHuman&&humanLayer==='roads'||display?.overlays.roads?human.roads:[])){if(!featureVisible('road',detailLevel,detailMode,!!showHuman&&humanLayer==='roads',pathPixels(road.geometry)))continue;ctx.beginPath();let previous:number|undefined;road.geometry.forEach(([lon,y],i)=>{let x=lon;if(previous!==undefined){while(x-previous>180)x-=360;while(x-previous< -180)x+=360;}i?ctx.lineTo(x,y):ctx.moveTo(x,y);previous=x;});ctx.stroke();if(showNames||showHuman&&humanLayer==='roads'){const p=road.geometry[Math.floor(road.geometry.length/2)];if(p)queueLabel(road.name,p[0]+k*360,p[1],11,300,'#80452c',undefined,'#f1eddf');}}ctx.setLineDash([]);
    }
+   if(showHuman&&customLayerId&&drawing.scalarMesh){
+    const points=drawing.scalarMesh.points;
+    const entries=visibleCustomEntries.slice().sort((a,b)=>b.cells.length-a.cells.length);
+    for(const entry of entries){
+     if(!entry.cells.length)continue;
+     const center=[0,0,0];for(const i of entry.cells){const p=points[i];if(p)for(let j=0;j<3;j++)center[j]+=p[j];}
+     let best=-Infinity,anchor:number[]|undefined;for(const i of entry.cells){const p=points[i];if(!p)continue;const dot=p[0]*center[0]+p[1]*center[1]+p[2]*center[2];if(dot>best){best=dot;anchor=p;}}
+     if(!anchor)continue;
+     const x=Math.atan2(anchor[1],anchor[0])*180/Math.PI,y=Math.asin(anchor[2])*180/Math.PI,font=12;
+     ctx.save();ctx.font=font/s+'px sans-serif';ctx.textAlign='center';const w=ctx.measureText(entry.name).width*s,sx=x*s+pan+k*period+size.w/2,sy=size.h/2+view.y-y*s;
+     const box={left:sx-w/2,right:sx+w/2,top:sy-font,bottom:sy+3};
+     queueLabel(entry.name,x+k*360,y,font,customBrush?.id===entry.id?1000:500,'#172734',undefined,'#f1eddf');ctx.restore();
+    }
+   }
+   if(humanPreview){ctx.save();ctx.globalAlpha=.85;ctx.fillStyle=humanPreview.color;ctx.fill(humanPreview.path);ctx.restore();}
    ctx.restore();
+  }
+  for(const item of deferredContours)queueLabel(item.text,item.x,item.y,10,100,item.depth?'#245c78':'#42513b',undefined,item.depth?'#c5dce5':'#f1eddf');
+  if(onLabels){const unique=new Map<string,MapLabelCandidate>();for(const item of candidates){const x=((item.x+180)%360+360)%360-180;unique.set(`${item.text}:${x.toFixed(5)}:${item.y.toFixed(5)}:${item.priority}`,{...item,x});}onLabels([...unique.values()]);}
+  if(!onLabels)for(const item of candidates.sort((a,b)=>b.priority-a.priority)){
+   ctx.font=`${item.weight??'400'} ${item.font/s}px sans-serif`;const w=ctx.measureText(item.text).width*s;
+   for(const [dx,dy] of [[0,0],[0,-14],[0,14],[12,0],[-12,0]]){
+    const x=item.x+dx/s,y=item.y-dy/s,sx=x*s+pan+size.w/2,sy=size.h/2+view.y-y*s,box={left:sx-w/2,right:sx+w/2,top:sy-item.font,bottom:sy+3};
+    if(box.left<0||box.right>size.w||box.top<0||box.bottom>size.h||occupiedMapLabels.overlaps(box))continue;
+    occupiedMapLabels.add(box);ctx.save();ctx.translate(x,y);ctx.scale(1,-1);ctx.textAlign='center';ctx.fillStyle=item.color;if(item.outline){ctx.lineWidth=2.5/s;ctx.strokeStyle=item.outline;ctx.strokeText(item.text,0,0);}ctx.fillText(item.text,0,0);ctx.restore();break;
+   }
   }
   onFrame?.(el);
   if(canRefine&&tileBudget.pending)refineFrame.current=window.requestAnimationFrame(()=>{
@@ -511,7 +603,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    if(settleTimer.current===null&&!pointers.current.size)refreshTiles(pass=>pass+1);
   });
   return()=>{if(refineFrame.current!==null){window.cancelAnimationFrame(refineFrame.current);refineFrame.current=null;}};
- },[platePaths,contourPaths,sourceCellGeometry,terrainShade,humanPaths,territoryLayer,human,humanLayer,humanSelection,religionPaths,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,baseTiles,paintBase,tilePass,editGrid,previewCells,onFrame]);
+ },[detailLevel,detailMode,effectiveZoom,editingHeight,riverEditor,onHumanStroke,territoryAreas,nationalUnderlay,currentPaths,platePaths,contourPaths,sourceCellGeometry,terrainShade,humanPaths,territoryLayer,human,humanLayer,humanSelection,customLayerPaths,customLayerId,customBrush,showHuman,display,drawing,view,size,showPlates,showGeology,climateBands,ecosystemBands,climateLayer,month,showPack,showRivers,showLakes,showNames,showCurrents,palette,surfacePaths,scalarLayers,riverStrokes,riverLabels,baseTiles,paintBase,tilePass,editGrid,previewCells,humanPreview,onFrame,onLabels,visibleLandmarks,visibleCustomEntries]);
  const moveCamera=useCallback((factor:number,fromX=0,fromY=0,toX=fromX,toY=fromY)=>setView(v=>{
   const zoom=Math.max(1,Math.min(32,v.zoom*factor)),scale=zoom/v.zoom;
   const y=toY+(v.y-fromY)*scale,limit=size.h*zoom/2;
@@ -540,13 +632,13 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
  const endNavigation=(id:number)=>{
   if(pointers.current.delete(id)&&!pointers.current.size&&settleTimer.current===null)refreshTiles(pass=>pass+1);
  };
- return <div className="relative h-full min-h-56 w-full overflow-hidden rounded-lg bg-[#b1d3df]">
-  <canvas ref={canvas} data-global-map-canvas data-height-editing={editGrid||undefined} tabIndex={onFrame?-1:0} aria-label={text('title')} className="h-full min-h-56 w-full touch-none outline-offset-[-3px]" style={{cursor:onPaint||onStroke?'crosshair':'grab'}} onKeyDown={e=>{if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault();if(e.key==='+'||e.key==='=')zoom(1.5);if(e.key==='-')zoom(1/1.5);if(e.key==='0')setView({zoom:1,x:0,y:0});if(e.key.startsWith('Arrow'))setView(v=>({...v,x:v.x+(e.key==='ArrowLeft'?40:e.key==='ArrowRight'?-40:0),y:v.y+(e.key==='ArrowUp'?40:e.key==='ArrowDown'?-40:0)}));}} onPointerDown={e=>{if(e.button!==0&&e.button!==1)return;blankRiverTap.current=null;if(e.pointerType==='touch'&&pointers.current.size){pendingPaint.current=null;stroke.current=null;setStrokePreview(null);e.currentTarget.setPointerCapture(e.pointerId);if(pointers.current.size<2)pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});return;}if(e.pointerType==='touch'||e.button===1){e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}if(e.button===1)return;if(riverEditor){const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;let best=12,id='';for(const r of riverEditor.rivers)for(const line of [r.geometry])for(let i=1;i<line.length;i++)for(const shift of [-720,-360,0,360,720]){const a=riverScreen(line[i-1],shift),b=riverScreen(line[i],shift),dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))),distance=Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);if(distance<best){best=distance;id=r.id;}}if(id){riverEditor.onSelect(id);return;}if(pointers.current.size<=1)blankRiverTap.current={id:e.pointerId,x:e.clientX,y:e.clientY};}if(onStroke){if(stroke.current)return;const p=location(e.clientX,e.clientY);if(p){setBrushPoint(p);stroke.current={id:e.pointerId,points:[p]};setStrokePreview([p]);e.currentTarget.setPointerCapture(e.pointerId);}return;}if(onPaint||onHumanSelect){pendingPaint.current={id:e.pointerId,x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId);return;}e.currentTarget.setPointerCapture(e.pointerId);setHoverPoint(null);if(pointers.current.size>=2)return;pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}} onPointerMove={e=>{
+ return <div className="relative h-full min-h-56 w-full overflow-hidden rounded-lg bg-[#b1d3df] select-none">
+  <canvas ref={canvas} data-global-map-canvas data-height-editing={editGrid||undefined} tabIndex={onFrame?-1:0} aria-label={text('title')} className="h-full min-h-56 w-full touch-none select-none outline-offset-[-3px]" draggable={false} onDragStart={e=>e.preventDefault()} style={{cursor:onPaint||onStroke?'crosshair':'grab',WebkitTouchCallout:'none'}} onKeyDown={e=>{if(['+','=','-','0','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault();if(e.key==='+'||e.key==='=')zoom(1.5);if(e.key==='-')zoom(1/1.5);if(e.key==='0')setView({zoom:1,x:0,y:0});if(e.key.startsWith('Arrow'))setView(v=>({...v,x:v.x+(e.key==='ArrowLeft'?40:e.key==='ArrowRight'?-40:0),y:v.y+(e.key==='ArrowUp'?40:e.key==='ArrowDown'?-40:0)}));}} onPointerDown={e=>{if(e.button!==0&&e.button!==1)return;blankRiverTap.current=null;if(e.pointerType==='touch'&&pointers.current.size){pendingPaint.current=null;stroke.current=null;setStrokePreview(null);e.currentTarget.setPointerCapture(e.pointerId);if(pointers.current.size<2)pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});return;}if(e.pointerType==='touch'||e.button===1){e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}if(e.button===1)return;if(riverEditor&&detailVisible(riverEditor.kind==='road'?'road':'river',detailLevel,detailMode,true)){const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;let best=12,id='';for(const r of riverEditor.rivers)for(const line of [r.geometry])for(let i=1;i<line.length;i++)for(const shift of [-720,-360,0,360,720]){const a=riverScreen(line[i-1],shift),b=riverScreen(line[i],shift),distance=pathHitDistance([x,y],a,b);if(distance<best){best=distance;id=r.id;}}if(id){riverEditor.onSelect(id);return;}if(pointers.current.size<=1)blankRiverTap.current={id:e.pointerId,x:e.clientX,y:e.clientY};}if(onStroke){if(stroke.current)return;const p=location(e.clientX,e.clientY);if(p){setBrushPoint(p);stroke.current={id:e.pointerId,points:[p]};setStrokePreview([p]);e.currentTarget.setPointerCapture(e.pointerId);}return;}if(onPaint||onHumanSelect){pendingPaint.current={id:e.pointerId,x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId);return;}e.currentTarget.setPointerCapture(e.pointerId);setHoverPoint(null);if(pointers.current.size>=2)return;pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}} onPointerMove={e=>{
   const pending=pendingPaint.current;if(pending&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)>6)pendingPaint.current=null;
   const tap=blankRiverTap.current;if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>6)blankRiverTap.current=null;
    if(onPaint||onStroke||(climateLayer==='heightmap'&&!pointers.current.size))setHoverPoint(location(e.clientX,e.clientY));
    if(brushActive&&pointers.current.size<2&&(e.pointerType!=='touch'||stroke.current?.id===e.pointerId)){const p=location(e.clientX,e.clientY);if(p)setBrushPoint(p);}
-   if(stroke.current?.id===e.pointerId){const p=location(e.clientX,e.clientY);if(p){const points=stroke.current.points,last=points.at(-1)!;if(Math.hypot(((p[0]-last[0]+540)%360-180)*Math.cos(p[1]*Math.PI/180),p[1]-last[1])>Math.min(.5,(paintRadius??1)/4)){if(points.length===256)stroke.current.points=points.filter((_,i)=>i%2===0);stroke.current.points.push(p);setStrokePreview([...stroke.current.points]);}}return;}
+   if(stroke.current?.id===e.pointerId){const p=location(e.clientX,e.clientY);if(p){const points=stroke.current.points,last=points.at(-1)!;if(Math.hypot(((p[0]-last[0]+540)%360-180)*Math.cos(p[1]*Math.PI/180),p[1]-last[1])>Math.min(.5,(paintRadius??1)/4)){if(points.length===256)stroke.current.points=points.filter((_,i)=>i%2===0);stroke.current.points.push(p);scheduleStrokePreview();}}return;}
    const old=pointers.current.get(e.pointerId);if(!old)return;
    if(pointers.current.size===2){const other=[...pointers.current.entries()].find(([id])=>id!==e.pointerId)![1],before=Math.hypot(old.x-other.x,old.y-other.y),after=Math.hypot(e.clientX-other.x,e.clientY-other.y);const rect=e.currentTarget.getBoundingClientRect();
     const centerX=rect.left+size.w/2,centerY=rect.top+size.h/2;
@@ -554,16 +646,14 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
    }
    else setView(v=>({...v,x:v.x+e.clientX-old.x,y:Math.max(-size.h*v.zoom/2,Math.min(size.h*v.zoom/2,v.y+e.clientY-old.y))}));
    pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  }} onPointerLeave={()=>setHoverPoint(null)} onPointerUp={e=>{const pending=pendingPaint.current;pendingPaint.current=null;if(pending?.id===e.pointerId&&pointers.current.size<2&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<=6){const p=location(e.clientX,e.clientY);if(p){if(onPaint)onPaint(...p);else if(onHumanSelect&&human&&humanLayer&&!isAnnotationLayer(humanLayer)&&humanLayer!=='roads'){const i=nearestCell(drawing,...p);onHumanSelect(i>=0&&Number(drawing.scalarMesh?.heights?.[i])>=0?human[assignment[humanLayer]][i]??0:0);}}}const tap=blankRiverTap.current;blankRiverTap.current=null;if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=6)riverEditor?.onSelect('');if(stroke.current?.id===e.pointerId){const points=stroke.current.points,end=location(e.clientX,e.clientY),last=points.at(-1)!;if(end&&points.length<256&&Math.hypot(end[0]-last[0],end[1]-last[1])>1e-6)points.push(end);stroke.current=null;setStrokePreview(null);onStroke?.(points);}endNavigation(e.pointerId);}} onPointerCancel={e=>{blankRiverTap.current=null;pendingPaint.current=null;if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}} onLostPointerCapture={e=>{blankRiverTap.current=null;pendingPaint.current=null;if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}}/>
-  {(riverDrafts?.length||riverCreation?.points.length)?<svg aria-label="河流編輯草稿" className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${size.w} ${size.h}`}>
+  }} onPointerLeave={()=>setHoverPoint(null)} onPointerUp={e=>{const pending=pendingPaint.current;pendingPaint.current=null;if(pending?.id===e.pointerId&&pointers.current.size<2&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<=6){const p=location(e.clientX,e.clientY);if(p){if(onPaint)onPaint(...p);else if(onHumanSelect&&showHuman&&customLayerId){const cell=nearestCell(drawing,...p);const entry=visibleCustomEntries.filter(e=>e.cells.includes(cell)).sort((a,b)=>a.cells.length-b.cells.length||a.id-b.id)[0];onHumanSelect(entry?.id??0);}else if(onHumanSelect&&showHuman&&humanLayer==='landmarks'){const rect=e.currentTarget.getBoundingClientRect();let best=12,id=0;for(const l of visibleLandmarks){const q=l.center===null?undefined:drawing.scalarMesh?.points[l.center];if(!q)continue;const lon=Math.atan2(q[1],q[0])*180/Math.PI,lat=Math.asin(q[2])*180/Math.PI;for(const shift of [-720,-360,0,360,720]){const [x,y]=riverScreen([lon,lat],shift),d=Math.hypot(x-e.clientX+rect.left,y-e.clientY+rect.top);if(d<best){best=d;id=l.id;}}}onHumanSelect(id);}else if(onHumanSelect&&showHuman&&human&&humanLayer===territoryLayer&&!isAnnotationLayer(humanLayer)&&humanLayer!=='roads'){const i=nearestCell(drawing,...p);onHumanSelect(i>=0&&Number(drawing.scalarMesh?.heights?.[i])>=0?human[assignment[humanLayer]][i]??0:0);}}}const tap=blankRiverTap.current;blankRiverTap.current=null;if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<=6)riverEditor?.onSelect('');if(stroke.current?.id===e.pointerId){const points=stroke.current.points,end=location(e.clientX,e.clientY),last=points.at(-1)!;if(end&&points.length<256&&Math.hypot(end[0]-last[0],end[1]-last[1])>1e-6)points.push(end);stroke.current=null;setStrokePreview(null);onStroke?.(points);}endNavigation(e.pointerId);}} onPointerCancel={e=>{blankRiverTap.current=null;pendingPaint.current=null;if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}} onLostPointerCapture={e=>{blankRiverTap.current=null;pendingPaint.current=null;if(stroke.current?.id===e.pointerId){stroke.current=null;setStrokePreview(null);}endNavigation(e.pointerId);}}/>
+  {(riverDrafts?.length||riverCreation?.points.length)?<svg aria-label={riverCreation?.kind==='road'?'路線編輯草稿':'河流編輯草稿'} className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${size.w} ${size.h}`}>
    {[...(riverDrafts??[]).filter(r=>r.id!==riverEditor?.selectedId),...(riverCreation?[{id:'creating',geometry:riverCreation.points.length&&hoverPoint?[...riverCreation.points,riverCreation.onPreview?.(hoverPoint,10/Math.max(riverScale,1e-6))??hoverPoint]:riverCreation.points}]:[])].map(r=>{
     const points=r.geometry.reduce<number[][]>((out,p)=>{const previous=out.at(-1)?.[0]??p[0];out.push([previous+((p[0]-previous+540)%360-180),p[1]]);return out;},[]);
     return [-720,-360,0,360,720].map(shift=><g key={`${r.id}:${shift}`}><polyline points={points.map(p=>riverScreen(p,shift).join(',')).join(' ')} fill="none" stroke="#ea9d25" strokeWidth={3} strokeDasharray={r.id==='creating'?'6 3':undefined}/>{r.id==='creating'&&points.map((p,i)=>{const [x,y]=riverScreen(p,shift);return <circle key={i} cx={x} cy={y} r={4} fill="white" stroke="#195a91" strokeWidth={2}/>;})}</g>);
    })}
   </svg>:null}
-  {riverEditor&&riverPoints&&<svg aria-label={language==='zh-TW'?'河流向量編輯':'River vector editor'} className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${size.w} ${size.h}`}>
-   {[-720,-360,0,360,720].map(shift=><g key={shift}>{riverPoints.slice(1).map((p,i)=>{const a=riverScreen(riverPoints[i],shift),b=riverScreen(p,shift);return <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#ea9d25" strokeWidth={5} opacity={.8} className={riverEditor.editable?'pointer-events-auto cursor-crosshair':'pointer-events-none'} onClick={e=>{if(!riverEditor.editable)return;e.stopPropagation();const geometry=riverEditor.geometry;if(!geometry||geometry.length>=1000||riverEditor.rivers.find(r=>r.id===riverEditor.selectedId)?.lock==='full')return;const rect=e.currentTarget.ownerSVGElement!.getBoundingClientRect(),x=(e.clientX-rect.left)*size.w/rect.width,y=(e.clientY-rect.top)*size.h/rect.height,dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));if(t<=0.001||t>=0.999)return;const lon=riverPoints[i][0]+t*(p[0]-riverPoints[i][0]),lat=riverPoints[i][1]+t*(p[1]-riverPoints[i][1]);const next=geometry.map(p=>[...p]);next.splice(i+1,0,[((lon+540)%360)-180,lat]);riverEditor.onChange(next);}}/>;})}{riverEditor.editable&&riverPoints.map((p,i)=>{const [x,y]=riverScreen(p,shift),feature=riverEditor.rivers.find(r=>r.id===riverEditor.selectedId),locked=feature?.lock==='full'||(i===0&&!!feature?.sourceLakeId)||(i===riverPoints.length-1&&!!(feature?.mouthLakeId));const special=i===0||i===riverPoints.length-1||riverEditor.rivers.some(r=>r.parentId===riverEditor.selectedId&&r.geometry.length&&Math.abs(((r.geometry.at(-1)![0]-p[0]+540)%360)-180)<1e-6&&Math.abs(r.geometry.at(-1)![1]-p[1])<1e-6);const remove=()=>{if(special||locked||!riverEditor.geometry||riverEditor.geometry.length<=2)return;riverEditor.onChange(riverEditor.geometry.filter((_,j)=>j!==i).map(p=>[...p]));riverEditor.onControlSelect?.(undefined);};return <g key={`${riverEditor.selectedId}:${i}`} data-river-control={i} data-river-id={riverEditor.selectedId} role="button" tabIndex={0} aria-label={`${language==='zh-TW'?'控制點':'Control point'} ${i+1}${locked?' 🔒':''}`} className="pointer-events-auto cursor-move touch-none" onContextMenu={e=>{e.preventDefault();e.stopPropagation();if(!special&&!locked)riverEditor.onControlSelect?.(i);}} onKeyDown={e=>{if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();e.stopPropagation();remove();return;}if(locked||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();const next=riverEditor.geometry!.map(p=>[...p]),step=e.shiftKey?.5:.1;next[i]=[((next[i][0]+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0)+540)%360)-180,Math.max(-90,Math.min(90,next[i][1]+(e.key==='ArrowUp'?step:e.key==='ArrowDown'?-step:0)))];riverEditor.onChange(next);}} onPointerDown={e=>{e.stopPropagation();riverEditor.onControlSelect?.(i);if(locked||e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);riverEditor.onBegin();riverDrag.current={pointer:e.pointerId,index:i,riverId:riverEditor.selectedId,geometry:riverEditor.geometry!.map(p=>[...p])};}} onPointerMove={e=>{const drag=riverDrag.current;if(drag?.pointer!==e.pointerId||drag.riverId!==riverEditor.selectedId)return;const pos=location(e.clientX,e.clientY);if(pos){drag.geometry[drag.index]=pos;if(drag.index===drag.geometry.length-1)riverEditor.onMouth(pos,10/riverScale,18/riverScale);else riverEditor.onChange(drag.geometry.map(p=>[...p]));}}} onPointerUp={e=>{if(riverDrag.current?.pointer===e.pointerId){riverDrag.current=null;riverEditor.onEnd();if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}} onPointerCancel={e=>{if(riverDrag.current?.pointer===e.pointerId){riverDrag.current=null;riverEditor.onEnd();}}} onLostPointerCapture={e=>{if(riverDrag.current?.pointer===e.pointerId){riverDrag.current=null;riverEditor.onEnd();}}}><circle cx={x} cy={y} r={12} fill="transparent"/>{special?<path d={`M${x} ${y-6} L${x+6} ${y} L${x} ${y+6} L${x-6} ${y} Z`} fill={locked?'#94a3b8':'white'} stroke="#195a91" strokeWidth={2}/>:<circle cx={x} cy={y} r={4.5} fill={riverEditor.selectedControl===i?'#ea9d25':'white'} stroke="#195a91" strokeWidth={2}/>}</g>;})}</g>)}
-  </svg>}
+  {riverEditor&&<MapPathEditor key={riverEditor.kind??'river'} editor={riverEditor} size={size} screen={riverScreen} location={location} scale={riverScale} language={language}/>}
   {footprint&&<svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full"><path d={footprint} fill="none" stroke="white" strokeWidth={3}/><path d={footprint} fill="none" stroke="#172734" strokeWidth={1.5} strokeDasharray="5 3"/></svg>}
   {!display&&drawing.climate&&<div className="absolute left-2 top-2 flex max-w-[55%] flex-wrap gap-1 rounded-md bg-[var(--color-bg)]/95 p-1 text-sm">
    <OutlinedField label={language==='zh-TW'?'氣候圖層':'Climate layer'}><select className="min-h-11 max-w-full bg-[var(--color-bg)]" aria-label={language==='zh-TW'?'氣候圖層':'Climate layer'} value={climateLayer} onChange={e=>setClimateLayer(e.target.value)}>{[['terrain','地形','Terrain'],['heightmap','高度圖','Elevation'],['currents','表層洋流','Surface currents'],['sst','海表溫度 SST','Sea surface temperature'],['temperature','月均溫 °C','Monthly temperature °C'],['precipitation','月降水 mm','Monthly precipitation mm'],['koppen','柯本（全年）','Köppen (annual)'],...(drawing.natural?[['ecosystems','IUCN 潛在生態','IUCN potential ecosystems'],['seabedEcosystems','IUCN 海床生態','IUCN seabed ecosystems']]:[])].map(([v,z,en])=><option key={v} value={v}>{language==='zh-TW'?z:en}</option>)}</select></OutlinedField>
@@ -581,6 +671,6 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   {showPlates&&drawing.tectonicSymbols&&<p className="absolute left-2 top-36 max-w-52 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?'紅齒：上覆側，紅箭頭：隱沒方向｜紫：碰撞｜青：張裂｜褐：錯動｜黑箭頭：板塊移動（示意）':'Red teeth: overriding side; red arrows: subduction · Purple: collision · Cyan: spreading · Brown: transform · Black: plate motion (schematic)'}</p>}
   {showPlates&&drawing.plates&&<p className="absolute bottom-2 right-2 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?`${drawing.plates.length} 個主板塊｜面積 ${Math.min(...drawing.plates.map(p=>p.areaPercent)).toFixed(1)}–${Math.max(...drawing.plates.map(p=>p.areaPercent)).toFixed(1)}%`:`${drawing.plates.length} major plates`}</p>}
   {hoverHeight!==undefined&&(climateLayer==='heightmap'||onPaint||onStroke)&&<output className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-[var(--color-bg)]/95 px-2 py-1 text-xs">{language==='zh-TW'?'海拔':'Elevation'} {hoverHeight.toLocaleString()} m</output>}
-  <div className="absolute bottom-2 left-2 flex gap-2 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-lg [&_button]:border [&_button]:bg-[var(--color-bg)] [&_button]:px-3"><button aria-label={text('zoomIn')} onClick={()=>zoom(1.5)}>＋</button><button aria-label={text('zoomOut')} onClick={()=>zoom(1/1.5)}>−</button><button onClick={()=>setView({zoom:1,x:0,y:0})}>{text('reset')}</button></div>
+  <div className="absolute bottom-2 left-2 flex gap-2 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:rounded-lg [&_button]:border [&_button]:bg-[var(--color-bg)] [&_button]:px-3"><button aria-label={text('zoomIn')} onClick={()=>zoom(1.5)}>＋</button><button aria-label={text('zoomOut')} onClick={()=>zoom(1/1.5)}>−</button><button onClick={()=>setView({zoom:1,x:0,y:0})}>{text('reset')}</button><span className="self-center rounded bg-[var(--color-bg)] px-2 py-1">L{detailLevel} · {effectiveZoom.toFixed(1)}×</span></div>
  </div>;
 }

@@ -23,7 +23,6 @@ type Workspace={
  onSave:(project:GlobalMapProject,revision:string,title:string)=>Promise<string>;
  onClose:()=>void;
  onError:(error:Error)=>void;
- onHistory:()=>void;
  onWorldImages:()=>void;
  onTrash?:()=>void;
  onExportWorld:()=>void;
@@ -33,7 +32,7 @@ type Workspace={
  onReconnect:()=>void;
 };
 
-export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,attachmentScope,readEnvironment,saveEnvironment,onSave,onClose,onError,onHistory,onWorldImages,onTrash,onExportWorld,maps,onSelect,driveState,onReconnect}:Workspace){
+export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previousHeight,previousRivers,attachmentScope,readEnvironment,saveEnvironment,onSave,onClose,onError,onWorldImages,onTrash,onExportWorld,maps,onSelect,driveState,onReconnect}:Workspace){
  const shadow=host.attachShadow({mode:'open'});
  const stylesheet=document.createElement('link');
  stylesheet.rel='stylesheet';
@@ -162,7 +161,7 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
    blob={matching?recovered:saved} draftToken={matching?draft?.token:undefined}
    draftConflict={draft&&!matching&&recovered?{token:draft.token,blob:recovered}:undefined}
    repository={repository} beforeSave={async()=>{}} onSaved={async()=>{}} onClose={onClose}
-   registerFlush={registerFlush} onImport={()=>void importMap()} initialDisplay={initialDisplay} onHistory={onHistory}
+   registerFlush={registerFlush} onImport={()=>void importMap()} initialDisplay={initialDisplay}
    workActions={<><button type="button" onClick={onExportWorld}><FeatureIcon feature="export-nexus"/>匯出世界觀資料</button>
     <button type="button" onClick={onWorldImages}><FeatureIcon feature="image"/>世界觀參考圖片</button>
     {onTrash&&<button type="button" data-danger onClick={onTrash}><FeatureIcon feature="delete"/>移至垃圾桶</button>}</>}
