@@ -178,9 +178,20 @@ export function moistureCapacityMm(t){
 }
 export function oceanEvaporationMmPerDay(sst,air,water,wind){
  const p=MOISTURE_PARAMETERS,seaDensity=saturationVapourPressurePa(sst)/(461.5*(clamp(sst,-90,60)+273.15));
- const airDensity=Math.min(moistureCapacityMm(air),Math.max(0,water))/p.vapourScaleHeightM;
+ // Use actual effective column humidity, including temporarily retained excess.
+ const airDensity=Math.max(0,water)/p.vapourScaleHeightM;
  const ice=clamp((sst+1.8)/2,0,1);
  return 86400*p.bulkTransfer*Math.hypot(wind,p.exchangeWindFloorMps)*Math.max(0,.98*seaDensity-airDensity)*(.04+.96*ice);
+}
+// Integrate the bulk evaporation deficit over the source interval rather
+// than overshooting sea-surface equilibrium with an explicit source step.
+export function oceanMoistureInput(sst,air,water,wind,dt){
+ const p=MOISTURE_PARAMETERS;
+ const equilibrium=.98*saturationVapourPressurePa(sst)/(461.5*(clamp(sst,-90,60)+273.15))*p.vapourScaleHeightM;
+ const deficit=Math.max(0,equilibrium-water);
+ const ice=clamp((sst+1.8)/2,0,1);
+ const rate=86400*p.bulkTransfer*Math.hypot(wind,p.exchangeWindFloorMps)*(.04+.96*ice)/p.vapourScaleHeightM;
+ return deficit*(-Math.expm1(-rate*dt));
 }
 // Effective ascent and descent proxies; not resolved vertical air trajectories.
 export const RAIN_RESPONSE=Object.freeze({convergenceSeconds:86400,convergenceGain:.35,orographicGainPerMps:12,descentGainPerMps:8,humidityThreshold:.65,humidityExponent:3,condensationTimescaleDays:1.5,supersaturationTimescaleDays:.75,orographicSaturationPerDay:1.2,convergenceSaturationPerDay:.8});
@@ -372,7 +383,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
   for(let i=0;i<n;i++){
    const wet=context.oceanMask[i];
    const rh=clamp(water[i]/Math.max(1e-9,capacity[i]),0,1);humiditySum[i]+=rh;
-   const input=wet?oceanEvaporationMmPerDay(sst[i],temperature[i],water[i],speed[i])*dt:pending[i];
+   const input=wet?oceanMoistureInput(sst[i],temperature[i],water[i],speed[i],dt):pending[i];
    if(wet)oceanSource+=input*area[i];else{pending[i]=0;landSource+=input*area[i];}
    const available=water[i]+input;
    const loss=moistureCondensation(available,capacity[i],fraction[i],dt);
@@ -463,14 +474,13 @@ export function parameterizedMoisture(grid,context,temperature,sst,winds,month,s
  const forward=new Float64Array(from.length),backward=new Float64Array(from.length);
  for(let k=0;k<from.length;k++){forward[k]=h*(Math.max(0,c.flux[k])+c.mix[k]);backward[k]=h*(Math.max(0,-c.flux[k])+c.mix[k]);}
  let water=Float64Array.from(c.capacity,v=>v*.5),next=new Float64Array(n);
- const rain=new Float64Array(n),humidity=new Float64Array(n),oceanPotential=new Float64Array(n);
- for(let i=0;i<n;i++)if(context.oceanMask[i])oceanPotential[i]=oceanEvaporationMmPerDay(sst[i],temperature[i],0,c.speed[i])*dt;
+ const rain=new Float64Array(n),humidity=new Float64Array(n);
  const initial=water.reduce((a,v,i)=>a+v*area[i],0),total=area.reduce((a,v)=>a+v,0);
  let oceanSource=0,recycled=0,condensed=0;
  for(let step=0;step<sweeps;step++){
   for(let i=0;i<n;i++){
    const rh=clamp(water[i]/Math.max(1e-9,c.capacity[i]),0,1);humidity[i]+=rh;
-   const input=context.oceanMask[i]?oceanPotential[i]*(1-rh):.15*rain[i]/Math.max(1,step);
+   const input=context.oceanMask[i]?oceanMoistureInput(sst[i],temperature[i],water[i],c.speed[i],dt):.15*rain[i]/Math.max(1,step);
    if(context.oceanMask[i])oceanSource+=input*area[i];else recycled+=input*area[i];
    const available=water[i]+input;
    const loss=moistureCondensation(available,c.capacity[i],c.fraction[i],dt);
