@@ -74,13 +74,13 @@ function discoverLakes(pack,routing,seed){
  const wet=pack.heights.map((h,i)=>!isOcean(pack,i)&&routing.filled[i]-h>5?1:0),seen=new Uint8Array(wet.length),candidates=[];
  for(let i=0;i<wet.length;i++)if(wet[i]&&!seen[i]){
   const q=[i];seen[i]=1;for(let k=0;k<q.length;k++)for(const j of pack.neighbors[q[k]])if(wet[j]&&!seen[j]&&Math.abs(routing.filled[j]-routing.filled[i])<1){seen[j]=1;q.push(j);}
-  const area=q.reduce((s,j)=>s+pack.catchmentAreas[j],0);if(area<80)continue;
+  const area=q.reduce((s,j)=>s+pack.catchmentAreas[j],0);if(area<80||q.length>300)continue;
   const center=q.reduce((a,b)=>pack.heights[a]<pack.heights[b]?a:b),id=`lake-${seed}-${pack.gridRefs[center]}`;
   const bed=q.map(j=>({position:toLonLat(pack.points[j]),floorM:Math.round(pack.heights[j]*100)/100,areaKm2:pack.catchmentAreas[j],ring:pack.rings[j].map(toLonLat)}));
   const lake={id,rim:lakeRimForBed(pack,bed),name:'',notes:'',bed,waterLevelM:Math.round(routing.filled[i]*100)/100,inletIds:[],outletId:null};
   try{lake.waterLevelM=lakeFootprint(pack,{...lake,waterLevelM:Math.min(lake.waterLevelM,routing.filled[i]-.001)}).spillM;candidates.push({lake,area});}catch{/* No artificial basin if the rim is invalid. */}
  }
- const unique=new Set();return candidates.sort((a,b)=>b.area-a.area).filter(x=>{if(unique.has(x.lake.id))return false;unique.add(x.lake.id);return true;}).map((x,i)=>({...x.lake,name:`湖泊 ${i+1}`}));
+ const unique=new Set();return candidates.sort((a,b)=>b.area-a.area).filter(x=>{if(unique.has(x.lake.id))return false;unique.add(x.lake.id);return true;}).filter(x=>x.lake.rim.length<=1000).slice(0,128).map((x,i)=>({...x.lake,name:`湖泊 ${i+1}`}));
 }
 function connect(pack,a,b,blocked=new Set()){
  if(a===b)return [a];if(pack.neighbors[a].includes(b))return [a,b];
@@ -302,6 +302,15 @@ export function generateNaturalGeography(pack,climate,seed,language='zh-TW',opti
   base.rivers.push({id,name:language==='zh-TW'?`河流 ${base.rivers.length+1}`:`River ${base.rivers.length+1}`,notes:'',geometry:path.map(k=>toLonLat(pack.points[k])),parentId:null,sourceLakeId:null,mouthLakeId:h.lakeAt[path.at(-1)]>=0?lakes[h.lakeAt[path.at(-1)]].id:null});
  }
  for(let k=0;k<base.rivers.length;k++){const r=base.rivers[k];r.parentId=cellToRiver.get(ends[k])??null;const first=pack.findCell(r.geometry[0]);for(let li=0;li<lakes.length;li++)if(!h.lakes[li].closed&&lakes[li].bed.some(b=>{const i=pack.findCell(b.position);return h.lakeAt[i]===li&&h.receiver[i]===first&&h.flows.some(q=>q[i]>=.05);}))r.sourceLakeId=lakes[li].id;}
+ // Persist the strongest channels within the authored geography contract.
+ // Unselected channels still participate in physical drainage.
+ const lakeVertices=lakes.reduce((sum,l)=>sum+l.bed.reduce((n,b)=>n+b.ring.length,0),0);
+ let vertices=lakeVertices;
+ const ranked=base.rivers.slice().sort((a,b)=>annualFlow[pack.findCell(b.geometry[0])]-annualFlow[pack.findCell(a.geometry[0])]||a.id.localeCompare(b.id));
+ const selected=new Set();
+ for(const r of ranked){if(selected.size>=2000)break;if(r.geometry.length>1000||vertices+r.geometry.length>100000)continue;selected.add(r.id);vertices+=r.geometry.length;}
+ base.rivers=base.rivers.filter(r=>selected.has(r.id));
+ for(const r of base.rivers)if(r.parentId&&!selected.has(r.parentId))r.parentId=null;
  for(const l of lakes){l.inletIds=base.rivers.filter(r=>r.mouthLakeId===l.id).map(r=>r.id);l.outletId=base.rivers.find(r=>r.sourceLakeId===l.id)?.id??null;}
  if(typeof options.onPreparedWater==='function')options.onPreparedWater(h.preparedWater);
  if(typeof options.onPreparedRouting==='function')options.onPreparedRouting(h.preparedRouting);
