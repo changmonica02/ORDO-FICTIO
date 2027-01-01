@@ -220,11 +220,12 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    try{
     if(hydrated?.sha!==ref.sha256||hydrated.source!==source){
      if(!event.data.environmentBlob)throw Error('Missing environment attachment');
+     hydrated=undefined;
      const stored=await decodeEnvironment(ref,event.data.environmentBlob,source) as StoredEnvironment;
      hydrated={sha:ref.sha256,source,result:restoreGeometry(stored,environment,project)};
     }
     ({climate,natural,tectonics}=hydrated.result);
-   }catch{climate=undefined;natural=undefined;tectonics=undefined;}
+   }catch{hydrated=undefined;climate=undefined;natural=undefined;tectonics=undefined;}
   }
   natural??=authoredDrawing(project);
   if(action==='editRivers'&&riverEdit?.geometryChanged&&project.naturalGeography&&project.packSettings){const pack=generateSphericalPack(state.grid,{...project.packSettings,oceanMask:state.geography.ocean,coastSurface:packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed)});for(const river of project.naturalGeography.rivers){const old=riverEdit.base.rivers.find(r=>r.id===river.id);if(!old||JSON.stringify(old.geometry)!==JSON.stringify(river.geometry))resolveRiverPath(pack,river);}}
@@ -239,5 +240,5 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   drawing.plateCount=tectonics?.plateCount;
   report({stage:'complete',fraction:1});
   self.postMessage({id,project,drawing,environmentBlob});
- }catch(error){upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:`[${stage}] ${error instanceof Error?error.message:String(error)}`});}
+ }catch(error){hydrated=undefined;upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:`[${stage}] ${error instanceof Error?error.message:String(error)}`});}
 };
