@@ -112,19 +112,19 @@ export function vegetationWaterStress(t,p,water){
  const capacity=water.capacityMm??150;
  const actual=water.aet?.length===12&&Array.from(water.aet).every(x=>Number.isFinite(x)&&x>=0);
  const soil=water.soil?.length===12&&Array.from(water.soil).every(x=>Number.isFinite(x)&&x>=0);
- let demand=0,supply=0,dryMonths=0,severeMonths=0,streak=0,longest=0;
+ let demand=0,supply=0,activeDays=0,stressDays=0,severity=0,dryMonths=0,severeMonths=0,streak=0,longest=0;
  const stress=Array.from(t,(temp,m)=>{
   const pet=water.pet[m],aet=actual?Math.min(pet,water.aet[m]):Math.min(pet,p[m]);
   const ratio=pet>1?aet/pet:1,saturation=soil?Math.min(1,water.soil[m]/Math.max(1,capacity)):null;
   const active=temp>5&&pet>1;
-  if(active){demand+=pet;supply+=aet;}
+  if(active){demand+=pet;supply+=aet;activeDays+=MONTH_DAYS[m];stressDays+=MONTH_DAYS[m]*(1-ratio);severity+=pet*(1-ratio)**2;}
   const dry=active&&ratio<.75&&(saturation===null||saturation<.5);
   if(dry)dryMonths++;
   if(active&&ratio<.5)severeMonths++;
   return dry;
  });
  for(let m=0;m<24;m++){streak=stress[m%12]?Math.min(12,streak+1):0;longest=Math.max(longest,streak);}
- return {growingSatisfaction:demand>1?supply/demand:1,dryMonths,severeMonths,longestDrySeason:longest,actual};
+ return {activeDays,stressDays,droughtSeverity:demand>1?severity/demand:0,growingSatisfaction:demand>1?supply/demand:1,dryMonths,severeMonths,longestDrySeason:longest,actual};
 }
 // Diagnostic scoring is independent of the legacy categorical result.
 export function evaluatePotentialEcosystems(t,p,water){
@@ -132,7 +132,7 @@ export function evaluatePotentialEcosystems(t,p,water){
  const environment={...thermal,...hydro,...moisture};
  return {...scoreTerrestrialEcosystems(environment),environment};
 }
-export function classifyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=false,river=false,wetland=false}={}){
+export function classifyLegacyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=false,river=false,wetland=false}={}){
  if(ocean)return depth<=200?'M1':'M2';if(lake)return 'F2';if(river)return 'F1';
  const hot=Math.max(...t),cold=Math.min(...t),mean=t.reduce((s,x)=>s+x,0)/12,annual=p.reduce((s,x)=>s+x,0),pet=water.pet.reduce((s,x)=>s+x,0),aridity=pet>1?annual/pet:Infinity;
  // Growing-season moisture matters more than winter rain/snow: a wet winter
@@ -155,6 +155,17 @@ export function classifyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=f
  if(dry>=3&&(growingRatio<.8||deficit>.3)&&cold>=0&&hot>=18&&aridity>=.45)return 'T3';
  if(growingRatio<.72||aridity<.45||moisture.longestDrySeason>=5)return 'T4';
  return 'T2';
+}
+
+// Keep aquatic and extreme thermal rules; compare terrestrial candidates otherwise.
+export function classifyPotentialEcosystem(t,p,water,options={}){
+ const {ocean=false,depth=0,lake=false,river=false,wetland=false}=options;
+ if(ocean)return depth<=200?'M1':'M2';if(lake)return 'F2';if(river)return 'F1';
+ const thermal=thermalIndicators(t);
+ if(thermal.hot<10||thermal.degreeDays5<150)return 'T6';
+ if(wetland)return 'TF1';
+ const result=evaluatePotentialEcosystems(t,p,water);
+ return result.best??classifyLegacyPotentialEcosystem(t,p,water,options);
 }
 
 /** Terrain proxy, not a soil survey. Heights are metres; distances are km. */
@@ -218,5 +229,6 @@ export function classifyPotentialHabitat(t,p,water,options={}){
   if(cold>=8&&hot>=22)return 'evergreen';return 'deciduous';
  }
  if(biome==='T3')return cold>=12?'dry-shrub':'seasonal-shrub';
- if(cold>=15)return 'savanna';if(aridity>=.5&&moisture.growingSatisfaction>=.6&&dry>=2&&hot>=15)return 'woodland';return aridity<.5||moisture.growingSatisfaction<.55?'steppe':'grassland';
+ const vegetation=evaluatePotentialEcosystems(t,p,water).vegetation;
+ if(vegetation.woody>=.55&&vegetation.herbaceous>=.4&&dry>=2&&hot>=15)return 'woodland';if(cold>=15)return 'savanna';return aridity<.5||moisture.growingSatisfaction<.55?'steppe':'grassland';
 }
