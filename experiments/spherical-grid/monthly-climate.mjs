@@ -1,6 +1,6 @@
 /** @type {(progress: import('../../src/features/worldMap/globalMapProgress').GenerationProgress)=>void} */
 const ignoreProgress=()=>{};
-import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperatureTransport} from '../../src/features/worldMap/core/oceanHeat.mjs';
+import {transportSeaSurfaceTemperature as transportSST} from '../../src/features/worldMap/core/oceanHeat.mjs';
 export {transportSST};
 // Monthly climatological equilibrium, not a sequence of daily weather states.
 import {dot,clamp,km,sphericalField} from './geologic-fields.mjs';
@@ -418,88 +418,9 @@ export function attachMonthlyLandWater(grid,context,months){
  }
  return result;
 }
-export function generateMonthlyClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),thermalState=null,deferClassification=false,warmStart=null,captureWarmStart=false}={}){
- onProgress({stage:'ocean',fraction:.56});
- let context,ocean,equilibriumMonths,seaMonths,airMonths,airClosure,airCycles;
- const months=[];
- if(thermalState?.grid===grid&&thermalState.oceanMask===oceanMask){
-  ({context,ocean,equilibriumMonths,seaMonths,airMonths,airClosure,airCycles}=thermalState);
- }else{
- context=climateContext(grid,oceanMask);const coastalContext=coastalOceanContext(grid,oceanMask),initialOcean=generateSurfaceOcean(grid,{oceanMask,coastalContext});ocean=initialOcean;
- // Four seasonal flow fields bound solver cost; annual field remains the display contract.
- const seasonal=Array.from({length:4},(_,s)=>generateSurfaceOcean(grid,{oceanMask,coastalContext,month:s*3+1}));
- equilibriumMonths=Array.from({length:12},(_,m)=>seaEquilibrium(context,m));
- // Periodic interpolation of conservative edge fluxes, including December–January.
- const transportHeat=Array.from({length:12},(_,m)=>{
-  const phase=((m-1+12)%12)/3,s=Math.floor(phase),t=phase-s;
-  const a=seasonal[s],b=seasonal[(s+1)%4];
-  const weight=t*t*(3-2*t);
-  const edges=a.edges.map((e,k)=>{
-   const f=b.edges[k];if(!f||e.i!==f.i||e.j!==f.j)throw Error('Seasonal ocean topology mismatch');
-   return {...e,flux:e.flux*(1-weight)+f.flux*weight};
-  });
-  return prepareSeaSurfaceTemperatureTransport(grid,{edges,oceanMask},{days:DAYS[m],relaxationDays:60});
- });
- let state=equilibriumMonths[11],cycleError=0,cycles=0;seaMonths=[];
- for(;cycles<6;cycles++){
-  const previous=state;seaMonths=[];
-  for(let m=0;m<12;m++){state=transportHeat[m](equilibriumMonths[m],state);seaMonths.push(state);}
-  cycleError=0;for(let i=0;i<state.length;i++)if(oceanMask[i])cycleError=Math.max(cycleError,Math.abs(state[i]-previous[i]));
-  if(cycleError<.05){cycles++;break;}
- }
- ocean.diagnostics.seasonal=seasonal.map(s=>s.diagnostics);ocean.diagnostics.annualHeatCycle={cycles,maxClosureErrorC:cycleError,converged:cycleError<.05};
- // Spin up the land-air tracer over a repeating annual cycle before rainfall.
- let airState=null;airMonths=[];airClosure=Infinity;airCycles=0;
- for(;airCycles<4;airCycles++){
-  const previous=airState;airMonths=[];
-  for(let m=0;m<12;m++){
-   const atmosphere=monthlyAtmosphere(grid,context,seaMonths[m],m,airState);
-   airState=atmosphere.referenceTemperature;
-   airMonths.push({temperature:atmosphere.temperature,winds:atmosphere.winds,diagnostics:summarizeAtmosphere(grid,atmosphere),thermalDiagnostics:summarizeTemperature(grid,context,atmosphere,seaMonths[m])});
-  }
-  if(previous){airClosure=0;for(let i=0;i<airState.length;i++)if(!oceanMask[i])airClosure=Math.max(airClosure,Math.abs(airState[i]-previous[i]));}
-  if(airClosure<.05){airCycles++;break;}
- }
- thermalState={grid,oceanMask,context,ocean,equilibriumMonths,seaMonths,airMonths,airClosure,airCycles};
- }
- const moistureCoefficients=thermalState.moistureCoefficients??(thermalState.moistureCoefficients=airMonths.map((a,m)=>prepareMonthlyMoistureCoefficients(grid,context,a.temperature,a.winds,m,Math.ceil(DAYS[m]/CLIMATE_PARAMETERS.transportStepDays))));
- const moistureWorkspace=createMoistureWorkspace(grid.points.length);
- // Experimental December-to-January restart; never persisted in map attachments.
- if(warmStart&&(warmStart.grid!==grid||warmStart.oceanMask!==oceanMask||!['water','surface','snow','ground','pending'].every(k=>warmStart.state?.[k]?.length===grid.points.length&&warmStart.state[k].every(v=>Number.isFinite(v)&&v>=0))))throw Error('Invalid moisture warm start');
- let moistureState=warmStart?.state??null,moistureMonths=[],moistureClosure=null,moistureCycles=0,snowClosure=null,previousSnowGain=null,perennialSnowCells=0;
- for(let cycle=0;cycle<3;cycle++){
-  const previous=moistureState;moistureMonths=[];
-  for(let m=0;m<12;m++){
-   onProgress({stage:'climate',fraction:.62+(cycle*12+m)/36*.25});
-   const a=airMonths[m],result=transportMoisture(grid,context,a.temperature,seaMonths[m],a.winds,m,{initial:moistureState,coefficients:moistureCoefficients[m],workspace:moistureWorkspace});
-   moistureState=result.state;moistureMonths.push({precipitation:result.precipitation,relativeHumidity:result.relativeHumidity,windMps:result.windMps,aet:result.aet,landWater:result.landWater,diagnostics:result.diagnostics});
-  }
-  moistureCycles=cycle+1;
-  if(previous){
-   moistureClosure=0;snowClosure=0;perennialSnowCells=0;
-   const gain=moistureState.snow.map((v,i)=>v-previous.snow[i]);
-   for(let i=0;i<grid.points.length;i++){
-    const perennial=previousSnowGain!==null&&gain[i]>.1&&Math.abs(gain[i]-previousSnowGain[i])<.1&&previous.snow[i]>.1&&moistureMonths.every(m=>m.landWater.snow[i]>.1&&m.landWater.snowmelt[i]<1e-8);
-    if(perennial)perennialSnowCells++;else moistureClosure=Math.max(moistureClosure,Math.abs(gain[i]));
-    snowClosure=Math.max(snowClosure,Math.abs(gain[i]));
-    moistureClosure=Math.max(moistureClosure,Math.abs(previous.water[i]-moistureState.water[i]),Math.abs(previous.surface[i]-moistureState.surface[i]),Math.abs(previous.ground[i]-moistureState.ground[i]),Math.abs(previous.pending[i]-moistureState.pending[i]));
-   }
-   previousSnowGain=gain;
-  }
-  if(moistureClosure!==null&&moistureClosure<.1)break;
- }
- for(let m=0;m<12;m++){
-  onProgress({stage:'climate',fraction:.87});
-  const equilibrium=equilibriumMonths[m],sst=seaMonths[m],sstAnomaly=Float32Array.from(sst,(t,i)=>t-equilibrium[i]),atmosphere=airMonths[m];
-  const moisture=moistureMonths[m];
-  // Keep new fields transient; the existing projected attachment remains unchanged.
-  months.push({sst,sstAnomaly,temperature:atmosphere.temperature,precipitation:moisture.precipitation,relativeHumidity:moisture.relativeHumidity,windMps:moisture.windMps,aet:moisture.aet,landWater:moisture.landWater,diagnostics:{...moisture.diagnostics,moistureCycle:{cycles:moistureCycles,maxClosureErrorMm:moistureClosure,maxSnowChangeMm:snowClosure,perennialSnowCells,converged:moistureClosure!==null&&moistureClosure<.1&&perennialSnowCells===0,seasonalConverged:moistureClosure!==null&&moistureClosure<.1},oceanHeat:sst.diagnostics,atmosphere:atmosphere.diagnostics,temperature:atmosphere.thermalDiagnostics,airHeatCycle:{cycles:airCycles,maxClosureErrorC:airClosure,converged:airClosure<.05}}});
- }
- const koppen=deferClassification?null:classifyMonthlyClimate(months,oceanMask);
- return {version:2,parameters:CLIMATE_PARAMETERS,units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months,ocean,koppen,context,thermalState,...(captureWarmStart?{warmStart:{grid,oceanMask,state:moistureState}}:{})};
-}
-
- // Candidate pipeline preserves monthly field names for downstream hydrology.
+// Compatibility entry point: all callers now use the single-pass model.
+export const generateMonthlyClimate=generateParameterizedClimate;
+// Candidate pipeline preserves monthly field names for downstream hydrology.
 export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),deferClassification=false}={}){
  onProgress({stage:'ocean',fraction:.56});
  const thermalState=prepareParameterizedThermalClimate(grid,oceanMask);
