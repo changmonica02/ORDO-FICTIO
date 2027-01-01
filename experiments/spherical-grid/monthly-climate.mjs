@@ -407,6 +407,14 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const releaseFraction=Float64Array.from(capacity,(_,i)=>-Math.expm1(-dt*(rainRates?.convective? .5+rainRates.convective[i]+rainRates.frontal[i]+rainRates.orographic[i]:1/.75)));
  const demandFactor=Float64Array.from(capacity,(_,i)=>.55+.45*(vegetation?.cover[i]??.5));
  const treeFraction=Float64Array.from(capacity,(_,i)=>vegetation?.tree[i]??.25);
+ const oceanEquilibrium=new Float64Array(n),oceanExchangeFraction=new Float64Array(n);
+ for(let i=0;i<n;i++)if(context.oceanMask[i]){
+  const sea=sst[i];oceanEquilibrium[i]=.98*saturationVapourPressurePa(sea)/(461.5*(clamp(sea,-90,60)+273.15))*p.vapourScaleHeightM;
+  const ice=clamp((sea+1.8)/2,0,1),rate=86400*p.bulkTransfer*Math.hypot(speed[i],p.exchangeWindFloorMps)*(.04+.96*ice)/p.vapourScaleHeightM;
+  oceanExchangeFraction[i]=-Math.expm1(-rate*dt);
+ }
+ const condensationRelaxation=-Math.expm1(-dt/RAIN_RESPONSE.supersaturationTimescaleDays),condensationFraction=-Math.expm1(-dt/RAIN_RESPONSE.condensationTimescaleDays),condensationScale=RAIN_RESPONSE.condensationSoftRateMmPerDay*dt;
+ const boundedCondensation=Float64Array.from(fraction,v=>Math.min(v,condensationFraction));
  const neighbors=grid.neighbors;
  const neighborArea=Float64Array.from(area,(a,i)=>{let weight=a;for(const j of neighbors[i])weight+=area[j];return weight;});
  let maxPostColumnRatio=0,cloudEvaporation=0,lowerCondensed=0,upperCondensed=0,maxColumnCell=-1,maxColumnSweep=-1;
@@ -439,7 +447,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
   for(let i=0;i<n;i++){
    const wet=context.oceanMask[i];
    const rh=clamp(water[i]/capacityFloor[i],0,1);humiditySum[i]+=rh;
-   const input=wet?oceanMoistureInput(sst[i],temperature[i],water[i],speed[i],dt):pending[i];
+   const input=wet?Math.max(0,oceanEquilibrium[i]-water[i])*oceanExchangeFraction[i]:pending[i];
    if(wet)oceanSource+=input*area[i];else{pending[i]=0;landSource+=input*area[i];}
    let available=water[i]+input;
    const ascent=clamp(ascentBase[i]+.5*Math.max(0,regionalConvergence[i])/ascentCapacity[i],0,2);
@@ -452,7 +460,11 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    cloud[i]-=cloudReturn;upper[i]+=cloudReturn;cloudEvaporation+=cloudReturn*area[i];
    // Saturation adjustment transfers excess vapor into a conserved cloud reservoir.
    const excess=Math.max(0,available-capacity[i]);
-   const condensation=Math.min(available,Math.max(excess,moistureCondensation(available,capacity[i],fraction[i],dt)));
+   const activation=clamp(available/capacityFloor[i],0,1)**RAIN_RESPONSE.humidityExponent;
+   const requested=Math.max(available*boundedCondensation[i]*activation,excess*condensationRelaxation,0);
+   const softened=condensationScale*Math.log1p(requested/Math.max(1e-12,condensationScale));
+   const emergency=-Math.expm1(-Math.max(0,excess/capacityFloor[i]-.25));
+   const condensation=Math.min(available,Math.max(excess,Math.min(available,softened+(requested-softened)*emergency)));
    cloud[i]+=condensation;lowerCondensed+=condensation*area[i];
    const loss=cloud[i]*releaseFraction[i];cloud[i]-=loss;
    const columnRatio=available/capacityFloor[i];if(columnRatio>maxColumnRatio){maxColumnRatio=columnRatio;maxColumnCell=i;maxColumnSweep=step;}
