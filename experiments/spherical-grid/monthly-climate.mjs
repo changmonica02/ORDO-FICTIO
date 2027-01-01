@@ -260,6 +260,35 @@ function prepareLandWaterTerrain(grid,context){
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){let w=0,h=0,s=0;for(let e=context.offsets[i];e<context.offsets[i+1];e++){const d=Math.max(1,context.distance[e])*1000,j=context.adjacent[e],dh=100*(grid.heights[i]-grid.heights[j]);w+=1/d;h+=dh/d;s+=(dh/d)**2/d;}slope[i]=w?Math.sqrt(s/w):0;const rel=w?h/w:0;landCapacity[i]=Math.max(60,Math.min(240,180-2200*slope[i]-Math.max(0,rel)*.07+Math.min(60,Math.max(0,-rel)*.12)));gamma[i]=.000665*101.3*Math.pow(Math.max(.1,(293-.0065*Math.max(0,grid.heights[i]*100))/293),5.26);}
  return {landCapacity,slope,gamma};
 }
+// Resolve broad mountain slopes separately from the terrain used for hydrology.
+export const OROGRAPHIC_PARAMETERS=Object.freeze({diffusionKm2:20000,regionalWeight:.75});
+export function regionalOrographicVelocity(grid,context,winds,local){
+ const n=grid.points.length,p=OROGRAPHIC_PARAMETERS,area=grid.areas;
+ let field=context.rainOrographicHeight;
+ if(!field){
+  field=Float64Array.from(grid.heights,(v,i)=>context.oceanMask[i]?0:Math.max(0,v*100));
+  let next=new Float64Array(n);
+  const rates=new Float64Array(n),coeff=context.edges.map(({i,j,d})=>{
+   const k=2*(area[i]/grid.neighbors[i].length+area[j]/grid.neighbors[j].length)/(d*d);
+   rates[i]+=k/area[i];rates[j]+=k/area[j];return k;
+  });
+  const steps=Math.max(1,Math.ceil(p.diffusionKm2*rates.reduce((a,b)=>Math.max(a,b),0)/.5)),dt=p.diffusionKm2/steps;
+  for(let pass=0;pass<steps;pass++){
+   next.set(field);
+   for(let k=0;k<context.edges.length;k++){const {i,j}=context.edges[k],q=dt*coeff[k]*(field[j]-field[i]);next[i]+=q/area[i];next[j]-=q/area[j];}
+   [field,next]=[next,field];
+  }
+  context.rainOrographicHeight=field;
+ }
+ const vertical=new Float64Array(n),weight=new Float64Array(n);
+ for(const {i,j,d,ti,tj} of context.edges){
+  const slope=(field[j]-field[i])/(1000*d),w=1/d;
+  vertical[i]+=w*dot(winds[i],ti)*slope;
+  vertical[j]-=w*dot(winds[j],tj)*slope;
+  weight[i]+=w;weight[j]+=w;
+ }
+ return Float64Array.from(vertical,(v,i)=>p.regionalWeight*v/Math.max(weight[i],1e-12)+(1-p.regionalWeight)*local[i]);
+}
 function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  const edges=context.edges,flux=new Float64Array(edges.length),rates=new Float64Array(n);
@@ -285,9 +314,10 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
  const {gamma}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
  const snowFraction=new Float64Array(n),meltPotential=new Float64Array(n),petRadiation=new Float64Array(n),petWind=new Float64Array(n),petDenominator=new Float64Array(n);
  const drivers=globalRainDrivers(grid,context,temperature,winds,dynamics,month);
+ const orographic=regionalOrographicVelocity(grid,context,winds,dynamics.orographicVerticalVelocity);
  for(let i=0;i<n;i++){
   capacity[i]=moistureCapacityMm(temperature[i]);speed[i]=Math.hypot(...winds[i]);
-  fraction[i]=regionalRainResponse(dynamics.divergence[i],dynamics.orographicVerticalVelocity[i],drivers.background[i],dt,drivers.subsidence[i]).fraction;
+  fraction[i]=regionalRainResponse(dynamics.divergence[i],orographic[i],drivers.background[i],dt,drivers.subsidence[i]).fraction;
   if(!context.oceanMask[i]){
    const t=temperature[i],g=gamma[i],u=referenceWindMps(speed[i]);
    snowFraction[i]=snowfallFraction(t);
