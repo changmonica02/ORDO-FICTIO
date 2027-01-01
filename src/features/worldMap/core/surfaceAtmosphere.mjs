@@ -31,7 +31,15 @@ export function regionalAtmosphere(grid,context,thermal,month,axis=null){
  const beltPressure=Float64Array.from(grid.points,(point,i)=>{const lat=Math.asin(clamp(point[2]))*180/Math.PI,a=Math.abs(lat-(axis?.[i]??8*Math.cos(2*Math.PI*(month-6)/12)));return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));});
  const nominalShift=8*Math.cos(2*Math.PI*(month-6)/12);
  const nominalPressure=Float64Array.from(grid.points,point=>{const a=Math.abs(Math.asin(clamp(point[2]))*180/Math.PI-nominalShift);return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));});
- const forcing=pressureAnomaly.map((v,i)=>v+beltPressure[i]-nominalPressure[i]);
+ // Seasonal continental heating and oceanic subtropical ridges alter the
+ // longitudinal pressure field, without adding a second zonal wind belt.
+ const regionalPressure=Float64Array.from(anomaly,(v,i)=>{
+  const lat=Math.asin(clamp(grid.points[i][2]))*180/Math.PI;
+  const subtropical=Math.exp(-(((Math.abs(lat)-28)/13)**2));
+  const marine=context.oceanMask?.[i]??(grid.heights[i]<0);
+  return marine?2*subtropical*Math.tanh(-v/6):-.18*v*Math.exp(-((lat/35)**2));
+ });
+ const forcing=pressureAnomaly.map((v,i)=>v+regionalPressure[i]+beltPressure[i]-nominalPressure[i]);
  const winds=grid.points.map((point,i)=>{
   const background=seasonalWind(point,month,bases[i],nominalShift),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
   for(let e=start;e<end;e++){
@@ -49,7 +57,7 @@ export function regionalAtmosphere(grid,context,thermal,month,axis=null){
   return background.map((v,k)=>v+regional[k]*scale);
  });
  const terrainWinds=terrainAdjustedWinds(grid,context,winds);
- return {winds:terrainWinds,pressureAnomaly:pressureAnomaly.map((v,i)=>v+beltPressure[i]),...atmosphericDiagnostics(grid,context,terrainWinds)};
+ return {winds:terrainWinds,pressureAnomaly:pressureAnomaly.map((v,i)=>v+regionalPressure[i]+beltPressure[i]),...atmosphericDiagnostics(grid,context,terrainWinds)};
 }
 
  // Terrain heights are in 100 m units; gradients are dimensionless.
