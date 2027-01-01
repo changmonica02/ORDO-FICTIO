@@ -17,7 +17,13 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: node scripts/build-azgaar-command-tools.mjs
-      - run: node --check experiments/spherical-grid/monthly-climate.mjs && node --check src/features/worldMap/core/surfaceAtmosphere.mjs
+      - name: H0 syntax and type checks
+        run: |
+          find experiments/spherical-grid src/features/worldMap -name '*.mjs' -print0 | xargs -0 -n1 node --check
+          npm run check
+          npm run build
+      - name: H0 module imports
+        run: node --input-type=module -e "await import('./experiments/spherical-grid/monthly-climate.mjs'); await import('./experiments/spherical-grid/pack-ecosystems.mjs'); await import('./experiments/spherical-grid/ecosystem-water.mjs')"
       - run: node --max-old-space-size=6144 scripts/temporary-earth-environment.mjs
       - run: |
           python -m pip install matplotlib numpy scipy
