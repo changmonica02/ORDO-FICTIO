@@ -30,17 +30,20 @@ function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid']
 // One terrain-scoped upstream entry; never persist solver buffers in attachments.
 let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateMonthlyClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
 type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
-function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology){
+function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology,mark?:(phase:string,details?:Record<string,unknown>)=>void){
  const key=JSON.stringify([2,project.environmentTerrain??project.terrain,project.islandGenesis]);
- if(!force&&upstreamCache?.key===key)return upstreamCache;
+ if(!force&&upstreamCache?.key===key){mark?.('upstream-cache-hit');return upstreamCache;}
  upstreamCache=undefined;
  packStageCache=undefined;
  report({stage:'tectonics',fraction:.53});
  const reusable=initialGeology&&canReuseInitialGeology(environment.grid,project.islandGenesis,initialGeology.geologyLandHeights);
  const tectonics=reusable&&initialGeology?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
+ mark?.('geology',{reused:!!reusable});
  const climate=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
+ mark?.('monthly-climate');
  climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean);
  releaseMonthlyClimateCoefficients(climate);
+ mark?.('climate-classification');
  return upstreamCache={key,tectonics,climate};
 }
 // One downstream entry, tied to the exact upstream model and physical pack.
@@ -175,7 +178,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   if(derive){
    project.climateVersion=2;project.packSettings??={version:1,detail:1};
    mark('snapshot-import');
-   const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature',initialGeology);
+   const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature',initialGeology,mark);
    mark('upstream-climate');
    tectonics=upstream.tectonics;
    let result:StoredEnvironment;
