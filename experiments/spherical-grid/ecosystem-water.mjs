@@ -1,3 +1,4 @@
+import {treelinePotential} from './ecosystem-local.mjs';
 import {scoreTerrestrialEcosystems} from './ecosystem-suitability.mjs';
 import {km} from './geologic-fields.mjs';
 // Monthly radiation-based PET + soil bucket, units mm/month.
@@ -127,9 +128,9 @@ export function vegetationWaterStress(t,p,water){
  return {activeDays,stressDays,droughtSeverity:demand>1?severity/demand:0,growingSatisfaction:demand>1?supply/demand:1,dryMonths,severeMonths,longestDrySeason:longest,actual};
 }
 // Diagnostic scoring is independent of the legacy categorical result.
-export function evaluatePotentialEcosystems(t,p,water){
+export function evaluatePotentialEcosystems(t,p,water,options={}){
  const thermal=thermalIndicators(t),hydro=aridityIndicators(p,water.pet),moisture=vegetationWaterStress(t,p,water);
- const environment={...thermal,...hydro,...moisture};
+ const environment={...thermal,...hydro,...moisture,...treelinePotential(t),riparian:options.riparian??0};
  return {...scoreTerrestrialEcosystems(environment),environment};
 }
 export function classifyLegacyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=false,river=false,wetland=false}={}){
@@ -164,7 +165,7 @@ export function classifyPotentialEcosystem(t,p,water,options={}){
  const thermal=thermalIndicators(t);
  if(thermal.hot<10||thermal.degreeDays5<150)return 'T6';
  if(wetland)return 'TF1';
- const result=evaluatePotentialEcosystems(t,p,water);
+ const result=evaluatePotentialEcosystems(t,p,water,options);
  return result.best??classifyLegacyPotentialEcosystem(t,p,water,options);
 }
 
@@ -220,7 +221,7 @@ export function classifyPotentialHabitat(t,p,water,options={}){
  const biome=classifyPotentialEcosystem(t,p,water,options),hot=Math.max(...t),cold=Math.min(...t),mean=t.reduce((s,x)=>s+x,0)/12,annual=p.reduce((s,x)=>s+x,0),pet=water.pet.reduce((s,x)=>s+x,0),aridity=annual/Math.max(1,pet),moisture=vegetationWaterStress(t,p,water),dry=moisture.dryMonths;
  const elevation=options.elevation??0;
  if(biome==='M1')return 'shelf';if(biome==='M2')return 'ocean';if(biome==='F2')return 'lake';if(biome==='TF1')return 'wetland';
- if(biome==='T6')return hot<=0||(water.snow?.length===12&&water.snow.every(x=>x>50)&&hot<5)?'snow-ice':elevation>=1500?'alpine':'tundra';
+ if(biome==='T6')return hot<=0||(water.snow?.length===12&&water.snow.every(x=>x>50)&&hot<5)?'snow-ice':(options.relativeHeightM??0)>50||elevation>=1500?'alpine':'tundra';
  if(biome==='T5')return aridity>=.2&&moisture.growingSatisfaction>=.25?'semi-desert':mean<12?'cold-desert':'hot-desert';
  if(biome==='T1')return elevation>=800?'montane-forest':moisture.growingSatisfaction>=.92&&moisture.longestDrySeason<=1&&moisture.severeMonths===0?'rainforest':'seasonal-forest';
  if(biome==='T2'){
@@ -229,6 +230,6 @@ export function classifyPotentialHabitat(t,p,water,options={}){
   if(cold>=8&&hot>=22)return 'evergreen';return 'deciduous';
  }
  if(biome==='T3')return cold>=12?'dry-shrub':'seasonal-shrub';
- const vegetation=evaluatePotentialEcosystems(t,p,water).vegetation;
+ const vegetation=evaluatePotentialEcosystems(t,p,water,options).vegetation;
  if(vegetation.woody>=.55&&vegetation.herbaceous>=.4&&dry>=2&&hot>=15)return 'woodland';if(cold>=15)return 'savanna';return aridity<.5||moisture.growingSatisfaction<.55?'steppe':'grassland';
 }
