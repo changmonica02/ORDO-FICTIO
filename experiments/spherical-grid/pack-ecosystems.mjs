@@ -22,8 +22,10 @@ export function derivePackEcosystems(pack,hydrology){
  for(let i=0;i<n;i++){
   const t=hydrology.monthly.map(m=>m.temperature[i]),p=hydrology.monthly.map(m=>m.precipitation[i]),water=hydrology.water[i];
   const terrain=terrainWaterCapacity(pack,i);
-  const sources=(ocean(i)?[]:[...regionalNeighborhood(pack,i,20,land).keys()]).filter(j=>!ocean(j)&&(river.has(j)||hydrology.lakeWet[j])).map(j=>({
-   distanceKm:km(pack.points[i],pack.points[j]),heightAboveM:pack.heights[i]-pack.heights[j],
+  const localRadius=Math.max(20,...pack.neighbors[i].filter(land).map(j=>km(pack.points[i],pack.points[j])));
+  const sourceCells=ocean(i)?[]:[...new Set([i,...regionalNeighborhood(pack,i,localRadius,land).keys(),...pack.neighbors[i].filter(land)])];
+  const sources=sourceCells.filter(j=>!ocean(j)&&(river.has(j)||hydrology.lakeWet[j])).map(j=>({
+   distanceKm:Math.max(0,km(pack.points[i],pack.points[j])-Math.sqrt(pack.catchmentAreas[j]/Math.PI)),heightAboveM:pack.heights[i]-pack.heights[j],
    lake:Boolean(hydrology.lakeWet[j]),monthlyDischarge:river.get(j)?.monthlyDischargeM3s
   }));
   const local=localWaterSupport({terrain,water,sources});
