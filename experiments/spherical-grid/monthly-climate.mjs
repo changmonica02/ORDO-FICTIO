@@ -375,7 +375,7 @@ export function prepareParameterizedThermalClimate(grid,oceanMask){
 // Fixed monthly atmospheric sweeps; conservative edge exchange with a
 // precomputed donor export bound. Land recycling is an empirical source,
 // not a coupled soil-water calculation.
-export function parameterizedMoisture(grid,context,temperature,sst,winds,month,sweeps=80){
+export function parameterizedMoisture(grid,context,temperature,sst,winds,month,sweeps=80,{humidityThreshold=.65,initialWater=null,recycling=.15}={}){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps;
  const c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
  const from=context.edgeFrom,to=context.edgeTo,scale=new Float64Array(n),rates=new Float64Array(n);
@@ -383,7 +383,7 @@ export function parameterizedMoisture(grid,context,temperature,sst,winds,month,s
  for(let i=0;i<n;i++)scale[i]=Math.min(1,.65/Math.max(1e-12,dt*rates[i]));
  const forward=new Float64Array(from.length),backward=new Float64Array(from.length);
  for(let k=0;k<from.length;k++){forward[k]=dt*(Math.max(0,c.flux[k])+c.mix[k])*scale[from[k]];backward[k]=dt*(Math.max(0,-c.flux[k])+c.mix[k])*scale[to[k]];}
- let water=Float64Array.from(c.capacity,v=>v*.5),next=new Float64Array(n);
+ let water=initialWater?Float64Array.from(initialWater):Float64Array.from(c.capacity,v=>v*.5),next=new Float64Array(n);
  const rain=new Float64Array(n),humidity=new Float64Array(n),oceanPotential=new Float64Array(n);
  for(let i=0;i<n;i++)if(context.oceanMask[i])oceanPotential[i]=oceanEvaporationMmPerDay(sst[i],temperature[i],0,c.speed[i])*dt;
  const initial=water.reduce((a,v,i)=>a+v*area[i],0),total=area.reduce((a,v)=>a+v,0);
@@ -391,9 +391,9 @@ export function parameterizedMoisture(grid,context,temperature,sst,winds,month,s
  for(let step=0;step<sweeps;step++){
   for(let i=0;i<n;i++){
    const rh=clamp(water[i]/Math.max(1e-9,c.capacity[i]),0,1);humidity[i]+=rh;
-   const input=context.oceanMask[i]?oceanPotential[i]*(1-rh):.15*rain[i]/Math.max(1,step);
+   const input=context.oceanMask[i]?oceanPotential[i]*(1-rh):recycling*rain[i]/Math.max(1,step);
    if(context.oceanMask[i])oceanSource+=input*area[i];else recycled+=input*area[i];
-   const available=water[i]+input,activation=clamp((available/Math.max(1e-9,c.capacity[i])-.65)/.35,0,1);
+   const available=water[i]+input,activation=clamp((available/Math.max(1e-9,c.capacity[i])-humidityThreshold)/(1-humidityThreshold),0,1);
    const loss=Math.min(available,Math.max(available*c.fraction[i]*activation,available-c.capacity[i],0));
    rain[i]+=loss;condensed+=loss*area[i];water[i]=available-loss;
   }
@@ -403,7 +403,7 @@ export function parameterizedMoisture(grid,context,temperature,sst,winds,month,s
  }
  const storage=water.reduce((a,v,i)=>a+v*area[i],0);
  for(let i=0;i<n;i++)if(!Number.isFinite(rain[i])||rain[i]<0||!Number.isFinite(water[i])||water[i]<-1e-8)throw Error('Invalid parameterized moisture at '+i);
- return {precipitation:Float32Array.from(rain),relativeHumidity:Float32Array.from(humidity,v=>v/sweeps),windMps:Float32Array.from(c.speed),diagnostics:{method:'bounded-conservative',sweeps,meanDailyMm:condensed/total/DAYS[month],oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:recycled/total,relativeBudgetError:Math.abs(storage-initial-oceanSource-recycled+condensed)/Math.max(1,oceanSource+recycled),waterColumnMm:storage/total}};
+ return {finalWater:water,precipitation:Float32Array.from(rain),relativeHumidity:Float32Array.from(humidity,v=>v/sweeps),windMps:Float32Array.from(c.speed),diagnostics:{method:'bounded-conservative',sweeps,meanDailyMm:condensed/total/DAYS[month],oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:recycled/total,relativeBudgetError:Math.abs(storage-initial-oceanSource-recycled+condensed)/Math.max(1,oceanSource+recycled),waterColumnMm:storage/total}};
 }
 // Monthly land-water balance is solved only after all precipitation fields
 // exist. Empirical atmospheric recycling is reported separately from AET.
