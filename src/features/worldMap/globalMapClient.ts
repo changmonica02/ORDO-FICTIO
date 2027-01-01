@@ -10,6 +10,7 @@ export class GlobalMapClient {
  private sequence=0;
  private pending=new Map<number,{resolve:(v:GlobalMapResult)=>void;reject:(e:Error)=>void;timer?:ReturnType<typeof setTimeout>;generate:boolean;onProgress?:(progress:GenerationProgress)=>void;onPreview?:(drawing:GlobalMapDrawing)=>void}>();
  private closed=false;
+ private epoch=0;
  private loadedEnvironment?:string;
  constructor(private worker:Worker,private loadEnvironment?:(ref:EnvironmentReference)=>Promise<Blob|null|undefined>,private workerFactory?:()=>Worker){this.bindWorker(worker);}
  private bindWorker(worker:Worker){
@@ -17,15 +18,17 @@ export class GlobalMapClient {
   worker.onerror=event=>this.resetWorker(Error(event.message||'Global map worker failed'));
   worker.onmessageerror=()=>this.resetWorker(Error('Global map worker response could not be decoded'));
  }
- private resetWorker(error:Error){this.worker.terminate();this.loadedEnvironment=undefined;this.fail(error);if(this.workerFactory&&!this.closed){try{this.worker=this.workerFactory();this.bindWorker(this.worker);}catch{this.closed=true;}}else this.closed=true;}
+ private resetWorker(error:Error){this.epoch++;this.worker.onmessage=null;this.worker.onerror=null;this.worker.onmessageerror=null;this.worker.terminate();this.loadedEnvironment=undefined;this.fail(error);if(this.workerFactory&&!this.closed){try{this.worker=this.workerFactory();this.bindWorker(this.worker);}catch{this.closed=true;}}else this.closed=true;}
  cancel(){if(!this.closed)this.resetWorker(Error('Global map operation cancelled'));}
  private fail(error:Error){for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(error);}this.pending.clear();}
  async request(action:'preview'|'generate'|'load'|'editRivers'|'editNatural'|'rebuildPack'|'initializeNatural'|'regenerateRivers'|'editHeight'|'recalculateNature',value:GlobalMapSettings|GlobalMapProject,options:{patch?:NaturalFeaturePatch;brush?:HeightBrush;stroke?:HeightStroke;language?:string;onProgress?:(progress:GenerationProgress)=>void;onPreview?:(drawing:GlobalMapDrawing)=>void}={}):Promise<GlobalMapResult>{
   if(this.closed)return Promise.reject(Error('Global map editor closed'));
+  const epoch=this.epoch;
   const {onProgress,onPreview,...payload}=options;
   const ref=(value as GlobalMapProject).environmentAttachment;
   const environmentBlob=ref&&ref.sha256!==this.loadedEnvironment&&['load','editRivers','editHeight'].includes(action)?pendingEnvironment(ref)??await this.loadEnvironment?.(ref).catch(()=>null):undefined;
   if(this.closed)throw Error('Global map editor closed');
+  if(epoch!==this.epoch)throw Error('Global map operation cancelled');
   return new Promise((resolve,reject)=>{const id=++this.sequence;
   // Physical solvers can run for minutes without yielding. Do not impose a wall-clock deadline on generation.
   const longRunning=['generate','recalculateNature','regenerateRivers','initializeNatural','rebuildPack'].includes(action);
