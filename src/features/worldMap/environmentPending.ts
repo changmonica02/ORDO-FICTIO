@@ -4,9 +4,11 @@ import {readEnvironment,writeEnvironment,deleteEnvironment} from './environmentC
 // Only freshly generated attachments are held here; saved attachments are read
 // through the authenticated repository. The bounded memory cache covers undo.
 const pending=new Map<string,Blob>();
+// Unsaved attachments must not be evicted: the repository may not have them yet.
+// Release only after persistence; avoid silently losing undo/draft data.
 export function rememberEnvironment(ref:EnvironmentReference,blob:Blob){
  pending.set(ref.sha256,blob);
- while(pending.size>16)pending.delete(pending.keys().next().value!);
+
 }
 export function pendingEnvironment(ref:EnvironmentReference){return pending.get(ref.sha256);}
 export async function storeDraftEnvironment(scope:string,ref:EnvironmentReference,blob:Blob){
