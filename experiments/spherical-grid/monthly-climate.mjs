@@ -375,9 +375,10 @@ export function prepareParameterizedThermalClimate(grid,oceanMask){
 // Fixed monthly atmospheric sweeps; conservative edge exchange with a
 // precomputed donor export bound. Land recycling is an empirical source,
 // not a coupled soil-water calculation.
-export function parameterizedMoisture(grid,context,temperature,sst,winds,month,sweeps=80,{humidityThreshold=.65,initialWater=null,recycling=.15}={}){
+export function parameterizedMoisture(grid,context,temperature,sst,winds,month,sweeps=80,{humidityThreshold=.65,initialWater=null,recycling=.15,transportMode='normal',condensationMode='normal'}={}){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps;
  const c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
+ if(transportMode==='reverse')for(let k=0;k<c.flux.length;k++)c.flux[k]*=-1;if(transportMode==='diffusion')c.flux.fill(0);if(condensationMode==='uniform')c.fraction.fill(c.fraction.reduce((a,v,i)=>a+v*area[i],0)/area.reduce((a,v)=>a+v,0));
  const from=context.edgeFrom,to=context.edgeTo,scale=new Float64Array(n),rates=new Float64Array(n);
  for(let k=0;k<from.length;k++){const i=from[k],j=to[k];rates[i]+=(Math.max(0,c.flux[k])+c.mix[k])/area[i];rates[j]+=(Math.max(0,-c.flux[k])+c.mix[k])/area[j];}
  for(let i=0;i<n;i++)scale[i]=Math.min(1,.65/Math.max(1e-12,dt*rates[i]));
