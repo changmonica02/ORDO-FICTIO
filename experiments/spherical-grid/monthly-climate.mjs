@@ -426,12 +426,21 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
  onProgress({stage:'ocean',fraction:.56});
  const thermalState=prepareParameterizedThermalClimate(grid,oceanMask);
  const {context,ocean,equilibriumMonths,seaMonths,airMonths}=thermalState;
- const months=airMonths.map((a,m)=>{
-  onProgress({stage:'climate',fraction:.62+m/12*.23});
-  const sst=seaMonths[m],moisture=parameterizedMoisture(grid,context,a.temperature,sst,a.winds,m);
-  return {...moisture,sst,sstAnomaly:Float32Array.from(sst,(v,i)=>v-equilibriumMonths[m][i]),temperature:a.temperature,diagnostics:{...moisture.diagnostics,atmosphere:a.diagnostics,temperature:a.thermalDiagnostics,airHeatCycle:{method:'direct',cycles:0}}};
- });
- const completedMonths=attachMonthlyLandWater(grid,context,months);
+ // Carry atmospheric and terrestrial reservoirs across month and year boundaries.
+ // One preparatory annual cycle reduces initialization transients; report residual
+ // rather than claiming a periodic equilibrium.
+ const sweeps=80,workspace=createMoistureWorkspace(grid.points.length);
+ let state=null,completedMonths=[],annualStorageResidual=null;
+ for(let cycle=0;cycle<2;cycle++){
+  const start=state;
+  completedMonths=airMonths.map((a,m)=>{
+   onProgress({stage:'climate',fraction:.62+(cycle*12+m)/24*.23});
+   const sst=seaMonths[m],result=transportMoisture(grid,context,a.temperature,sst,a.winds,m,{sweeps,initial:state,workspace});
+   const {state:next,...moisture}=result;state=next;
+   return {...moisture,sst,sstAnomaly:Float32Array.from(sst,(v,i)=>v-equilibriumMonths[m][i]),temperature:a.temperature,diagnostics:{...moisture.diagnostics,atmosphere:a.diagnostics,temperature:a.thermalDiagnostics,airHeatCycle:{method:'direct',cycles:0}}};
+  });
+  if(start){const total=grid.areas.reduce((a,v)=>a+v,0);annualStorageResidual=Object.fromEntries(['water','surface','snow','ground','pending'].map(k=>[k,state[k].reduce((a,v,i)=>a+Math.abs(v-start[k][i])*grid.areas[i],0)/total]));}
+ }
  onProgress({stage:'climate',fraction:.87});
- return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
+ return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:1,annualStorageResidual},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
 }
