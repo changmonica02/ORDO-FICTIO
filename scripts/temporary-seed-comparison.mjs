@@ -25,3 +25,19 @@ const ids=e=>Array.from(e.habitat,h=>e.habitatCatalog[h][0]);
 fs.mkdirSync('comparison-output',{recursive:true});
 fs.writeFileSync('comparison-output/data.json',JSON.stringify({settings,points,gridPoints,oldEco:colors(ea),newEco:colors(eb),oldIds:ids(ea),newIds:ids(eb),oldClimate:Array.from(ca),newClimate:Array.from(cb),climateColors:KOPPEN_COLORS,oldDiagnostics:ea.diagnostics,newDiagnostics:eb.diagnostics}));
 console.log('Native comparison complete',points.length);
+
+const {terrainWaterCapacity}=await load(current,'ecosystem-water');
+const {localWaterSupport}=await load(current,'ecosystem-local');
+const {regionalNeighborhood}=await load(current,'ecosystem-regional');
+const {km}=await load(current,'geologic-fields');
+const sum=a=>Array.from(a??[]).reduce((s,x)=>s+x,0);
+const river=new Map();for(const r of hydro.rivers)for(const i of r.path.slice(0,-1))river.set(i,r);
+const rows=[];const land=i=>!pack.oceanMask[i];
+for(let i=0;i<pack.points.length;i++){if(!land(i))continue;
+ const w=hydro.water[i],t=terrainWaterCapacity(pack,i),p=sum(hydro.monthly.map(m=>m.precipitation[i])),pet=sum(w.pet),aet=sum(w.aet);
+ const near20=[...regionalNeighborhood(pack,i,20,land).keys()],near150=[...regionalNeighborhood(pack,i,150,land).keys()];
+ const sources=near20.filter(j=>river.has(j)||hydro.lakeWet[j]).map(j=>({distanceKm:km(pack.points[i],pack.points[j]),heightAboveM:pack.heights[i]-pack.heights[j],lake:!!hydro.lakeWet[j],monthlyDischarge:river.get(j)?.monthlyDischargeM3s}));
+ const local=localWaterSupport({terrain:t,water:w,sources});
+ rows.push({i,area:pack.catchmentAreas[i],p,pet,aet,ai:pet>0?p/pet:null,soil:sum(w.soil)/12/w.capacityMm,groundwater:sum(w.groundwater)/12,old:ea.habitatCatalog[ea.habitat[i]][0],new:eb.habitatCatalog[eb.habitat[i]][0],near20:near20.length-1,near150:near150.length-1,sources:sources.length,slope:t.slope,effectiveSlope:t.effectiveSlope,relative:t.relativeHeightM,effectiveRelative:t.effectiveRelativeHeight,...local,budget:w.seasonalDiagnostics?.maxBudgetErrorMm,neighbors:pack.neighbors[i]});
+}
+fs.writeFileSync('comparison-output/audit.json',JSON.stringify({rows,monthlyDiagnostics:climate.months.map(m=>m.diagnostics),old:ea.diagnostics,new:eb.diagnostics}));
