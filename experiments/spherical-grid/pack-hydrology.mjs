@@ -127,8 +127,11 @@ export function lakeAreaForLevel(curve,level){
  while(low<high){const mid=Math.floor((low+high)/2);if(curve.levels[mid]<level)low=mid+1;else high=mid;}
  return low===0?0:curve.areas[low-1];
 }
-export function prepareHydrologyTopology(pack,base,{repairProjection=false}={}){
- const n=pack.points.length,routing=routePack(pack),receiver=routing.receivers.slice(),locked=new Uint8Array(n),lakeAt=new Int32Array(n);lakeAt.fill(-1);
+// The physical pack is immutable during a generation; authored channels are not.
+export function prepareBaseDrainage(pack){return {pack,routing:routePack(pack)};}
+export function prepareHydrologyTopology(pack,base,{repairProjection=false,baseDrainage=null}={}){
+ if(baseDrainage&&baseDrainage.pack!==pack)throw Error('Base drainage input mismatch');
+ const n=pack.points.length,routing=baseDrainage?.routing??routePack(pack),receiver=routing.receivers.slice(),locked=new Uint8Array(n),lakeAt=new Int32Array(n);lakeAt.fill(-1);
  const byId=new Map(base.rivers.map((r,i)=>[r.id,i])),riverPaths=new Array(base.rivers.length),resolving=new Set();
  const resolve=index=>{
   if(riverPaths[index])return riverPaths[index];if(resolving.has(index))throw Error('River parent routing creates a cycle');resolving.add(index);
@@ -164,12 +167,12 @@ export function prepareHydrologyTopology(pack,base,{repairProjection=false}={}){
  const terrain=pack.points.map((_,i)=>terrainWaterCapacity(pack,i));
  return {pack,base,repairProjection,receiver,lakeAt,riverPaths,lakes,order,incoming,accumulatedArea,streamOrder,terrain};
 }
-export function deriveHydrology(pack,climate,base,{repairProjection=false,topology=null,warmStart=null,captureWarmStart=false,preparedWater=null,preparedRouting=null}={}){
+export function deriveHydrology(pack,climate,base,{repairProjection=false,topology=null,warmStart=null,captureWarmStart=false,preparedWater=null,preparedRouting=null,baseDrainage=null}={}){
  // A prepared topology is scoped to one immutable generation input.
  if(topology&&(topology.pack!==pack||topology.base!==base||topology.repairProjection!==repairProjection))throw Error('Hydrology topology input mismatch');
  if(preparedWater&&(preparedWater.pack!==pack||preparedWater.climate!==climate))throw Error('Hydrology water input mismatch');
  const monthly=preparedWater?.monthly??samplePackClimate(pack,climate),n=pack.points.length;
- const {receiver,lakeAt,riverPaths,lakes,order,incoming,accumulatedArea,streamOrder,terrain:terrainByCell}=topology??prepareHydrologyTopology(pack,base,{repairProjection});
+ const {receiver,lakeAt,riverPaths,lakes,order,incoming,accumulatedArea,streamOrder,terrain:terrainByCell}=topology??prepareHydrologyTopology(pack,base,{repairProjection,baseDrainage});
  const coupled=!!pack.sourceAreas&&climate.months.every(m=>m.landWater),waterKeys=coupled?Object.keys(climate.months[0].landWater).filter(k=>k!=='capacityMm'):[];
  const water=preparedWater?.water??pack.points.map((p,i)=>{
   const t=monthly.map(m=>m.temperature[i]),precip=monthly.map(m=>m.precipitation[i]),terrain=terrainByCell[i];
@@ -246,9 +249,11 @@ export function deriveHydrology(pack,climate,base,{repairProjection=false,topolo
  return {version:1,routingReused:reuse,preparedRouting:{pack,climate,water,lakeKey,receiver,lakeAt,lakeResults,storage:storage.slice(),flows,lakeSpinupYears,lakeConverged},preparedWater:{pack,climate,monthly,water,waterTransferDiagnostics},routingBudget,lakeFloorM,lakeEvaporationM3,lakeBalanceDiagnostics,waterTransferDiagnostics,receiver,order,incoming,flows,accumulatedArea,lakeAt,lakeWet,lakes:lakeResults,rivers,water,monthly,basin,...(captureWarmStart?{warmStart:{pack,base,repairProjection,storage:storage.slice()}}:{})};
 }
 export function generateNaturalGeography(pack,climate,seed,language='zh-TW',options={}){
- const routing=routePack(pack),lakes=options.lakes?structuredClone(options.lakes).map(l=>({...l,inletIds:[],outletId:null})):discoverLakes(pack,routing,seed).map((l,i)=>({...l,name:language==='zh-TW'?`湖泊 ${i+1}`:`Lake ${i+1}`})),base={version:1,rivers:[],lakes,overlays:[]};
- let h=deriveHydrology(pack,climate,base);
- if(!options.lakes){const dry=new Set(h.lakes.filter(l=>l.converged&&l.dry&&l.closed).map(l=>l.id));if(dry.size){for(let i=lakes.length-1;i>=0;i--)if(dry.has(lakes[i].id))lakes.splice(i,1);h=deriveHydrology(pack,climate,base,{preparedWater:h.preparedWater});}}
+ const baseDrainage=options.baseDrainage??prepareBaseDrainage(pack);
+ if(baseDrainage.pack!==pack)throw Error('Base drainage input mismatch');
+ const routing=baseDrainage.routing,lakes=options.lakes?structuredClone(options.lakes).map(l=>({...l,inletIds:[],outletId:null})):discoverLakes(pack,routing,seed).map((l,i)=>({...l,name:language==='zh-TW'?`湖泊 ${i+1}`:`Lake ${i+1}`})),base={version:1,rivers:[],lakes,overlays:[]};
+ let h=deriveHydrology(pack,climate,base,{baseDrainage});
+ if(!options.lakes){const dry=new Set(h.lakes.filter(l=>l.converged&&l.dry&&l.closed).map(l=>l.id));if(dry.size){for(let i=lakes.length-1;i>=0;i--)if(dry.has(lakes[i].id))lakes.splice(i,1);h=deriveHydrology(pack,climate,base,{preparedWater:h.preparedWater,baseDrainage});}}
  const n=pack.points.length,channel=new Uint8Array(n),indegree=new Uint16Array(n);
  const annualFlow=Float64Array.from(pack.points,(_,i)=>h.flows.reduce((s,q,m)=>s+q[i]*MONTH_DAYS[m],0)/365);
  let totalLandArea=0,landCount=0;
