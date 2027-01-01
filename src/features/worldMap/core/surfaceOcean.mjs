@@ -70,3 +70,11 @@ export function generateSurfaceOcean(grid,{iterations=1200,tolerance=1e-8,bounda
  let restrictedEdges=0,maxCellDivergence=0;for(const e of edges)if(e.exchangeWidth<e.width)restrictedEdges++;for(let i=0;i<n;i++)maxCellDivergence=Math.max(maxCellDivergence,Math.abs(divergence[i]));
  return {version:2,edges,vectors,oceanMask,diagnostics:{iterations:steps,relativeDivergence,converged:relativeDivergence<=tolerance,maxCellDivergence,restrictedEdges,wetEdges:edges.length,maxSpeed:speeds.reduce((a,b)=>Math.max(a,b),0),boundaryCurrents},speedUnits:'m/s (parameterized)',fluxUnits:'km m/s'};
 }
+
+// Climatological circulation proxy. Wet-edge geometry is retained, but this
+// field is not a divergence-free transport solution and must not drive a
+// conservative heat solver.
+export function parameterizedSurfaceOcean(grid,options={}){
+ const field=generateSurfaceOcean(grid,{...options,iterations:0});
+ return {...field,diagnostics:{...field.diagnostics,method:'parameterized',converged:false}};
+}
