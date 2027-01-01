@@ -112,7 +112,8 @@ function authoredDrawing(project:GlobalMapProject):NaturalMapDrawing|undefined{
 // Worker has no storage, credentials or network calls. The parent owns all persistence.
 self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'load'|'editRivers'|'editNatural'|'rebuildPack'|'initializeNatural'|'regenerateRivers'|'editHeight'|'recalculateNature';previewFirst?:boolean;brush?:HeightBrush;stroke?:HeightStroke;patch?:NaturalFeaturePatch;language?:string;settings?:GlobalMapSettings;project?:GlobalMapProject;environmentBlob?:Blob}>)=>{
  const {id,action}=event.data;
- const report=(progress:GenerationProgress)=>self.postMessage({id,progress});
+ let stage:string='validation',fraction=0;
+ const report=(progress:GenerationProgress)=>{stage=progress.stage;fraction=Math.max(fraction,progress.fraction);self.postMessage({id,progress:{...progress,fraction}});};
  try {
   if(action==='preview'){
    validateGlobalSettings(event.data.settings);
@@ -207,6 +208,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    if(packStageCache){packStageCache.preparedRouting=undefined;packStageCache.preparedWater=undefined;}
    initialGeology=undefined;
    // Solver-only data is out of scope before attachment encoding allocates buffers.
+   report({stage:'packaging',fraction:.97});
    const source=await environmentSource(project);
    const encoded=await encodeEnvironment(source,compact(result));
    project.environmentAttachment=encoded.reference as GlobalMapProject['environmentAttachment'];environmentBlob=encoded.blob;
@@ -225,6 +227,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   natural??=authoredDrawing(project);
   if(action==='editRivers'&&riverEdit?.geometryChanged&&project.naturalGeography&&project.packSettings){const pack=generateSphericalPack(state.grid,{...project.packSettings,oceanMask:state.geography.ocean,coastSurface:packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed)});for(const river of project.naturalGeography.rivers){const old=riverEdit.base.rivers.find(r=>r.id===river.id);if(!old||JSON.stringify(old.geometry)!==JSON.stringify(river.geometry))resolveRiverPath(pack,river);}}
   if(natural&&project.naturalGeography){const prior=project.environmentGeography;natural={...natural,rivers:project.naturalGeography.rivers.map(r=>{const old=natural!.rivers.find(v=>v.id===r.id),before=prior?.rivers.find(v=>v.id===r.id);if(old&&(!prior||before&&JSON.stringify(before.geometry)===JSON.stringify(r.geometry)))return {...old,name:r.name,parentId:r.parentId};const lines=r.geometry.slice(1).map((b,i)=>{const a=r.geometry[i];return [a,[a[0]+((b[0]-a[0]+540)%360)-180,b[1]]];});return {...old,id:r.id,name:r.name,parentId:r.parentId,lines,monthly:old?.monthly??[],segmentFlows:undefined,catchmentAreaKm2:old?.catchmentAreaKm2??0,lengthKm:old?.lengthKm??0,basinId:old?.basinId??'',pending:true};})};}
+  report({stage:'validation',fraction:.975});
   validateGlobalMapProject(project);
   report({stage:'drawing',fraction:.98});
   const drawing=createGlobalMapDrawing(state.grid,state.geography.ocean,[],tectonics,undefined,packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed));
@@ -234,5 +237,5 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   drawing.plateCount=tectonics?.plateCount;
   report({stage:'complete',fraction:1});
   self.postMessage({id,project,drawing,environmentBlob});
- }catch(error){upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:error instanceof Error?error.message:String(error)});}
+ }catch(error){upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:`[${stage}] ${error instanceof Error?error.message:String(error)}`});}
 };
