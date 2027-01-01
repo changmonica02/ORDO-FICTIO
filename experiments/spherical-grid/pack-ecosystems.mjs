@@ -1,3 +1,5 @@
+import {localWaterSupport} from './ecosystem-local.mjs';
+import {km} from './geologic-fields.mjs';
 import {categoricalRegions} from '../../src/features/worldMap/core/categoricalRegions.mjs';
 import {ECOSYSTEMS,HABITATS,classifyPotentialHabitat,terrainWaterCapacity} from './ecosystem-water.mjs';
 
@@ -16,15 +18,15 @@ export function derivePackEcosystems(pack,hydrology){
  const biomeIds=new Map(ECOSYSTEMS.map((c,i)=>[c[0],i])),habitatIds=new Map(HABITATS.map((c,i)=>[c[0],i]));
  for(let i=0;i<n;i++){
   const t=hydrology.monthly.map(m=>m.temperature[i]),p=hydrology.monthly.map(m=>m.precipitation[i]),water=hydrology.water[i];
-  const terrain=terrainWaterCapacity(pack,i),capacity=water.capacityMm??150;
-  const wetMonths=water.soil.filter(x=>x>=capacity*.85).length;
-  const nearby=[i,...pack.neighbors[i]],nearWater=nearby.some(j=>river.has(j)||hydrology.lakeWet[j]);
-  const perennial=nearby.some(j=>{const r=river.get(j);return r?.monthlyDischargeM3s?.every(q=>q>=1);});
-  const annualP=p.reduce((s,x)=>s+x,0),annualPET=water.pet.reduce((s,x)=>s+x,0);
-  const persistentSaturation=wetMonths>=8&&terrain.relativeHeightM<=0&&terrain.slope<.002;
-  const wetland=!ocean(i)&&terrain.slope<.008&&terrain.relativeHeightM<=10&&(persistentSaturation||nearWater&&(wetMonths>=6&&annualP>=annualPET*.8||perennial&&terrain.relativeHeightM<=0&&terrain.slope<.002));
+  const terrain=terrainWaterCapacity(pack,i);
+  const sources=[i,...pack.neighbors[i]].filter(j=>!ocean(j)&&(river.has(j)||hydrology.lakeWet[j])).map(j=>({
+   distanceKm:km(pack.points[i],pack.points[j]),heightAboveM:pack.heights[i]-pack.heights[j],
+   lake:Boolean(hydrology.lakeWet[j]),monthlyDischarge:river.get(j)?.monthlyDischargeM3s
+  }));
+  const local=localWaterSupport({terrain,water,sources});
+  const wetland=!ocean(i)&&local.wetland;
   const lake=Boolean(hydrology.lakeWet[i]);
-  const code=classifyPotentialHabitat(t,p,water,{ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland});
+  const code=classifyPotentialHabitat(t,p,water,{ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland,riparian:local.riparian,relativeHeightM:terrain.relativeHeightM});
   if(!habitatIds.has(code))throw Error('Unknown habitat: '+code);
   habitat[i]=habitatIds.get(code);surface[i]=biomeIds.get(HABITATS[habitat[i]][4]);seabed[i]=ocean(i)&&pack.heights[i]< -200?biomeIds.get('M3'):surface[i];
   if(lake){const l=hydrology.lakes[hydrology.lakeAt[i]];if(l?.months?.length&&l.months.every(m=>m.dry))evidence[i]|=1;}
