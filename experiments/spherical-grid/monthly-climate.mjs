@@ -370,7 +370,7 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
 }
 // Only scratch arrays that never escape a monthly result may be reused.
 function createMoistureWorkspace(n){return {rain:new Float64Array(n),averages:new Float64Array(n),humiditySum:new Float64Array(n),next:new Float64Array(n)};}
-export function transportMoisture(grid,context,temperature,sst,winds,month,{sweeps=Math.ceil(DAYS[month]/CLIMATE_PARAMETERS.transportStepDays),initial=null,coefficients=null,workspace=null}={}){
+export function transportMoisture(grid,context,temperature,sst,winds,month,{sweeps=Math.ceil(DAYS[month]/CLIMATE_PARAMETERS.transportStepDays),initial=null,coefficients=null,workspace=null,vegetation=null}={}){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  if(!Number.isInteger(sweeps)||sweeps<3)throw Error('Invalid moisture sweeps');
  const edges=context.edges,{flux,mix,aloftMix=mix,aloftFlux=flux,rainRates,upstream,aloftUpstream=upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator}=coefficients??prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
@@ -441,9 +441,12 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const cloudCover=1-Math.exp(-cloud[i]/2);
    const snowCover=1-Math.exp(-snow[i]/20);
    const radiationFactor=(1-.45*cloudCover)*(1-.55*snowCover);
-   const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];const rootCapacity=landCapacity[i]*.65,deepCapacity=landCapacity[i]-rootCapacity;
-   const returnWater=Math.min(deepSoil[i],Math.max(0,rootCapacity*.6-surface[i]),deepCapacity*.03*dt);deepSoil[i]-=returnWater;surface[i]+=returnWater;
-   const result=landWaterStep(surface[i],ground[i],landRainfall-solid+melt,pet,rootCapacity,t,slope[i],dt);
+   const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];
+   const cover=vegetation?.cover[i]??.5,tree=vegetation?.tree[i]??.25;
+   const demand=pet*(.55+.45*cover);
+   const rootCapacity=landCapacity[i]*.65,deepCapacity=landCapacity[i]-rootCapacity;
+   const returnWater=Math.min(deepSoil[i],Math.max(0,rootCapacity*.6-surface[i]),deepCapacity*(.015+.06*tree)*dt);deepSoil[i]-=returnWater;surface[i]+=returnWater;
+   const result=landWaterStep(surface[i],ground[i],landRainfall-solid+melt,demand,rootCapacity,t,slope[i],dt);
    const deepInput=Math.min(result.recharge+result.overflow,Math.max(0,deepCapacity-deepSoil[i]));
    const fromRecharge=Math.min(result.recharge,deepInput),fromOverflow=deepInput-fromRecharge;
    deepSoil[i]+=deepInput;result.groundwater-=fromRecharge;result.recharge-=fromRecharge;result.overflow-=fromOverflow;result.runoff-=fromOverflow;
@@ -591,17 +594,29 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
  // One preparatory annual cycle reduces initialization transients; report residual
  // rather than claiming a periodic equilibrium.
  const sweeps=80,workspace=createMoistureWorkspace(grid.points.length);
- let state=null,completedMonths=[],annualStorageResidual=null;
- for(let cycle=0;cycle<2;cycle++){
+ let state=null,completedMonths=[],annualStorageResidual=null,vegetation=null;
+ let cycles=0,vegetationResidual=null;
+ for(let cycle=0;cycle<4;cycle++){
+  cycles=cycle+1;
   const start=state;
   completedMonths=airMonths.map((a,m)=>{
-   onProgress({stage:'climate',fraction:.62+(cycle*12+m)/24*.23});
-   const sst=seaMonths[m],result=transportMoisture(grid,context,a.temperature,sst,a.winds,m,{sweeps,initial:state,workspace});
+   onProgress({stage:'climate',fraction:.62+(cycle*12+m)/48*.23});
+   const sst=seaMonths[m],result=transportMoisture(grid,context,a.temperature,sst,a.winds,m,{sweeps,initial:state,workspace,vegetation});
    const {state:next,...moisture}=result;state=next;
    return {...moisture,sst,sstAnomaly:Float32Array.from(sst,(v,i)=>v-equilibriumMonths[m][i]),temperature:a.temperature,diagnostics:{...moisture.diagnostics,atmosphere:a.diagnostics,temperature:a.thermalDiagnostics,oceanHeat:thermalState.oceanHeatDiagnostics[m],airHeatCycle:{method:'direct',cycles:0}}};
   });
   if(start){const total=grid.areas.reduce((a,v)=>a+v,0);annualStorageResidual=Object.fromEntries(['water','upper','cloud','surface','deepSoil','snow','ground','pending'].map(k=>[k,state[k].reduce((a,v,i)=>a+Math.abs(v-start[k][i])*grid.areas[i],0)/total]));}
+  const cover=new Float64Array(grid.points.length),tree=new Float64Array(cover.length);
+  for(let i=0;i<cover.length;i++)if(!oceanMask[i]){
+   let pet=0,aet=0,heat=0;for(let m=0;m<12;m++){const a=completedMonths[m];pet+=a.landWater.pet[i];aet+=a.landWater.aet[i];heat+=Math.max(0,a.temperature[i]-5)*DAYS[m];}
+   const supply=clamp(aet/Math.max(1,pet),0,1),thermal=clamp(heat/600,0,1);
+   const target=thermal*clamp(supply/.65,0,1),wood=target*clamp(heat/1200,0,1)*clamp((supply-.15)/.65,0,1);
+   cover[i]=vegetation?.cover? .5*vegetation.cover[i]+.5*target:target;tree[i]=vegetation?.tree? .5*vegetation.tree[i]+.5*wood:wood;
+  }
+  vegetationResidual=vegetation?cover.reduce((v,x,i)=>Math.max(v,Math.abs(x-vegetation.cover[i]),Math.abs(tree[i]-vegetation.tree[i])),0):null;
+  vegetation={cover,tree};
+  if(annualStorageResidual&&vegetationResidual!==null&&vegetationResidual<.02&&Object.entries(annualStorageResidual).every(([k,v])=>k==='snow'||v<.1))break;
  }
  onProgress({stage:'climate',fraction:.87});
- return {version:3,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:1,oceanHeatResidual:thermalState.oceanHeatResidual,annualStorageResidual},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
+ return {version:3,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:cycles-1,vegetationResidual,oceanHeatResidual:thermalState.oceanHeatResidual,annualStorageResidual},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
 }
