@@ -328,7 +328,7 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
  const upstream=new Uint32Array(edges.length),aloftMix=new Float64Array(edges.length),aloftFlux=new Float64Array(edges.length),aloftUpstream=new Uint32Array(edges.length);
  // Free-tropospheric zonal return-flow proxy, blended with regional surface circulation.
  const upperWinds=grid.points.map((point,i)=>{const lat=context.latitude[i],a=Math.abs(lat),east=context.bases[i].east;
- const zonal=8*Math.tanh((a-18)/12)*Math.exp(-((a-42)/38)**2);
+ const zonal=8*Math.tanh((a-18)/12)*Math.exp(-(((a-42)/38)**2));
  return winds[i].map((v,k)=>.45*v+zonal*east[k]);});
  const dynamics=atmosphericDiagnostics(grid,context,winds);
  const orographic=regionalOrographicVelocity(grid,context,winds,dynamics.orographicVerticalVelocity);
@@ -446,7 +446,11 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    if(wet)oceanRain+=loss*area[i];else{landRain+=loss*area[i];const t=temperature[i],landRainfall=loss,solid=landRainfall*snowFraction[i];snow[i]+=solid;const melt=Math.min(snow[i],meltPotential[i]);snow[i]-=melt;// Cloud optical depth proxy reduces shortwave-driven PET, not aerodynamic demand.
    const cloudCover=1-Math.exp(-cloud[i]/2);
    const snowCover=1-Math.exp(-snow[i]/20);
-   const radiationFactor=(1-.45*cloudCover)*(1-.55*snowCover);
+   // Estimate absorbed shortwave and outgoing longwave separately.
+   const albedo=.23*(1-snowCover)+.75*snowCover;
+   const shortwave=(1-albedo)*(.75-.35*cloudCover);
+   const longwave=.12*(.35+.65*(1-rh))*(1-.65*cloudCover);
+   const radiationFactor=Math.max(0,shortwave-longwave)/PET_PARAMETERS.netRadiationFraction;
    const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];
    const cover=vegetation?.cover[i]??.5,tree=vegetation?.tree[i]??.25;
    const demand=pet*(.55+.45*cover);
