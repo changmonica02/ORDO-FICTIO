@@ -11,7 +11,7 @@ import {generateSphericalPack,createPackedCoast} from '../../../experiments/sphe
 import {generateNaturalGeography,deriveHydrology,prepareBaseDrainage,prepareHydrologyTopology,resolveRiverPath} from '../../../experiments/spherical-grid/pack-hydrology.mjs';
 import {derivePackEcosystems} from '../../../experiments/spherical-grid/pack-ecosystems.mjs';
 import {projectNaturalGeography} from '../../../experiments/spherical-grid/natural-display.mjs';
-import {generateMonthlyClimate,classifyMonthlyClimate,releaseMonthlyClimateCoefficients} from '../../../experiments/spherical-grid/monthly-climate.mjs';
+import {generateParameterizedClimate,classifyMonthlyClimate,releaseMonthlyClimateCoefficients} from '../../../experiments/spherical-grid/monthly-climate.mjs';
 import {createNaturalPlanet} from '../../../experiments/spherical-grid/natural-planet.mjs';
 import {oceanConnected} from '../../../experiments/spherical-grid/pack.mjs';
 import {createNaturalLand,largestOceanSeed} from '../../../experiments/spherical-grid/natural-land.mjs';
@@ -28,10 +28,10 @@ function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid']
  return coastCache.surface;
 }
 // One terrain-scoped upstream entry; never persist solver buffers in attachments.
-let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateMonthlyClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
+let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateParameterizedClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
 type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
 function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology,mark?:(phase:string,details?:Record<string,unknown>)=>void){
- const key=JSON.stringify([2,project.environmentTerrain??project.terrain,project.islandGenesis]);
+ const key=JSON.stringify([3,project.environmentTerrain??project.terrain,project.islandGenesis]);
  if(!force&&upstreamCache?.key===key){mark?.('upstream-cache-hit');return upstreamCache;}
  upstreamCache=undefined;
  packStageCache=undefined;
@@ -39,7 +39,7 @@ function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapsho
  const reusable=initialGeology&&canReuseInitialGeology(environment.grid,project.islandGenesis,initialGeology.geologyLandHeights);
  const tectonics=reusable&&initialGeology?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
  mark?.('geology',{reused:!!reusable});
- const climate=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
+ const climate=generateParameterizedClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
  mark?.('monthly-climate');
  climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean);
  releaseMonthlyClimateCoefficients(climate);
@@ -70,7 +70,7 @@ function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedW
 const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
 const WATER_FIELDS=['pet','aet','runoff','baseflow','soil','snow','groundwater'] as const;
 type StoredWater={version:1;capacityMm:Float32Array;months:Record<typeof WATER_FIELDS[number],Float32Array>[]};
-function compactWater(model:ReturnType<typeof generateMonthlyClimate>):StoredWater{
+function compactWater(model:ReturnType<typeof generateParameterizedClimate>):StoredWater{
  const months=model.months;
  const copy=(a:ArrayLike<number>)=>{const v=Float32Array.from(a);if(!v.every(x=>Number.isFinite(x)&&x>=0))throw Error('Invalid land water field');return v;};
  return {version:1,capacityMm:copy(months[0].landWater.capacityMm),months:months.map(m=>Object.fromEntries(WATER_FIELDS.map(k=>[k,copy(m.landWater[k])])) as StoredWater['months'][number])};
