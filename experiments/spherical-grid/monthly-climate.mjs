@@ -246,8 +246,13 @@ export function stormTrackField(grid,context,temperature,winds,month){
   for(let k=0;k<context.edges.length;k++){const {i,j}=context.edges[k],q=dt*coeff[k]*(field[j]-field[i]);next[i]+=q/grid.areas[i];next[j]-=q/grid.areas[j];}
   [field,next]=[next,field];
  }
- const gradient=new Float64Array(n),weight=new Float64Array(n);
- for(const {i,j,d} of context.edges){const w=1/Math.max(1,d),g=100*Math.abs(field[i]-field[j])*w;gradient[i]+=g*w;gradient[j]+=g*w;weight[i]+=w;weight[j]+=w;}
+ const gradient=new Float64Array(n),weight=new Float64Array(n),frontogenesis=new Float64Array(n);
+ for(const {i,j,d,ti,tj} of context.edges){
+  const w=1/Math.max(1,d),g=100*Math.abs(field[i]-field[j])*w;
+  const compression=Math.max(0,dot(winds[i],ti)+dot(winds[j],tj))*86.4*w;
+  const signal=g*(1-Math.exp(-compression));
+  gradient[i]+=g*w;gradient[j]+=g*w;frontogenesis[i]+=signal*w;frontogenesis[j]+=signal*w;weight[i]+=w;weight[j]+=w;
+ }
  const season=Math.cos(2*Math.PI*(month-6)/12);
  return Float64Array.from(field,(_,i)=>{
   const lat=context.latitude[i],center=p.centerLatitude+p.seasonalShift*season*Math.sign(lat);
@@ -255,7 +260,8 @@ export function stormTrackField(grid,context,temperature,winds,month){
   const contrast=1-Math.exp(-gradient[i]/Math.max(weight[i],1e-12)/p.contrastKPer100Km);
   const westerly=Math.max(0,dot(winds[i],context.bases[i].east));
   const extratropical=clamp((Math.abs(lat)-20)/15,0,1);
-  return extratropical*(.35+.65*belt)*contrast*(.25+.75*(1-Math.exp(-westerly/p.windMps)));
+  const frontalCompression=1-Math.exp(-frontogenesis[i]/Math.max(weight[i],1e-12)/p.contrastKPer100Km);
+  return extratropical*(.35+.65*belt)*contrast*(.25+.75*(1-Math.exp(-westerly/p.windMps)))*(.5+.5*frontalCompression);
  });
 }
 export function globalRainDrivers(grid,context,temperature,winds,dynamics,month){
