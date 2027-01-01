@@ -29,12 +29,15 @@ function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid']
 }
 // One terrain-scoped upstream entry; never persist solver buffers in attachments.
 let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateMonthlyClimate>}|undefined;
-function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean){
+type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
+function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology){
  const key=JSON.stringify([2,project.environmentTerrain??project.terrain,project.islandGenesis]);
  if(!force&&upstreamCache?.key===key)return upstreamCache;
  upstreamCache=undefined;
  report({stage:'tectonics',fraction:.53});
- const tectonics=analyzePlanetGeology(environment.grid,project.islandGenesis);
+ const emerged=new Set(project.islandGenesis?.cells??[]);
+ const reusable=initialGeology&&initialGeology.geologyLandHeights.length===environment.grid.heights.length&&environment.grid.heights.every((h,i)=>(emerged.has(i)||h<0?-1:h)===initialGeology.geologyLandHeights[i]);
+ const tectonics=reusable?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
  const climate=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
  releaseMonthlyClimateCoefficients(climate);
  return upstreamCache={key,tectonics,climate};
@@ -100,11 +103,13 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    return;
   }
   let project:GlobalMapProject;
+  let initialGeology:InitialGeology|undefined;
   if(action==='generate'){
    validateGlobalSettings(event.data.settings);
    const landDraft=landPreviewCache?.key===JSON.stringify(event.data.settings)?landPreviewCache.draft:undefined;
    landPreviewCache=undefined; // Full generation consumes and mutates this draft once.
    const draft=createNaturalPlanet(event.data.settings,{onProgress:report,landDraft});
+   initialGeology={tectonics:draft.tectonics,geologyLandHeights:draft.geologyLandHeights};
    const terrain=exportGlobalTerrainSnapshot({grid:draft.grid,oceanSeed:draft.oceanSeed,revision:0}) as GlobalMapProject['terrain'];
    project={format:'nexus-global-map',version:1,geologyVersion:4,climateVersion:2,islandGenesis:draft.islandGenesis as GlobalMapProject['islandGenesis'],settings:{...event.data.settings},terrain};
   } else if(['load','editRivers','editNatural','rebuildPack','initializeNatural','regenerateRivers','editHeight','recalculateNature'].includes(action)) {validateGlobalMapProject(event.data.project);project={...event.data.project!};}
@@ -143,7 +148,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   let climate:StoredEnvironment['climate']|undefined,tectonics:StoredEnvironment['tectonics']|undefined,natural:NaturalMapDrawing|undefined,environmentBlob:Blob|undefined;
   if(derive){
    project.climateVersion=2;project.packSettings??={version:1,detail:1};
-   const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature');
+   const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature',initialGeology);
    tectonics=upstream.tectonics;
    let result:StoredEnvironment;
    {
