@@ -18,7 +18,7 @@ const base=generateNaturalGeography(pack,climate,settings.seed,'zh-TW',{baseDrai
 const hydro=deriveHydrology(pack,climate,base,{baseDrainage,repairProjection:true});
 const a=await load(old,'pack-ecosystems'),b=await load(current,'pack-ecosystems');
 const ea=a.derivePackEcosystems(pack,hydro),eb=b.derivePackEcosystems(pack,hydro);
-const ca=(await load(old,'monthly-climate')).classifyMonthlyClimate(climate.months,ocean),cb=classifyMonthlyClimate(climate.months,ocean);
+const ca=(await load(old,'monthly-climate')).classifyMonthlyClimate(climate.months,ocean),cb=classifyMonthlyClimate(climate.months,ocean,grid);
 const points=pack.points.map(toLonLat),gridPoints=grid.points.map(toLonLat);
 const colors=e=>Array.from(e.habitat,h=>e.habitatCatalog[h][3]);
 const ids=e=>Array.from(e.habitat,h=>e.habitatCatalog[h][0]);
