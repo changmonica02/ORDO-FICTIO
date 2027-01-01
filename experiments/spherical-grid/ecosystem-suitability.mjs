@@ -38,8 +38,11 @@ export function scoreTerrestrialEcosystems(environment){
  if(e.aridity===null)e.aridity=1;
  if(!Number.isFinite(e.aridity)||e.aridity<0)throw RangeError('Invalid aridity');
  const vegetation=vegetationGrowthPotential({...e,mean:e.mean??(e.hot+e.cold)/2});
+ if(Number.isFinite(e.treeThermalPotential))vegetation.woody*=clamp(e.treeThermalPotential);
  const candidates=Object.entries(TERRESTRIAL_REQUIREMENTS).map(([code,curve])=>{
   const factors=curve(e);
+  // Local water evidence modestly supports existing vegetation; never overrides heat or drought exclusions.
+  if(Number.isFinite(e.riparian)&&['T1','T2','T3','T4'].includes(code)&&factors.water>0)factors.water=clamp(factors.water+.15*clamp(e.riparian));
   if(code==='T1'||code==='T2')factors.vegetation=vegetation.woody;
   if(code==='T3')factors.vegetation=Math.max(vegetation.woody,vegetation.herbaceous*.7);
   if(code==='T4')factors.vegetation=vegetation.herbaceous;
