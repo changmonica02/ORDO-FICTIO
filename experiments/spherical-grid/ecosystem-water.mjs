@@ -17,6 +17,9 @@ export function thornthwaitePET(temperature,latitude){
 }
 // Priestley–Taylor-style equilibrium evaporation with estimated net radiation.
 // Optional humidity and wind forcing use a reference-surface Penman–Monteith approximation.
+// Reference-surface forcing: modeled circulation is not a measured 2 m wind.
+export const PET_PARAMETERS=Object.freeze({netRadiationFraction:.45,referenceWindFactor:.65,maxReferenceWindMps:8});
+export function referenceWindMps(wind){return Math.max(0,Math.min(PET_PARAMETERS.maxReferenceWindMps,wind*PET_PARAMETERS.referenceWindFactor));}
 export function potentialEvapotranspiration(temperature,latitude,{relativeHumidity,windMps,elevationM=0}={}){
  const lat=latitude*Math.PI/180,pressure=101.3*Math.pow(Math.max(.1,(293-.0065*Math.max(0,elevationM))/293),5.26),gamma=.000665*pressure;
  return temperature.map((t,m)=>{
@@ -24,10 +27,10 @@ export function potentialEvapotranspiration(temperature,latitude,{relativeHumidi
   const decl=23.44*Math.PI/180*Math.sin(2*Math.PI*(m-2.5)/12);
   const h=Math.acos(Math.max(-1,Math.min(1,-Math.tan(lat)*Math.tan(decl))));
   const ra=Math.max(0,1361*86400/1e6/Math.PI*(h*Math.sin(lat)*Math.sin(decl)+Math.cos(lat)*Math.cos(decl)*Math.sin(h)));
-  const rn=.45*ra,es=.6108*Math.exp(17.27*t/(t+237.3)),delta=4098*es/(t+237.3)**2;
+  const rn=PET_PARAMETERS.netRadiationFraction*ra,es=.6108*Math.exp(17.27*t/(t+237.3)),delta=4098*es/(t+237.3)**2;
   const rh=relativeHumidity?.[m],u=windMps?.[m];
   const daily=Number.isFinite(rh)&&Number.isFinite(u)?
-   (.408*delta*rn+gamma*900/(t+273)*Math.max(0,u)*es*(1-Math.max(0,Math.min(1,rh))))/(delta+gamma*(1+.34*Math.max(0,u))):
+   (.408*delta*rn+gamma*900/(t+273)*referenceWindMps(u)*es*(1-Math.max(0,Math.min(1,rh))))/(delta+gamma*(1+.34*referenceWindMps(u))):
    1.26*.408*delta*rn/(delta+gamma);
   return Math.max(0,daily)*MONTH_DAYS[m];
  });
