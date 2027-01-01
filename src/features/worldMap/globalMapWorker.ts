@@ -53,6 +53,17 @@ function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapsh
  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
  return packStageCache={key,upstream,pack,baseDrainage:prepareBaseDrainage(pack)};
 }
+function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined,preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined,report:(p:GenerationProgress)=>void):NaturalMapDrawing|undefined{
+ if(!project.naturalGeography)return;
+ const {pack,baseDrainage,upstream}=stage;
+ const base=project.environmentGeography??project.naturalGeography;
+ const routingOptions={repairProjection:!project.naturalGeography.rivers.some(r=>r.lock&&r.lock!=='none')};
+ const topology=prepareHydrologyTopology(pack,base,{...routingOptions,baseDrainage});
+ const hydro=deriveHydrology(pack,upstream.climate,base,{...routingOptions,topology,preparedWater,preparedRouting});
+ report({stage:'ecosystems',fraction:.95});
+ const ecosystems=derivePackEcosystems(pack,hydro);
+ return projectNaturalGeography(pack,base,hydro,ecosystems) as NaturalMapDrawing;
+}
 const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
 const WATER_FIELDS=['pet','aet','runoff','baseflow','soil','snow','groundwater'] as const;
 type StoredWater={version:1;capacityMm:Float32Array;months:Record<typeof WATER_FIELDS[number],Float32Array>[]};
@@ -187,16 +198,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
       project.naturalGeography={...generated,rivers:rivers.map(r=>r.parentId&&!ids.has(r.parentId)?{...r,parentId:null}:r),lakes:generated.lakes.map(l=>({...l,inletIds:rivers.filter(r=>r.mouthLakeId===l.id).map(r=>r.id),outletId:rivers.find(r=>r.sourceLakeId===l.id)?.id??null}))};
      }else project.naturalGeography=generated;
     }
-   if(project.naturalGeography){
-    const base=project.environmentGeography??project.naturalGeography;
-    const routingOptions={repairProjection:!project.naturalGeography.rivers.some(r=>r.lock&&r.lock!=='none')};
-    // Reuse only within this generation; edits and new requests rebuild topology.
-    const topology=prepareHydrologyTopology(pack,base,{...routingOptions,baseDrainage});
-    const solveOptions={...routingOptions,topology,preparedWater,preparedRouting};
-    const hydro=deriveHydrology(pack,climateModel,base,solveOptions);
-    report({stage:'ecosystems',fraction:.95});
-    natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
-   }
+   natural=deriveNaturalDisplay(project,packStage,preparedWater,preparedRouting,report);
    // Display projection is deferred until physical derivation is complete and reused on downstream edits.
    climate=upstream.projection??=projectClimate(environment.grid,climateModel,[]);
    result={climate,natural,tectonics,water:compactWater(climateModel)};
