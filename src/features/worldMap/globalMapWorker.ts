@@ -34,6 +34,7 @@ function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapsho
  const key=JSON.stringify([2,project.environmentTerrain??project.terrain,project.islandGenesis]);
  if(!force&&upstreamCache?.key===key)return upstreamCache;
  upstreamCache=undefined;
+ packStageCache=undefined;
  report({stage:'tectonics',fraction:.53});
  const emerged=new Set(project.islandGenesis?.cells??[]);
  const reusable=initialGeology&&initialGeology.geologyLandHeights.length===environment.grid.heights.length&&environment.grid.heights.every((h,i)=>(emerged.has(i)||h<0?-1:h)===initialGeology.geologyLandHeights[i]);
@@ -41,6 +42,16 @@ function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapsho
  const climate=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
  releaseMonthlyClimateCoefficients(climate);
  return upstreamCache={key,tectonics,climate};
+}
+// One downstream entry, tied to the exact upstream model and physical pack.
+type PackStage={key:string;upstream:NonNullable<typeof upstreamCache>;pack:ReturnType<typeof generateSphericalPack>;baseDrainage:ReturnType<typeof prepareBaseDrainage>;preparedWater?:ReturnType<typeof deriveHydrology>['preparedWater'];preparedRouting?:ReturnType<typeof deriveHydrology>['preparedRouting']};
+let packStageCache:PackStage|undefined;
+function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,upstream:NonNullable<typeof upstreamCache>):PackStage{
+ const key=JSON.stringify([1,project.packSettings]);
+ if(packStageCache?.upstream===upstream&&packStageCache.key===key)return packStageCache;
+ packStageCache=undefined;
+ const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
+ return packStageCache={key,upstream,pack,baseDrainage:prepareBaseDrainage(pack)};
 }
 const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
 const WATER_FIELDS=['pet','aet','runoff','baseflow','soil','snow','groundwater'] as const;
@@ -154,19 +165,19 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    {
    const climateModel=upstream.climate;
    report({stage:'hydrology',fraction:.90});
-   const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
-   const baseDrainage=prepareBaseDrainage(pack);
-   let preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined;
-   let preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined;
+   const packStage=derivePackStage(environment,project,upstream);
+   const {pack,baseDrainage}=packStage;
+   let preparedWater=packStage.preparedWater;
+   let preparedRouting=packStage.preparedRouting;
    const onPreparedRouting=(value:ReturnType<typeof deriveHydrology>['preparedRouting'])=>{preparedRouting=value;};
    const onPreparedWater=(value:ReturnType<typeof deriveHydrology>['preparedWater'])=>{preparedWater=value;};
-   if(!project.naturalGeography&&action!=='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{onPreparedWater,onPreparedRouting,baseDrainage}) as GlobalMapProject['naturalGeography'];
+   if(!project.naturalGeography&&action!=='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{onPreparedWater,onPreparedRouting,baseDrainage,preparedWater}) as GlobalMapProject['naturalGeography'];
    if(action==='regenerateRivers'){
      const old=project.naturalGeography;
      const retained=new Set(old?.rivers.filter(r=>r.lock&&r.lock!=='none').map(r=>r.id)??[]);
      // Keep downstream dependencies as well, so protected mouths never become dangling references.
      for(const id of retained){const parent=old?.rivers.find(r=>r.id===id)?.parentId;if(parent)retained.add(parent);}
-     const generated=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{lakes:old?.lakes,onPreparedWater,onPreparedRouting,baseDrainage}) as NonNullable<GlobalMapProject['naturalGeography']>;
+     const generated=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{lakes:old?.lakes,onPreparedWater,onPreparedRouting,baseDrainage,preparedWater}) as NonNullable<GlobalMapProject['naturalGeography']>;
      if(retained.size&&old){
       const rivers=[...old.rivers.filter(r=>retained.has(r.id)),...generated.rivers.filter(r=>!retained.has(r.id))];
       const ids=new Set(rivers.map(r=>r.id));
@@ -183,6 +194,8 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
     const topology=prepareHydrologyTopology(pack,base,{...routingOptions,baseDrainage});
     const solveOptions={...routingOptions,topology,preparedWater,preparedRouting};
     const hydro=deriveHydrology(pack,climateModel,base,solveOptions);
+    packStage.preparedWater=hydro.preparedWater;
+    packStage.preparedRouting=hydro.preparedRouting;
     report({stage:'ecosystems',fraction:.95});
     natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
    }
