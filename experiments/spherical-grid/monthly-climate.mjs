@@ -376,7 +376,7 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
 }
 // Only scratch arrays that never escape a monthly result may be reused.
 function createMoistureWorkspace(n){return {rain:new Float64Array(n),averages:new Float64Array(n),humiditySum:new Float64Array(n),next:new Float64Array(n)};}
-export function transportMoisture(grid,context,temperature,sst,winds,month,{sweeps=Math.ceil(DAYS[month]/CLIMATE_PARAMETERS.transportStepDays),initial=null,coefficients=null,workspace=null,vegetation=null}={}){
+export function transportMoisture(grid,context,temperature,sst,winds,month,{sweeps=Math.ceil(DAYS[month]/CLIMATE_PARAMETERS.transportStepDays),initial=null,coefficients=null,workspace=null,vegetation=null,diagnose=false}={}){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  if(!Number.isInteger(sweeps)||sweeps<3)throw Error('Invalid moisture sweeps');
  const edges=context.edges,{flux,mix,aloftMix=mix,aloftFlux=flux,rainRates,upstream,aloftUpstream=upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator}=coefficients??prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
@@ -400,6 +400,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const dynamics=atmosphericDiagnostics(grid,context,winds);
  const upperCapacity=Float64Array.from(temperature,t=>moistureCapacityMm(t-18)*.65);
  let maxPostColumnRatio=0,cloudEvaporation=0,lowerCondensed=0,upperCondensed=0,maxColumnCell=-1,maxColumnSweep=-1;
+ const trace=diagnose?Object.fromEntries(['oceanInput','landInput','lifted','returned','upperCondensation','lowerCondensation','cloudReturn','rain','maxColumnRatio'].map(k=>[k,new Float64Array(n)])):null;
  const moistureConvergence=new Float64Array(n),regionalConvergence=new Float64Array(n),convergenceSum=new Float64Array(n);
  let source=0,precip=0,previous=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0),lastSource=0,lastPrecip=0,lastPrevious=0;
  const averages=scratch.averages,landFields=Object.fromEntries(['pet','evaporativeDemand','runoff','quickRunoff','overflowRunoff','infiltration','recharge','baseflow','capillaryReturn','snowfall','rainfall','snowmelt'].map(k=>[k,new Float64Array(n)]));
@@ -445,6 +446,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const loss=cloud[i]*(-Math.expm1(-dt*releaseRate));cloud[i]-=loss;
    const columnRatio=available/Math.max(1e-9,capacity[i]);if(columnRatio>maxColumnRatio){maxColumnRatio=columnRatio;maxColumnCell=i;maxColumnSweep=step;}
    maxCondensationRate=Math.max(maxCondensationRate,(condensation+upperCondensation)/dt);
+   if(trace){trace[wet?'oceanInput':'landInput'][i]+=input;trace.lifted[i]+=lifted;trace.returned[i]+=returned;trace.upperCondensation[i]+=upperCondensation;trace.lowerCondensation[i]+=condensation;trace.cloudReturn[i]+=cloudReturn;trace.rain[i]+=loss;trace.maxColumnRatio[i]=Math.max(trace.maxColumnRatio[i],columnRatio);}
    rain[i]=loss;water[i]=available-condensation;
    maxPostColumnRatio=Math.max(maxPostColumnRatio,water[i]/Math.max(1e-9,capacity[i]));
    if(wet)oceanRain+=loss*area[i];else{landRain+=loss*area[i];const t=temperature[i],landRainfall=loss,solid=landRainfall*snowFraction[i];snow[i]+=solid;const melt=Math.min(snow[i],meltPotential[i]);snow[i]-=melt;// Cloud optical depth proxy reduces shortwave-driven PET, not aerodynamic demand.
@@ -469,7 +471,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  for(let i=0;i<n;i++)if(!Number.isFinite(upper[i])||upper[i]<-1e-8||!Number.isFinite(cloud[i])||cloud[i]<-1e-8||!Number.isFinite(water[i])||water[i]<-1e-8||!Number.isFinite(surface[i])||surface[i]<-1e-8||!Number.isFinite(deepSoil[i])||deepSoil[i]<-1e-8||!Number.isFinite(ground[i])||ground[i]<-1e-8||!Number.isFinite(snow[i])||snow[i]<-1e-8||!Number.isFinite(pending[i])||pending[i]<-1e-8||!Number.isFinite(rainfall[i])||rainfall[i]<0||rainfall[i]>65535)throw Error('Invalid moisture field at cell '+i);
  const landWater={...landFields,aet:aetSum,soil:surface.map((v,i)=>v+deepSoil[i]),snow:snow.slice(),groundwater:ground.slice(),capacityMm:landCapacity,storageChange:surface.map((v,i)=>v+deepSoil[i]-startSoil[i]),snowChange:snow.map((v,i)=>v-startSnow[i]),groundwaterChange:ground.map((v,i)=>v-startGround[i])};
  for(const [key,field] of Object.entries(landWater))for(const v of field)if(!Number.isFinite(v)||(!key.endsWith('Change')&&v< -1e-8))throw Error('Invalid land water '+key);
- return {landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper,cloud,surface,deepSoil,snow,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{maxColumnRatio,maxColumnCell,maxColumnSweep,maxPostColumnRatio,lowerCondensationGlobalMm:lowerCondensed/total,upperCondensationGlobalMm:upperCondensed/total,cloudEvaporationGlobalMm:cloudEvaporation/total,lowerVapourGlobalMm:water.reduce((s,v,i)=>s+v*area[i],0)/total,upperVapourGlobalMm:upper.reduce((s,v,i)=>s+v*area[i],0)/total,cloudWaterGlobalMm:cloud.reduce((s,v,i)=>s+v*area[i],0)/total,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
+ return {trace,landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper,cloud,surface,deepSoil,snow,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{maxColumnRatio,maxColumnCell,maxColumnSweep,maxPostColumnRatio,lowerCondensationGlobalMm:lowerCondensed/total,upperCondensationGlobalMm:upperCondensed/total,cloudEvaporationGlobalMm:cloudEvaporation/total,lowerVapourGlobalMm:water.reduce((s,v,i)=>s+v*area[i],0)/total,upperVapourGlobalMm:upper.reduce((s,v,i)=>s+v*area[i],0)/total,cloudWaterGlobalMm:cloud.reduce((s,v,i)=>s+v*area[i],0)/total,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
 }
 // Diagnose rather than clamp land temperatures or smooth away real mountains.
 export function summarizeTemperature(grid,context,atmosphere,sst){
@@ -594,13 +596,14 @@ export function attachMonthlyLandWater(grid,context,months){
 // Compatibility entry point: all callers now use the single-pass model.
 export const generateMonthlyClimate=generateParameterizedClimate;
 // Candidate pipeline preserves monthly field names for downstream hydrology.
-export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),deferClassification=false}={}){
+export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),deferClassification=false,diagnose=false}={}){
  onProgress({stage:'ocean',fraction:.56});
  const thermalState=prepareParameterizedThermalClimate(grid,oceanMask);
  const {context,ocean,equilibriumMonths,seaMonths,airMonths}=thermalState;
  // Carry atmospheric and terrestrial reservoirs across month and year boundaries.
  // One preparatory annual cycle reduces initialization transients; report residual
  // rather than claiming a periodic equilibrium.
+ const cycleDiagnostics=[];
  const sweeps=80,workspace=createMoistureWorkspace(grid.points.length);
  let state=null,completedMonths=[],annualStorageResidual=null,vegetation=null;
  let converged=false,nonSnowConverged=false,cycles=0,vegetationResidual=null,thermalFeedback=null,thermalResidual=null;
@@ -612,7 +615,7 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
    const sst=seaMonths[m],temperature=Float32Array.from(a.temperature,(v,i)=>v+(thermalFeedback?.[m][i]??0));
    if(!temperature.every(v=>Number.isFinite(v)&&Math.abs(v*10)<=32767))throw Error('Invalid coupled temperature');
    const atmosphere=thermalFeedback?regionalAtmosphere(grid,context,Float64Array.from(a.thermalForcing,(v,i)=>v+thermalFeedback[m][i]),m,seasonalThermalEquator(grid,context,temperature,m)):null;
-   const result=transportMoisture(grid,context,temperature,sst,atmosphere?.winds??a.winds,m,{sweeps,initial:state,workspace,vegetation});
+   const result=transportMoisture(grid,context,temperature,sst,atmosphere?.winds??a.winds,m,{sweeps,initial:state,workspace,vegetation,diagnose});
    const {state:next,...moisture}=result;state=next;
    return {...moisture,sst,sstAnomaly:Float32Array.from(sst,(v,i)=>v-equilibriumMonths[m][i]),temperature,diagnostics:{...moisture.diagnostics,atmosphere:atmosphere?summarizeAtmosphere(grid,atmosphere):a.diagnostics,temperature:a.thermalDiagnostics,oceanHeat:thermalState.oceanHeatDiagnostics[m],airHeatCycle:{method:'bounded-land-feedback',cycles:cycle}}};
   });
@@ -644,8 +647,9 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
   thermalFeedback=nextThermal;thermalResidual=maxThermalChange;
   nonSnowConverged=Boolean(annualStorageResidual&&vegetationResidual!==null&&vegetationResidual<.02&&thermalResidual<.1&&Object.entries(annualStorageResidual).every(([k,v])=>k==='snow'||v<.1));
   converged=nonSnowConverged&&annualStorageResidual.snow<.1&&thermalState.oceanHeatConverged;
+  if(diagnose)cycleDiagnostics.push({cycle:cycle+1,annualStorageResidual,vegetationResidual,thermalResidual});
   if(converged)break;
  }
  onProgress({stage:'climate',fraction:.87});
- return {version:3,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:cycles-1,converged,nonSnowConverged,oceanHeatCycles:thermalState.oceanHeatCycles,oceanHeatConverged:thermalState.oceanHeatConverged,vegetationResidual,thermalResidual,oceanHeatResidual:thermalState.oceanHeatResidual,annualStorageResidual},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
+ return {cycleDiagnostics,version:3,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:cycles-1,converged,nonSnowConverged,oceanHeatCycles:thermalState.oceanHeatCycles,oceanHeatConverged:thermalState.oceanHeatConverged,vegetationResidual,thermalResidual,oceanHeatResidual:thermalState.oceanHeatResidual,annualStorageResidual},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
 }
