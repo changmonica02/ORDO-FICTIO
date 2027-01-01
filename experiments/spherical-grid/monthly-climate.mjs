@@ -4,7 +4,7 @@ import {transportSeaSurfaceTemperature as transportSST} from '../../src/features
 export {transportSST};
 // Monthly climatological equilibrium, not a sequence of daily weather states.
 import {dot,clamp,km,sphericalField} from './geologic-fields.mjs';
-import {generateSurfaceOcean,parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../../src/features/worldMap/core/surfaceOcean.mjs';
+import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../../src/features/worldMap/core/surfaceOcean.mjs';
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:2,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
@@ -338,7 +338,6 @@ export function classifyMonthlyClimate(months,oceanMask){
 }
 // Release generation-only coefficient buffers after climate derivation.
 export function releaseMonthlyClimateCoefficients(model){
- if(model.thermalState)delete model.thermalState.moistureCoefficients;
  if(model.context)delete model.context.moistureMix;
 }
 // Direct periodic SST approximation: seasonal lag plus coastal circulation
@@ -432,5 +431,5 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
  });
  const completedMonths=attachMonthlyLandWater(grid,context,months);
  onProgress({stage:'climate',fraction:.87});
- return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask),context,thermalState};
+ return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask),context};
 }
