@@ -4,9 +4,10 @@ import {readEnvironment,writeEnvironment,deleteEnvironment} from './environmentC
 // Only freshly generated attachments are held here; saved attachments are read
 // through the authenticated repository. The bounded memory cache covers undo.
 const pending=new Map<string,Blob>();
-// Unsaved attachments must not be evicted: the repository may not have them yet.
-// Release only after persistence; avoid silently losing undo/draft data.
+// Never silently evict an unsaved attachment. Bound memory by refusing additional candidates.
 export function rememberEnvironment(ref:EnvironmentReference,blob:Blob){
+ const bytes=[...pending.entries()].reduce((n,[key,value])=>n+(key===ref.sha256?0:value.size),0);
+ if(bytes+blob.size>64*1024*1024)throw Error('Unsaved environment attachment memory limit; save or discard pending maps before retrying');
  pending.set(ref.sha256,blob);
 
 }
