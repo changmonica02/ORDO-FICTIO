@@ -301,9 +301,17 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
  });
  const upstream=new Uint32Array(edges.length);
  const dynamics=atmosphericDiagnostics(grid,context,winds);
+ const orographic=regionalOrographicVelocity(grid,context,winds,dynamics.orographicVerticalVelocity);
+ const terrain=context.rainOrographicHeight;
  for(let k=0;k<edges.length;k++){
   const {i,j,d,ti,tj}=edges[k],velocity=.5*(dot(winds[i],ti)-dot(winds[j],tj));
   const width=2*(area[i]/grid.neighbors[i].length+area[j]/grid.neighbors[j].length)/d;
+  // Mountain barriers attenuate cross-ridge exchange, never remove water.
+  // Uphill advection is already reduced by terrainAdjustedWinds; do not apply it twice.
+  const relief=Math.abs(terrain[j]-terrain[i]);
+  const slope=relief/Math.max(1,d*1000);
+  const barrier=(1-Math.exp(-relief/1200))*(1-Math.exp(-slope/.004));
+  mix[k]*=1-.85*barrier;
   flux[k]=velocity*86.4*width;
   upstream[k]=flux[k]>=0?i:j;
   rates[i]+=(Math.max(0,flux[k])+mix[k])/area[i];rates[j]+=(Math.max(0,-flux[k])+mix[k])/area[j];
@@ -314,7 +322,6 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
  const {gamma}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
  const snowFraction=new Float64Array(n),meltPotential=new Float64Array(n),petRadiation=new Float64Array(n),petWind=new Float64Array(n),petDenominator=new Float64Array(n);
  const drivers=globalRainDrivers(grid,context,temperature,winds,dynamics,month);
- const orographic=regionalOrographicVelocity(grid,context,winds,dynamics.orographicVerticalVelocity);
  for(let i=0;i<n;i++){
   capacity[i]=moistureCapacityMm(temperature[i]);speed[i]=Math.hypot(...winds[i]);
   fraction[i]=regionalRainResponse(dynamics.divergence[i],orographic[i],drivers.background[i],dt,drivers.subsidence[i]).fraction;
