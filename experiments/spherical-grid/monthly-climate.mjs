@@ -213,15 +213,31 @@ export function seasonalThermalEquator(grid,context,temperature,month){
  const axis=Float64Array.from(weights,(_,b)=>{let w=0,v=0;for(let d=-6;d<=6;d++){const j=(b+d+bins)%bins,k=Math.exp(-.5*(d/2.5)**2);w+=weights[j]*k;v+=sums[j]*k;}return Math.max(-25,Math.min(25,.65*(w?v/w:0)+.35*decl));});
  return Float64Array.from(grid.points,p=>{const x=(Math.atan2(p[1],p[0])+Math.PI)/(2*Math.PI)*bins-.5,b=Math.floor(x),f=x-b;return axis[(b+bins)%bins]*(1-f)+axis[(b+1+bins)%bins]*f;});
 }
-export function globalRainDrivers(grid,context,temperature,winds,dynamics,month){
- const n=temperature.length,gradient=new Float64Array(n),weight=new Float64Array(n);
- for(const {i,j,d} of context.edges){
-  // Remove local lapse-rate differences to avoid counting mountain slopes as fronts.
-  const a=temperature[i]+CLIMATE_PARAMETERS.lapseRate*Math.max(0,grid.heights[i])/10;
-  const b=temperature[j]+CLIMATE_PARAMETERS.lapseRate*Math.max(0,grid.heights[j])/10;
-  const g=100*Math.abs(a-b)/Math.max(1,d),w=1/Math.max(1,d);
-  gradient[i]+=g*w;gradient[j]+=g*w;weight[i]+=w;weight[j]+=w;
+// Monthly storm-track proxy: broad baroclinic zones, not individual cyclones.
+export const STORM_TRACK_PARAMETERS=Object.freeze({diffusionKm2:125000,centerLatitude:48,seasonalShift:7,widthDegrees:17,contrastKPer100Km:.65,windMps:8});
+export function stormTrackField(grid,context,temperature,winds,month){
+ const n=temperature.length,p=STORM_TRACK_PARAMETERS;
+ let field=Float64Array.from(temperature,(t,i)=>t+CLIMATE_PARAMETERS.lapseRate*Math.max(0,grid.heights[i])/10),next=new Float64Array(n);
+ const rates=new Float64Array(n),coeff=context.edges.map(({i,j,d})=>{const width=2*(grid.areas[i]/grid.neighbors[i].length+grid.areas[j]/grid.neighbors[j].length)/d,k=width/d;rates[i]+=k/grid.areas[i];rates[j]+=k/grid.areas[j];return k;});
+ const steps=Math.max(1,Math.ceil(p.diffusionKm2*rates.reduce((a,b)=>Math.max(a,b),0)/.5)),dt=p.diffusionKm2/steps;
+ for(let pass=0;pass<steps;pass++){
+  next.set(field);
+  for(let k=0;k<context.edges.length;k++){const {i,j}=context.edges[k],q=dt*coeff[k]*(field[j]-field[i]);next[i]+=q/grid.areas[i];next[j]-=q/grid.areas[j];}
+  [field,next]=[next,field];
  }
+ const gradient=new Float64Array(n),weight=new Float64Array(n);
+ for(const {i,j,d} of context.edges){const w=1/Math.max(1,d),g=100*Math.abs(field[i]-field[j])*w;gradient[i]+=g*w;gradient[j]+=g*w;weight[i]+=w;weight[j]+=w;}
+ const season=Math.cos(2*Math.PI*(month-6)/12);
+ return Float64Array.from(field,(_,i)=>{
+  const lat=context.latitude[i],center=p.centerLatitude+p.seasonalShift*season*Math.sign(lat);
+  const belt=Math.exp(-(((Math.abs(lat)-center)/p.widthDegrees)**2));
+  const contrast=1-Math.exp(-gradient[i]/Math.max(weight[i],1e-12)/p.contrastKPer100Km);
+  const westerly=Math.max(0,dot(winds[i],context.bases[i].east));
+  return belt*contrast*(.25+.75*(1-Math.exp(-westerly/p.windMps)));
+ });
+}
+export function globalRainDrivers(grid,context,temperature,winds,dynamics,month){
+ const n=temperature.length,stormTrack=stormTrackField(grid,context,temperature,winds,month);
  const background=new Float64Array(n),subsidence=new Float64Array(n),convection=new Float64Array(n),fronts=new Float64Array(n);
  const p=GLOBAL_RAIN_PARAMETERS,axis=seasonalThermalEquator(grid,context,temperature,month);
  for(let i=0;i<n;i++){
@@ -229,15 +245,12 @@ export function globalRainDrivers(grid,context,temperature,winds,dynamics,month)
   const convergence=clamp(-div/1.5,0,1),warmth=clamp((temperature[i]-12)/16,0,1);
   const tropical=Math.exp(-((a/28)**2)),solar=clamp(dailyInsolation(lat,month)/420,0,1);
   convection[i]=p.convectivePerDay*warmth*solar*(.25+.75*convergence)*(.25+.75*tropical);
-  const midlatitude=Math.exp(-(((Math.abs(lat)-50)/22)**2));
-  const contrast=clamp((gradient[i]/Math.max(weight[i],1e-12))/.8,0,1);
-  const wind=clamp(Math.hypot(...winds[i])/8,0,1);
-  fronts[i]=p.frontalPerDay*midlatitude*contrast*wind*(.25+.75*convergence);
+  fronts[i]=p.frontalPerDay*stormTrack[i]*(.5+.5*convergence);
   // Weak zonal prior only; local convergence reduces the subsidence proxy.
   subsidence[i]=p.subtropicalDescent*Math.exp(-(((a-27)/11)**2))*(1-convergence);
   background[i]=p.basePerDay+convection[i]+fronts[i];
  }
- return {background,subsidence,convection,fronts};
+ return {background,subsidence,convection,fronts,stormTrack};
 }
 function prepareLandWaterTerrain(grid,context){
  const n=grid.points.length,landCapacity=new Float64Array(n),slope=new Float64Array(n),gamma=new Float64Array(n);
