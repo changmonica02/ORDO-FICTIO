@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {generate,RADIUS_KM} from '../experiments/spherical-grid/grid.mjs';
 import {oceanConnected} from '../experiments/spherical-grid/pack.mjs';
 import {generateSphericalPack,samplePackClimate} from '../experiments/spherical-grid/spherical-pack.mjs';
-import {generateMonthlyClimate,climateContext,transportMoisture,regionalRainResponse} from '../experiments/spherical-grid/monthly-climate.mjs';
+import {generateParameterizedClimate,generateMonthlyClimate,climateContext,transportMoisture,regionalRainResponse} from '../experiments/spherical-grid/monthly-climate.mjs';
 import {localBasis,regionalAtmosphere} from '../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {generateSurfaceOcean} from '../src/features/worldMap/core/surfaceOcean.mjs';
 import {deriveHydrology,generateNaturalGeography,prepareBaseDrainage,prepareHydrologyTopology} from '../experiments/spherical-grid/pack-hydrology.mjs';
@@ -74,7 +74,7 @@ test('F4 atmosphere and land water budgets close without lake feedback',()=>{
 test('F5/F6/F7/F9 single-pass synthetic terrain, routing closure and attachment',async()=>{
  const {grid,ocean}=fixture(),t0=performance.now();
  const pack=generateSphericalPack(grid,{oceanMask:ocean});
- const climate=generateMonthlyClimate(grid,{oceanMask:ocean});
+ const climate=generateParameterizedClimate(grid,{oceanMask:ocean});
  const baselineMs=performance.now()-t0;
  const base=generateNaturalGeography(pack,climate,721);
  const hydro=deriveHydrology(pack,climate,base);
@@ -101,7 +101,7 @@ test('F5/F6/F7/F9 single-pass synthetic terrain, routing closure and attachment'
  assert.ok(hydro.lakes.every(l=>l.months.length===12));
  assert.equal(hydro.order.length,pack.points.length);
  for(const b of hydro.routingBudget){assert.ok(Math.abs(b.residualM3)<Math.max(1,b.inputM3*1e-10));assert.ok(Math.abs(b.transferResidualM3)<Math.max(1,b.inputM3*1e-10));}
- assert.ok(climate.months.every(m=>m.diagnostics.coupledBudgetError<1e-10));
+ assert.ok(climate.months.every(m=>m.diagnostics.relativeBudgetError<1e-10));
  const ecosystem=derivePackEcosystems(pack,hydro);
  assert.ok(Math.abs(sum(Object.values(ecosystem.diagnostics.areasKm2))/sum(pack.catchmentAreas)-1)<1e-10);
  const drawing=projectNaturalGeography(pack,base,hydro,ecosystem);
@@ -153,7 +153,7 @@ test('full-resolution single-pass climate hydrology ecology and attachment', {ti
  const ocean=oceanConnected(grid,grid.heights.findIndex(h=>h===-25));
  assert.equal(grid.points.length,36002);
  const mark=(stage)=>console.log('FULL-NATURE',JSON.stringify({stage,ms:performance.now()-start,rssMiB:process.memoryUsage().rss/1048576}));
- const climate=generateMonthlyClimate(grid,{oceanMask:ocean});mark('climate');assert.equal(climate.months.length,12);
+ const climate=generateParameterizedClimate(grid,{oceanMask:ocean});mark('climate');assert.equal(climate.months.length,12);
  const pack=generateSphericalPack(grid,{oceanMask:ocean});mark('pack');
  let preparedWater,preparedRouting;const baseDrainage=prepareBaseDrainage(pack);
  const base=generateNaturalGeography(pack,climate,721,undefined,{baseDrainage,onPreparedWater:v=>preparedWater=v,onPreparedRouting:v=>preparedRouting=v});mark('geography');
@@ -163,4 +163,22 @@ test('full-resolution single-pass climate hydrology ecology and attachment', {ti
  const {reference,blob}=await encodeEnvironment('full-grid-721',{climate:projectClimate(grid,climate,[]),natural});mark('attachment');
  const restored=await decodeEnvironment(reference,blob,'full-grid-721');assert.equal(restored.natural.lakes.length,base.lakes.length);mark('complete');
  console.log('FULL-NATURE-RESULT',JSON.stringify({cells:grid.points.length,packCells:pack.points.length,rivers:base.rivers.length,lakes:base.lakes.length,bytes:blob.size,ms:performance.now()-start}));
+});
+
+test('parameterized climate monthly fields and separate water budgets',()=>{
+ const {grid,ocean}=fixture(),climate=generateParameterizedClimate(grid,{oceanMask:ocean});
+ assert.equal(climate.months.length,12);
+ assert.equal(climate.ocean.diagnostics.iterations,0);
+ assert.ok(climate.ocean.edges.every(e=>ocean[e.i]&&ocean[e.j]));
+ for(const m of climate.months){
+  assert.ok(m.diagnostics.relativeBudgetError<1e-10);
+  for(let i=0;i<grid.points.length;i++){
+   assert.ok(Number.isFinite(m.temperature[i])&&m.precipitation[i]>=0&&m.relativeHumidity[i]>=0&&m.relativeHumidity[i]<=1);
+   if(!ocean[i]){
+    const w=m.landWater;
+    assert.ok(Math.abs(m.precipitation[i]-w.aet[i]-w.runoff[i]-w.storageChange[i]-w.snowChange[i]-w.groundwaterChange[i])<1e-7);
+   }
+  }
+ }
+ console.log('PARAMETERIZED-CLIMATE',JSON.stringify({classes:Array.from(new Set(climate.koppen)),monthlyMeanRain:climate.months.map(m=>m.diagnostics.meanDailyMm),maxAtmosphereError:Math.max(...climate.months.map(m=>m.diagnostics.relativeBudgetError))}));
 });
