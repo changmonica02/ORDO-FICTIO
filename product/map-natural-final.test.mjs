@@ -6,7 +6,7 @@ import {generateSphericalPack,samplePackClimate} from '../experiments/spherical-
 import {generateMonthlyClimate,climateContext,transportMoisture,regionalRainResponse} from '../experiments/spherical-grid/monthly-climate.mjs';
 import {localBasis,regionalAtmosphere} from '../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {generateSurfaceOcean} from '../src/features/worldMap/core/surfaceOcean.mjs';
-import {deriveHydrology,generateNaturalGeography} from '../experiments/spherical-grid/pack-hydrology.mjs';
+import {deriveHydrology,generateNaturalGeography,prepareBaseDrainage,prepareHydrologyTopology} from '../experiments/spherical-grid/pack-hydrology.mjs';
 import {derivePackEcosystems} from '../experiments/spherical-grid/pack-ecosystems.mjs';
 import {classifyKoppen} from '../experiments/spherical-grid/koppen-climate.mjs';
 import {monthlyWaterBalance,ecologicalThermalIndicators} from '../experiments/spherical-grid/ecosystem-water.mjs';
@@ -78,6 +78,15 @@ test('F5/F6/F7/F9 single-pass synthetic terrain, routing closure and attachment'
  const baselineMs=performance.now()-t0;
  const base=generateNaturalGeography(pack,climate,721);
  const hydro=deriveHydrology(pack,climate,base);
+ const baseDrainage=prepareBaseDrainage(pack),originalReceivers=baseDrainage.routing.receivers.slice();
+ const topology=prepareHydrologyTopology(pack,base,{baseDrainage});
+ const freshTopology=prepareHydrologyTopology(pack,base);
+ assert.deepEqual(topology.receiver,freshTopology.receiver);
+ assert.deepEqual(topology.order,freshTopology.order);
+ assert.deepEqual(topology.lakeAt,freshTopology.lakeAt);
+ assert.deepEqual(topology.streamOrder,freshTopology.streamOrder);
+ assert.deepEqual(baseDrainage.routing.receivers,originalReceivers);
+ assert.throws(()=>prepareHydrologyTopology({...pack},base,{baseDrainage}),/Base drainage input mismatch/);
  const reused=deriveHydrology(pack,climate,base,{preparedWater:hydro.preparedWater,preparedRouting:hydro.preparedRouting});
  assert.equal(reused.routingReused,true);
  assert.deepEqual(reused.flows,hydro.flows);
