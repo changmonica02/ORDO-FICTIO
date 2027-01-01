@@ -1,5 +1,5 @@
 import {treelinePotential} from './ecosystem-local.mjs';
-import {scoreTerrestrialEcosystems} from './ecosystem-suitability.mjs';
+import {scoreTerrestrialEcosystems,rising,falling} from './ecosystem-suitability.mjs';
 import {km} from './geologic-fields.mjs';
 // Monthly radiation-based PET + soil bucket, units mm/month.
 // Method / limitations: https://doi.org/10.5194/essd-14-163-2022
@@ -226,7 +226,8 @@ export function classifyPotentialHabitat(t,p,water,options={}){
  const elevation=options.elevation??0;
  if(biome==='M1')return 'shelf';if(biome==='M2')return 'ocean';if(biome==='F2')return 'lake';if(biome==='TF1')return 'wetland';
  if(biome==='T6')return hot<=0||(water.snow?.length===12&&water.snow.every(x=>x>50)&&hot<5)?'snow-ice':(options.relativeHeightM??0)>50||elevation>=1500?'alpine':'tundra';
- if(biome==='T5')return aridity>=.2&&moisture.growingSatisfaction>=.25?'semi-desert':mean<12?'cold-desert':'hot-desert';
+ const vegetation=(options.scoredProfile??evaluatePotentialEcosystems(t,p,water,options)).vegetation;
+ if(biome==='T5')return vegetation.cover>=.18?'semi-desert':mean<12?'cold-desert':'hot-desert';
  if(biome==='T1')return elevation>=800?'montane-forest':moisture.growingSatisfaction>=.92&&moisture.longestDrySeason<=1&&moisture.severeMonths===0?'rainforest':'seasonal-forest';
  if(biome==='T2'){
   if(cold< -3&&(mean<7||ecologicalThermalIndicators(t).degreeDays5<1200))return 'boreal';
@@ -234,6 +235,13 @@ export function classifyPotentialHabitat(t,p,water,options={}){
   if(cold>=8&&hot>=22)return 'evergreen';return 'deciduous';
  }
  if(biome==='T3')return cold>=12?'dry-shrub':'seasonal-shrub';
- const vegetation=(options.scoredProfile??evaluatePotentialEcosystems(t,p,water,options)).vegetation;
- if(vegetation.woody>=.55&&vegetation.herbaceous>=.4&&dry>=2&&hot>=15)return 'woodland';if(cold>=15)return 'savanna';return aridity<.5||moisture.growingSatisfaction<.55?'steppe':'grassland';
+ const f=vegetation.fractions;
+ const tropical=rising(cold,10,18),seasonal=rising(dry,0,4);
+ const candidates=[
+ ['woodland',f.tree*rising(hot,10,18)*(.5+.5*seasonal)],
+ ['savanna',f.grass*tropical*(.6+.4*seasonal)],
+ ['steppe',f.grass*(1-tropical)*falling(moisture.growingSatisfaction,.35,.75)],
+ ['grassland',f.grass*(1-tropical)*rising(moisture.growingSatisfaction,.35,.75)]
+ ];
+ return candidates.sort((a,b)=>b[1]-a[1])[0][0];
 }
