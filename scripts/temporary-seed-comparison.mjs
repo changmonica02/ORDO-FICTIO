@@ -138,3 +138,22 @@ for(const radius of [150,300,600])for(const tolerance of [1,2])for(const bonus o
  regionalControls[`${radius}/${tolerance}/${bonus}`]={eligible,accepted,changed,area};
 }
 fs.writeFileSync('comparison-output/regional-controls.json',JSON.stringify(regionalControls));
+
+const vm=await import('node:vm');
+const upstream=vm.createContext({});upstream.self=upstream;
+for(const name of ['noise','planet','climate']){
+ const response=await fetch('https://raw.githubusercontent.com/yuuranku/planet-simulation/d09634e7306c5859d0aafa4afe3a090b641e31bc/site/core/'+name+'.js');
+ if(!response.ok)throw Error('Planet source '+name+' '+response.status);
+ vm.runInContext(await response.text(),upstream,{filename:name+'.js'});
+}
+const W=272,H=136,C=upstream.Planet.grid(W,H),elev=new Float32Array(W*H),nearest=new Int32Array(W*H);
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+ const lat=(90-(y+.5)*180/H)*Math.PI/180,lon=((x+.5)*360/W-180)*Math.PI/180;
+ const a=Math.cos(lat)*Math.cos(lon),b=Math.cos(lat)*Math.sin(lon),c=Math.sin(lat);let best=-Infinity,j=0;
+ for(let k=0;k<grid.points.length;k++){const v=grid.points[k],d=a*v[0]+b*v[1]+c*v[2];if(d>best){best=d;j=k;}}
+ const i=y*W+x;nearest[i]=j;elev[i]=grid.heights[j]*100;
+}
+const P={W,H,cW:W,cH:H,C,elev,downsample:upstream.Planet.downsample,upsample:upstream.Planet.upsample};
+const cfg={radius:6371,tilt:23.44,flux:1361,moons:'none',day:24,retro:false,seed:settings.seed,tempBias:0,moisture:1};
+const K=upstream.Climate.simulate(P,cfg,()=>{}),D=upstream.Climate.derive(P,K,cfg,()=>{});
+fs.writeFileSync('comparison-output/planet-common.json',JSON.stringify({W,H,cfg,elev:Array.from(elev),nearest:Array.from(nearest),planetP:Array.from(D.Pann),planetT:Array.from(D.Tann),planetBiome:Array.from(D.biome),planetKoppen:Array.from(D.koppen),planetVeg:Array.from(D.veg),fictioP:Array.from(nearest,j=>sum(climate.months.map(m=>m.precipitation[j]))),fictioT:Array.from(nearest,j=>sum(climate.months.map(m=>m.temperature[j]))/12),fictioKoppen:Array.from(nearest,j=>cb[j])}));
