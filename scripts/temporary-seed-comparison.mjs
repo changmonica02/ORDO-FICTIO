@@ -114,7 +114,7 @@ const packFields={};for(const key of ['p','pet','aet','ai','soil','wetlandScore'
 fs.writeFileSync('comparison-output/spatial-controls.json',JSON.stringify({gridFields,packFields,old:components(ea.habitat,pack.catchmentAreas,pack.neighbors,land),new:components(eb.habitat,pack.catchmentAreas,pack.neighbors,land),note:'area-weighted graph autocorrelation on log1p fields; boundary edge fraction is not physical boundary length'}));
 
 const rainExperiments={};
-for(const [name,options] of Object.entries({baseline:{},threshold45:{humidityThreshold:.45},threshold25:{humidityThreshold:.25},carryover:{carry:true},noRecycling:{recycling:0}})){
+for(const [name,options] of Object.entries({baseline:{},threshold45:{humidityThreshold:.45},threshold25:{humidityThreshold:.25},carryover:{carry:true},noRecycling:{recycling:0},reverseWind:{transportMode:'reverse'},diffusionOnly:{transportMode:'diffusion'},uniformCondensation:{condensationMode:'uniform'}})){
  let initialWater=null;const annual=new Float64Array(grid.points.length),diagnostics=[];
  for(let m=0;m<12;m++){const a=thermal.airMonths[m],res=parameterizedMoisture(grid,thermal.context,a.temperature,thermal.seaMonths[m],a.winds,m,80,{...options,initialWater:options.carry?initialWater:null});initialWater=res.finalWater;for(let i=0;i<annual.length;i++)annual[i]+=res.precipitation[i];diagnostics.push(res.diagnostics);}
  rainExperiments[name]={annual:Array.from(annual),diagnostics,spatial:spatialAudit(annual.map(x=>Math.log1p(x)),grid.areas,grid.neighbors,gridLand)};
