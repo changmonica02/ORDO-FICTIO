@@ -1,0 +1,47 @@
+name: Temporary native seed comparison
+on:
+  push:
+    branches: ['work/climate-seed-comparison']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9734c625480605694e75d40cb55eac770c50d56f
+          path: old-version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node --max-old-space-size=6144 scripts/temporary-seed-comparison.mjs old-version .
+      - run: |
+          python -m pip install matplotlib numpy scipy
+          python - <<'PY'
+          import json,numpy as np,matplotlib
+          matplotlib.use('Agg')
+          import matplotlib.pyplot as plt
+          from scipy.spatial import cKDTree
+          d=json.load(open('comparison-output/data.json'))
+          def xyz(p):
+              a,b=np.deg2rad(np.asarray(p)).T
+              return np.column_stack((np.cos(b)*np.cos(a),np.cos(b)*np.sin(a),np.sin(b)))
+          x,y=np.meshgrid(np.linspace(-180,180,1440),np.linspace(90,-90,720))
+          q=xyz(np.column_stack((x.ravel(),y.ravel())))
+          for name,points,a,b in [('ecosystem',d['points'],d['oldEco'],d['newEco']),('climate',d['gridPoints'],[d['climateColors'][i] for i in d['oldClimate']],[d['climateColors'][i] for i in d['newClimate']])]:
+              ix=cKDTree(xyz(points)).query(q)[1]
+              for label,values in [('old',a),('new',b),('difference',np.where(np.array(a)==np.array(b),'#e8e8e8','#8c3db5'))]:
+                  rgb=np.array([matplotlib.colors.to_rgb(v) for v in values])[ix].reshape(720,1440,3)
+                  plt.imsave('comparison-output/'+name+'-'+label+'.png',rgb)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-seed-20270101
+          path: comparison-output/
+          retention-days: 7
