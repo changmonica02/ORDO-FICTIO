@@ -31,7 +31,7 @@ function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid']
 let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateParameterizedClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
 type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
 function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology,mark?:(phase:string,details?:Record<string,unknown>)=>void){
- const key=JSON.stringify([3,project.environmentTerrain??project.terrain,project.islandGenesis]);
+ const key=JSON.stringify([4,project.environmentTerrain??project.terrain,project.islandGenesis]);
  if(!force&&upstreamCache?.key===key){mark?.('upstream-cache-hit');return upstreamCache;}
  upstreamCache=undefined;
  packStageCache=undefined;
@@ -50,7 +50,7 @@ function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapsho
 type PackStage={key:string;upstream:NonNullable<typeof upstreamCache>;pack:ReturnType<typeof generateSphericalPack>;baseDrainage:ReturnType<typeof prepareBaseDrainage>;preparedWater?:ReturnType<typeof deriveHydrology>['preparedWater'];preparedRouting?:ReturnType<typeof deriveHydrology>['preparedRouting']};
 let packStageCache:PackStage|undefined;
 function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,upstream:NonNullable<typeof upstreamCache>):PackStage{
- const key=JSON.stringify([1,project.packSettings]);
+ const key=JSON.stringify([2,project.packSettings]);
  if(packStageCache?.upstream===upstream&&packStageCache.key===key)return packStageCache;
  packStageCache=undefined;
  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
@@ -83,7 +83,7 @@ function validateStoredWater(w:StoredWater|undefined,n:number){
 type CouplingDiagnostics={version:1;passes:number;evaporationMm:number;wetFraction:number;changedWetCells?:number;converged:boolean};
 type StoredEnvironment={coupling?:CouplingDiagnostics;water?:StoredWater;climate:ReturnType<typeof projectClimate>;natural?:NaturalMapDrawing;tectonics:ReturnType<typeof analyzePlanetGeology>};
 let hydrated:{sha:string;source:string;result:StoredEnvironment}|undefined;
-const environmentSource=async(p:GlobalMapProject)=>environmentHash(new TextEncoder().encode(JSON.stringify([1,p.settings,p.islandGenesis,p.environmentTerrain??p.terrain,p.packSettings,geographyKey(p.environmentGeography??p.naturalGeography)])));
+const environmentSource=async(p:GlobalMapProject)=>environmentHash(new TextEncoder().encode(JSON.stringify([p.climateVersion===3?2:1,p.settings,p.islandGenesis,p.environmentTerrain??p.terrain,p.packSettings,geographyKey(p.environmentGeography??p.naturalGeography)])));
 function compact(result:StoredEnvironment){
  const {climate,natural,tectonics}=result;
  const climateData={...climate,rings:[]};
@@ -140,10 +140,10 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    mark('terrain-and-initial-geology');
    initialGeology={tectonics:draft.tectonics,geologyLandHeights:draft.geologyLandHeights};
    const terrain=exportGlobalTerrainSnapshot({grid:draft.grid,oceanSeed:draft.oceanSeed,revision:0}) as GlobalMapProject['terrain'];
-   project={format:'nexus-global-map',version:1,geologyVersion:4,climateVersion:2,islandGenesis:draft.islandGenesis as GlobalMapProject['islandGenesis'],settings:{...event.data.settings},terrain};
+   project={format:'nexus-global-map',version:1,geologyVersion:4,climateVersion:3,islandGenesis:draft.islandGenesis as GlobalMapProject['islandGenesis'],settings:{...event.data.settings},terrain};
   } else if(['load','editRivers','editNatural','rebuildPack','initializeNatural','regenerateRivers','editHeight','recalculateNature'].includes(action)) {validateGlobalMapProject(event.data.project);project={...event.data.project!};}
   else throw Error('Unsupported global map operation');
-  if(action==='generate'||action==='initializeNatural')project={...project,climateVersion:2,packSettings:project.packSettings??{version:1,detail:1}};
+  if(action==='generate'||action==='initializeNatural')project={...project,climateVersion:3,packSettings:project.packSettings??{version:1,detail:1}};
   if(action==='rebuildPack'){if(!project.packSettings)throw Error('Pack is not initialized');project.packSettings={version:1,detail:project.packSettings.detail===1?2:1};}
   validateGlobalMapProject(project);
   const state=importGlobalTerrainSnapshot(project.terrain,{oceanMaskOnly:true});
@@ -156,7 +156,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   if(action==='editHeight'){
    const brushGrid={...state.grid,oceanMask:state.geography.ocean};
    const changes:{id:number;height:number}[]=event.data.stroke?heightStrokeChanges(brushGrid,sampleHeightStroke(event.data.stroke.brush,event.data.stroke.points)):heightBrushChanges(brushGrid,event.data.brush);
-   if(changes.length&&project.climateVersion===2)project.environmentTerrain??=project.terrain;
+   if(changes.length&&project.climateVersion!==undefined)project.environmentTerrain??=project.terrain;
    // A newly enclosed inland depression cannot become the global ocean.
    if(changes.some(({id,height})=>(state.grid.heights[id]<0)!==(height<0))){
     const heights=state.grid.heights.slice();
@@ -176,7 +176,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   if(action==='editNatural')throw Error('Natural geometry changes require an edit session');
   let climate:StoredEnvironment['climate']|undefined,tectonics:StoredEnvironment['tectonics']|undefined,natural:NaturalMapDrawing|undefined,environmentBlob:Blob|undefined;
   if(derive){
-   project.climateVersion=2;project.packSettings??={version:1,detail:1};
+   project.climateVersion=3;project.packSettings??={version:1,detail:1};
    mark('snapshot-import');
    const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature',initialGeology,mark);
    mark('upstream-climate');
