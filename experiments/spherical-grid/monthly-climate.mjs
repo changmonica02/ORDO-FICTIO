@@ -8,7 +8,7 @@ import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
-import {landWaterStep,layeredLandWaterStep,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
+import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
 const DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
@@ -402,7 +402,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  let maxPostColumnRatio=0,cloudEvaporation=0,lowerCondensed=0,upperCondensed=0,maxColumnCell=-1,maxColumnSweep=-1;
  const moistureConvergence=new Float64Array(n),regionalConvergence=new Float64Array(n),convergenceSum=new Float64Array(n);
  let source=0,precip=0,previous=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0),lastSource=0,lastPrecip=0,lastPrevious=0;
- const averages=scratch.averages,landFields=Object.fromEntries(['pet','runoff','quickRunoff','overflowRunoff','infiltration','recharge','baseflow','capillaryReturn','snowfall','rainfall','snowmelt'].map(k=>[k,new Float64Array(n)]));
+ const averages=scratch.averages,landFields=Object.fromEntries(['pet','evaporativeDemand','runoff','quickRunoff','overflowRunoff','infiltration','recharge','baseflow','capillaryReturn','snowfall','rainfall','snowmelt'].map(k=>[k,new Float64Array(n)]));
  const startSoil=surface.map((v,i)=>v+deepSoil[i]),startSnow=snow.slice(),startGround=ground.slice();
  for(let step=0;step<sweeps;step++){
   lastPrevious=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0);lastSource=0;lastPrecip=0;
@@ -457,7 +457,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const demand=pet*(.55+.45*cover);
    const result=layeredLandWaterStep(surface[i],deepSoil[i],ground[i],landRainfall-solid+melt,demand,landCapacity[i],t,slope[i],dt,tree);
    deepSoil[i]=result.deep;
-   surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.capillaryReturn[i]+=result.capillaryReturn;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
+   surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.evaporativeDemand[i]+=demand;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.capillaryReturn[i]+=result.capillaryReturn;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
   }
   source+=lastSource;precip+=lastPrecip;
   for(let i=0;i<n;i++)averages[i]+=rain[i];
@@ -616,9 +616,11 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
   if(start){const total=grid.areas.reduce((a,v)=>a+v,0);annualStorageResidual=Object.fromEntries(['water','upper','cloud','surface','deepSoil','snow','ground','pending'].map(k=>[k,state[k].reduce((a,v,i)=>a+Math.abs(v-start[k][i])*grid.areas[i],0)/total]));}
   const cover=new Float64Array(grid.points.length),tree=new Float64Array(cover.length);
   for(let i=0;i<cover.length;i++)if(!oceanMask[i]){
-   let pet=0,aet=0,heat=0;for(let m=0;m<12;m++){const a=completedMonths[m];pet+=a.landWater.pet[i];aet+=a.landWater.aet[i];heat+=Math.max(0,a.temperature[i]-5)*DAYS[m];}
-   const supply=clamp(aet/Math.max(1,pet),0,1),thermal=clamp(heat/600,0,1);
-   const target=thermal*clamp(supply/.65,0,1),wood=target*clamp(heat/1200,0,1)*clamp((supply-.15)/.65,0,1);
+   const t=completedMonths.map(a=>a.temperature[i]),p=completedMonths.map(a=>a.precipitation[i]);
+   const water=Object.fromEntries(['pet','evaporativeDemand','aet','soil'].map(k=>[k,completedMonths.map(a=>a.landWater[k][i])]));
+   water.capacityMm=completedMonths[0].landWater.capacityMm[i];
+   const growth=evaluatePotentialEcosystems(t,p,water).vegetation;
+   const target=growth.cover,wood=growth.fractions.tree;
    cover[i]=vegetation?.cover? .5*vegetation.cover[i]+.5*target:target;tree[i]=vegetation?.tree? .5*vegetation.tree[i]+.5*wood:wood;
   }
   vegetationResidual=vegetation?cover.reduce((v,x,i)=>Math.max(v,Math.abs(x-vegetation.cover[i]),Math.abs(tree[i]-vegetation.tree[i])),0):null;
