@@ -411,12 +411,12 @@ export function parameterizedMoisture(grid,context,temperature,sst,winds,month,s
 export function attachMonthlyLandWater(grid,context,months){
  const n=grid.points.length,{landCapacity,slope}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
  const keys=['pet','aet','runoff','soil','snow','storageChange','snowChange','snowfall','rainfall','snowmelt','groundwater','groundwaterChange','quickRunoff','overflowRunoff','infiltration','recharge','baseflow'];
- for(const m of months){m.landWater=Object.fromEntries(keys.map(k=>[k,new Float64Array(n)]));m.landWater.capacityMm=landCapacity;m.aet=new Float32Array(n);}
+ const result=months.map(m=>({...m,landWater:{...Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),capacityMm:landCapacity},aet:new Float32Array(n)}));
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
   const w=monthlyWaterBalance(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),context.latitude[i],{capacityMm:landCapacity[i],effectiveSlope:slope[i],elevationM:Math.max(0,grid.heights[i]*100),relativeHumidity:months.map(m=>m.relativeHumidity[i]),windMps:months.map(m=>m.windMps[i])});
-  for(let m=0;m<12;m++){for(const k of keys)months[m].landWater[k][i]=w[k][m];months[m].aet[i]=w.aet[m];}
+  for(let m=0;m<12;m++){for(const k of keys)result[m].landWater[k][i]=w[k][m];result[m].aet[i]=w.aet[m];}
  }
- return months;
+ return result;
 }
 export function generateMonthlyClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),thermalState=null,deferClassification=false,warmStart=null,captureWarmStart=false}={}){
  onProgress({stage:'ocean',fraction:.56});
@@ -509,7 +509,7 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
   const sst=seaMonths[m],moisture=parameterizedMoisture(grid,context,a.temperature,sst,a.winds,m);
   return {...moisture,sst,sstAnomaly:Float32Array.from(sst,(v,i)=>v-equilibriumMonths[m][i]),temperature:a.temperature,diagnostics:{...moisture.diagnostics,atmosphere:a.diagnostics,temperature:a.thermalDiagnostics,airHeatCycle:{method:'direct',cycles:0}}};
  });
- attachMonthlyLandWater(grid,context,months);
+ const completedMonths=attachMonthlyLandWater(grid,context,months);
  onProgress({stage:'climate',fraction:.87});
- return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months,ocean,koppen:deferClassification?null:classifyMonthlyClimate(months,oceanMask),context,thermalState};
+ return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask),context,thermalState};
 }
