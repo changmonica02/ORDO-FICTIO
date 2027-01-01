@@ -1,0 +1,49 @@
+name: Temporary Earth seed search
+on:
+  push:
+    branches: ['work/climate-ecosystem-m62']
+    paths: ['scripts/temporary-earth-seeds.mjs', '.github/workflows/temporary-earth-seeds.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/build-azgaar-command-tools.mjs
+      - run: node --max-old-space-size=6144 scripts/temporary-earth-seeds.mjs
+      - run: |
+          python -m pip install matplotlib numpy scipy
+          python - <<'PY'
+          import json,numpy as np,matplotlib
+          matplotlib.use('Agg')
+          import matplotlib.pyplot as plt
+          from scipy.spatial import cKDTree
+          d=json.load(open('earth-output/seeds.json'))
+          def xyz(p):
+              a,b=np.deg2rad(np.asarray(p)).T
+              return np.column_stack((np.cos(b)*np.cos(a),np.cos(b)*np.sin(a),np.sin(b)))
+          x,y=np.meshgrid(np.linspace(-180,180,1440),np.linspace(90,-90,720))
+          q=xyz(np.column_stack((x.ravel(),y.ravel())))
+          fig,axes=plt.subplots(5,1,figsize=(12,30),layout='constrained')
+          for ax,v in zip(axes,d['finalists']):
+              ix=cKDTree(xyz(v['points'])).query(q)[1]
+              ocean=np.array(v['ocean'])[ix].reshape(720,1440)
+              h=np.array(v['heights'])[ix].reshape(720,1440)
+              ax.imshow(np.ma.masked_where(ocean,h),cmap='terrain',vmin=0,vmax=100)
+              ax.set_facecolor('#457ba5')
+              ax.set_title(str(v['seed'])+' | score '+str(round(v['score'],3)));ax.set_xticks([]);ax.set_yticks([])
+          fig.savefig('earth-output/finalists.png',dpi=120)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: earth-seeds
+          path: earth-output/
+          retention-days: 7
