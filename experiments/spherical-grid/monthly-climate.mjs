@@ -4,7 +4,7 @@ import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperat
 export {transportSST};
 // Monthly climatological equilibrium, not a sequence of daily weather states.
 import {dot,clamp,km,sphericalField} from './geologic-fields.mjs';
-import {generateSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../../src/features/worldMap/core/surfaceOcean.mjs';
+import {generateSurfaceOcean,parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../../src/features/worldMap/core/surfaceOcean.mjs';
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:2,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
@@ -340,6 +340,28 @@ export function classifyMonthlyClimate(months,oceanMask){
 export function releaseMonthlyClimateCoefficients(model){
  if(model.thermalState)delete model.thermalState.moistureCoefficients;
  if(model.context)delete model.context.moistureMix;
+}
+// Direct periodic SST approximation: seasonal lag plus coastal circulation
+// anomaly. No annual spin-up or conservative heat transport is implied.
+export function parameterizedSeaTemperature(grid,context,coast,month){
+ return Float64Array.from(context.latitude,(lat,i)=>{
+  const seasonal=.35*dailyInsolation(lat,month)+.65*dailyInsolation(lat,(month+11)%12)-context.insolationMean[i];
+  let anomaly=0;
+  const j=coast.nearest[i];
+  if(context.oceanMask[i]&&j>=0){
+   const orientation=dot(coast.normals[j],context.bases[j].east),a=Math.abs(lat);
+   const west=Math.max(0,-orientation)*Math.exp(-coast.distance[i]/350),east=Math.max(0,orientation)*Math.exp(-coast.distance[i]/900);
+   anomaly=(4.5*west-4*east)*Math.exp(-(((a-30)/14)**2))-(3.5*west-3.5*east)*Math.exp(-(((a-56)/10)**2));
+  }
+  return clamp(latitudeTemperatureBaseline(lat,true)+THERMAL_RESPONSE.oceanGain*seasonal+anomaly,-1.8,33);
+ });
+}
+export function prepareParameterizedOceanClimate(grid,context){
+ const coast=coastalOceanContext(grid,context.oceanMask);
+ const ocean=parameterizedSurfaceOcean(grid,{oceanMask:context.oceanMask,coastalContext:coast});
+ const equilibriumMonths=Array.from({length:12},(_,m)=>seaEquilibrium(context,m));
+ const seaMonths=Array.from({length:12},(_,m)=>parameterizedSeaTemperature(grid,context,coast,m));
+ return {ocean,equilibriumMonths,seaMonths};
 }
 export function generateMonthlyClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),thermalState=null,deferClassification=false,warmStart=null,captureWarmStart=false}={}){
  onProgress({stage:'ocean',fraction:.56});
