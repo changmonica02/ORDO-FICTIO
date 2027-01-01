@@ -18,7 +18,7 @@ import {createNaturalLand,largestOceanSeed} from '../../../experiments/spherical
 import {exportGlobalTerrainSnapshot,importGlobalTerrainSnapshot} from '../../../experiments/spherical-grid/snapshot.mjs';
 import {validateGlobalMapProject,validateGlobalSettings,type GlobalMapProject,type GlobalMapSettings,type NaturalFeaturePatch} from './globalMapProject';
 import {createGlobalMapDrawing,type NaturalMapDrawing} from './globalMapGeometry';
-import {analyzePlanetGeology} from '../../../experiments/spherical-grid/emergent-islands.mjs';
+import {analyzePlanetGeology,canReuseInitialGeology} from '../../../experiments/spherical-grid/emergent-islands.mjs';
 let landPreviewCache:{key:string;draft:ReturnType<typeof createNaturalLand>}|undefined;
 
 // Shoreline detail follows the saved physical reference, not editable seed provenance.
@@ -36,9 +36,8 @@ function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapsho
  upstreamCache=undefined;
  packStageCache=undefined;
  report({stage:'tectonics',fraction:.53});
- const emerged=new Set(project.islandGenesis?.cells??[]);
- const reusable=initialGeology&&initialGeology.geologyLandHeights.length===environment.grid.heights.length&&environment.grid.heights.every((h,i)=>(emerged.has(i)||h<0?-1:h)===initialGeology.geologyLandHeights[i]);
- const tectonics=reusable?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
+ const reusable=initialGeology&&canReuseInitialGeology(environment.grid,project.islandGenesis,initialGeology.geologyLandHeights);
+ const tectonics=reusable&&initialGeology?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
  const climate=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
  climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean);
  releaseMonthlyClimateCoefficients(climate);
