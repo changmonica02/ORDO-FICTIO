@@ -331,9 +331,9 @@ export function summarizeTemperature(grid,context,atmosphere,sst){
  for(const {i,j,d} of context.edges)maxReferenceGradient=Math.max(maxReferenceGradient,100*Math.abs(atmosphere.referenceTemperature[i]-atmosphere.referenceTemperature[j])/Math.max(1,d));
  return {minC:min,maxC:max,areaMeanC:sum/area,polarLandMinC:polarMin,highlandMinC:highlandMin,seaMinC:seaMin,seaMaxC:seaMax,maxReferenceGradientCPer100Km:maxReferenceGradient,maxLapseErrorC:maxLapseError};
 }
-export function classifyMonthlyClimate(months,oceanMask){
+export function classifyMonthlyClimate(months,oceanMask,grid){
  const koppen=new Uint8Array(oceanMask.length);
- for(let i=0;i<koppen.length;i++)if(!oceanMask[i])koppen[i]=KOPPEN_CODES.indexOf(classifyKoppen(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),{latitude:Math.asin(clamp(grid.points[i][2]))*180/Math.PI}));
+ for(let i=0;i<koppen.length;i++)if(!oceanMask[i])koppen[i]=KOPPEN_CODES.indexOf(classifyKoppen(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),{latitude:grid?Math.asin(clamp(grid.points[i][2]))*180/Math.PI:undefined}));
  return koppen;
 }
 // Release generation-only coefficient buffers after climate derivation.
@@ -431,5 +431,5 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
  });
  const completedMonths=attachMonthlyLandWater(grid,context,months);
  onProgress({stage:'climate',fraction:.87});
- return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask),context};
+ return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
 }
