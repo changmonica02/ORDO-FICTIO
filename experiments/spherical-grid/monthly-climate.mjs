@@ -396,9 +396,19 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  if(!initial)for(let i=0;i<n;i++)surface[i]=landCapacity[i]/2;
  const initialSurface=surface.reduce((s,v,i)=>s+(v+deepSoil[i]+snow[i]+ground[i]+pending[i])*area[i],0);
  let oceanSource=0,landSource=0,landRain=0,oceanRain=0,drainage=0,maxColumnRatio=0,maxCondensationRate=0;
- const rain=scratch.rain;
  const dynamics=atmosphericDiagnostics(grid,context,winds);
  const upperCapacity=Float64Array.from(temperature,t=>moistureCapacityMm(t-18)*.65);
+ // Monthly invariant factors: retain operation order and Float64 precision.
+ const capacityFloor=Float64Array.from(capacity,v=>Math.max(1e-9,v));
+ const ascentCapacity=Float64Array.from(capacity,v=>Math.max(1,v));
+ const ascentBase=Float64Array.from(dynamics.divergence,v=>.5*Math.max(0,-v*86400));
+ const returnFraction=Float64Array.from(dynamics.divergence,v=>-Math.expm1(-dt*(.12+.5*clamp(v*86400,0,2))));
+ const cloudReturnFraction=-Math.expm1(-dt/.75);
+ const releaseFraction=Float64Array.from(capacity,(_,i)=>-Math.expm1(-dt*(rainRates?.convective? .5+rainRates.convective[i]+rainRates.frontal[i]+rainRates.orographic[i]:1/.75)));
+ const demandFactor=Float64Array.from(capacity,(_,i)=>.55+.45*(vegetation?.cover[i]??.5));
+ const treeFraction=Float64Array.from(capacity,(_,i)=>vegetation?.tree[i]??.25);
+ const neighbors=grid.neighbors;
+ const neighborArea=Float64Array.from(area,(a,i)=>{let weight=a;for(const j of neighbors[i])weight+=area[j];return weight;});
  let maxPostColumnRatio=0,cloudEvaporation=0,lowerCondensed=0,upperCondensed=0,maxColumnCell=-1,maxColumnSweep=-1;
  const trace=diagnose?Object.fromEntries(['oceanInput','landInput','lifted','returned','upperCondensation','lowerCondensation','cloudReturn','rain','maxColumnRatio'].map(k=>[k,new Float64Array(n)])):null;
  const moistureConvergence=new Float64Array(n),regionalConvergence=new Float64Array(n),convergenceSum=new Float64Array(n);
@@ -420,49 +430,47 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const previousWater=water;water=next;next=previousWater;const oldCloud=cloud;cloud=cloudNext;cloudNext=oldCloud;const oldUpper=upper;upper=upperNext;upperNext=oldUpper;
   }
   for(let i=0;i<n;i++){
-   let sum=moistureConvergence[i]*area[i],weight=area[i];
-   for(const j of grid.neighbors[i]){sum+=moistureConvergence[j]*area[j];weight+=area[j];}
-   regionalConvergence[i]=sum/weight;convergenceSum[i]+=regionalConvergence[i];
+   let sum=moistureConvergence[i]*area[i];
+   for(const j of neighbors[i])sum+=moistureConvergence[j]*area[j];
+   regionalConvergence[i]=sum/neighborArea[i];convergenceSum[i]+=regionalConvergence[i];
   }
   for(let i=0;i<n;i++){
    const wet=context.oceanMask[i];
-   const rh=clamp(water[i]/Math.max(1e-9,capacity[i]),0,1);humiditySum[i]+=rh;
+   const rh=clamp(water[i]/capacityFloor[i],0,1);humiditySum[i]+=rh;
    const input=wet?oceanMoistureInput(sst[i],temperature[i],water[i],speed[i],dt):pending[i];
    if(wet)oceanSource+=input*area[i];else{pending[i]=0;landSource+=input*area[i];}
    let available=water[i]+input;
-   const ascent=clamp(.5*Math.max(0,-dynamics.divergence[i]*86400)+.5*Math.max(0,regionalConvergence[i])/Math.max(1,capacity[i]),0,2),descent=clamp(dynamics.divergence[i]*86400,0,2);
+   const ascent=clamp(ascentBase[i]+.5*Math.max(0,regionalConvergence[i])/ascentCapacity[i],0,2);
    const lifted=available*(-Math.expm1(-dt*(.08+.5*ascent)));
-   const returned=upper[i]*(-Math.expm1(-dt*(.12+.5*descent)));
+   const returned=upper[i]*returnFraction[i];
    available+=returned-lifted;upper[i]+=lifted-returned;
    const upperCondensation=Math.max(0,upper[i]-upperCapacity[i]);upper[i]-=upperCondensation;cloud[i]+=upperCondensation;upperCondensed+=upperCondensation*area[i];
    // Re-evaporate cloud water into unsaturated upper air before precipitation.
-   const cloudReturn=Math.min(cloud[i],Math.max(0,upperCapacity[i]-upper[i]))*(-Math.expm1(-dt/.75));
+   const cloudReturn=Math.min(cloud[i],Math.max(0,upperCapacity[i]-upper[i]))*cloudReturnFraction;
    cloud[i]-=cloudReturn;upper[i]+=cloudReturn;cloudEvaporation+=cloudReturn*area[i];
    // Saturation adjustment transfers excess vapor into a conserved cloud reservoir.
    const excess=Math.max(0,available-capacity[i]);
    const condensation=Math.min(available,Math.max(excess,moistureCondensation(available,capacity[i],fraction[i],dt)));
    cloud[i]+=condensation;lowerCondensed+=condensation*area[i];
-   const releaseRate=rainRates? .5+rainRates.convective[i]+rainRates.frontal[i]+rainRates.orographic[i]:1/.75;
-   const loss=cloud[i]*(-Math.expm1(-dt*releaseRate));cloud[i]-=loss;
-   const columnRatio=available/Math.max(1e-9,capacity[i]);if(columnRatio>maxColumnRatio){maxColumnRatio=columnRatio;maxColumnCell=i;maxColumnSweep=step;}
+   const loss=cloud[i]*releaseFraction[i];cloud[i]-=loss;
+   const columnRatio=available/capacityFloor[i];if(columnRatio>maxColumnRatio){maxColumnRatio=columnRatio;maxColumnCell=i;maxColumnSweep=step;}
    maxCondensationRate=Math.max(maxCondensationRate,(condensation+upperCondensation)/dt);
    if(trace){trace[wet?'oceanInput':'landInput'][i]+=input;trace.lifted[i]+=lifted;trace.returned[i]+=returned;trace.upperCondensation[i]+=upperCondensation;trace.lowerCondensation[i]+=condensation;trace.cloudReturn[i]+=cloudReturn;trace.rain[i]+=loss;trace.maxColumnRatio[i]=Math.max(trace.maxColumnRatio[i],columnRatio);}
-   rain[i]=loss;water[i]=available-condensation;
-   maxPostColumnRatio=Math.max(maxPostColumnRatio,water[i]/Math.max(1e-9,capacity[i]));
+   averages[i]+=loss;water[i]=available-condensation;
+   maxPostColumnRatio=Math.max(maxPostColumnRatio,water[i]/capacityFloor[i]);
    if(wet)oceanRain+=loss*area[i];else{landRain+=loss*area[i];const t=temperature[i],landRainfall=loss,solid=landRainfall*snowFraction[i];snow[i]+=solid;const melt=Math.min(snow[i],meltPotential[i]);snow[i]-=melt;// Cloud optical depth proxy reduces shortwave-driven PET, not aerodynamic demand.
    const cloudCover=1-Math.exp(-cloud[i]/2);
    const snowCover=1-Math.exp(-snow[i]/20);
    // Estimate absorbed shortwave and outgoing longwave separately.
    const radiationFactor=netRadiationFraction(rh,cloudCover,snowCover)/PET_PARAMETERS.netRadiationFraction;
    const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];
-   const cover=vegetation?.cover[i]??.5,tree=vegetation?.tree[i]??.25;
-   const demand=pet*(.55+.45*cover);
+   const tree=treeFraction[i];
+   const demand=pet*demandFactor[i];
    const result=layeredLandWaterStep(surface[i],deepSoil[i],ground[i],landRainfall-solid+melt,demand,landCapacity[i],t,slope[i],dt,tree);
    deepSoil[i]=result.deep;
    surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.evaporativeDemand[i]+=demand;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.capillaryReturn[i]+=result.capillaryReturn;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
   }
   source+=lastSource;precip+=lastPrecip;
-  for(let i=0;i<n;i++)averages[i]+=rain[i];
  }
  const storage=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0);
  const rainfall=Float32Array.from(averages);
