@@ -64,3 +64,27 @@ for(const row of rows){
 }
 const regional={};for(const radius of [150,300,600]){let eligible=0,changed=0;for(const row of rows){const i=row.i,p=profiles[i];if(!p?.transition)continue;const neighbors=[...regionalNeighborhood(pack,i,radius,land)].filter(([j])=>j!==i&&profiles[j]);if(neighbors.length)eligible++;if(radius===150&&regionalCandidate(pack,i,profiles,land)!==p.best)changed++;}regional[radius]={eligible,changed:radius===150?changed:null};}
 fs.writeFileSync('comparison-output/controls.json',JSON.stringify({wetland:variants,regional}));
+
+const {prepareParameterizedThermalClimate,transportMoisture,parameterizedMoisture}=await load(current,'monthly-climate');
+const {potentialEvapotranspiration,thornthwaitePET,monthlyWaterBalance}=await load(current,'ecosystem-water');
+const thermal=prepareParameterizedThermalClimate(grid,ocean);
+const coupled=[],fine=[];let state=null;
+for(let m=0;m<12;m++){
+ const a=thermal.airMonths[m],sst=thermal.seaMonths[m];
+ const c=transportMoisture(grid,thermal.context,a.temperature,sst,a.winds,m,{initial:state});state=c.state;
+ coupled.push(c);fine.push(parameterizedMoisture(grid,thermal.context,a.temperature,sst,a.winds,m,240));
+ console.log('water control month',m+1);
+}
+const waterControls=[];
+for(let i=0;i<grid.points.length;i++){if(ocean[i])continue;
+ const t=climate.months.map(m=>m.temperature[i]),p=climate.months.map(m=>m.precipitation[i]),latitude=Math.asin(grid.points[i][2])*180/Math.PI;
+ const pet=potentialEvapotranspiration(t,latitude,{relativeHumidity:climate.months.map(m=>m.relativeHumidity[i]),windMps:climate.months.map(m=>m.windMps[i]),elevationM:Math.max(0,grid.heights[i]*100)});
+ const alternative=thornthwaitePET(t,latitude),radiation=potentialEvapotranspiration(t,latitude);
+ const baseWater=monthlyWaterBalance(t,p,latitude,{relativeHumidity:climate.months.map(m=>m.relativeHumidity[i]),windMps:climate.months.map(m=>m.windMps[i]),elevationM:Math.max(0,grid.heights[i]*100)});
+ const options={elevation:Math.max(0,grid.heights[i]*100)};
+ const baselineHabitat=classifyPotentialHabitat(t,p,baseWater,options);
+ const alternativeWater=monthlyWaterBalance(t,p,latitude);
+ const coupledP=coupled.map(m=>m.precipitation[i]),coupledWater=monthlyWaterBalance(t,coupledP,latitude,{relativeHumidity:coupled.map(m=>m.relativeHumidity[i]),windMps:coupled.map(m=>m.windMps[i]),elevationM:options.elevation});
+ waterControls.push({i,area:grid.areas[i],baseP:sum(p),fineP:sum(fine.map(m=>m.precipitation[i])),coupledP:sum(coupledP),pet:sum(pet),thornthwaite:sum(alternative),radiation:sum(radiation),coupledPET:sum(coupled.map(m=>m.landWater.pet[i])),coupledAET:sum(coupled.map(m=>m.landWater.aet[i])),baselineHabitat,radiationHabitat:classifyPotentialHabitat(t,p,alternativeWater,options),coupledHabitat:classifyPotentialHabitat(t,coupledP,coupledWater,options)});
+}
+fs.writeFileSync('comparison-output/water-controls.json',JSON.stringify({rows:waterControls,coupledDiagnostics:coupled.map(m=>m.diagnostics),fineDiagnostics:fine.map(m=>m.diagnostics)}));
