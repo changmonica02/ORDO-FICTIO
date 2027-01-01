@@ -32,7 +32,10 @@ export function regionalAtmosphere(grid,context,thermal,month,axis=null){
  const winds=grid.points.map((point,i)=>{
   const background=seasonalWind(point,month,bases[i],axis?.[i]),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
   for(let e=start;e<end;e++){
-   const acceleration=-(pressureAnomaly[adjacent[e]]-pressureAnomaly[i])*100/(Math.max(1,distance[e])*1000*p.airDensity);
+   // Background wind already represents the zonal belts; add only their longitudinal displacement anomaly.
+   const j=adjacent[e],latI=Math.asin(clamp(point[2]))*180/Math.PI,latJ=Math.asin(clamp(grid.points[j][2]))*180/Math.PI;
+   const nominal=lat=>{const a=Math.abs(lat-8*Math.cos(2*Math.PI*(month-6)/12));return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));};
+   const acceleration=-((pressureAnomaly[j]+beltPressure[j]-nominal(latJ))-(pressureAnomaly[i]+beltPressure[i]-nominal(latI)))*100/(Math.max(1,distance[e])*1000*p.airDensity);
    for(let k=0;k<3;k++)gradient[k]+=2*directions[e*3+k]*acceleration/Math.max(1,end-start);
   }
   // Steady linear drag plus Coriolis: f changes sign across the equator.
