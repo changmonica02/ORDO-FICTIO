@@ -81,7 +81,14 @@ export function prepareAtmosphericTerrain(grid,context){
 export function terrainAdjustedWinds(grid,context,winds){
  const {offsets,adjacent,distance}=context;
  const slopes=context.atmosphericTerrain??prepareAtmosphericTerrain(grid,context);
- const adjusted=winds.map((w,i)=>{const {normal,blocking}=slopes[i],uphill=Math.max(0,dot(w,normal));return w.map((v,k)=>v-uphill*blocking*normal[k]);});
+ const adjusted=winds.map((w,i)=>{
+  const {normal,blocking}=slopes[i],uphill=Math.max(0,dot(w,normal));
+  const along=cross(grid.points[i],normal),parallel=dot(w,along);
+  // Redirect part of blocked upslope flow along the existing ridge-parallel
+  // component; symmetric head-on flow has no preferred bypass direction.
+  const bypass=.5*uphill*blocking*Math.tanh(parallel/2);
+  return w.map((v,k)=>v-uphill*blocking*normal[k]+bypass*along[k]);
+ });
  // Parallel transport neighbours before averaging; project onto local tangent.
  return adjusted.map((w,i)=>{
   const p=grid.points[i],sum=[0,0,0];let total=0;
