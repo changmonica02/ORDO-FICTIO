@@ -1,7 +1,8 @@
 import {km} from './geologic-fields.mjs';
 // Monthly radiation-based PET + soil bucket, units mm/month.
 // Method / limitations: https://doi.org/10.5194/essd-14-163-2022
-export const MONTH_DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
+import {MONTH_DAYS,thermalIndicators,aridityIndicators} from './environment-indicators.mjs';
+export {MONTH_DAYS};
 export function thornthwaitePET(temperature,latitude){
  const I=temperature.reduce((s,t)=>s+(Math.max(0,t)/5)**1.514,0),a=6.75e-7*I**3-7.71e-5*I**2+.01792*I+.49239;
  return temperature.map((t,m)=>{
@@ -102,9 +103,8 @@ export const ECOSYSTEMS=[
  ['F1','Rivers and streams','河流與溪流','#278ec2'],['F2','Lakes','湖泊','#4e9ec3'],['M1','Marine shelf','海洋大陸棚','#76bac8'],['M2','Pelagic ocean waters','遠洋水域','#376e9d'],['M3','Deep sea floors','深海海床','#264964'],['S1','Subterranean lithic','地下岩石生態系統','#8d7a8b'],['TF1','Palustrine wetlands','內陸沼澤濕地','#589e8a']
 ];
 export function ecologicalThermalIndicators(t){
- if(t.length!==12||!Array.from(t).every(Number.isFinite))throw RangeError('Expected 12 monthly temperatures');
- const days=[31,28,31,30,31,30,31,31,30,31,30,31];
- return {growingDays:t.reduce((s,x,m)=>s+(x>5?days[m]:0),0),degreeDays5:t.reduce((s,x,m)=>s+Math.max(0,x-5)*days[m],0),warmMonths:t.filter(x=>x>=10).length,hot:Math.max(...t),cold:Math.min(...t)};
+ const {growingDays,degreeDays5,warmMonths,hot,cold}=thermalIndicators(t);
+ return {growingDays,degreeDays5,warmMonths,hot,cold};
 }
 // Monthly actual water availability, with a precipitation proxy for legacy inputs.
 export function vegetationWaterStress(t,p,water){
@@ -153,10 +153,10 @@ export function classifyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=f
 /** Terrain proxy, not a soil survey. Heights are metres; distances are km. */
 // Diagnostic indicators; classification thresholds remain unchanged.
 export function ecologicalWaterIndicators(temperature,precipitation,water){
- const sum=a=>a.reduce((s,x)=>s+x,0),pet=sum(water.pet),aet=sum(water.aet),p=sum(precipitation);
+ const sum=a=>a.reduce((s,x)=>s+x,0),{annualPET:pet,annualAET:aet,annual:p,aridity}=aridityIndicators(precipitation,water.pet,water.aet);
  let growingPET=0,growingAET=0,streak=0,longest=0;
  for(let m=0;m<24;m++){const i=m%12;if(m<12&&temperature[i]>=5){growingPET+=water.pet[i];growingAET+=water.aet[i];}streak=water.pet[i]>0&&water.aet[i]<.5*water.pet[i]?Math.min(12,streak+1):0;longest=Math.max(longest,streak);}
- return {aridity:pet>0?p/pet:null,annualDemandSatisfaction:pet>0?aet/pet:null,growingDemandSatisfaction:growingPET>0?growingAET/growingPET:null,meanSoilSaturation:sum(water.soil)/12/water.capacityMm,consecutiveDeficitMonths:longest,snowmeltFraction:p>0?sum(water.snowmelt)/p:null,baseflowFraction:sum(water.runoff)>0?sum(water.baseflow)/sum(water.runoff):null};
+ return {aridity,annualDemandSatisfaction:pet>0?aet/pet:null,growingDemandSatisfaction:growingPET>0?growingAET/growingPET:null,meanSoilSaturation:sum(water.soil)/12/water.capacityMm,consecutiveDeficitMonths:longest,snowmeltFraction:p>0?sum(water.snowmelt)/p:null,baseflowFraction:sum(water.runoff)>0?sum(water.baseflow)/sum(water.runoff):null};
 }
 export function terrainWaterCapacity(pack,i){
  const h=pack.heights[i],neighbors=pack.neighbors[i].filter(j=>pack.oceanMask?!pack.oceanMask[j]:pack.heights[j]>=0);
