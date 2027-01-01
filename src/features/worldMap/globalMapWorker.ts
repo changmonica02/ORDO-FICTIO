@@ -41,7 +41,7 @@ function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapsho
  mark?.('geology',{reused:!!reusable});
  const climate=generateParameterizedClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
  mark?.('monthly-climate');
- climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean);
+ climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean,environment.grid);
  releaseMonthlyClimateCoefficients(climate);
  mark?.('climate-classification');
  return upstreamCache={key,tectonics,climate};
