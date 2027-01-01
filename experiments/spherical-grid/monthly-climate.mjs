@@ -198,6 +198,20 @@ export function regionalRainResponse(divergence,vertical,background,dt,subsidenc
 }
 // Monthly climatological proxies, not individual storms or resolved convection.
 export const GLOBAL_RAIN_PARAMETERS=Object.freeze({basePerDay:.045,convectivePerDay:.32,frontalPerDay:.22,subtropicalDescent:.55});
+// Longitude-dependent thermal equator, with circular smoothing over ~30 degrees.
+export function seasonalThermalEquator(grid,context,temperature,month){
+ const bins=72,weights=new Float64Array(bins),sums=new Float64Array(bins);
+ const decl=23.44*Math.sin(2*Math.PI*(month-2.5)/12);
+ for(let i=0;i<temperature.length;i++){
+  const lat=context.latitude[i];if(Math.abs(lat)>32)continue;
+  const p=grid.points[i],lon=Math.atan2(p[1],p[0]),b=Math.floor((lon+Math.PI)/(2*Math.PI)*bins)%bins;
+  const reference=temperature[i]+CLIMATE_PARAMETERS.lapseRate*Math.max(0,grid.heights[i])/10;
+  const w=grid.areas[i]*Math.exp((reference-25)/5)*(context.oceanMask[i]?.65:1);
+  weights[b]+=w;sums[b]+=w*lat;
+ }
+ const axis=Float64Array.from(weights,(_,b)=>{let w=0,v=0;for(let d=-6;d<=6;d++){const j=(b+d+bins)%bins,k=Math.exp(-.5*(d/2.5)**2);w+=weights[j]*k;v+=sums[j]*k;}return Math.max(-25,Math.min(25,.65*(w?v/w:0)+.35*decl));});
+ return Float64Array.from(grid.points,p=>{const x=(Math.atan2(p[1],p[0])+Math.PI)/(2*Math.PI)*bins-.5,b=Math.floor(x),f=x-b;return axis[(b+bins)%bins]*(1-f)+axis[(b+1+bins)%bins]*f;});
+}
 export function globalRainDrivers(grid,context,temperature,winds,dynamics,month){
  const n=temperature.length,gradient=new Float64Array(n),weight=new Float64Array(n);
  for(const {i,j,d} of context.edges){
@@ -208,9 +222,9 @@ export function globalRainDrivers(grid,context,temperature,winds,dynamics,month)
   gradient[i]+=g*w;gradient[j]+=g*w;weight[i]+=w;weight[j]+=w;
  }
  const background=new Float64Array(n),subsidence=new Float64Array(n),convection=new Float64Array(n),fronts=new Float64Array(n);
- const p=GLOBAL_RAIN_PARAMETERS,shift=8*Math.cos(2*Math.PI*(month-6)/12);
+ const p=GLOBAL_RAIN_PARAMETERS,axis=seasonalThermalEquator(grid,context,temperature,month);
  for(let i=0;i<n;i++){
-  const lat=context.latitude[i],a=Math.abs(lat-shift),div=dynamics.divergence[i]*86400;
+  const lat=context.latitude[i],a=Math.abs(lat-axis[i]),div=dynamics.divergence[i]*86400;
   const convergence=clamp(-div/1.5,0,1),warmth=clamp((temperature[i]-12)/16,0,1);
   const tropical=Math.exp(-((a/28)**2)),solar=clamp(dailyInsolation(lat,month)/420,0,1);
   convection[i]=p.convectivePerDay*warmth*solar*(.25+.75*convergence)*(.25+.75*tropical);
