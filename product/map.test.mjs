@@ -104,4 +104,16 @@ test('production worker generates and recalculates full map without changing aut
  const loaded=await run({id:3,action:'load',project:recalculated.project,environmentBlob:recalculated.environmentBlob});
  assert.equal(loaded.drawing.climate.months.length,12);
  assert.ok(!responses.some(m=>m.progress?.stage==='tectonics'||m.progress?.stage==='hydrology'));
+ // Undo to the original attachment, then redo to the recalculated attachment.
+ const undone=await run({id:4,action:'load',project:generated.project,environmentBlob:generated.environmentBlob});
+ assert.equal(undone.drawing.climate.months.length,12);
+ assert.deepEqual(JSON.parse(JSON.stringify(undone.project.naturalGeography)),JSON.parse(JSON.stringify(generated.project.naturalGeography)));
+ const redone=await run({id:5,action:'load',project:recalculated.project,environmentBlob:recalculated.environmentBlob});
+ assert.deepEqual(JSON.parse(JSON.stringify(redone.project.naturalGeography)),JSON.parse(JSON.stringify(recalculated.project.naturalGeography)));
+ assert.ok(!responses.some(m=>m.progress?.stage==='tectonics'||m.progress?.stage==='hydrology'));
+ // A different attachment must not silently reuse the hydrated drawing.
+ const missing=await run({id:6,action:'load',project:generated.project});
+ assert.ok(!missing.drawing.climate);
+ const restored=await run({id:7,action:'load',project:generated.project,environmentBlob:generated.environmentBlob});
+ assert.equal(restored.drawing.climate.months.length,12);
 });
