@@ -9,13 +9,15 @@ export function thermalIndicators(t){
  validate(t,'temperatures');
  return {mean:sum(t)/12,hot:Math.max(...t),cold:Math.min(...t),growingDays:t.reduce((s,x,m)=>s+(x>5?MONTH_DAYS[m]:0),0),degreeDays5:t.reduce((s,x,m)=>s+Math.max(0,x-5)*MONTH_DAYS[m],0),warmMonths:t.filter(x=>x>=10).length,monthsAbove10:t.filter(x=>x>10).length};
 }
-export function climateIndicators(t,p){
+export function climateIndicators(t,p,{latitude}={}){
  const thermal=thermalIndicators(t);validate(p,'precipitation',true);
  const annual=sum(p),a=[3,4,5,6,7,8],b=[9,10,11,0,1,2];
- const summer=sum(a.map(i=>t[i]))>=sum(b.map(i=>t[i]))?a:b,winter=summer===a?b:a;
+ const thermalSummer=sum(a.map(i=>t[i]))>=sum(b.map(i=>t[i]))?a:b;
+ if(latitude!==undefined&&(!Number.isFinite(latitude)||Math.abs(latitude)>90))throw RangeError('Invalid latitude');
+ const summer=latitude===undefined||latitude===0?thermalSummer:latitude>0?a:b,winter=summer===a?b:a;
  const summerPrecipitation=summer.map(i=>p[i]),winterPrecipitation=winter.map(i=>p[i]);
  const summerShare=annual?sum(summerPrecipitation)/annual:.5;
- return {...thermal,annual,summer,winter,summerPrecipitation,winterPrecipitation,summerShare,temperatureRange:thermal.hot-thermal.cold,driestMonth:Math.min(...p)};
+ return {...thermal,annual,summer,winter,thermalSummer,seasonBasis:latitude===undefined||latitude===0?'thermal':'hemisphere',summerPrecipitation,winterPrecipitation,summerShare,temperatureRange:thermal.hot-thermal.cold,driestMonth:Math.min(...p)};
 }
 export function aridityIndicators(p,pet,aet){
  validate(p,'precipitation',true);validate(pet,'potential evapotranspiration',true);
