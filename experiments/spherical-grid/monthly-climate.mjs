@@ -144,7 +144,7 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
   const marineAnomaly=j>=0?sst[j]-eq[j]:0;
   thermal[i]=(1-blend)*(landAnomaly-oceanSeason)+blend*marineAnomaly;
  }
- const preliminary=regionalAtmosphere(grid,context,thermal,month);
+ const preliminary=regionalAtmosphere(grid,context,thermal,month,seasonalThermalEquator(grid,context,temp,month));
  const marine=marineThermalInfluence(grid,context,sst,eq,preliminary.winds);
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
   const lat=context.latitude[i],continental=1-marine.exposure[i];
@@ -164,7 +164,8 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
   referenceTemperature[i]=transported[i];
   temp[i]=surfaceAirTemperature(transported[i],grid.heights[i]);
  }
- return {temperature:temp,referenceTemperature,...regionalAtmosphere(grid,context,thermal,month)};
+ const axis=seasonalThermalEquator(grid,context,temp,month);
+ return {temperature:temp,referenceTemperature,...regionalAtmosphere(grid,context,thermal,month,axis)};
 }
 // Effective moisture column: empirical scale height, not a resolved vertical profile.
 export const MOISTURE_PARAMETERS=Object.freeze({vapourScaleHeightM:2200,exchangeWindFloorMps:1,bulkTransfer:.0013,mixingKm2PerDay:500,maxExportFraction:.65});
