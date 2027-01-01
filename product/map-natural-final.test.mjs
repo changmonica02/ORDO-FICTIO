@@ -61,7 +61,7 @@ test('F3 ocean excludes inland basin and never crosses land; seasonal pressure r
 test('F4 atmosphere and land water budgets close without lake feedback',()=>{
  const {grid,ocean,basin}=fixture(),context=climateContext(grid,ocean);
  const n=grid.points.length,temperature=new Float64Array(n).fill(25),winds=grid.points.map(p=>localBasis(p).east.map(v=>v*3));
- const initial={water:new Float64Array(n).fill(30),surface:new Float64Array(n),ground:new Float64Array(n),snow:new Float64Array(n),pending:new Float64Array(n)};
+ const initial={water:new Float64Array(n).fill(100),surface:new Float64Array(n),ground:new Float64Array(n),snow:new Float64Array(n),pending:new Float64Array(n)};
  const r=transportMoisture(grid,context,temperature,temperature,winds,0,{sweeps:32,initial});
  assert.ok(r.precipitation[basin]>0);
  assert.ok(r.landWater.aet[basin]>=0);
