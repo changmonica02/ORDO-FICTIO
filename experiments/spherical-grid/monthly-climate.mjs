@@ -1,6 +1,6 @@
 /** @type {(progress: import('../../src/features/worldMap/globalMapProgress').GenerationProgress)=>void} */
 const ignoreProgress=()=>{};
-import {transportSeaSurfaceTemperature as transportSST} from '../../src/features/worldMap/core/oceanHeat.mjs';
+import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperatureTransport} from '../../src/features/worldMap/core/oceanHeat.mjs';
 export {transportSST};
 // Monthly climatological equilibrium, not a sequence of daily weather states.
 import {dot,clamp,km,sphericalField} from './geologic-fields.mjs';
@@ -157,7 +157,7 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
   temp[i]=surfaceAirTemperature(seaLevel,grid.heights[i]);
   thermal[i]=(1-blend)*(local-mean-(eq[i]-latitudeTemperatureBaseline(lat,true)))+THERMAL_RESPONSE.marineMaxBlend*marine.signal[i];
  }
- const adjusted=regionalAtmosphere(grid,context,thermal,month);
+ const adjusted=regionalAtmosphere(grid,context,thermal,month,seasonalThermalEquator(grid,context,temp,month));
  const transported=parameterized?referenceTemperature:advectReferenceTemperature(grid,context,referenceTemperature,adjusted.winds,month,previous);
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
   thermal[i]+=transported[i]-referenceTemperature[i];
@@ -254,7 +254,8 @@ export function stormTrackField(grid,context,temperature,winds,month){
   const belt=Math.exp(-(((Math.abs(lat)-center)/p.widthDegrees)**2));
   const contrast=1-Math.exp(-gradient[i]/Math.max(weight[i],1e-12)/p.contrastKPer100Km);
   const westerly=Math.max(0,dot(winds[i],context.bases[i].east));
-  return belt*contrast*(.25+.75*(1-Math.exp(-westerly/p.windMps)));
+  const extratropical=clamp((Math.abs(lat)-20)/15,0,1);
+  return extratropical*(.35+.65*belt)*contrast*(.25+.75*(1-Math.exp(-westerly/p.windMps)));
  });
 }
 export function globalRainDrivers(grid,context,temperature,winds,dynamics,month){
@@ -268,7 +269,8 @@ export function globalRainDrivers(grid,context,temperature,winds,dynamics,month)
   convection[i]=p.convectivePerDay*warmth*solar*(.25+.75*convergence)*(.25+.75*tropical);
   fronts[i]=p.frontalPerDay*stormTrack[i]*(.5+.5*convergence);
   // Weak zonal prior only; local convergence reduces the subsidence proxy.
-  subsidence[i]=p.subtropicalDescent*Math.exp(-(((a-27)/11)**2))*(1-convergence);
+  const descent=clamp(div/1.5,0,1);
+  subsidence[i]=p.subtropicalDescent*Math.exp(-(((a-27)/11)**2))*(.25+.75*descent)*(1-convergence);
   background[i]=p.basePerDay+convection[i]+fronts[i];
  }
  return {background,subsidence,convection,fronts,stormTrack};
@@ -458,7 +460,14 @@ export function prepareParameterizedOceanClimate(grid,context){
  const coast=coastalOceanContext(grid,context.oceanMask);
  const ocean=parameterizedSurfaceOcean(grid,{oceanMask:context.oceanMask,coastalContext:coast});
  const equilibriumMonths=Array.from({length:12},(_,m)=>seaEquilibrium(context,m));
- const seaMonths=Array.from({length:12},(_,m)=>parameterizedSeaTemperature(grid,context,coast,m));
+ // Use the existing conservative ocean heat solver with monthly equilibrium forcing.
+ const seaMonths=[];let state=equilibriumMonths[11];
+ for(let year=0;year<2;year++)for(let m=0;m<12;m++){
+  const solve=prepareSeaSurfaceTemperatureTransport(grid,ocean,{days:DAYS[m],relaxationDays:35,diffusivity:150});
+  const transported=solve(equilibriumMonths[m],state);
+  state=Float32Array.from(transported,(v,i)=>context.oceanMask[i]?clamp(v,-1.8,33):v);
+  if(year===1)seaMonths.push(state);
+ }
  return {ocean,equilibriumMonths,seaMonths};
 }
 // Independent monthly thermal fields, with a bounded marine exposure pass.
