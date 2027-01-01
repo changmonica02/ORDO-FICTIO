@@ -436,7 +436,11 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    maxCondensationRate=Math.max(maxCondensationRate,loss/dt);
    rain[i]=loss;water[i]=available-condensation;
    maxPostColumnRatio=Math.max(maxPostColumnRatio,water[i]/Math.max(1e-9,capacity[i]));
-   if(wet)oceanRain+=loss*area[i];else{landRain+=loss*area[i];const t=temperature[i],landRainfall=loss,solid=landRainfall*snowFraction[i];snow[i]+=solid;const melt=Math.min(snow[i],meltPotential[i]);snow[i]-=melt;const pet=t<=0?0:dt*(petRadiation[i]+petWind[i]*(1-rh))/petDenominator[i];const result=landWaterStep(surface[i],ground[i],landRainfall-solid+melt,pet,landCapacity[i],t,slope[i],dt);surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
+   if(wet)oceanRain+=loss*area[i];else{landRain+=loss*area[i];const t=temperature[i],landRainfall=loss,solid=landRainfall*snowFraction[i];snow[i]+=solid;const melt=Math.min(snow[i],meltPotential[i]);snow[i]-=melt;// Cloud optical depth proxy reduces shortwave-driven PET, not aerodynamic demand.
+   const cloudCover=1-Math.exp(-cloud[i]/2);
+   const snowCover=1-Math.exp(-snow[i]/20);
+   const radiationFactor=(1-.45*cloudCover)*(1-.55*snowCover);
+   const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];const result=landWaterStep(surface[i],ground[i],landRainfall-solid+melt,pet,landCapacity[i],t,slope[i],dt);surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
   }
   source+=lastSource;precip+=lastPrecip;
   for(let i=0;i<n;i++)averages[i]+=rain[i];
