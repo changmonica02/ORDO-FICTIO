@@ -41,3 +41,26 @@ for(let i=0;i<pack.points.length;i++){if(!land(i))continue;
  rows.push({i,area:pack.catchmentAreas[i],p,pet,aet,ai:pet>0?p/pet:null,soil:sum(w.soil)/12/w.capacityMm,groundwater:sum(w.groundwater)/12,old:ea.habitatCatalog[ea.habitat[i]][0],new:eb.habitatCatalog[eb.habitat[i]][0],near20:near20.length-1,near150:near150.length-1,sources:sources.length,slope:t.slope,effectiveSlope:t.effectiveSlope,relative:t.relativeHeightM,effectiveRelative:t.effectiveRelativeHeight,...local,budget:w.seasonalDiagnostics?.maxBudgetErrorMm,neighbors:pack.neighbors[i]});
 }
 fs.writeFileSync('comparison-output/audit.json',JSON.stringify({rows,monthlyDiagnostics:climate.months.map(m=>m.diagnostics),old:ea.diagnostics,new:eb.diagnostics}));
+
+const {rising,falling}=await load(current,'ecosystem-suitability');
+const {evaluatePotentialEcosystems,classifyPotentialHabitat}=await load(current,'ecosystem-water');
+const {regionalCandidate}=await load(current,'ecosystem-regional');
+const profiles=new Array(pack.points.length), opts=new Map(),variants={};
+for(const row of rows){
+ const i=row.i,w=hydro.water[i],t=terrainWaterCapacity(pack,i),temps=hydro.monthly.map(m=>m.temperature[i]),prec=hydro.monthly.map(m=>m.precipitation[i]);
+ const near=[i,...pack.neighbors[i]].filter(land);
+ const sources=near.filter(j=>river.has(j)||hydro.lakeWet[j]).map(j=>({distanceKm:km(pack.points[i],pack.points[j]),heightAboveM:pack.heights[i]-pack.heights[j],lake:!!hydro.lakeWet[j],monthlyDischarge:river.get(j)?.monthlyDischargeM3s}));
+ const low=falling(t.effectiveSlope??t.slope,.002,.012)*falling(t.effectiveRelativeHeight??t.relativeHeightM,0,20);
+ const sat=rising(row.wetMonths,4,9)*rising(row.meanSaturation,.55,.85),sf=rising(row.meanSaturation,.45,.8);
+ const nearSupport=Math.max(0,...sources.map(s=>(s.lake?1:(s.monthlyDischarge??[]).filter(q=>q>=1).length/12)*falling(Math.max(0,s.heightAboveM),2,20)));
+ const localOnly=low*Math.max(sat,row.riparian*sf/Math.max(low,1e-12));
+ const nearOnly=low*Math.max(sat,nearSupport*low*sf);
+ const both=low*Math.max(sat,nearSupport*sf);
+ const base={elevation:pack.heights[i],lake:!!hydro.lakeWet[i],wetland:row.wetland,riparian:row.riparian,relativeHeightM:t.relativeHeightM};
+ const counts={baseline:row.wetlandScore,removeDouble:localOnly,neighborSupport:nearOnly,both};
+ for(const [k,v] of Object.entries(counts)){const c=variants[k]??(variants[k]={count:0,area:0});if(v>=.65&&!base.lake){c.count++;c.area+=row.area;}}
+ const profile=evaluatePotentialEcosystems(temps,prec,w,base);if(!base.lake&&!base.wetland&&Math.max(...temps)>=10&&profile.environment.degreeDays5>=150)profiles[i]=profile;
+ opts.set(i,{temps,prec,w,base,profile});
+}
+const regional={};for(const radius of [150,300,600]){let eligible=0,changed=0;for(const row of rows){const i=row.i,p=profiles[i];if(!p?.transition)continue;const neighbors=[...regionalNeighborhood(pack,i,radius,land)].filter(([j])=>j!==i&&profiles[j]);if(neighbors.length)eligible++;if(radius===150&&regionalCandidate(pack,i,profiles,land)!==p.best)changed++;}regional[radius]={eligible,changed:radius===150?changed:null};}
+fs.writeFileSync('comparison-output/controls.json',JSON.stringify({wetland:variants,regional}));
