@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {generate,RADIUS_KM} from '../experiments/spherical-grid/grid.mjs';
 import {oceanConnected} from '../experiments/spherical-grid/pack.mjs';
 import {generateSphericalPack,samplePackClimate} from '../experiments/spherical-grid/spherical-pack.mjs';
-import {generateParameterizedClimate,generateMonthlyClimate,climateContext,transportMoisture,regionalRainResponse} from '../experiments/spherical-grid/monthly-climate.mjs';
+import {generateParameterizedClimate,climateContext,transportMoisture,regionalRainResponse} from '../experiments/spherical-grid/monthly-climate.mjs';
 import {localBasis,regionalAtmosphere} from '../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {generateSurfaceOcean} from '../src/features/worldMap/core/surfaceOcean.mjs';
 import {deriveHydrology,generateNaturalGeography,prepareBaseDrainage,prepareHydrologyTopology} from '../experiments/spherical-grid/pack-hydrology.mjs';
@@ -181,4 +181,32 @@ test('parameterized climate monthly fields and separate water budgets',()=>{
   }
  }
  console.log('PARAMETERIZED-CLIMATE',JSON.stringify({classes:Array.from(new Set(climate.koppen)),monthlyMeanRain:climate.months.map(m=>m.diagnostics.meanDailyMm),maxAtmosphereError:Math.max(...climate.months.map(m=>m.diagnostics.relativeBudgetError))}));
+});
+
+test('parameterized climate on varied full-resolution terrain seeds',{timeout:900000},()=>{
+ for(const seed of [137,907]){
+  const start=performance.now(),grid=generate(60);
+  grid.heights=Float64Array.from(grid.points,([x,y,z])=>{
+   const a=Math.sin(x*5+seed)*Math.cos(y*4-seed)+.45*Math.sin(z*7+seed);
+   return a>.15?8+35*a:-25;
+  });
+  const ocean=oceanConnected(grid,grid.heights.findIndex(h=>h<0));
+  const climate=generateParameterizedClimate(grid,{oceanMask:ocean});
+  const pack=generateSphericalPack(grid,{oceanMask:ocean}),base=generateNaturalGeography(pack,climate,seed),hydro=deriveHydrology(pack,climate,base);
+  const eco=derivePackEcosystems(pack,hydro);
+  assert.equal(climate.months.length,12);
+  assert.ok(climate.months.every(m=>m.diagnostics.relativeBudgetError<1e-10));
+  for(const b of hydro.routingBudget){assert.ok(Math.abs(b.residualM3)<Math.max(1,b.inputM3*1e-10));assert.ok(Math.abs(b.transferResidualM3)<Math.max(1,b.inputM3*1e-10));}
+  assert.ok(Math.abs(sum(Object.values(eco.diagnostics.areasKm2))/sum(pack.catchmentAreas)-1)<1e-10);
+  let tropical=0,polar=0,nt=0,np=0;
+  const classes=new Set();
+  for(let i=0;i<grid.points.length;i++)if(!ocean[i]){
+   const lat=Math.abs(grid.points[i][2]),t=sum(climate.months.map(m=>m.temperature[i]))/12;
+   classes.add(climate.koppen[i]);
+   if(lat<.25){tropical+=t;nt++;}if(lat>.9){polar+=t;np++;}
+  }
+  assert.ok(nt>0&&np>0&&tropical/nt>polar/np);
+  assert.ok(classes.size>1);
+  console.log('CLIMATE-SEED',JSON.stringify({seed,cells:grid.points.length,classes:classes.size,tropicalC:tropical/nt,polarC:polar/np,rivers:base.rivers.length,lakes:base.lakes.length,ms:performance.now()-start,rssMiB:process.memoryUsage().rss/1048576}));
+ }
 });
