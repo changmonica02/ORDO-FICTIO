@@ -7,7 +7,7 @@ import {dot,clamp,km,sphericalField} from './geologic-fields.mjs';
 import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../../src/features/worldMap/core/surfaceOcean.mjs';
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
-export const CLIMATE_PARAMETERS=Object.freeze({version:2,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
+export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
 import {landWaterStep,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
 const DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
@@ -352,7 +352,7 @@ export function summarizeTemperature(grid,context,atmosphere,sst){
 }
 export function classifyMonthlyClimate(months,oceanMask,grid){
  const koppen=new Uint8Array(oceanMask.length);
- for(let i=0;i<koppen.length;i++)if(!oceanMask[i])koppen[i]=KOPPEN_CODES.indexOf(classifyKoppen(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),{latitude:grid?Math.asin(clamp(grid.points[i][2]))*180/Math.PI:undefined}));
+ for(let i=0;i<koppen.length;i++)if(!oceanMask[i])koppen[i]=KOPPEN_CODES.indexOf(classifyKoppen(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),{latitude:grid?Math.asin(clamp(grid.points[i][2],-1,1))*180/Math.PI:undefined}));
  return koppen;
 }
 // Release generation-only coefficient buffers after climate derivation.
@@ -461,5 +461,5 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
   if(start){const total=grid.areas.reduce((a,v)=>a+v,0);annualStorageResidual=Object.fromEntries(['water','surface','snow','ground','pending'].map(k=>[k,state[k].reduce((a,v,i)=>a+Math.abs(v-start[k][i])*grid.areas[i],0)/total]));}
  }
  onProgress({stage:'climate',fraction:.87});
- return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:1,annualStorageResidual},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
+ return {version:3,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:1,annualStorageResidual},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
 }
