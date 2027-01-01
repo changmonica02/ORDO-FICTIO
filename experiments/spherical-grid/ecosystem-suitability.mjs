@@ -27,9 +27,17 @@ export function vegetationGrowthPotential(e){
 }
 // Inputs: cold/hot in Celsius, degreeDays5 in Celsius-days,
 // annual in mm, aridity=P/PET, growingSatisfaction=AET/PET.
+// Correlated water indicators form one composite constraint rather than repeated vetoes.
+function forestWater(e,tropical){
+ const supply=up(e.growingSatisfaction,tropical?.2:.15,tropical?.8:.7);
+ const climate=up(e.aridity,tropical?.2:.15,tropical?.75:.65);
+ const season=down(e.longestDrySeason,tropical?4:5,10);
+ const drought=Number.isFinite(e.droughtSeverity)?down(e.droughtSeverity,.15,.85):season;
+ return Math.sqrt((.7*supply+.3*climate)*(.6*season+.4*drought));
+}
 export const TERRESTRIAL_REQUIREMENTS=Object.freeze({
- T1:e=>({heat:up(e.cold,12,19),water:up(e.aridity,.35,.85),growth:up(e.growingSatisfaction,.5,.85),season:down(e.longestDrySeason,3,8),rain:up(e.annual,400,1000)}),
- T2:e=>({heat:up(e.degreeDays5,200,1000),water:up(e.aridity,.3,.8),growth:up(e.growingSatisfaction,.45,.85),season:down(e.longestDrySeason,3,8),winter:down(e.cold,14,22)}),
+ T1:e=>({heat:up(e.cold,12,19),water:forestWater(e,true)}),
+ T2:e=>({heat:up(e.degreeDays5,200,1000),water:forestWater(e,false),winter:down(e.cold,14,22)}),
  T3:e=>({heat:up(e.degreeDays5,300,1000),water:optimum(e.aridity,.15,.35,.65,1.3),growth:optimum(e.growingSatisfaction,.2,.45,.75,.98),season:up(e.longestDrySeason,1,5),winter:up(e.cold,-12,5)}),
  T4:e=>({heat:up(e.degreeDays5,150,650),water:optimum(e.aridity,.08,.25,.7,1.5),growth:optimum(e.growingSatisfaction,.1,.35,.8,1.01)}),
  T5:e=>({dryness:Math.max(down(e.aridity,.08,.45),down(e.annual,50,250)),growth:down(e.growingSatisfaction,.15,.65),heat:up(e.degreeDays5,50,350)}),
@@ -48,11 +56,11 @@ export function scoreTerrestrialEcosystems(environment){
   const factors=curve(e);
   // Local water evidence modestly supports existing vegetation; never overrides heat or drought exclusions.
   if(Number.isFinite(e.riparian)&&['T1','T2','T3','T4'].includes(code)&&factors.water>0)factors.water=clamp(factors.water+.15*clamp(e.riparian));
-  if(code==='T1'||code==='T2')factors.vegetation=vegetation.woody;
+  // Woody potential is reported separately; it reuses the same climate indicators.
   if(code==='T3')factors.vegetation=vegetation.shrub;
   if(code==='T4')factors.vegetation=vegetation.herbaceous;
   if(code==='T5')factors.vegetation=vegetation.fractions.bare;
-  if(Number.isFinite(e.droughtSeverity)&&(code==='T1'||code==='T2'))factors.drought=down(e.droughtSeverity,.08,.65);
+
   const values=Object.values(factors);
   // Geometric mean penalizes limiting factors; zero is a hard exclusion.
   const score=Math.pow(values.reduce((p,x)=>p*x,1),1/values.length);
