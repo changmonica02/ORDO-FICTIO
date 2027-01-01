@@ -125,7 +125,7 @@ export function advectReferenceTemperature(grid,context,target,winds,month,previ
  }
  return state;
 }
-export function monthlyAtmosphere(grid,context,sst,month,previous=null){
+export function monthlyAtmosphere(grid,context,sst,month,previous=null,{parameterized=false}={}){
  const oceanReference=seaEquilibrium(context,month);
  const n=grid.points.length,temp=new Float32Array(n),referenceTemperature=new Float32Array(n),thermal=new Float32Array(n),eq=oceanReference;
  for(let i=0;i<n;i++){
@@ -158,7 +158,7 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null){
   thermal[i]=(1-blend)*(local-mean-(eq[i]-latitudeTemperatureBaseline(lat,true)))+THERMAL_RESPONSE.marineMaxBlend*marine.signal[i];
  }
  const adjusted=regionalAtmosphere(grid,context,thermal,month);
- const transported=advectReferenceTemperature(grid,context,referenceTemperature,adjusted.winds,month,previous);
+ const transported=parameterized?referenceTemperature:advectReferenceTemperature(grid,context,referenceTemperature,adjusted.winds,month,previous);
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
   thermal[i]+=transported[i]-referenceTemperature[i];
   referenceTemperature[i]=transported[i];
@@ -362,6 +362,16 @@ export function prepareParameterizedOceanClimate(grid,context){
  const equilibriumMonths=Array.from({length:12},(_,m)=>seaEquilibrium(context,m));
  const seaMonths=Array.from({length:12},(_,m)=>parameterizedSeaTemperature(grid,context,coast,m));
  return {ocean,equilibriumMonths,seaMonths};
+}
+// Independent monthly thermal fields, with a bounded marine exposure pass.
+export function prepareParameterizedThermalClimate(grid,oceanMask){
+ const context=climateContext(grid,oceanMask);
+ const {ocean,equilibriumMonths,seaMonths}=prepareParameterizedOceanClimate(grid,context);
+ const airMonths=seaMonths.map((sst,m)=>{
+  const atmosphere=monthlyAtmosphere(grid,context,sst,m,null,{parameterized:true});
+  return {temperature:atmosphere.temperature,winds:atmosphere.winds,diagnostics:summarizeAtmosphere(grid,atmosphere),thermalDiagnostics:summarizeTemperature(grid,context,atmosphere,sst)};
+ });
+ return {grid,oceanMask,context,ocean,equilibriumMonths,seaMonths,airMonths,airClosure:null,airCycles:0};
 }
 export function generateMonthlyClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),thermalState=null,deferClassification=false,warmStart=null,captureWarmStart=false}={}){
  onProgress({stage:'ocean',fraction:.56});
