@@ -8,7 +8,7 @@ import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
-import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
+import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,prepareLayeredLandWaterCoefficients,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
 const DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
@@ -404,7 +404,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const ascentBase=Float64Array.from(dynamics.divergence,v=>.5*Math.max(0,-v*86400));
  const returnFraction=Float64Array.from(dynamics.divergence,v=>-Math.expm1(-dt*(.12+.5*clamp(v*86400,0,2))));
  const cloudReturnFraction=-Math.expm1(-dt/.75);
- const releaseFraction=Float64Array.from(capacity,(_,i)=>-Math.expm1(-dt*(rainRates?.convective? .5+rainRates.convective[i]+rainRates.frontal[i]+rainRates.orographic[i]:1/.75)));
+ const releaseFraction=Float64Array.from(capacity,(_,i)=>-Math.expm1(-dt*(rainRates? .5+rainRates.convective[i]+rainRates.frontal[i]+rainRates.orographic[i]:1/.75)));
  const demandFactor=Float64Array.from(capacity,(_,i)=>.55+.45*(vegetation?.cover[i]??.5));
  const treeFraction=Float64Array.from(capacity,(_,i)=>vegetation?.tree[i]??.25);
  const oceanEquilibrium=new Float64Array(n),oceanExchangeFraction=new Float64Array(n);
@@ -415,6 +415,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  }
  const condensationRelaxation=-Math.expm1(-dt/RAIN_RESPONSE.supersaturationTimescaleDays),condensationFraction=-Math.expm1(-dt/RAIN_RESPONSE.condensationTimescaleDays),condensationScale=RAIN_RESPONSE.condensationSoftRateMmPerDay*dt;
  const boundedCondensation=Float64Array.from(fraction,v=>Math.min(v,condensationFraction));
+ const soilCoefficients=Array.from({length:n},(_,i)=>context.oceanMask[i]?null:prepareLayeredLandWaterCoefficients(landCapacity[i],temperature[i],slope[i],dt,treeFraction[i]));
+ const soilResult={};
  const neighbors=grid.neighbors;
  const neighborArea=Float64Array.from(area,(a,i)=>{let weight=a;for(const j of neighbors[i])weight+=area[j];return weight;});
  let maxPostColumnRatio=0,cloudEvaporation=0,lowerCondensed=0,upperCondensed=0,maxColumnCell=-1,maxColumnSweep=-1;
@@ -480,7 +482,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];
    const tree=treeFraction[i];
    const demand=pet*demandFactor[i];
-   const result=layeredLandWaterStep(surface[i],deepSoil[i],ground[i],landRainfall-solid+melt,demand,landCapacity[i],t,slope[i],dt,tree);
+   const result=layeredLandWaterStep(surface[i],deepSoil[i],ground[i],landRainfall-solid+melt,demand,landCapacity[i],t,slope[i],dt,tree,soilCoefficients[i],soilResult);
    deepSoil[i]=result.deep;
    surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.evaporativeDemand[i]+=demand;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.capillaryReturn[i]+=result.capillaryReturn;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
   }
