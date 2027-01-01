@@ -183,12 +183,15 @@ export function oceanEvaporationMmPerDay(sst,air,water,wind){
  return 86400*p.bulkTransfer*Math.hypot(wind,p.exchangeWindFloorMps)*Math.max(0,.98*seaDensity-airDensity)*(.04+.96*ice);
 }
 // Effective ascent and descent proxies; not resolved vertical air trajectories.
-export const RAIN_RESPONSE=Object.freeze({convergenceSeconds:86400,convergenceGain:.35,orographicGainPerMps:12,descentGainPerMps:8,humidityThreshold:.65,humidityExponent:3,orographicSaturationPerDay:1.2,convergenceSaturationPerDay:.8});
+export const RAIN_RESPONSE=Object.freeze({convergenceSeconds:86400,convergenceGain:.35,orographicGainPerMps:12,descentGainPerMps:8,humidityThreshold:.65,humidityExponent:3,condensationTimescaleDays:1.5,supersaturationTimescaleDays:.75,orographicSaturationPerDay:1.2,convergenceSaturationPerDay:.8});
 // Continuous subgrid condensation probability; supersaturation is removed conservatively.
-export function moistureCondensation(available,capacity,fraction){
+export function moistureCondensation(available,capacity,fraction,dt){
  const humidity=clamp(available/Math.max(1e-9,capacity),0,1);
  const activation=humidity**RAIN_RESPONSE.humidityExponent;
- return Math.min(available,Math.max(available*fraction*activation,available-capacity,0));
+ const excess=Math.max(0,available-capacity);
+ const relaxation=-Math.expm1(-dt/RAIN_RESPONSE.supersaturationTimescaleDays);
+ const boundedFraction=Math.min(fraction,-Math.expm1(-dt/RAIN_RESPONSE.condensationTimescaleDays));
+ return Math.min(available,Math.max(available*boundedFraction*activation,excess*relaxation,0));
 }
 export function regionalRainResponse(divergence,vertical,background,dt,subsidence=0){
  const p=RAIN_RESPONSE;
@@ -315,17 +318,6 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const startSoil=surface.slice(),startSnow=snow.slice(),startGround=ground.slice();
  for(let step=0;step<sweeps;step++){
   lastPrevious=water.reduce((s,v,i)=>s+v*area[i],0);lastSource=0;lastPrecip=0;
-  for(let i=0;i<n;i++){
-   const wet=context.oceanMask[i];
-   const rh=clamp(water[i]/Math.max(1e-9,capacity[i]),0,1);humiditySum[i]+=rh;
-   const input=wet?oceanEvaporationMmPerDay(sst[i],temperature[i],water[i],speed[i])*dt:pending[i];
-   if(wet)oceanSource+=input*area[i];else{pending[i]=0;landSource+=input*area[i];}
-   const available=water[i]+input;
-   const loss=moistureCondensation(available,capacity[i],fraction[i]);
-   rain[i]=loss;water[i]=available-loss;
-   if(wet)oceanRain+=loss*area[i];else{landRain+=loss*area[i];const t=temperature[i],landRainfall=loss,solid=landRainfall*snowFraction[i];snow[i]+=solid;const melt=Math.min(snow[i],meltPotential[i]);snow[i]-=melt;const pet=t<=0?0:dt*(petRadiation[i]+petWind[i]*(1-rh))/petDenominator[i];const result=landWaterStep(surface[i],ground[i],landRainfall-solid+melt,pet,landCapacity[i],t,slope[i],dt);surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
-  }
-  source+=lastSource;precip+=lastPrecip;
   for(let sub=0;sub<substeps;sub++){
    next.set(water);
    for(let k=0;k<edgeCount;k++){
@@ -334,6 +326,17 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    }
    const previousWater=water;water=next;next=previousWater;
   }
+  for(let i=0;i<n;i++){
+   const wet=context.oceanMask[i];
+   const rh=clamp(water[i]/Math.max(1e-9,capacity[i]),0,1);humiditySum[i]+=rh;
+   const input=wet?oceanEvaporationMmPerDay(sst[i],temperature[i],water[i],speed[i])*dt:pending[i];
+   if(wet)oceanSource+=input*area[i];else{pending[i]=0;landSource+=input*area[i];}
+   const available=water[i]+input;
+   const loss=moistureCondensation(available,capacity[i],fraction[i],dt);
+   rain[i]=loss;water[i]=available-loss;
+   if(wet)oceanRain+=loss*area[i];else{landRain+=loss*area[i];const t=temperature[i],landRainfall=loss,solid=landRainfall*snowFraction[i];snow[i]+=solid;const melt=Math.min(snow[i],meltPotential[i]);snow[i]-=melt;const pet=t<=0?0:dt*(petRadiation[i]+petWind[i]*(1-rh))/petDenominator[i];const result=landWaterStep(surface[i],ground[i],landRainfall-solid+melt,pet,landCapacity[i],t,slope[i],dt);surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
+  }
+  source+=lastSource;precip+=lastPrecip;
   for(let i=0;i<n;i++)averages[i]+=rain[i];
  }
  const storage=water.reduce((s,v,i)=>s+v*area[i],0);
@@ -427,7 +430,7 @@ export function parameterizedMoisture(grid,context,temperature,sst,winds,month,s
    const input=context.oceanMask[i]?oceanPotential[i]*(1-rh):.15*rain[i]/Math.max(1,step);
    if(context.oceanMask[i])oceanSource+=input*area[i];else recycled+=input*area[i];
    const available=water[i]+input;
-   const loss=moistureCondensation(available,c.capacity[i],c.fraction[i]);
+   const loss=moistureCondensation(available,c.capacity[i],c.fraction[i],dt);
    rain[i]+=loss;condensed+=loss*area[i];water[i]=available-loss;
   }
   for(let sub=0;sub<substeps;sub++){
