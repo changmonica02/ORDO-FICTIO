@@ -53,7 +53,7 @@ export function derivePackEcosystems(pack,hydrology){
  const landSurface=extendRealm(pack,habitat,i=>!ocean(i)),seaSurface=extendRealm(pack,habitat,i=>ocean(i));
  const seaFloor=Uint8Array.from(seaSurface,h=>HABITATS[h][4]==='M2'?habitatIds.get('deep-floor'):h);
  const colors=HABITATS.map(h=>h[3]),landRegions=categoricalRegions(pack,landSurface,colors),seaRegions=categoricalRegions(pack,seaSurface,colors),floorRegions=categoricalRegions(pack,seaFloor,colors);
- return {diagnostics,landRegions,seaRegions,floorRegions,version:2,level:2,riverHabitats:hydrology.rivers.map(r=>({id:r.id,biome:'F1'})),scheme:'IUCN GET potential functional biomes',surface,seabed,evidence,catalog:ECOSYSTEMS,habitat,habitatCatalog:HABITATS,landSurface,seaSurface,seaFloor,subterraneanInferred:false};
+ return {diagnostics,landRegions,seaRegions,floorRegions,version:3,level:2,riverHabitats:hydrology.rivers.map(r=>({id:r.id,biome:'F1'})),scheme:'IUCN GET potential functional biomes',surface,seabed,evidence,catalog:ECOSYSTEMS,habitat,habitatCatalog:HABITATS,landSurface,seaSurface,seaFloor,subterraneanInferred:false};
 }
 
 // Report isolated classifications without erasing genuine local habitats.
