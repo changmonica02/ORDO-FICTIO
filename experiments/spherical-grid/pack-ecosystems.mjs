@@ -49,7 +49,33 @@ export function derivePackEcosystems(pack,hydrology){
   if(lake){const l=hydrology.lakes[hydrology.lakeAt[i]];if(l?.months?.length&&l.months.every(m=>m.dry))evidence[i]|=1;}
   if(!ocean(i)&&!lake)evidence[i]|=2;
  }
- const diagnostics={...habitatDiagnostics(pack,habitat),regionalChanges};
+ // One synchronous pass: only near-tied terrestrial candidates may change.
+ // Never smooth across water, strong environmental gradients or hard exclusions.
+ const original=habitat.slice();
+ let coherenceChanges=0;
+ for(let i=0;i<n;i++){
+  const profile=profiles[i];if(!profile)continue;
+  const current=HABITATS[original[i]][4],env=profile.environment;
+  const votes=new Map();let total=0;
+  for(const j of pack.neighbors[i]){
+   const other=profiles[j];if(!other)continue;
+   const e=other.environment;
+   if(Math.abs(env.mean-e.mean)>3||Math.abs(env.growingSatisfaction-e.growingSatisfaction)>.15||Math.abs(pack.heights[i]-pack.heights[j])>400)continue;
+   const w=1/Math.max(1,km(pack.points[i],pack.points[j]));
+   const code=HABITATS[original[j]][4];votes.set(code,(votes.get(code)??0)+w);total+=w;
+  }
+  if(!total)continue;
+  const ranked=[...votes].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  const [candidate,support]=ranked[0];
+  if(candidate===current||support/total<.75||(votes.get(current)??0)>0)continue;
+  const score=profile.candidates.find(c=>c.code===candidate)?.score??0;
+  if(score<=0||profile.candidates[0].score-score>.08)continue;
+  const {t,p,water,options}=inputs[i];
+  const code=classifyPotentialHabitat(t,p,water,{...options,regionalBiome:candidate,scoredProfile:profile});
+  const id=habitatIds.get(code);if(id===undefined||id===original[i])continue;
+  habitat[i]=id;surface[i]=biomeIds.get(HABITATS[id][4]);seabed[i]=surface[i];coherenceChanges++;
+ }
+ const diagnostics={...habitatDiagnostics(pack,habitat),regionalChanges,coherenceChanges,isolatedBeforeCoherence:habitatDiagnostics(pack,original).isolated};
  const landSurface=extendRealm(pack,habitat,i=>!ocean(i)),seaSurface=extendRealm(pack,habitat,i=>ocean(i));
  const seaFloor=Uint8Array.from(seaSurface,h=>HABITATS[h][4]==='M2'?habitatIds.get('deep-floor'):h);
  const colors=HABITATS.map(h=>h[3]),landRegions=categoricalRegions(pack,landSurface,colors),seaRegions=categoricalRegions(pack,seaSurface,colors),floorRegions=categoricalRegions(pack,seaFloor,colors);
