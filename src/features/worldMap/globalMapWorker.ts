@@ -28,7 +28,7 @@ function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid']
  return coastCache.surface;
 }
 // One terrain-scoped upstream entry; never persist solver buffers in attachments.
-let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateMonthlyClimate>}|undefined;
+let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateMonthlyClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
 type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
 function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology){
  const key=JSON.stringify([2,project.environmentTerrain??project.terrain,project.islandGenesis]);
@@ -168,8 +168,8 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    report({stage:'hydrology',fraction:.90});
    const packStage=derivePackStage(environment,project,upstream);
    const {pack,baseDrainage}=packStage;
-   let preparedWater=packStage.preparedWater;
-   let preparedRouting=packStage.preparedRouting;
+   let preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined;
+   let preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined;
    const onPreparedRouting=(value:ReturnType<typeof deriveHydrology>['preparedRouting'])=>{preparedRouting=value;};
    const onPreparedWater=(value:ReturnType<typeof deriveHydrology>['preparedWater'])=>{preparedWater=value;};
    if(!project.naturalGeography&&action!=='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{onPreparedWater,onPreparedRouting,baseDrainage,preparedWater}) as GlobalMapProject['naturalGeography'];
@@ -195,12 +195,11 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
     const topology=prepareHydrologyTopology(pack,base,{...routingOptions,baseDrainage});
     const solveOptions={...routingOptions,topology,preparedWater,preparedRouting};
     const hydro=deriveHydrology(pack,climateModel,base,solveOptions);
-    packStage.preparedWater=hydro.preparedWater;
-    packStage.preparedRouting=hydro.preparedRouting;
     report({stage:'ecosystems',fraction:.95});
     natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
    }
-   climate=projectClimate(environment.grid,climateModel,[]);
+   // Display projection is deferred until physical derivation is complete and reused on downstream edits.
+   climate=upstream.projection??=projectClimate(environment.grid,climateModel,[]);
    result={climate,natural,tectonics,water:compactWater(climateModel)};
    }
    // Drop large routing results before attachment encoding; retain only upstream and base drainage.
