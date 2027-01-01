@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rising,falling,optimum,scoreTerrestrialEcosystems,miamiNpp,vegetationGrowthPotential} from '../experiments/spherical-grid/ecosystem-suitability.mjs';
-import {evaluatePotentialEcosystems} from '../experiments/spherical-grid/ecosystem-water.mjs';
+import {evaluatePotentialEcosystems,classifyPotentialEcosystem,classifyPotentialHabitat,vegetationWaterStress} from '../experiments/spherical-grid/ecosystem-water.mjs';
 test('continuous bounded response curves',()=>{
  assert.equal(rising(5,0,10),.5);assert.equal(falling(5,0,10),.5);
  assert.equal(optimum(5,0,2,8,10),1);
@@ -38,4 +38,19 @@ test('woody growth is more constrained by seasonal drought than herbaceous growt
  assert.ok(dry.herbaceous>dry.woody);
  const frozen=vegetationGrowthPotential({...e,degreeDays5:0});
  assert.equal(frozen.woody,0);assert.equal(frozen.herbaceous,0);
+});
+
+test('scored classification preserves aquatic and polar classes',()=>{
+ const fill=x=>Array(12).fill(x),t=fill(25),p=fill(200),w={pet:fill(100),aet:fill(100),soil:fill(100),capacityMm:150};
+ assert.equal(classifyPotentialEcosystem(t,p,w),'T1');
+ assert.equal(classifyPotentialHabitat(t,p,w),'rainforest');
+ assert.equal(classifyPotentialEcosystem(t,p,w,{ocean:true,depth:200}),'M1');
+ assert.equal(classifyPotentialEcosystem(t,p,w,{lake:true}),'F2');
+ assert.equal(classifyPotentialEcosystem(fill(-5),p,w),'T6');
+});
+test('growing-season stress distinguishes severe drought and wraps year boundary',()=>{
+ const fill=x=>Array(12).fill(x),aet=fill(100);aet[11]=0;aet[0]=0;
+ const s=vegetationWaterStress(fill(20),fill(100),{pet:fill(100),aet,soil:fill(0)});
+ assert.equal(s.longestDrySeason,2);assert.equal(s.stressDays,62);
+ assert.equal(s.activeDays,365);assert.equal(s.droughtSeverity,2/12);
 });
