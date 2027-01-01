@@ -385,8 +385,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const scratch=workspace??createMoistureWorkspace(n);
  let water=initial?.water?Float64Array.from(initial.water):new Float64Array(n),next=scratch.next;
  scratch.averages.fill(0);scratch.humiditySum.fill(0);
- let upper=Float64Array.from(initial?.upper??new Float64Array(n)),upperNext=new Float64Array(n);
- let cloud=Float64Array.from(initial?.cloud??new Float64Array(n)),cloudNext=new Float64Array(n);
+ let upper=initial?.upper?Float64Array.from(initial.upper):new Float64Array(n),upperNext=new Float64Array(n);
+ let cloud=initial?.cloud?Float64Array.from(initial.cloud):new Float64Array(n),cloudNext=new Float64Array(n);
  const surface=Float64Array.from(initial?.surface??Float64Array.from(context.oceanMask,w=>w?0:75));
  const snow=Float64Array.from(initial?.snow??new Float64Array(n)),ground=Float64Array.from(initial?.ground??new Float64Array(n));
  const deepSoil=Float64Array.from(initial?.deepSoil??new Float64Array(n));
@@ -416,7 +416,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
     const upperExchange=h*(aloftFlux[k]*upper[aloftUpstream[k]]+aloftMix[k]*(upper[i]-upper[j]));upperNext[i]-=upperExchange/area[i];upperNext[j]+=upperExchange/area[j];
     const cloudExchange=h*(aloftFlux[k]*cloud[aloftUpstream[k]]+aloftMix[k]*(cloud[i]-cloud[j]));cloudNext[i]-=cloudExchange/area[i];cloudNext[j]+=cloudExchange/area[j];
    }
-   const previousWater=water;water=next;next=previousWater;[cloud,cloudNext]=[cloudNext,cloud];[upper,upperNext]=[upperNext,upper];
+   const previousWater=water;water=next;next=previousWater;const oldCloud=cloud;cloud=cloudNext;cloudNext=oldCloud;const oldUpper=upper;upper=upperNext;upperNext=oldUpper;
   }
   for(let i=0;i<n;i++){
    let sum=moistureConvergence[i]*area[i],weight=area[i];
@@ -468,7 +468,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const surfaceStorage=surface.reduce((s,v,i)=>s+(v+deepSoil[i]+snow[i]+ground[i]+pending[i])*area[i],0);
  for(let i=0;i<n;i++)if(!Number.isFinite(upper[i])||upper[i]<-1e-8||!Number.isFinite(cloud[i])||cloud[i]<-1e-8||!Number.isFinite(water[i])||water[i]<-1e-8||!Number.isFinite(surface[i])||surface[i]<-1e-8||!Number.isFinite(deepSoil[i])||deepSoil[i]<-1e-8||!Number.isFinite(ground[i])||ground[i]<-1e-8||!Number.isFinite(snow[i])||snow[i]<-1e-8||!Number.isFinite(pending[i])||pending[i]<-1e-8||!Number.isFinite(rainfall[i])||rainfall[i]<0||rainfall[i]>65535)throw Error('Invalid moisture field at cell '+i);
  const landWater={...landFields,aet:aetSum,soil:surface.map((v,i)=>v+deepSoil[i]),snow:snow.slice(),groundwater:ground.slice(),capacityMm:landCapacity,storageChange:surface.map((v,i)=>v+deepSoil[i]-startSoil[i]),snowChange:snow.map((v,i)=>v-startSnow[i]),groundwaterChange:ground.map((v,i)=>v-startGround[i])};
- for(const field of Object.values(landWater))for(const v of field)if(!Number.isFinite(v))throw Error('Nonfinite land water');
+ for(const [key,field] of Object.entries(landWater))for(const v of field)if(!Number.isFinite(v)||(!key.endsWith('Change')&&v< -1e-8))throw Error('Invalid land water '+key);
  return {landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper,cloud,surface,deepSoil,snow,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{maxColumnRatio,maxColumnCell,maxColumnSweep,maxPostColumnRatio,lowerCondensationGlobalMm:lowerCondensed/total,upperCondensationGlobalMm:upperCondensed/total,cloudEvaporationGlobalMm:cloudEvaporation/total,lowerVapourGlobalMm:water.reduce((s,v,i)=>s+v*area[i],0)/total,upperVapourGlobalMm:upper.reduce((s,v,i)=>s+v*area[i],0)/total,cloudWaterGlobalMm:cloud.reduce((s,v,i)=>s+v*area[i],0)/total,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
 }
 // Diagnose rather than clamp land temperatures or smooth away real mountains.
@@ -610,6 +610,7 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
   completedMonths=airMonths.map((a,m)=>{
    onProgress({stage:'climate',fraction:.62+(cycle*12+m)/48*.23});
    const sst=seaMonths[m],temperature=Float32Array.from(a.temperature,(v,i)=>v+(thermalFeedback?.[m][i]??0));
+   if(!temperature.every(v=>Number.isFinite(v)&&Math.abs(v*10)<=32767))throw Error('Invalid coupled temperature');
    const atmosphere=thermalFeedback?regionalAtmosphere(grid,context,Float64Array.from(a.thermalForcing,(v,i)=>v+thermalFeedback[m][i]),m,seasonalThermalEquator(grid,context,temperature,m)):null;
    const result=transportMoisture(grid,context,temperature,sst,atmosphere?.winds??a.winds,m,{sweeps,initial:state,workspace,vegetation});
    const {state:next,...moisture}=result;state=next;
@@ -623,6 +624,7 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
    water.capacityMm=completedMonths[0].landWater.capacityMm[i];
    const growth=evaluatePotentialEcosystems(t,p,water).vegetation;
    const target=growth.cover,wood=growth.fractions.tree;
+   if(!Number.isFinite(target)||!Number.isFinite(wood)||target<0||target>1||wood<0||wood>target+1e-9)throw Error('Invalid vegetation at '+i);
    cover[i]=vegetation?.cover? .5*vegetation.cover[i]+.5*target:target;tree[i]=vegetation?.tree? .5*vegetation.tree[i]+.5*wood:wood;
   }
   vegetationResidual=vegetation?cover.reduce((v,x,i)=>Math.max(v,Math.abs(x-vegetation.cover[i]),Math.abs(tree[i]-vegetation.tree[i])),0):null;
