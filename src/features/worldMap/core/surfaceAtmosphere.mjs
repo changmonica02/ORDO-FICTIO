@@ -8,15 +8,22 @@ export function seasonalWind(p,month=2.5,b=localBasis(p),thermalAxis=null){
  return b.east.map((v,k)=>v*west+b.north[k]*north);
 }
 
-export const ATMOSPHERE_PARAMETERS=Object.freeze({pressurePerKelvin:.45,drag:1.5e-5,airDensity:1.2,rotation:7.292115e-5,maxRegionalSpeed:9});
+export const ATMOSPHERE_PARAMETERS=Object.freeze({pressurePerKelvin:.45,drag:1.5e-5,airDensity:1.2,rotation:7.292115e-5,maxRegionalSpeed:9,monsoonDrag:3e-5});
 export function regionalAtmosphere(grid,context,thermal,month,axis=null){
  const n=grid.points.length,{bases,offsets,adjacent,distance,directions}=context,p=ATMOSPHERE_PARAMETERS;
- // Smooth the anomaly, not the global background wind. Distances are km.
- let anomaly=Float64Array.from(thermal);
- for(let pass=0;pass<3;pass++){
-  const next=new Float64Array(n);
-  for(let i=0;i<n;i++){let sum=0,weight=0;for(let e=offsets[i];e<offsets[i+1];e++){const w=1/Math.max(1,distance[e]);sum+=anomaly[adjacent[e]]*w;weight+=w;}next[i]=weight ? .5*anomaly[i]+.5*sum/weight : anomaly[i];}
-  anomaly=next;
+ // Diffuse the signed seasonal thermal anomaly over a physical length scale,
+ // allowing continental pressure systems to extend across coastlines.
+ const diffusionKm2=180000,edgeRate=new Float64Array(adjacent.length),rates=new Float64Array(n);
+ for(let i=0;i<n;i++)for(let e=offsets[i];e<offsets[i+1];e++){
+  const j=adjacent[e],d=Math.max(1,distance[e]);
+  const width=2*(grid.areas[i]/grid.neighbors[i].length+grid.areas[j]/grid.neighbors[j].length)/d;
+  rates[i]+=(edgeRate[e]=width/(d*grid.areas[i]));
+ }
+ const maxRate=rates.reduce((a,v)=>Math.max(a,v),0),steps=Math.max(1,Math.ceil(diffusionKm2*maxRate/.5)),dt=diffusionKm2/steps;
+ let anomaly=Float64Array.from(thermal),next=new Float64Array(n);
+ for(let pass=0;pass<steps;pass++){
+  for(let i=0;i<n;i++){let change=0;for(let e=offsets[i];e<offsets[i+1];e++)change+=edgeRate[e]*(anomaly[adjacent[e]]-anomaly[i]);next[i]=anomaly[i]+dt*change;}
+  [anomaly,next]=[next,anomaly];
  }
  // Sea-level thermal pressure anomaly in hPa, not absolute station pressure.
  const pressureAnomaly=Float64Array.from(anomaly,t=>-p.pressurePerKelvin*t);
@@ -29,8 +36,10 @@ export function regionalAtmosphere(grid,context,thermal,month,axis=null){
    for(let k=0;k<3;k++)gradient[k]+=2*directions[e*3+k]*acceleration/Math.max(1,end-start);
   }
   // Steady linear drag plus Coriolis: f changes sign across the equator.
-  const f=2*p.rotation*point[2],right=cross(gradient,point),den=p.drag*p.drag+f*f;
-  const regional=gradient.map((v,k)=>(p.drag*v+f*right[k])/den);
+  const f=2*p.rotation*point[2],right=cross(gradient,point);
+  const tropicalWeight=Math.exp(-((Math.asin(clamp(point[2]))*180/Math.PI/35)**2));
+  const drag=p.drag+(p.monsoonDrag-p.drag)*tropicalWeight,den=drag*drag+f*f;
+  const regional=gradient.map((v,k)=>(drag*v+f*right[k])/den);
   const magnitude=Math.hypot(...regional),scale=magnitude>p.maxRegionalSpeed?p.maxRegionalSpeed/magnitude:1;
   return background.map((v,k)=>v+regional[k]*scale);
  });
