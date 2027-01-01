@@ -29,13 +29,15 @@ export function regionalAtmosphere(grid,context,thermal,month,axis=null){
  const pressureAnomaly=Float64Array.from(anomaly,t=>-p.pressurePerKelvin*t);
  // The zonal pressure belts and background winds share the same displaced axis.
  const beltPressure=Float64Array.from(grid.points,(point,i)=>{const lat=Math.asin(clamp(point[2]))*180/Math.PI,a=Math.abs(lat-(axis?.[i]??8*Math.cos(2*Math.PI*(month-6)/12)));return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));});
+ const nominalShift=8*Math.cos(2*Math.PI*(month-6)/12);
+ const nominalPressure=Float64Array.from(grid.points,point=>{const a=Math.abs(Math.asin(clamp(point[2]))*180/Math.PI-nominalShift);return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));});
+ const forcing=pressureAnomaly.map((v,i)=>v+beltPressure[i]-nominalPressure[i]);
  const winds=grid.points.map((point,i)=>{
-  const background=seasonalWind(point,month,bases[i],axis?.[i]),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
+  const background=seasonalWind(point,month,bases[i],nominalShift),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
   for(let e=start;e<end;e++){
    // Background wind already represents the zonal belts; add only their longitudinal displacement anomaly.
-   const j=adjacent[e],latI=Math.asin(clamp(point[2]))*180/Math.PI,latJ=Math.asin(clamp(grid.points[j][2]))*180/Math.PI;
-   const nominal=lat=>{const a=Math.abs(lat-8*Math.cos(2*Math.PI*(month-6)/12));return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));};
-   const acceleration=-((pressureAnomaly[j]+beltPressure[j]-nominal(latJ))-(pressureAnomaly[i]+beltPressure[i]-nominal(latI)))*100/(Math.max(1,distance[e])*1000*p.airDensity);
+   const j=adjacent[e];
+   const acceleration=-(forcing[j]-forcing[i])*100/(Math.max(1,distance[e])*1000*p.airDensity);
    for(let k=0;k<3;k++)gradient[k]+=2*directions[e*3+k]*acceleration/Math.max(1,end-start);
   }
   // Steady linear drag plus Coriolis: f changes sign across the equator.
