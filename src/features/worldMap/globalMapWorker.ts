@@ -31,7 +31,7 @@ function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid']
 let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateParameterizedClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
 type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
 function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology,mark?:(phase:string,details?:Record<string,unknown>)=>void){
- const key=JSON.stringify([4,project.environmentTerrain??project.terrain,project.islandGenesis]);
+ const key=JSON.stringify([5,project.environmentTerrain??project.terrain,project.islandGenesis]);
  if(!force&&upstreamCache?.key===key){mark?.('upstream-cache-hit');return upstreamCache;}
  upstreamCache=undefined;
  packStageCache=undefined;
@@ -69,16 +69,16 @@ function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedW
 }
 const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
 const WATER_FIELDS=['pet','aet','runoff','baseflow','soil','snow','groundwater'] as const;
-type StoredWater={version:1;capacityMm:Float32Array;months:Record<typeof WATER_FIELDS[number],Float32Array>[]};
+type StoredWater={version:1;capacityMm:Float32Array;months:(Record<typeof WATER_FIELDS[number],Float32Array>&{evaporativeDemand?:Float32Array})[]};
 function compactWater(model:ReturnType<typeof generateParameterizedClimate>):StoredWater{
  const months=model.months;
  const copy=(a:ArrayLike<number>)=>{const v=Float32Array.from(a);if(!v.every(x=>Number.isFinite(x)&&x>=0))throw Error('Invalid land water field');return v;};
- return {version:1,capacityMm:copy(months[0].landWater.capacityMm),months:months.map(m=>Object.fromEntries(WATER_FIELDS.map(k=>[k,copy(m.landWater[k])])) as StoredWater['months'][number])};
+ return {version:1,capacityMm:copy(months[0].landWater.capacityMm),months:months.map(m=>({...Object.fromEntries(WATER_FIELDS.map(k=>[k,copy(m.landWater[k])])),evaporativeDemand:copy(m.landWater.evaporativeDemand??m.landWater.pet)}) as StoredWater['months'][number])};
 }
 function validateStoredWater(w:StoredWater|undefined,n:number){
  if(w===undefined)return; // Legacy attachments retain their original projected results.
  const valid=(a:unknown)=>a instanceof Float32Array&&a.length===n&&a.every(x=>Number.isFinite(x)&&x>=0);
- if(w?.version!==1||!valid(w.capacityMm)||!Array.isArray(w.months)||w.months.length!==12||!w.months.every(m=>m&&WATER_FIELDS.every(k=>valid(m[k]))))throw Error('Invalid stored water');
+ if(w?.version!==1||!valid(w.capacityMm)||!Array.isArray(w.months)||w.months.length!==12||!w.months.every(m=>m&&WATER_FIELDS.every(k=>valid(m[k]))&&(m.evaporativeDemand===undefined||valid(m.evaporativeDemand))))throw Error('Invalid stored water');
 }
 type CouplingDiagnostics={version:1;passes:number;evaporationMm:number;wetFraction:number;changedWetCells?:number;converged:boolean};
 type StoredEnvironment={coupling?:CouplingDiagnostics;water?:StoredWater;climate:ReturnType<typeof projectClimate>;natural?:NaturalMapDrawing;tectonics:ReturnType<typeof analyzePlanetGeology>};
