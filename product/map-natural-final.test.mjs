@@ -78,6 +78,15 @@ test('F5/F6/F7/F9 single-pass synthetic terrain, routing closure and attachment'
  const baselineMs=performance.now()-t0;
  const base=generateNaturalGeography(pack,climate,721);
  const hydro=deriveHydrology(pack,climate,base);
+ const reused=deriveHydrology(pack,climate,base,{preparedWater:hydro.preparedWater,preparedRouting:hydro.preparedRouting});
+ assert.equal(reused.routingReused,true);
+ assert.deepEqual(reused.flows,hydro.flows);
+ assert.deepEqual(reused.lakes,hydro.lakes);
+ assert.deepEqual(reused.routingBudget,hydro.routingBudget);
+ const invalid=deriveHydrology(pack,climate,base,{preparedWater:hydro.preparedWater,preparedRouting:{...hydro.preparedRouting,lakeKey:'invalid'}});
+ assert.equal(invalid.routingReused,false);
+ assert.deepEqual(invalid.flows,hydro.flows);
+
  assert.ok(base.lakes.length>0);
  assert.equal(climate.months.length,12);
  assert.ok(hydro.lakes.every(l=>l.months.length===12));
