@@ -112,6 +112,8 @@ function authoredDrawing(project:GlobalMapProject):NaturalMapDrawing|undefined{
 // Worker has no storage, credentials or network calls. The parent owns all persistence.
 self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'load'|'editRivers'|'editNatural'|'rebuildPack'|'initializeNatural'|'regenerateRivers'|'editHeight'|'recalculateNature';previewFirst?:boolean;brush?:HeightBrush;stroke?:HeightStroke;patch?:NaturalFeaturePatch;language?:string;settings?:GlobalMapSettings;project?:GlobalMapProject;environmentBlob?:Blob}>)=>{
  const {id,action}=event.data;
+ const started=performance.now();let last=started;
+ const mark=(phase:string,details:Record<string,unknown>={})=>{const now=performance.now();console.info('MAP-PROFILE',JSON.stringify({id,action,phase,ms:now-last,totalMs:now-started,...details}));last=now;};
  let stage:string='validation',fraction=0;
  const report=(progress:GenerationProgress)=>{stage=progress.stage;fraction=Math.max(fraction,progress.fraction);self.postMessage({id,progress:{...progress,fraction}});};
  try {
@@ -132,6 +134,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    const landDraft=landPreviewCache?.key===JSON.stringify(event.data.settings)?landPreviewCache.draft:undefined;
    landPreviewCache=undefined; // Full generation consumes and mutates this draft once.
    const draft=createNaturalPlanet(event.data.settings,{onProgress:report,landDraft});
+   mark('terrain-and-initial-geology');
    initialGeology={tectonics:draft.tectonics,geologyLandHeights:draft.geologyLandHeights};
    const terrain=exportGlobalTerrainSnapshot({grid:draft.grid,oceanSeed:draft.oceanSeed,revision:0}) as GlobalMapProject['terrain'];
    project={format:'nexus-global-map',version:1,geologyVersion:4,climateVersion:2,islandGenesis:draft.islandGenesis as GlobalMapProject['islandGenesis'],settings:{...event.data.settings},terrain};
@@ -171,7 +174,9 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   let climate:StoredEnvironment['climate']|undefined,tectonics:StoredEnvironment['tectonics']|undefined,natural:NaturalMapDrawing|undefined,environmentBlob:Blob|undefined;
   if(derive){
    project.climateVersion=2;project.packSettings??={version:1,detail:1};
+   mark('snapshot-import');
    const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature',initialGeology);
+   mark('upstream-climate');
    tectonics=upstream.tectonics;
    let result:StoredEnvironment;
    {
@@ -179,6 +184,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    report({stage:'hydrology',fraction:.90});
    const packStage=derivePackStage(environment,project,upstream);
    const {pack,baseDrainage}=packStage;
+   mark('pack-and-base-drainage',{cells:pack.points.length});
    let preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined;
    let preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined;
    const onPreparedRouting=(value:ReturnType<typeof deriveHydrology>['preparedRouting'])=>{preparedRouting=value;};
@@ -199,10 +205,14 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
       project.naturalGeography={...generated,rivers:rivers.map(r=>r.parentId&&!ids.has(r.parentId)?{...r,parentId:null}:r),lakes:generated.lakes.map(l=>({...l,inletIds:rivers.filter(r=>r.mouthLakeId===l.id).map(r=>r.id),outletId:rivers.find(r=>r.sourceLakeId===l.id)?.id??null}))};
      }else project.naturalGeography=generated;
     }
+   mark('natural-geography',{rivers:project.naturalGeography?.rivers.length,lakes:project.naturalGeography?.lakes.length,vertices:project.naturalGeography?.rivers.reduce((n,r)=>n+r.geometry.length,0),lakeVertices:project.naturalGeography?.lakes.reduce((n,l)=>n+l.bed.reduce((v,b)=>v+b.ring.length,0),0)});
+   validateGlobalMapProject(project);
    natural=deriveNaturalDisplay(project,packStage,preparedWater,preparedRouting,report);
+   mark('hydrology-ecology-natural-display');
    // Display projection is deferred until physical derivation is complete and reused on downstream edits.
    climate=upstream.projection??=projectClimate(environment.grid,climateModel,[]);
    result={climate,natural,tectonics,water:compactWater(climateModel)};
+   mark('climate-projection-and-water');
    }
    // Drop large routing results before attachment encoding; retain only upstream and base drainage.
    if(packStageCache){packStageCache.preparedRouting=undefined;packStageCache.preparedWater=undefined;}
@@ -213,6 +223,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    // Reject invalid authored geometry before allocating the compressed attachment.
    validateGlobalMapProject(project);
    const encoded=await encodeEnvironment(source,compact(result));
+   mark('attachment-encoding',{bytes:encoded.blob.size});
    project.environmentAttachment=encoded.reference as GlobalMapProject['environmentAttachment'];environmentBlob=encoded.blob;
    hydrated={sha:encoded.reference.sha256,source,result};
   }else if(project.environmentAttachment){
@@ -238,7 +249,8 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   drawing.natural=natural;
   drawing.plateBoundaries=tectonics?.drawing;
   drawing.plateCount=tectonics?.plateCount;
+  mark('final-drawing');
   report({stage:'complete',fraction:1});
   self.postMessage({id,project,drawing,environmentBlob});
- }catch(error){hydrated=undefined;upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:`[${stage}] ${error instanceof Error?error.message:String(error)}`});}
+ }catch(error){mark('failure',{stage,error:error instanceof Error?error.message:String(error)});hydrated=undefined;upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:`[${stage}] ${error instanceof Error?error.message:String(error)}`});}
 };
