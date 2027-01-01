@@ -168,7 +168,7 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
  return {temperature:temp,referenceTemperature,...regionalAtmosphere(grid,context,thermal,month,axis)};
 }
 // Effective moisture column: empirical scale height, not a resolved vertical profile.
-export const MOISTURE_PARAMETERS=Object.freeze({vapourScaleHeightM:2200,exchangeWindFloorMps:1,bulkTransfer:.0013,mixingKm2PerDay:500,maxExportFraction:.65});
+export const MOISTURE_PARAMETERS=Object.freeze({vapourScaleHeightM:2200,exchangeWindFloorMps:1,bulkTransfer:.0013,mixingKm2PerDay:500,eddyMixingKm2PerDay:18000,eddyWindScaleMps:8,maxExportFraction:.65});
 export function saturationVapourPressurePa(t){
  const x=clamp(t,-90,60);
  return 611.2*Math.exp((x>=0?17.67:22.46)*x/(x+(x>=0?243.5:272.62)));
@@ -263,7 +263,13 @@ function prepareLandWaterTerrain(grid,context){
 function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  const edges=context.edges,flux=new Float64Array(edges.length),rates=new Float64Array(n);
- const mix=context.moistureMix??(context.moistureMix=Float64Array.from(edges,({i,j,d})=>p.mixingKm2PerDay*(2*(area[i]/grid.neighbors[i].length+area[j]/grid.neighbors[j].length)/d)/d));
+ // Cache geometry only: monthly eddy diffusivity depends on the current wind.
+ const geometry=context.moistureMix??(context.moistureMix=Float64Array.from(edges,({i,j,d})=>(2*(area[i]/grid.neighbors[i].length+area[j]/grid.neighbors[j].length)/d)/d));
+ const mix=Float64Array.from(edges,({i,j},k)=>{
+  const speed=.5*(Math.hypot(...winds[i])+Math.hypot(...winds[j]));
+  const activity=-Math.expm1(-speed/p.eddyWindScaleMps);
+  return geometry[k]*(p.mixingKm2PerDay+p.eddyMixingKm2PerDay*activity);
+ });
  const upstream=new Uint32Array(edges.length);
  const dynamics=atmosphericDiagnostics(grid,context,winds);
  for(let k=0;k<edges.length;k++){
