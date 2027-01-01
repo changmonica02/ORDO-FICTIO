@@ -59,13 +59,16 @@ export function landWaterStep(storage,groundwater,water,pet,capacity,temperature
  const quick=water*quickFraction,infiltration=water-quick;
  storage+=infiltration;
  const overflow=Math.max(0,storage-capacity);storage-=overflow;
+ // Capillary return is bounded by available groundwater, root-zone deficit and time.
+ const capillaryReturn=Math.min(groundwater,Math.max(0,capacity*p.fieldCapacityFraction-storage),capacity*.005*days)*(1-frozen);
+ groundwater-=capillaryReturn;storage+=capillaryReturn;
  const aet=Math.min(storage,pet*soilMoistureStress(storage,capacity));storage-=aet;
  const recharge=Math.max(0,storage-capacity*p.fieldCapacityFraction)*(1-Math.exp(-days/p.rechargeDays))*(1-frozen);
  storage-=recharge;
  // Release only existing groundwater; new recharge contributes from next month.
  const baseflow=groundwater*(1-Math.exp(-days/p.baseflowDays));
  groundwater+=recharge-baseflow;
- return {storage,groundwater,aet,quick,overflow,infiltration,recharge,baseflow,runoff:quick+overflow+baseflow};
+ return {storage,groundwater,aet,quick,overflow,infiltration,recharge,baseflow,capillaryReturn,runoff:quick+overflow+baseflow};
 }
 export function monthlyWaterBalance(temperature,precipitation,latitude,{capacityMm=150,...forcing}={}){
  const capacity=Math.max(60,Math.min(240,capacityMm)),p=SEASONAL_WATER_PARAMETERS;
