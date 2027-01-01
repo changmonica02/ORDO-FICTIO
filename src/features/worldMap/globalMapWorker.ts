@@ -40,6 +40,7 @@ function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapsho
  const reusable=initialGeology&&initialGeology.geologyLandHeights.length===environment.grid.heights.length&&environment.grid.heights.every((h,i)=>(emerged.has(i)||h<0?-1:h)===initialGeology.geologyLandHeights[i]);
  const tectonics=reusable?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
  const climate=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
+ climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean);
  releaseMonthlyClimateCoefficients(climate);
  return upstreamCache={key,tectonics,climate};
 }
@@ -199,10 +200,12 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
     report({stage:'ecosystems',fraction:.95});
     natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
    }
-   climateModel.koppen=classifyMonthlyClimate(climateModel.months,environment.geography.ocean);
    climate=projectClimate(environment.grid,climateModel,[]);
    result={climate,natural,tectonics,water:compactWater(climateModel)};
    }
+   // Drop large routing results before attachment encoding; retain only upstream and base drainage.
+   if(packStageCache){packStageCache.preparedRouting=undefined;packStageCache.preparedWater=undefined;}
+   initialGeology=undefined;
    // Solver-only data is out of scope before attachment encoding allocates buffers.
    const source=await environmentSource(project);
    const encoded=await encodeEnvironment(source,compact(result));
@@ -231,5 +234,5 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   drawing.plateCount=tectonics?.plateCount;
   report({stage:'complete',fraction:1});
   self.postMessage({id,project,drawing,environmentBlob});
- }catch(error){self.postMessage({id,error:error instanceof Error?error.message:String(error)});}
+ }catch(error){upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:error instanceof Error?error.message:String(error)});}
 };
