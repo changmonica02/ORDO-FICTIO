@@ -43,11 +43,13 @@ export function scoreTerrestrialEcosystems(environment){
   if(code==='T1'||code==='T2')factors.vegetation=vegetation.woody;
   if(code==='T3')factors.vegetation=Math.max(vegetation.woody,vegetation.herbaceous*.7);
   if(code==='T4')factors.vegetation=vegetation.herbaceous;
+  if(Number.isFinite(e.droughtSeverity)&&(code==='T1'||code==='T2'))factors.drought=down(e.droughtSeverity,.08,.65);
   const values=Object.values(factors);
   // Geometric mean penalizes limiting factors; zero is a hard exclusion.
   const score=Math.pow(values.reduce((p,x)=>p*x,1),1/values.length);
   return {code,score,factors};
  }).sort((a,b)=>b.score-a.score||a.code.localeCompare(b.code));
  const [best,second]=candidates;
- return {vegetation,candidates,best:best.score>0?best.code:null,margin:best.score-second.score};
+ const margin=best.score-second.score;
+ return {vegetation,candidates,best:best.score>0?best.code:null,margin,transition:best.score>0&&second.score>0&&margin<=.12?{primary:best.code,secondary:second.code,margin}:null};
 }
