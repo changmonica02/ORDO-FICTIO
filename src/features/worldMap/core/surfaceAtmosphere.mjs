@@ -2,14 +2,14 @@
 import {dot,cross,unit,clamp} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
 export const tangent=(p,q)=>unit(q.map((x,k)=>x-p[k]*dot(p,q)));
 export function localBasis(p){const east=unit(Math.abs(p[2])<.999999?[-p[1],p[0],0]:[0,1,0]);return {east,north:unit(cross(p,east))};}
-export function seasonalWind(p,month=2.5,b=localBasis(p)){
- const lat=Math.asin(clamp(p[2]))*180/Math.PI,season=Math.cos(2*Math.PI*(month-6)/12),shift=8*season,a=Math.abs(lat-shift),sign=Math.tanh((lat-shift)/3);
+export function seasonalWind(p,month=2.5,b=localBasis(p),thermalAxis=null){
+ const lat=Math.asin(clamp(p[2]))*180/Math.PI,season=Math.cos(2*Math.PI*(month-6)/12),shift=thermalAxis??8*season,a=Math.abs(lat-shift),sign=Math.tanh((lat-shift)/3);
  const west=6*Math.tanh((a-30)/5)*Math.tanh((62-a)/6),polar=.5+.5*Math.tanh((a-60)/5),north=(1-polar)*(-sign*2.8*Math.tanh((30-a)/6))-polar*sign*2.5;
  return b.east.map((v,k)=>v*west+b.north[k]*north);
 }
 
 export const ATMOSPHERE_PARAMETERS=Object.freeze({pressurePerKelvin:.45,drag:1.5e-5,airDensity:1.2,rotation:7.292115e-5,maxRegionalSpeed:9});
-export function regionalAtmosphere(grid,context,thermal,month){
+export function regionalAtmosphere(grid,context,thermal,month,axis=null){
  const n=grid.points.length,{bases,offsets,adjacent,distance,directions}=context,p=ATMOSPHERE_PARAMETERS;
  // Smooth the anomaly, not the global background wind. Distances are km.
  let anomaly=Float64Array.from(thermal);
@@ -20,8 +20,10 @@ export function regionalAtmosphere(grid,context,thermal,month){
  }
  // Sea-level thermal pressure anomaly in hPa, not absolute station pressure.
  const pressureAnomaly=Float64Array.from(anomaly,t=>-p.pressurePerKelvin*t);
+ // The zonal pressure belts and background winds share the same displaced axis.
+ const beltPressure=Float64Array.from(grid.points,(point,i)=>{const lat=Math.asin(clamp(point[2]))*180/Math.PI,a=Math.abs(lat-(axis?.[i]??8*Math.cos(2*Math.PI*(month-6)/12)));return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));});
  const winds=grid.points.map((point,i)=>{
-  const background=seasonalWind(point,month,bases[i]),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
+  const background=seasonalWind(point,month,bases[i],axis?.[i]),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
   for(let e=start;e<end;e++){
    const acceleration=-(pressureAnomaly[adjacent[e]]-pressureAnomaly[i])*100/(Math.max(1,distance[e])*1000*p.airDensity);
    for(let k=0;k<3;k++)gradient[k]+=2*directions[e*3+k]*acceleration/Math.max(1,end-start);
@@ -33,7 +35,7 @@ export function regionalAtmosphere(grid,context,thermal,month){
   return background.map((v,k)=>v+regional[k]*scale);
  });
  const terrainWinds=terrainAdjustedWinds(grid,context,winds);
- return {winds:terrainWinds,pressureAnomaly,...atmosphericDiagnostics(grid,context,terrainWinds)};
+ return {winds:terrainWinds,pressureAnomaly:pressureAnomaly.map((v,i)=>v+beltPressure[i]),...atmosphericDiagnostics(grid,context,terrainWinds)};
 }
 
  // Terrain heights are in 100 m units; gradients are dimensionless.
