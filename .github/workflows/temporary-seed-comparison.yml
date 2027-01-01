@@ -19,6 +19,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: node scripts/build-azgaar-command-tools.mjs
+      - run: cd old-version && node scripts/build-azgaar-command-tools.mjs
       - run: node --max-old-space-size=6144 scripts/temporary-seed-comparison.mjs old-version .
       - run: |
           python -m pip install matplotlib numpy scipy
