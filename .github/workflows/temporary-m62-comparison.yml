@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 9734c625480605694e75d40cb55eac770c50d56f
+          ref: dc53bf5f40c44172364bb85db0cf5fba5dc4aa82
           path: old-version
       - uses: actions/setup-node@v4
         with:
@@ -36,24 +36,21 @@ jobs:
           x,y=np.meshgrid(np.linspace(-180,180,1440),np.linspace(90,-90,720))
           q=xyz(np.column_stack((x.ravel(),y.ravel())))
           gi=cKDTree(xyz(d['gridPoints'])).query(q)[1]
-          pi=cKDTree(xyz(d['points'])).query(q)[1]
-          fig,axes=plt.subplots(4,2,figsize=(16,17),layout='constrained')
-          for col,label in enumerate(['old','new']):
-              v=d[label]
-              for row,key in enumerate(['rain','climate','eco','cover']):
-                  ax=axes[row,col]
-                  if key in ['climate','eco']:
-                      colors=[v['climateColors'][i] for i in v[key]] if key=='climate' else v[key]
-                      img=np.array([matplotlib.colors.to_rgb(c) for c in colors])[gi if key=='climate' else pi].reshape(720,1440,3)
-                      ax.imshow(img)
-                  else:
-                      ix=gi if key=='rain' else pi
-                      arr=np.array(v[key],dtype=float)[ix].reshape(720,1440)
-                      if key=='rain': arr[np.array(d['ocean'])[gi].reshape(720,1440)>0]=np.nan
-                      im=ax.imshow(arr,vmin=0,vmax=3000 if key=='rain' else 1,cmap='Blues' if key=='rain' else 'YlGn')
-                      fig.colorbar(im,ax=ax,shrink=.6)
-                  ax.set_title(label+' '+key);ax.axis('off')
-          fig.savefig('comparison-output/maps.png',dpi=130)
+          area=np.array(d['areas']); land=np.array(d['ocean'])==0
+          metrics={}
+          for label in ['old','new']:
+              v=np.array(d[label]['rain']); z=np.log1p(v); pairs=np.array([(i,j) for i,ns in enumerate(d['neighbors']) for j in ns if i<j and land[i] and land[j]])
+              metrics[label]={'mean':float(np.average(v[land],weights=area[land])),'median':float(np.median(v[land])),'max':float(v[land].max()),'under100Area':float(area[land&(v<100)].sum()/area[land].sum()),'neighborLogDifference':float(np.abs(z[pairs[:,0]]-z[pairs[:,1]]).mean()),'ms':d[label]['ms']}
+          json.dump(metrics,open('comparison-output/metrics.json','w'),indent=2)
+          for name,indices in [('annual',[-1]),('monthly',list(range(12)))]:
+              fig,axes=plt.subplots(len(indices),2,figsize=(14,3.7*len(indices)),squeeze=False,layout='constrained')
+              for row,m in enumerate(indices):
+                  for col,label in enumerate(['old','new']):
+                      v=d[label]['rain'] if m==-1 else d[label]['monthly'][m]
+                      im=axes[row,col].imshow(np.array(v)[gi].reshape(720,1440),vmin=0,vmax=3000 if m==-1 else 300,cmap='Blues')
+                      axes[row,col].set_title(label+' '+('annual' if m==-1 else str(m+1)));axes[row,col].axis('off')
+                  fig.colorbar(im,ax=axes[row,:],shrink=.7)
+              fig.savefig('comparison-output/'+name+'.png',dpi=100);plt.close(fig)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
