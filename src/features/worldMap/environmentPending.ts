@@ -11,6 +11,7 @@ export function rememberEnvironment(ref:EnvironmentReference,blob:Blob){
  pending.set(ref.sha256,blob);
 
 }
+export function releasePendingEnvironment(ref:EnvironmentReference){pending.delete(ref.sha256);}
 export function pendingEnvironment(ref:EnvironmentReference){return pending.get(ref.sha256);}
 export async function storeDraftEnvironment(scope:string,ref:EnvironmentReference,blob:Blob){
  await writeEnvironment(scope+':'+ref.sha256,blob);

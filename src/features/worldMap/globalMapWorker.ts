@@ -210,6 +210,8 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    // Solver-only data is out of scope before attachment encoding allocates buffers.
    report({stage:'packaging',fraction:.97});
    const source=await environmentSource(project);
+   // Reject invalid authored geometry before allocating the compressed attachment.
+   validateGlobalMapProject(project);
    const encoded=await encodeEnvironment(source,compact(result));
    project.environmentAttachment=encoded.reference as GlobalMapProject['environmentAttachment'];environmentBlob=encoded.blob;
    hydrated={sha:encoded.reference.sha256,source,result};

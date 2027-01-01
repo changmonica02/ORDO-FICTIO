@@ -5,7 +5,7 @@ import GlobalWorldMapEditor from './GlobalWorldMapEditor';
 import WorldMapCreator from './WorldMapCreator';
 import {normalizeMapDisplay,type GlobalMapDisplay} from '../features/worldMap/globalMapDisplay';
 import {globalMapBlob,readGlobalMapProject,type GlobalMapProject} from '../features/worldMap/globalMapProject';
-import {pendingEnvironment,storeDraftEnvironment,readDraftEnvironment,releaseDraftEnvironment} from '../features/worldMap/environmentPending';
+import {pendingEnvironment,storeDraftEnvironment,readDraftEnvironment,releaseDraftEnvironment,releasePendingEnvironment} from '../features/worldMap/environmentPending';
 import type {EnvironmentReference} from '../features/worldMap/globalMapProject';
 import {rememberGeneratedMap} from '../features/worldMap/generatedMapHandoff';
 
@@ -115,6 +115,8 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
     else if(!await readDraftEnvironment(attachmentScope,ref)&&!await readEnvironment(ref))throw Error('地圖環境附件不完整；保留原草稿。');
    }
    checkpoint.save({project,revision:base});
+   // The attachment is now recoverable from IndexedDB or Drive, even after worker restart.
+   if(ref&&attachment)releasePendingEnvironment(ref);
    if(draft?.source!==checkpoint)draft?.source.clear();
    return 'current';
   },
