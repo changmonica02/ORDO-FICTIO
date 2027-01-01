@@ -88,3 +88,27 @@ for(let i=0;i<grid.points.length;i++){if(ocean[i])continue;
  waterControls.push({i,area:grid.areas[i],baseP:sum(p),fineP:sum(fine.map(m=>m.precipitation[i])),coupledP:sum(coupledP),pet:sum(pet),thornthwaite:sum(alternative),radiation:sum(radiation),coupledPET:sum(coupled.map(m=>m.landWater.pet[i])),coupledAET:sum(coupled.map(m=>m.landWater.aet[i])),baselineHabitat,radiationHabitat:classifyPotentialHabitat(t,p,alternativeWater,options),coupledHabitat:classifyPotentialHabitat(t,coupledP,coupledWater,options)});
 }
 fs.writeFileSync('comparison-output/water-controls.json',JSON.stringify({rows:waterControls,coupledDiagnostics:coupled.map(m=>m.diagnostics),fineDiagnostics:fine.map(m=>m.diagnostics)}));
+
+function spatialAudit(values,areas,neighbors,allowed){
+ let total=0,mean=0;for(let i=0;i<values.length;i++)if(allowed(i)&&Number.isFinite(values[i])){total+=areas[i];mean+=areas[i]*values[i];}mean/=total;
+ let variance=0,cross=0,weights=0,edgeDiff=0,edgeCount=0;
+ for(let i=0;i<values.length;i++)if(allowed(i)&&Number.isFinite(values[i])){
+ const a=values[i]-mean;variance+=areas[i]*a*a;
+ for(const j of neighbors[i])if(allowed(j)&&Number.isFinite(values[j])){const w=Math.sqrt(areas[i]*areas[j]);cross+=w*a*(values[j]-mean);weights+=w;edgeDiff+=Math.abs(values[i]-values[j]);edgeCount++;}
+ }
+ return {mean,moran:variance&&weights?total*cross/(weights*variance):null,meanNeighborDifference:edgeCount?edgeDiff/edgeCount:null};
+}
+function components(values,areas,neighbors,allowed){
+ const seen=new Uint8Array(values.length),out={};let boundary=0,edges=0;
+ for(let i=0;i<values.length;i++)if(allowed(i)){
+ for(const j of neighbors[i])if(j>i&&allowed(j)){edges++;if(values[i]!==values[j])boundary++;}
+ if(seen[i])continue;const q=[i];seen[i]=1;let area=0;
+ for(let k=0;k<q.length;k++){const j=q[k];area+=areas[j];for(const v of neighbors[j])if(!seen[v]&&allowed(v)&&values[v]===values[i]){seen[v]=1;q.push(v);}}
+ const c=out[values[i]]??(out[values[i]]={components:0,area:0,largest:0,isolatedArea:0});c.components++;c.area+=area;c.largest=Math.max(c.largest,area);if(q.length===1)c.isolatedArea+=area;
+ }return {classes:out,boundaryEdgeFraction:edges?boundary/edges:null};
+}
+const gridLand=i=>!ocean[i],gridFields={};for(const key of ['baseP','fineP','coupledP','pet','radiation','thornthwaite']){
+ const v=new Float64Array(grid.points.length).fill(NaN);for(const row of waterControls)v[row.i]=Math.log1p(Math.max(0,row[key]));gridFields[key]=spatialAudit(v,grid.areas,grid.neighbors,gridLand);
+}
+const packFields={};for(const key of ['p','pet','aet','ai','soil','wetlandScore']){const v=new Float64Array(pack.points.length).fill(NaN);for(const row of rows)if(row[key]!=null)v[row.i]=Math.log1p(Math.max(0,row[key]));packFields[key]=spatialAudit(v,pack.catchmentAreas,pack.neighbors,land);}
+fs.writeFileSync('comparison-output/spatial-controls.json',JSON.stringify({gridFields,packFields,old:components(ea.habitat,pack.catchmentAreas,pack.neighbors,land),new:components(eb.habitat,pack.catchmentAreas,pack.neighbors,land),note:'area-weighted graph autocorrelation on log1p fields; boundary edge fraction is not physical boundary length'}));
