@@ -1,3 +1,4 @@
+import {scoreTerrestrialEcosystems} from './ecosystem-suitability.mjs';
 import {km} from './geologic-fields.mjs';
 // Monthly radiation-based PET + soil bucket, units mm/month.
 // Method / limitations: https://doi.org/10.5194/essd-14-163-2022
@@ -124,6 +125,12 @@ export function vegetationWaterStress(t,p,water){
  });
  for(let m=0;m<24;m++){streak=stress[m%12]?Math.min(12,streak+1):0;longest=Math.max(longest,streak);}
  return {growingSatisfaction:demand>1?supply/demand:1,dryMonths,severeMonths,longestDrySeason:longest,actual};
+}
+// Diagnostic scoring is independent of the legacy categorical result.
+export function evaluatePotentialEcosystems(t,p,water){
+ const thermal=thermalIndicators(t),hydro=aridityIndicators(p,water.pet),moisture=vegetationWaterStress(t,p,water);
+ const environment={...thermal,...hydro,...moisture};
+ return {...scoreTerrestrialEcosystems(environment),environment};
 }
 export function classifyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=false,river=false,wetland=false}={}){
  if(ocean)return depth<=200?'M1':'M2';if(lake)return 'F2';if(river)return 'F1';
