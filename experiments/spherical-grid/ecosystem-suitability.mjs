@@ -16,11 +16,15 @@ export function miamiNpp(mean,annual){
 // Provisional dimensionless growth potentials, not fractional vegetation cover.
 export function vegetationGrowthPotential(e){
  const npp=miamiNpp(e.mean,e.annual),moisture=clamp(e.growingSatisfaction);
- const heat=up(e.degreeDays5,30,600),water=up(moisture,.03,.75),productivity=up(npp.potential,15,1000);
- const cover=Math.cbrt(heat*water*productivity);
- const tree=Math.cbrt(up(e.degreeDays5,250,1200)*up(moisture,.25,.85)*down(e.longestDrySeason,3,10))*clamp(e.treeThermalPotential??1);
- const shrub=Math.cbrt(up(e.degreeDays5,100,600)*up(moisture,.08,.55)*(.35+.65*down(moisture,.65,1)));
- const grass=Math.cbrt(up(e.degreeDays5,50,500)*up(moisture,.05,.55)*(.4+.6*(1-tree)));
+ const heat=up(e.degreeDays5,30,600),water=up(moisture,.03,.75);
+ // Miami NPP already contains a rainfall limit; do not multiply that limit
+ // by actual growing-season water satisfaction again.
+ const productivity=up(npp.temperatureLimited,15,1000);
+ const cover=Math.min(heat,water,productivity);
+ const persistence=down(e.longestDrySeason,3,10);
+ const tree=up(e.degreeDays5,250,1200)*(.75*up(moisture,.2,.85)+.25*persistence)*clamp(e.treeThermalPotential??1);
+ const shrub=up(e.degreeDays5,100,600)*up(moisture,.05,.5)*(.35+.65*down(moisture,.65,1));
+ const grass=up(e.degreeDays5,50,500)*up(moisture,.03,.5)*(.4+.6*(1-tree));
  const sum=tree+shrub+grass;
  const fractions={tree:sum?cover*tree/sum:0,shrub:sum?cover*shrub/sum:0,grass:sum?cover*grass/sum:0,bare:sum?1-cover:1};
  return {npp,cover:1-fractions.bare,woody:tree,herbaceous:grass,shrub, fractions};
