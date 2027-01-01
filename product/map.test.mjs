@@ -71,3 +71,37 @@ test('載入既有地圖時先接收岸線預覽，直到完整資料回傳才�
     else delete globalThis.Worker;
   }
 });
+
+test('production client cancels, recovers from crash, and invalidates pending attachment reads',async()=>{
+ const {build}=await import('esbuild');
+ const {outputFiles}=await build({stdin:{contents:"export {GlobalMapClient} from './src/features/worldMap/globalMapClient.ts'; export {rememberEnvironment,pendingEnvironment,releasePendingEnvironment} from './src/features/worldMap/environmentPending.ts';",resolveDir:process.cwd()},write:false,bundle:true,format:'esm',platform:'node'});
+ const {GlobalMapClient,rememberEnvironment,pendingEnvironment,releasePendingEnvironment}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+ const workers=[];const factory=()=>{const w={messages:[],postMessage(m){this.messages.push(m);},terminate(){this.terminated=true;}};workers.push(w);return w;};
+ let finish;const client=new GlobalMapClient(factory(),()=>new Promise(r=>finish=r),factory);
+ try{
+  const first=client.request('recalculateNature',{});client.cancel();await assert.rejects(first,/cancelled/);assert.equal(workers[0].terminated,true);
+  const second=client.request('recalculateNature',{});workers[1].onerror({message:'fixture crash'});await assert.rejects(second,/fixture crash/);
+  const third=client.request('recalculateNature',{});const w=workers[2];w.onmessage({data:{id:w.messages[0].id,project:{},drawing:{}}});await third;
+  const ref={version:1,sha256:'a'.repeat(64),bytes:1};
+  const loading=client.request('load',{environmentAttachment:ref});client.cancel();finish(null);await assert.rejects(loading,/cancelled/);assert.equal(workers[3].messages.length,0);
+  const blob=new Blob(['a']);rememberEnvironment(ref,blob);assert.equal(pendingEnvironment(ref),blob);releasePendingEnvironment(ref);assert.equal(pendingEnvironment(ref),undefined);
+ }finally{client.close();}
+});
+test('production worker generates and recalculates full map without changing authored geometry',{timeout:900000},async()=>{
+ const responses=[];const self={postMessage:m=>responses.push(m)};
+ const source=await readFile('dist/global-map-worker.js','utf8');
+ vm.runInNewContext(source,{self,console,URL,structuredClone,performance,Buffer,TextEncoder,TextDecoder,btoa,atob,Blob,CompressionStream,DecompressionStream,crypto});
+ const run=async data=>{responses.length=0;await self.onmessage({data});const result=responses.at(-1);assert.equal(result.error,undefined);return result;};
+ const generated=await run({id:1,action:'generate',settings:{seed:42,landPercent:32,continentCores:8,gridCells:36002}});
+ assert.equal(generated.drawing.climate.months.length,12);assert.ok(generated.environmentBlob);
+ const project=structuredClone(generated.project);
+ if(project.naturalGeography.rivers.length)project.naturalGeography.rivers[0].name='人工命名';
+ const before=JSON.stringify(project);
+ const recalculated=await run({id:2,action:'recalculateNature',project});
+ assert.equal(JSON.stringify(project),before);
+ assert.deepEqual(JSON.parse(JSON.stringify(recalculated.project.naturalGeography)),JSON.parse(JSON.stringify(project.naturalGeography)));
+ assert.equal(recalculated.drawing.climate.months.length,12);
+ const loaded=await run({id:3,action:'load',project:recalculated.project,environmentBlob:recalculated.environmentBlob});
+ assert.equal(loaded.drawing.climate.months.length,12);
+ assert.ok(!responses.some(m=>m.progress?.stage==='tectonics'||m.progress?.stage==='hydrology'));
+});
