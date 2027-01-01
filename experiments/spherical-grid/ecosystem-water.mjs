@@ -165,7 +165,8 @@ export function classifyPotentialEcosystem(t,p,water,options={}){
  const thermal=thermalIndicators(t);
  if(thermal.hot<10||thermal.degreeDays5<150)return 'T6';
  if(wetland)return 'TF1';
- const result=evaluatePotentialEcosystems(t,p,water,options);
+ const result=options.scoredProfile??evaluatePotentialEcosystems(t,p,water,options);
+ if(options.regionalBiome&&result.candidates.some(c=>c.code===options.regionalBiome&&c.score>0&&result.candidates[0].score-c.score<=.12))return options.regionalBiome;
  return result.best??classifyLegacyPotentialEcosystem(t,p,water,options);
 }
 
@@ -230,6 +231,6 @@ export function classifyPotentialHabitat(t,p,water,options={}){
   if(cold>=8&&hot>=22)return 'evergreen';return 'deciduous';
  }
  if(biome==='T3')return cold>=12?'dry-shrub':'seasonal-shrub';
- const vegetation=evaluatePotentialEcosystems(t,p,water,options).vegetation;
+ const vegetation=(options.scoredProfile??evaluatePotentialEcosystems(t,p,water,options)).vegetation;
  if(vegetation.woody>=.55&&vegetation.herbaceous>=.4&&dry>=2&&hot>=15)return 'woodland';if(cold>=15)return 'savanna';return aridity<.5||moisture.growingSatisfaction<.55?'steppe':'grassland';
 }
