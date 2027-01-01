@@ -319,7 +319,7 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
   const activity=-Math.expm1(-speed/p.eddyWindScaleMps);
   return geometry[k]*(p.mixingKm2PerDay+p.eddyMixingKm2PerDay*activity);
  });
- const upstream=new Uint32Array(edges.length);
+ const upstream=new Uint32Array(edges.length),aloftMix=new Float64Array(edges.length);
  const dynamics=atmosphericDiagnostics(grid,context,winds);
  const orographic=regionalOrographicVelocity(grid,context,winds,dynamics.orographicVerticalVelocity);
  const terrain=context.rainOrographicHeight;
@@ -331,10 +331,14 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
   const relief=Math.abs(terrain[j]-terrain[i]);
   const slope=relief/Math.max(1,d*1000);
   const barrier=(1-Math.exp(-relief/1200))*(1-Math.exp(-slope/.004));
+  // Along-flow mixing is stronger; upper-layer exchange is not blocked by surface ridges.
+  const alignment=Math.min(1,Math.abs(velocity)/Math.max(1,.5*(Math.hypot(...winds[i])+Math.hypot(...winds[j]))));
+  mix[k]*=.65+.7*alignment;
+  aloftMix[k]=mix[k];
   mix[k]*=1-.85*barrier;
   flux[k]=velocity*86.4*width;
   upstream[k]=flux[k]>=0?i:j;
-  rates[i]+=(Math.max(0,flux[k])+mix[k])/area[i];rates[j]+=(Math.max(0,-flux[k])+mix[k])/area[j];
+  rates[i]+=(Math.max(0,flux[k])+aloftMix[k])/area[i];rates[j]+=(Math.max(0,-flux[k])+aloftMix[k])/area[j];
  }
  let maxRate=0;for(const rate of rates)maxRate=Math.max(maxRate,rate);
  const substeps=Math.max(1,Math.ceil(dt*maxRate/p.maxExportFraction)),h=dt/substeps;
@@ -342,6 +346,7 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
  const {gamma}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
  const snowFraction=new Float64Array(n),meltPotential=new Float64Array(n),petRadiation=new Float64Array(n),petWind=new Float64Array(n),petDenominator=new Float64Array(n);
  const drivers=globalRainDrivers(grid,context,temperature,winds,dynamics,month);
+ const rainRates={convective:drivers.convection,frontal:drivers.fronts,orographic:Float64Array.from(orographic,v=>Math.min(2,RAIN_RESPONSE.orographicGainPerMps*Math.max(0,v)))};
  for(let i=0;i<n;i++){
   capacity[i]=moistureCapacityMm(temperature[i]);speed[i]=Math.hypot(...winds[i]);
   fraction[i]=regionalRainResponse(dynamics.divergence[i],orographic[i],drivers.background[i],dt,drivers.subsidence[i]).fraction;
@@ -355,14 +360,14 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
    }
   }
  }
- return {flux,mix,upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
+ return {flux,mix,aloftMix,rainRates,upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
 }
 // Only scratch arrays that never escape a monthly result may be reused.
 function createMoistureWorkspace(n){return {rain:new Float64Array(n),averages:new Float64Array(n),humiditySum:new Float64Array(n),next:new Float64Array(n)};}
 export function transportMoisture(grid,context,temperature,sst,winds,month,{sweeps=Math.ceil(DAYS[month]/CLIMATE_PARAMETERS.transportStepDays),initial=null,coefficients=null,workspace=null}={}){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  if(!Number.isInteger(sweeps)||sweeps<3)throw Error('Invalid moisture sweeps');
- const edges=context.edges,{flux,mix,upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator}=coefficients??prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
+ const edges=context.edges,{flux,mix,aloftMix=mix,rainRates,upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator}=coefficients??prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
  const edgeFrom=context.edgeFrom??Uint32Array.from(edges,e=>e.i),edgeTo=context.edgeTo??Uint32Array.from(edges,e=>e.j),edgeCount=edgeFrom.length;
  const scratch=workspace??createMoistureWorkspace(n);
  let water=initial?.water?Float64Array.from(initial.water):new Float64Array(n),next=scratch.next;
@@ -391,8 +396,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    for(let k=0;k<edgeCount;k++){
     const i=edgeFrom[k],j=edgeTo[k],exchange=h*(flux[k]*water[upstream[k]]+mix[k]*(water[i]-water[j]));
     next[i]-=exchange/area[i];next[j]+=exchange/area[j];
-    const upperExchange=h*(flux[k]*upper[upstream[k]]+mix[k]*(upper[i]-upper[j]));upperNext[i]-=upperExchange/area[i];upperNext[j]+=upperExchange/area[j];
-    const cloudExchange=h*(flux[k]*cloud[upstream[k]]+mix[k]*(cloud[i]-cloud[j]));cloudNext[i]-=cloudExchange/area[i];cloudNext[j]+=cloudExchange/area[j];
+    const upperExchange=h*(flux[k]*upper[upstream[k]]+aloftMix[k]*(upper[i]-upper[j]));upperNext[i]-=upperExchange/area[i];upperNext[j]+=upperExchange/area[j];
+    const cloudExchange=h*(flux[k]*cloud[upstream[k]]+aloftMix[k]*(cloud[i]-cloud[j]));cloudNext[i]-=cloudExchange/area[i];cloudNext[j]+=cloudExchange/area[j];
    }
    const previousWater=water;water=next;next=previousWater;[cloud,cloudNext]=[cloudNext,cloud];[upper,upperNext]=[upperNext,upper];
   }
@@ -411,7 +416,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const excess=Math.max(0,available-capacity[i]);
    const condensation=Math.min(available,Math.max(excess,moistureCondensation(available,capacity[i],fraction[i],dt)));
    cloud[i]+=condensation;
-   const loss=cloud[i]*(-Math.expm1(-dt/.75));cloud[i]-=loss;
+   const releaseRate=rainRates? .5+rainRates.convective[i]+rainRates.frontal[i]+rainRates.orographic[i]:1/.75;
+   const loss=cloud[i]*(-Math.expm1(-dt*releaseRate));cloud[i]-=loss;
    maxColumnRatio=Math.max(maxColumnRatio,available/Math.max(1e-9,capacity[i]));
    maxCondensationRate=Math.max(maxCondensationRate,loss/dt);
    rain[i]=loss;water[i]=available-condensation;
