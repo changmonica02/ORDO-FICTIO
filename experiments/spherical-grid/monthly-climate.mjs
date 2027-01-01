@@ -8,7 +8,7 @@ import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:2,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
-import {landWaterStep,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS} from './ecosystem-water.mjs';
+import {landWaterStep,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
 const DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
@@ -266,12 +266,12 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
   capacity[i]=moistureCapacityMm(temperature[i]);speed[i]=Math.hypot(...winds[i]);
   fraction[i]=regionalRainResponse(dynamics.divergence[i],dynamics.orographicVerticalVelocity[i],drivers.background[i],dt,drivers.subsidence[i]).fraction;
   if(!context.oceanMask[i]){
-   const t=temperature[i],g=gamma[i],u=speed[i];
+   const t=temperature[i],g=gamma[i],u=referenceWindMps(speed[i]);
    snowFraction[i]=snowfallFraction(t);
    meltPotential[i]=Math.max(0,t)*dt*SEASONAL_WATER_PARAMETERS.meltDegreeDay*(.5+Math.min(1,radiation[i]/40));
    if(t>0){
     const es=.6108*Math.exp(17.27*t/(t+237.3)),delta=4098*es/(t+237.3)**2;
-    petRadiation[i]=.408*delta*.45*radiation[i];petWind[i]=g*900/(t+273)*u*es;petDenominator[i]=delta+g*(1+.34*u);
+    petRadiation[i]=.408*delta*PET_PARAMETERS.netRadiationFraction*radiation[i];petWind[i]=g*900/(t+273)*u*es;petDenominator[i]=delta+g*(1+.34*u);
    }
   }
  }
