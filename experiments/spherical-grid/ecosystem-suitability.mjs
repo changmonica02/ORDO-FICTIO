@@ -5,6 +5,21 @@ export function rising(x,low,high){if(!Number.isFinite(x)||!(high>low))throw Ran
 export function falling(x,low,high){return 1-rising(x,low,high);}
 export function optimum(x,a,b,c,d){return rising(x,a,b)*falling(x,c,d);}
 const up=rising,down=falling;
+// Miami potential NPP (Lieth): grams dry matter per square metre per year.
+// This is a climate-only estimate, not carbon mass or observed productivity.
+export function miamiNpp(mean,annual){
+ if(!Number.isFinite(mean)||!Number.isFinite(annual)||annual<0)throw RangeError('Invalid NPP climate');
+ const temperatureLimited=3000/(1+Math.exp(1.315-.119*mean));
+ const precipitationLimited=3000*(-Math.expm1(-.000664*annual));
+ return {temperatureLimited,precipitationLimited,potential:Math.min(temperatureLimited,precipitationLimited)};
+}
+// Provisional dimensionless growth potentials, not fractional vegetation cover.
+export function vegetationGrowthPotential(e){
+ const npp=miamiNpp(e.mean,e.annual),moisture=clamp(e.growingSatisfaction);
+ const woody=Math.pow(up(e.degreeDays5,250,1200)*up(npp.potential,100,900)*up(moisture,.25,.85)*down(e.longestDrySeason,3,10),.25);
+ const herbaceous=Math.pow(up(e.degreeDays5,50,500)*up(npp.potential,20,350)*up(moisture,.08,.55),1/3);
+ return {npp,woody,herbaceous};
+}
 // Inputs: cold/hot in Celsius, degreeDays5 in Celsius-days,
 // annual in mm, aridity=P/PET, growingSatisfaction=AET/PET.
 export const TERRESTRIAL_REQUIREMENTS=Object.freeze({
@@ -22,12 +37,17 @@ export function scoreTerrestrialEcosystems(environment){
  // still distinguish polar environments from warm, water-limited ones.
  if(e.aridity===null)e.aridity=1;
  if(!Number.isFinite(e.aridity)||e.aridity<0)throw RangeError('Invalid aridity');
+ const vegetation=vegetationGrowthPotential({...e,mean:e.mean??(e.hot+e.cold)/2});
  const candidates=Object.entries(TERRESTRIAL_REQUIREMENTS).map(([code,curve])=>{
-  const factors=curve(e),values=Object.values(factors);
+  const factors=curve(e);
+  if(code==='T1'||code==='T2')factors.vegetation=vegetation.woody;
+  if(code==='T3')factors.vegetation=Math.max(vegetation.woody,vegetation.herbaceous*.7);
+  if(code==='T4')factors.vegetation=vegetation.herbaceous;
+  const values=Object.values(factors);
   // Geometric mean penalizes limiting factors; zero is a hard exclusion.
   const score=Math.pow(values.reduce((p,x)=>p*x,1),1/values.length);
   return {code,score,factors};
  }).sort((a,b)=>b.score-a.score||a.code.localeCompare(b.code));
  const [best,second]=candidates;
- return {candidates,best:best.score>0?best.code:null,margin:best.score-second.score};
+ return {vegetation,candidates,best:best.score>0?best.code:null,margin:best.score-second.score};
 }
