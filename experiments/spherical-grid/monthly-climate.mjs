@@ -8,7 +8,7 @@ import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
-import {landWaterStep,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
+import {landWaterStep,layeredLandWaterStep,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
 const DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
@@ -451,20 +451,12 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const cloudCover=1-Math.exp(-cloud[i]/2);
    const snowCover=1-Math.exp(-snow[i]/20);
    // Estimate absorbed shortwave and outgoing longwave separately.
-   const albedo=.23*(1-snowCover)+.75*snowCover;
-   const shortwave=(1-albedo)*(.75-.35*cloudCover);
-   const longwave=.12*(.35+.65*(1-rh))*(1-.65*cloudCover);
-   const radiationFactor=Math.max(0,shortwave-longwave)/PET_PARAMETERS.netRadiationFraction;
+   const radiationFactor=netRadiationFraction(rh,cloudCover,snowCover)/PET_PARAMETERS.netRadiationFraction;
    const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];
    const cover=vegetation?.cover[i]??.5,tree=vegetation?.tree[i]??.25;
    const demand=pet*(.55+.45*cover);
-   const rootCapacity=landCapacity[i]*.65,deepCapacity=landCapacity[i]-rootCapacity;
-   const returnWater=Math.min(deepSoil[i],Math.max(0,rootCapacity*.6-surface[i]),deepCapacity*(.015+.06*tree)*dt);deepSoil[i]-=returnWater;surface[i]+=returnWater;
-   const result=landWaterStep(surface[i],ground[i],landRainfall-solid+melt,demand,rootCapacity,t,slope[i],dt);
-   const deepInput=Math.min(result.recharge+result.overflow,Math.max(0,deepCapacity-deepSoil[i]));
-   const fromRecharge=Math.min(result.recharge,deepInput),fromOverflow=deepInput-fromRecharge;
-   deepSoil[i]+=deepInput;result.groundwater-=fromRecharge;result.recharge-=fromRecharge;result.overflow-=fromOverflow;result.runoff-=fromOverflow;
-   const deepDrain=deepSoil[i]*(-Math.expm1(-dt/90));deepSoil[i]-=deepDrain;result.groundwater+=deepDrain;result.recharge+=deepDrain;
+   const result=layeredLandWaterStep(surface[i],deepSoil[i],ground[i],landRainfall-solid+melt,demand,landCapacity[i],t,slope[i],dt,tree);
+   deepSoil[i]=result.deep;
    surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.capillaryReturn[i]+=result.capillaryReturn;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
   }
   source+=lastSource;precip+=lastPrecip;
