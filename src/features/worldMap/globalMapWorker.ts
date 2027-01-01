@@ -8,7 +8,7 @@ import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/
 import {applyGlobalHeightEdits} from '../../../experiments/spherical-grid/terrain-edits.mjs';
 import type {HeightBrush,HeightStroke} from './globalMapClient';
 import {generateSphericalPack,createPackedCoast} from '../../../experiments/spherical-grid/spherical-pack.mjs';
-import {generateNaturalGeography,deriveHydrology,prepareHydrologyTopology,resolveRiverPath} from '../../../experiments/spherical-grid/pack-hydrology.mjs';
+import {generateNaturalGeography,deriveHydrology,prepareBaseDrainage,prepareHydrologyTopology,resolveRiverPath} from '../../../experiments/spherical-grid/pack-hydrology.mjs';
 import {derivePackEcosystems} from '../../../experiments/spherical-grid/pack-ecosystems.mjs';
 import {projectNaturalGeography} from '../../../experiments/spherical-grid/natural-display.mjs';
 import {generateMonthlyClimate,classifyMonthlyClimate,releaseMonthlyClimateCoefficients} from '../../../experiments/spherical-grid/monthly-climate.mjs';
@@ -150,17 +150,18 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    const climateModel=upstream.climate;
    report({stage:'hydrology',fraction:.90});
    const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
+   const baseDrainage=prepareBaseDrainage(pack);
    let preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined;
    let preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined;
    const onPreparedRouting=(value:ReturnType<typeof deriveHydrology>['preparedRouting'])=>{preparedRouting=value;};
    const onPreparedWater=(value:ReturnType<typeof deriveHydrology>['preparedWater'])=>{preparedWater=value;};
-   if(!project.naturalGeography&&action!=='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{onPreparedWater,onPreparedRouting}) as GlobalMapProject['naturalGeography'];
+   if(!project.naturalGeography&&action!=='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{onPreparedWater,onPreparedRouting,baseDrainage}) as GlobalMapProject['naturalGeography'];
    if(action==='regenerateRivers'){
      const old=project.naturalGeography;
      const retained=new Set(old?.rivers.filter(r=>r.lock&&r.lock!=='none').map(r=>r.id)??[]);
      // Keep downstream dependencies as well, so protected mouths never become dangling references.
      for(const id of retained){const parent=old?.rivers.find(r=>r.id===id)?.parentId;if(parent)retained.add(parent);}
-     const generated=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{lakes:old?.lakes,onPreparedWater,onPreparedRouting}) as NonNullable<GlobalMapProject['naturalGeography']>;
+     const generated=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{lakes:old?.lakes,onPreparedWater,onPreparedRouting,baseDrainage}) as NonNullable<GlobalMapProject['naturalGeography']>;
      if(retained.size&&old){
       const rivers=[...old.rivers.filter(r=>retained.has(r.id)),...generated.rivers.filter(r=>!retained.has(r.id))];
       const ids=new Set(rivers.map(r=>r.id));
@@ -174,7 +175,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
     const base=project.environmentGeography??project.naturalGeography;
     const routingOptions={repairProjection:!project.naturalGeography.rivers.some(r=>r.lock&&r.lock!=='none')};
     // Reuse only within this generation; edits and new requests rebuild topology.
-    const topology=prepareHydrologyTopology(pack,base,routingOptions);
+    const topology=prepareHydrologyTopology(pack,base,{...routingOptions,baseDrainage});
     const solveOptions={...routingOptions,topology,preparedWater,preparedRouting};
     const hydro=deriveHydrology(pack,climateModel,base,solveOptions);
     report({stage:'ecosystems',fraction:.95});
