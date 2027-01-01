@@ -1,5 +1,8 @@
+import {regionalNeighborhood,regionalCandidate} from './ecosystem-regional.mjs';
+import {localWaterSupport} from './ecosystem-local.mjs';
+import {km} from './geologic-fields.mjs';
 import {categoricalRegions} from '../../src/features/worldMap/core/categoricalRegions.mjs';
-import {ECOSYSTEMS,HABITATS,classifyPotentialHabitat,terrainWaterCapacity} from './ecosystem-water.mjs';
+import {ECOSYSTEMS,HABITATS,classifyPotentialHabitat,terrainWaterCapacity,evaluatePotentialEcosystems} from './ecosystem-water.mjs';
 
 // Extend each realm's existing classifications into the opposite realm solely
 // for clipping onto the detailed shared shoreline. No ecology is reassigned.
@@ -14,23 +17,37 @@ export function derivePackEcosystems(pack,hydrology){
  const n=pack.points.length,surface=new Uint8Array(n),seabed=new Uint8Array(n),evidence=new Uint8Array(n),habitat=new Uint8Array(n),river=new Map();
  for(const r of hydrology.rivers)for(const i of r.path.slice(0,-1))river.set(i,r);
  const biomeIds=new Map(ECOSYSTEMS.map((c,i)=>[c[0],i])),habitatIds=new Map(HABITATS.map((c,i)=>[c[0],i]));
+ const profiles=new Array(n),inputs=new Array(n);
+ const land=i=>!ocean(i);
  for(let i=0;i<n;i++){
   const t=hydrology.monthly.map(m=>m.temperature[i]),p=hydrology.monthly.map(m=>m.precipitation[i]),water=hydrology.water[i];
-  const terrain=terrainWaterCapacity(pack,i),capacity=water.capacityMm??150;
-  const wetMonths=water.soil.filter(x=>x>=capacity*.85).length;
-  const nearby=[i,...pack.neighbors[i]],nearWater=nearby.some(j=>river.has(j)||hydrology.lakeWet[j]);
-  const perennial=nearby.some(j=>{const r=river.get(j);return r?.monthlyDischargeM3s?.every(q=>q>=1);});
-  const annualP=p.reduce((s,x)=>s+x,0),annualPET=water.pet.reduce((s,x)=>s+x,0);
-  const persistentSaturation=wetMonths>=8&&terrain.relativeHeightM<=0&&terrain.slope<.002;
-  const wetland=!ocean(i)&&terrain.slope<.008&&terrain.relativeHeightM<=10&&(persistentSaturation||nearWater&&(wetMonths>=6&&annualP>=annualPET*.8||perennial&&terrain.relativeHeightM<=0&&terrain.slope<.002));
+  const terrain=terrainWaterCapacity(pack,i);
+  const sources=(ocean(i)?[]:[...regionalNeighborhood(pack,i,20,land).keys()]).filter(j=>!ocean(j)&&(river.has(j)||hydrology.lakeWet[j])).map(j=>({
+   distanceKm:km(pack.points[i],pack.points[j]),heightAboveM:pack.heights[i]-pack.heights[j],
+   lake:Boolean(hydrology.lakeWet[j]),monthlyDischarge:river.get(j)?.monthlyDischargeM3s
+  }));
+  const local=localWaterSupport({terrain,water,sources});
+  const wetland=!ocean(i)&&local.wetland;
   const lake=Boolean(hydrology.lakeWet[i]);
-  const code=classifyPotentialHabitat(t,p,water,{ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland});
+  const options={ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland,riparian:local.riparian,relativeHeightM:terrain.relativeHeightM};
+  inputs[i]={t,p,water,options};
+  if(!options.ocean&&!lake&&!wetland&&Math.max(...t)>=10){
+   const profile=evaluatePotentialEcosystems(t,p,water,options);
+   if(profile.environment.degreeDays5>=150)profiles[i]=profile;
+  }
+ }
+ let regionalChanges=0;
+ for(let i=0;i<n;i++){
+  const {t,p,water,options}=inputs[i],lake=options.lake;
+  const regional=regionalCandidate(pack,i,profiles,land);
+  if(regional&&regional!==profiles[i]?.best)regionalChanges++;
+  const code=classifyPotentialHabitat(t,p,water,{...options,regionalBiome:regional,scoredProfile:profiles[i]});
   if(!habitatIds.has(code))throw Error('Unknown habitat: '+code);
   habitat[i]=habitatIds.get(code);surface[i]=biomeIds.get(HABITATS[habitat[i]][4]);seabed[i]=ocean(i)&&pack.heights[i]< -200?biomeIds.get('M3'):surface[i];
   if(lake){const l=hydrology.lakes[hydrology.lakeAt[i]];if(l?.months?.length&&l.months.every(m=>m.dry))evidence[i]|=1;}
   if(!ocean(i)&&!lake)evidence[i]|=2;
  }
- const diagnostics=habitatDiagnostics(pack,habitat);
+ const diagnostics={...habitatDiagnostics(pack,habitat),regionalChanges};
  const landSurface=extendRealm(pack,habitat,i=>!ocean(i)),seaSurface=extendRealm(pack,habitat,i=>ocean(i));
  const seaFloor=Uint8Array.from(seaSurface,h=>HABITATS[h][4]==='M2'?habitatIds.get('deep-floor'):h);
  const colors=HABITATS.map(h=>h[3]),landRegions=categoricalRegions(pack,landSurface,colors),seaRegions=categoricalRegions(pack,seaSurface,colors),floorRegions=categoricalRegions(pack,seaFloor,colors);
