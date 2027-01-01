@@ -121,3 +121,20 @@ for(const [name,options] of Object.entries({baseline:{},threshold45:{humidityThr
  console.log('rain control',name);
 }
 fs.writeFileSync('comparison-output/rain-controls.json',JSON.stringify(rainExperiments));
+
+const regionalControls={};
+for(const radius of [150,300,600])for(const tolerance of [1,2])for(const bonus of [.08,.16]){
+ let eligible=0,changed=0,area=0,accepted=0;
+ for(const row of rows){const i=row.i,p=profiles[i];if(!p?.transition)continue;const e=p.environment,totals=new Map(),weights=new Map();let count=0;
+ for(const [j,d] of regionalNeighborhood(pack,i,radius,land)){if(j===i||!profiles[j])continue;const v=profiles[j].environment;
+ if(Math.abs(pack.heights[i]-pack.heights[j])>150*tolerance||Math.abs(e.mean-v.mean)>2*tolerance||Math.abs(e.cold-v.cold)>3*tolerance||Math.abs(e.growingSatisfaction-v.growingSatisfaction)>.12*tolerance||Math.abs(e.longestDrySeason-v.longestDrySeason)>tolerance||Math.abs((e.aridity??1)-(v.aridity??1))>.15*tolerance||Math.abs(e.riparian-v.riparian)>.2*tolerance)continue;
+ const w=pack.catchmentAreas[j]*Math.exp(-d/(radius/2));if(!Number.isFinite(w)||w<=0)continue;count++;
+ for(const c of profiles[j].candidates){totals.set(c.code,(totals.get(c.code)??0)+w*c.score);weights.set(c.code,(weights.get(c.code)??0)+w);}
+ }
+ if(count)eligible++;accepted+=count;
+ const ranked=p.candidates.filter(c=>c.score>0&&p.candidates[0].score-c.score<=.12).map(c=>({code:c.code,score:c.score+bonus*(weights.has(c.code)?totals.get(c.code)/weights.get(c.code):0)})).sort((a,b)=>b.score-a.score||a.code.localeCompare(b.code));
+ if((ranked[0]?.code??p.best)!==p.best){changed++;area+=row.area;}
+ }
+ regionalControls[`${radius}/${tolerance}/${bonus}`]={eligible,accepted,changed,area};
+}
+fs.writeFileSync('comparison-output/regional-controls.json',JSON.stringify(regionalControls));
