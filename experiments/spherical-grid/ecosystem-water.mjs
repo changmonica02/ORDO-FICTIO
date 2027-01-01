@@ -258,14 +258,15 @@ export function classifyPotentialHabitat(t,p,water,options={}){
   const candidates=biome==='T1'?[
    ['rainforest',wet*rising(cold,15,22)*falling(elevation,600,1800)],
    ['seasonal-forest',(.3+.7*(1-wet))*rising(cold,12,19)],
-   ['montane-forest',rising(elevation,500,1800)*(.3+.7*wet)]
+   ['montane-forest',rising(elevation,500,1800)*rising(moisture.growingSatisfaction,.35,.8)*(.3+.7*wet)]
   ]:[
    ['boreal',falling(cold,-8,2)*falling(thermal.degreeDays5,700,1800)],
    ['temperate-rainforest',wet*rising(aridity,.7,1.5)*falling(hot,20,28)],
    ['evergreen',rising(cold,3,12)*rising(hot,16,25)],
    ['deciduous',(.35+.65*falling(cold,3,12))*rising(thermal.degreeDays5,400,1400)]
   ];
-  return candidates.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0][0];
+  const ranked=candidates.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+  return ranked[0][1]>0?ranked[0][0]:biome==='T1'?'seasonal-forest':cold<0?'boreal':'deciduous';
  }
  if(biome==='T3')return cold>=12?'dry-shrub':'seasonal-shrub';
  const f=vegetation.fractions;
