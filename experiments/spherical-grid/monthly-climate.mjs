@@ -386,20 +386,28 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const dynamics=atmosphericDiagnostics(grid,context,winds);
  const upperCapacity=Float64Array.from(temperature,t=>moistureCapacityMm(t-18)*.65);
  let maxPostColumnRatio=0;
+ const moistureConvergence=new Float64Array(n),regionalConvergence=new Float64Array(n),convergenceSum=new Float64Array(n);
  let source=0,precip=0,previous=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0),lastSource=0,lastPrecip=0,lastPrevious=0;
  const averages=scratch.averages,landFields=Object.fromEntries(['pet','runoff','quickRunoff','overflowRunoff','infiltration','recharge','baseflow','snowfall','rainfall','snowmelt'].map(k=>[k,new Float64Array(n)]));
  const startSoil=surface.slice(),startSnow=snow.slice(),startGround=ground.slice();
  for(let step=0;step<sweeps;step++){
   lastPrevious=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0);lastSource=0;lastPrecip=0;
+  moistureConvergence.fill(0);
   for(let sub=0;sub<substeps;sub++){
    next.set(water);cloudNext.set(cloud);upperNext.set(upper);
    for(let k=0;k<edgeCount;k++){
     const i=edgeFrom[k],j=edgeTo[k],exchange=h*(flux[k]*water[upstream[k]]+mix[k]*(water[i]-water[j]));
     next[i]-=exchange/area[i];next[j]+=exchange/area[j];
+    moistureConvergence[i]-=exchange/area[i]/dt;moistureConvergence[j]+=exchange/area[j]/dt;
     const upperExchange=h*(flux[k]*upper[upstream[k]]+aloftMix[k]*(upper[i]-upper[j]));upperNext[i]-=upperExchange/area[i];upperNext[j]+=upperExchange/area[j];
     const cloudExchange=h*(flux[k]*cloud[upstream[k]]+aloftMix[k]*(cloud[i]-cloud[j]));cloudNext[i]-=cloudExchange/area[i];cloudNext[j]+=cloudExchange/area[j];
    }
    const previousWater=water;water=next;next=previousWater;[cloud,cloudNext]=[cloudNext,cloud];[upper,upperNext]=[upperNext,upper];
+  }
+  for(let i=0;i<n;i++){
+   let sum=moistureConvergence[i]*area[i],weight=area[i];
+   for(const j of grid.neighbors[i]){sum+=moistureConvergence[j]*area[j];weight+=area[j];}
+   regionalConvergence[i]=sum/weight;convergenceSum[i]+=regionalConvergence[i];
   }
   for(let i=0;i<n;i++){
    const wet=context.oceanMask[i];
@@ -407,7 +415,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const input=wet?oceanMoistureInput(sst[i],temperature[i],water[i],speed[i],dt):pending[i];
    if(wet)oceanSource+=input*area[i];else{pending[i]=0;landSource+=input*area[i];}
    let available=water[i]+input;
-   const ascent=clamp(-dynamics.divergence[i]*86400,0,2),descent=clamp(dynamics.divergence[i]*86400,0,2);
+   const ascent=clamp(.5*Math.max(0,-dynamics.divergence[i]*86400)+.5*Math.max(0,regionalConvergence[i])/Math.max(1,capacity[i]),0,2),descent=clamp(dynamics.divergence[i]*86400,0,2);
    const lifted=available*(-Math.expm1(-dt*(.08+.5*ascent)));
    const returned=upper[i]*(-Math.expm1(-dt*(.12+.5*descent)));
    available+=returned-lifted;upper[i]+=lifted-returned;
@@ -434,7 +442,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  for(let i=0;i<n;i++)if(!Number.isFinite(upper[i])||upper[i]<-1e-8||!Number.isFinite(cloud[i])||cloud[i]<-1e-8||!Number.isFinite(water[i])||water[i]<-1e-8||!Number.isFinite(surface[i])||!Number.isFinite(rainfall[i])||rainfall[i]<0||rainfall[i]>65535)throw Error('Invalid moisture field at cell '+i);
  const landWater={...landFields,aet:aetSum,soil:surface.slice(),snow:snow.slice(),groundwater:ground.slice(),capacityMm:landCapacity,storageChange:surface.map((v,i)=>v-startSoil[i]),snowChange:snow.map((v,i)=>v-startSnow[i]),groundwaterChange:ground.map((v,i)=>v-startGround[i])};
  for(const field of Object.values(landWater))for(const v of field)if(!Number.isFinite(v))throw Error('Nonfinite land water');
- return {landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper,cloud,surface,snow,ground,pending},relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{maxColumnRatio,maxPostColumnRatio,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
+ return {landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper,cloud,surface,snow,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{maxColumnRatio,maxPostColumnRatio,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
 }
 // Diagnose rather than clamp land temperatures or smooth away real mountains.
 export function summarizeTemperature(grid,context,atmosphere,sst){
