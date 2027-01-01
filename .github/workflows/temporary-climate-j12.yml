@@ -1,0 +1,27 @@
+name: Temporary J1 J2 climate diagnostics
+on:
+  push:
+    branches: ['work/climate-ecosystem-m62']
+    paths: ['.github/workflows/temporary-climate-j12.yml','scripts/temporary-climate-j12.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/build-azgaar-command-tools.mjs
+      - run: node --check scripts/temporary-climate-j12.mjs && node --check experiments/spherical-grid/monthly-climate.mjs && npm run check
+      - run: node --max-old-space-size=6144 scripts/temporary-climate-j12.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: climate-j12
+          path: j12/
+          retention-days: 7
