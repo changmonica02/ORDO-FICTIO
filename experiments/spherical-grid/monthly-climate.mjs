@@ -498,3 +498,18 @@ export function generateMonthlyClimate(grid,{onProgress=ignoreProgress,oceanMask
  const koppen=deferClassification?null:classifyMonthlyClimate(months,oceanMask);
  return {version:2,parameters:CLIMATE_PARAMETERS,units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months,ocean,koppen,context,thermalState,...(captureWarmStart?{warmStart:{grid,oceanMask,state:moistureState}}:{})};
 }
+
+ // Candidate pipeline preserves monthly field names for downstream hydrology.
+export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oceanMask=grid.heights.map(h=>h<0?1:0),deferClassification=false}={}){
+ onProgress({stage:'ocean',fraction:.56});
+ const thermalState=prepareParameterizedThermalClimate(grid,oceanMask);
+ const {context,ocean,equilibriumMonths,seaMonths,airMonths}=thermalState;
+ const months=airMonths.map((a,m)=>{
+  onProgress({stage:'climate',fraction:.62+m/12*.23});
+  const sst=seaMonths[m],moisture=parameterizedMoisture(grid,context,a.temperature,sst,a.winds,m);
+  return {...moisture,sst,sstAnomaly:Float32Array.from(sst,(v,i)=>v-equilibriumMonths[m][i]),temperature:a.temperature,diagnostics:{...moisture.diagnostics,atmosphere:a.diagnostics,temperature:a.thermalDiagnostics,airHeatCycle:{method:'direct',cycles:0}}};
+ });
+ attachMonthlyLandWater(grid,context,months);
+ onProgress({stage:'climate',fraction:.87});
+ return {version:2,parameters:{...CLIMATE_PARAMETERS,method:'parameterized',moistureSweeps:80},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months,ocean,koppen:deferClassification?null:classifyMonthlyClimate(months,oceanMask),context,thermalState};
+}
