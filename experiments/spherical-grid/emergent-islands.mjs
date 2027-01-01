@@ -77,3 +77,9 @@ export function analyzePlanetGeology(grid,genesis){
  const base={...grid,heights};
  return attachEmergentIslands(analyzeSphericalPlates(base,{seed:tectonicSeedFromLandMask(base)}),genesis,grid);
 }
+
+/** Compare the exact effective land elevations used by the geology solver. */
+export function canReuseInitialGeology(grid,genesis,landHeights){
+ const emerged=new Set(genesis?.cells??[]);
+ return !!landHeights&&landHeights.length===grid.heights.length&&grid.heights.every((h,i)=>(emerged.has(i)||h<0?-1:h)===landHeights[i]);
+}

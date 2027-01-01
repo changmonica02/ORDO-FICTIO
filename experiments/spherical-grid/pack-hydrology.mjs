@@ -74,13 +74,13 @@ function discoverLakes(pack,routing,seed){
  const wet=pack.heights.map((h,i)=>!isOcean(pack,i)&&routing.filled[i]-h>5?1:0),seen=new Uint8Array(wet.length),candidates=[];
  for(let i=0;i<wet.length;i++)if(wet[i]&&!seen[i]){
   const q=[i];seen[i]=1;for(let k=0;k<q.length;k++)for(const j of pack.neighbors[q[k]])if(wet[j]&&!seen[j]&&Math.abs(routing.filled[j]-routing.filled[i])<1){seen[j]=1;q.push(j);}
-  const area=q.reduce((s,j)=>s+pack.catchmentAreas[j],0);if(area<80)continue;
+  const area=q.reduce((s,j)=>s+pack.catchmentAreas[j],0);if(area<80||q.length>300)continue;
   const center=q.reduce((a,b)=>pack.heights[a]<pack.heights[b]?a:b),id=`lake-${seed}-${pack.gridRefs[center]}`;
   const bed=q.map(j=>({position:toLonLat(pack.points[j]),floorM:Math.round(pack.heights[j]*100)/100,areaKm2:pack.catchmentAreas[j],ring:pack.rings[j].map(toLonLat)}));
   const lake={id,rim:lakeRimForBed(pack,bed),name:'',notes:'',bed,waterLevelM:Math.round(routing.filled[i]*100)/100,inletIds:[],outletId:null};
   try{lake.waterLevelM=lakeFootprint(pack,{...lake,waterLevelM:Math.min(lake.waterLevelM,routing.filled[i]-.001)}).spillM;candidates.push({lake,area});}catch{/* No artificial basin if the rim is invalid. */}
  }
- const unique=new Set();return candidates.sort((a,b)=>b.area-a.area).filter(x=>{if(unique.has(x.lake.id))return false;unique.add(x.lake.id);return true;}).map((x,i)=>({...x.lake,name:`湖泊 ${i+1}`}));
+ const unique=new Set();return candidates.sort((a,b)=>b.area-a.area).filter(x=>{if(unique.has(x.lake.id))return false;unique.add(x.lake.id);return true;}).filter(x=>x.lake.rim.length<=1000).slice(0,128).map((x,i)=>({...x.lake,name:`湖泊 ${i+1}`}));
 }
 function connect(pack,a,b,blocked=new Set()){
  if(a===b)return [a];if(pack.neighbors[a].includes(b))return [a,b];
@@ -127,8 +127,11 @@ export function lakeAreaForLevel(curve,level){
  while(low<high){const mid=Math.floor((low+high)/2);if(curve.levels[mid]<level)low=mid+1;else high=mid;}
  return low===0?0:curve.areas[low-1];
 }
-export function prepareHydrologyTopology(pack,base,{repairProjection=false}={}){
- const n=pack.points.length,routing=routePack(pack),receiver=routing.receivers.slice(),locked=new Uint8Array(n),lakeAt=new Int32Array(n);lakeAt.fill(-1);
+// The physical pack is immutable during a generation; authored channels are not.
+export function prepareBaseDrainage(pack){return {pack,routing:routePack(pack)};}
+export function prepareHydrologyTopology(pack,base,{repairProjection=false,baseDrainage=null}={}){
+ if(baseDrainage&&baseDrainage.pack!==pack)throw Error('Base drainage input mismatch');
+ const n=pack.points.length,routing=baseDrainage?.routing??routePack(pack),receiver=routing.receivers.slice(),locked=new Uint8Array(n),lakeAt=new Int32Array(n);lakeAt.fill(-1);
  const byId=new Map(base.rivers.map((r,i)=>[r.id,i])),riverPaths=new Array(base.rivers.length),resolving=new Set();
  const resolve=index=>{
   if(riverPaths[index])return riverPaths[index];if(resolving.has(index))throw Error('River parent routing creates a cycle');resolving.add(index);
@@ -164,13 +167,14 @@ export function prepareHydrologyTopology(pack,base,{repairProjection=false}={}){
  const terrain=pack.points.map((_,i)=>terrainWaterCapacity(pack,i));
  return {pack,base,repairProjection,receiver,lakeAt,riverPaths,lakes,order,incoming,accumulatedArea,streamOrder,terrain};
 }
-export function deriveHydrology(pack,climate,base,{repairProjection=false,topology=null,warmStart=null,captureWarmStart=false}={}){
+export function deriveHydrology(pack,climate,base,{repairProjection=false,topology=null,warmStart=null,captureWarmStart=false,preparedWater=null,preparedRouting=null,baseDrainage=null}={}){
  // A prepared topology is scoped to one immutable generation input.
  if(topology&&(topology.pack!==pack||topology.base!==base||topology.repairProjection!==repairProjection))throw Error('Hydrology topology input mismatch');
- const monthly=samplePackClimate(pack,climate),n=pack.points.length;
- const {receiver,lakeAt,riverPaths,lakes,order,incoming,accumulatedArea,streamOrder,terrain:terrainByCell}=topology??prepareHydrologyTopology(pack,base,{repairProjection});
+ if(preparedWater&&(preparedWater.pack!==pack||preparedWater.climate!==climate))throw Error('Hydrology water input mismatch');
+ const monthly=preparedWater?.monthly??samplePackClimate(pack,climate),n=pack.points.length;
+ const {receiver,lakeAt,riverPaths,lakes,order,incoming,accumulatedArea,streamOrder,terrain:terrainByCell}=topology??prepareHydrologyTopology(pack,base,{repairProjection,baseDrainage});
  const coupled=!!pack.sourceAreas&&climate.months.every(m=>m.landWater),waterKeys=coupled?Object.keys(climate.months[0].landWater).filter(k=>k!=='capacityMm'):[];
- const water=pack.points.map((p,i)=>{
+ const water=preparedWater?.water??pack.points.map((p,i)=>{
   const t=monthly.map(m=>m.temperature[i]),precip=monthly.map(m=>m.precipitation[i]),terrain=terrainByCell[i];
   if(!coupled||isOcean(pack,i)||pack.sources[i].some(g=>climate.context?.oceanMask?.[g]))return monthlyWaterBalance(t,precip,Math.asin(p[2])*180/Math.PI,{...terrain,relativeHumidity:monthly.map(m=>m.relativeHumidity?.[i]),windMps:monthly.map(m=>m.windMps?.[i])});
   const sample=(field)=>pack.sources[i].reduce((s,g,k)=>s+field[g]*pack.sourceAreas[i][k],0)/pack.catchmentAreas[i];
@@ -179,11 +183,11 @@ export function deriveHydrology(pack,climate,base,{repairProjection=false,topolo
   result.annualDeficit=result.pet.reduce((s,v,m)=>s+Math.max(0,v-result.aet[m]),0);
   result.snowAccumulationMm=result.snowChange.reduce((s,v)=>s+v,0);
   result.waterIndicators=ecologicalWaterIndicators(t,precip,result);
-  result.seasonalDiagnostics={source:'coupled-grid',maxBudgetErrorMm:Math.max(...precip.map((v,m)=>Math.abs(v-(result.lakePrecipitation?.[m]??0)-result.aet[m]-result.runoff[m]-result.storageChange[m]-result.snowChange[m]-result.groundwaterChange[m])))};
+  result.seasonalDiagnostics={source:'coupled-grid',maxBudgetErrorMm:Math.max(...precip.map((v,m)=>Math.abs(v-result.aet[m]-result.runoff[m]-result.storageChange[m]-result.snowChange[m]-result.groundwaterChange[m])))};
   return result;
  });
  // Audit the actual routing domain separately from the atmospheric land domain.
- const waterTransferDiagnostics=climate.context?.oceanMask&&pack.sourceAreas&&climate.months.every(m=>m.landWater)?climate.months.map((m,month)=>{
+ const waterTransferDiagnostics=preparedWater?preparedWater.waterTransferDiagnostics:climate.context?.oceanMask&&pack.sourceAreas&&climate.months.every(m=>m.landWater)?climate.months.map((m,month)=>{
   const fields=['precipitation','aet','runoff'],source=Object.fromEntries(fields.map(k=>[k,0])),target={...source},excluded={...source};
   const covered=new Float64Array(climate.context.oceanMask.length);
   for(let i=0;i<pack.points.length;i++)for(let k=0;k<pack.sources[i].length;k++){
@@ -195,30 +199,20 @@ export function deriveHydrology(pack,climate,base,{repairProjection=false,topolo
  }):null;
  // Invert the piecewise-linear bed storage curve without changing authored bed geometry.
  const levelForStorage=(l,volume)=>lakeLevelForStorage(l.storageCurve,volume);
- // Each parent grid supplies only its modeled land runoff and direct lake precipitation.
- // Use the same wet child allocation that drove atmospheric partitioning; never
- // substitute total precipitation for runoff after the land budget was closed.
- const routedInputs=climate.months.map((month,m)=>{
-  if(!coupled||!month.landWater.lakePrecipitation)return Float64Array.from(pack.catchmentAreas,(a,i)=>isOcean(pack,i)?0:water[i].runoff[m]*a*1000);
-  const feedback=climate.lakeFeedback?.[m],wet=feedback?.wetPackCells,frac=feedback?.wetFraction;
-  return Float64Array.from(pack.catchmentAreas,(a,i)=>{
-   if(isOcean(pack,i))return 0;
-   let volume=0;
-   for(let k=0;k<pack.sources[i].length;k++){
-    const g=pack.sources[i][k],area=pack.sourceAreas[i][k],f=frac?.[g]??0;
-    if(climate.context?.oceanMask[g])continue;
-    // Full inundation can still discharge existing soil/groundwater storage.
-    const runoffShare=f>=1-1e-12?1:wet?.[i]?0:1/(1-f);
-    const lakeShare=wet?.[i]&&f>0?1/f:0;
-    volume+=area*1000*(month.landWater.runoff[g]*runoffShare+month.landWater.lakePrecipitation[g]*lakeShare);
-   }
-   return volume;
-  });
- });
+ // Route upstream land runoff without feeding lake state back into climate.
+ const routedInputs=climate.months.map((_,m)=>Float64Array.from(pack.catchmentAreas,(a,i)=>isOcean(pack,i)?0:water[i].runoff[m]*a*1000));
  if(warmStart&&(warmStart.pack!==pack||warmStart.base!==base||warmStart.repairProjection!==repairProjection||warmStart.storage?.length!==lakes.length||!lakes.every((l,i)=>Number.isFinite(warmStart.storage[i])&&warmStart.storage[i]>=0&&warmStart.storage[i]<=l.capacityM3)))throw Error('Invalid lake warm start');
+ // Reuse a solved annual cycle only when every physical routing input matches.
+ const lakeKey=JSON.stringify(lakes.map(l=>[l.lake.id,l.root,l.spillM,l.lake.waterLevelM,l.lake.bed]));
+ const sameArray=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+ const reuse=!!preparedRouting&&!warmStart&&preparedRouting.pack===pack&&preparedRouting.climate===climate&&preparedRouting.water===water&&preparedRouting.lakeKey===lakeKey&&sameArray(receiver,preparedRouting.receiver)&&sameArray(lakeAt,preparedRouting.lakeAt);
  const storage=warmStart?Array.from(warmStart.storage):lakes.map(l=>l.initialStorageM3),lakeResults=lakes.map(l=>({id:l.lake.id,spillM:l.spillM,areaKm2:l.areaKm2,months:[]})),flows=[];
  let lakeSpinupYears=0,lakeConverged=false;
- for(let year=0;year<24;year++){
+ if(reuse){
+  for(let i=0;i<lakes.length;i++){lakeResults[i]=structuredClone(preparedRouting.lakeResults[i]);storage[i]=preparedRouting.storage[i];}
+  for(let m=0;m<12;m++)flows[m]=preparedRouting.flows[m];
+  lakeSpinupYears=preparedRouting.lakeSpinupYears;lakeConverged=preparedRouting.lakeConverged;
+ }else for(let year=0;year<24;year++){
  const start=storage.slice();
  for(let m=0;m<12;m++){
   const volume=routedInputs[m].slice();
@@ -241,7 +235,7 @@ export function deriveHydrology(pack,climate,base,{repairProjection=false,topolo
  for(let li=0;li<lakes.length;li++){const l=lakeResults[li];l.spinupYears=lakeSpinupYears;l.converged=lakeConverged;l.dry=l.months.every(m=>m.storageM3<=1);l.closed=l.months.every(m=>m.outflowM3<1);l.meanWaterLevelM=l.months.reduce((s,m,i)=>s+m.waterLevelM*MONTH_DAYS[i],0)/365;for(const i of lakes[li].ids)if(lakes[li].projected.get(i).floorM<l.meanWaterLevelM)lakeWet[i]=1;}
  const routingBudget=climate.months.map((_,m)=>{
   const inputM3=routedInputs[m].reduce((s,v)=>s+v,0);
-  const expectedM3=coupled?pack.sources.reduce((sum,source,i)=>isOcean(pack,i)?sum:sum+source.reduce((v,g,k)=>v+(climate.months[m].landWater.runoff[g]+(climate.months[m].landWater.lakePrecipitation?.[g]??0))*pack.sourceAreas[i][k]*1000,0),0):inputM3;
+  const expectedM3=coupled?pack.sources.reduce((sum,source,i)=>isOcean(pack,i)?sum:sum+source.reduce((v,g,k)=>v+climate.months[m].landWater.runoff[g]*pack.sourceAreas[i][k]*1000,0),0):inputM3;
   const outletM3=order.reduce((s,i)=>s+(receiver[i]<0?flows[m][i]*MONTH_DAYS[m]*86400:0),0);
   const evaporationM3=lakeResults.reduce((s,l)=>s+l.months[m].evaporationM3,0);
   const storageChangeM3=lakeResults.reduce((s,l)=>s+l.months[m].storageChangeM3,0);
@@ -252,12 +246,14 @@ export function deriveHydrology(pack,climate,base,{repairProjection=false,topolo
  const lakeBalanceDiagnostics=lakeResults.map(l=>({id:l.id,maxMonthlyResidualM3:Math.max(...l.months.map(m=>Math.abs(m.balanceErrorM3))),annualStorageChangeM3:l.months.reduce((s,m)=>s+m.storageChangeM3,0)}));
  const basin=new Int32Array(n);for(let k=order.length-1;k>=0;k--){const i=order[k],j=receiver[i];const li=lakeAt[i];basin[i]=li>=0&&lakes[li].root===i&&lakeResults[li].closed?n+li:j<0?i:basin[j];}
  const rivers=base.rivers.map((r,index)=>{const path=riverPaths[index],mouth=path.at(-1),station=path.at(-2)??mouth,discharge=flows.map(q=>q[station]);return {id:r.id,path,streamOrder:Math.max(1,...path.slice(0,-1).map(i=>streamOrder[i])),monthlyDischargeM3s:discharge,seasonalDryMonths:discharge.filter(q=>q<.05).length,flowRegime:discharge.every(q=>q>=.05)?'perennial':discharge.some(q=>q>=.05)?'seasonal':'inactive',catchmentAreaKm2:accumulatedArea[path.at(-2)??mouth],lengthKm:pathLength(r.geometry),basinId:basin[station]>=n?'basin-'+base.lakes[basin[station]-n].id:'basin-ocean-'+pack.gridRefs[basin[station]]};});
- return {version:1,routingBudget,lakeFloorM,lakeEvaporationM3,lakeBalanceDiagnostics,waterTransferDiagnostics,receiver,order,incoming,flows,accumulatedArea,lakeAt,lakeWet,lakes:lakeResults,rivers,water,monthly,basin,...(captureWarmStart?{warmStart:{pack,base,repairProjection,storage:storage.slice()}}:{})};
+ return {version:1,routingReused:reuse,preparedRouting:{pack,climate,water,lakeKey,receiver,lakeAt,lakeResults,storage:storage.slice(),flows,lakeSpinupYears,lakeConverged},preparedWater:{pack,climate,monthly,water,waterTransferDiagnostics},routingBudget,lakeFloorM,lakeEvaporationM3,lakeBalanceDiagnostics,waterTransferDiagnostics,receiver,order,incoming,flows,accumulatedArea,lakeAt,lakeWet,lakes:lakeResults,rivers,water,monthly,basin,...(captureWarmStart?{warmStart:{pack,base,repairProjection,storage:storage.slice()}}:{})};
 }
 export function generateNaturalGeography(pack,climate,seed,language='zh-TW',options={}){
- const routing=routePack(pack),lakes=options.lakes?structuredClone(options.lakes).map(l=>({...l,inletIds:[],outletId:null})):discoverLakes(pack,routing,seed).map((l,i)=>({...l,name:language==='zh-TW'?`湖泊 ${i+1}`:`Lake ${i+1}`})),base={version:1,rivers:[],lakes,overlays:[]};
- let h=deriveHydrology(pack,climate,base);
- if(!options.lakes){const dry=new Set(h.lakes.filter(l=>l.converged&&l.dry&&l.closed).map(l=>l.id));if(dry.size){for(let i=lakes.length-1;i>=0;i--)if(dry.has(lakes[i].id))lakes.splice(i,1);h=deriveHydrology(pack,climate,base);}}
+ const baseDrainage=options.baseDrainage??prepareBaseDrainage(pack);
+ if(baseDrainage.pack!==pack)throw Error('Base drainage input mismatch');
+ const routing=baseDrainage.routing,lakes=options.lakes?structuredClone(options.lakes).map(l=>({...l,inletIds:[],outletId:null})):discoverLakes(pack,routing,seed).map((l,i)=>({...l,name:language==='zh-TW'?`湖泊 ${i+1}`:`Lake ${i+1}`})),base={version:1,rivers:[],lakes,overlays:[]};
+ let h=deriveHydrology(pack,climate,base,{baseDrainage,preparedWater:options.preparedWater??null});
+ if(!options.lakes){const dry=new Set(h.lakes.filter(l=>l.converged&&l.dry&&l.closed).map(l=>l.id));if(dry.size){for(let i=lakes.length-1;i>=0;i--)if(dry.has(lakes[i].id))lakes.splice(i,1);h=deriveHydrology(pack,climate,base,{preparedWater:h.preparedWater,baseDrainage});}}
  const n=pack.points.length,channel=new Uint8Array(n),indegree=new Uint16Array(n);
  const annualFlow=Float64Array.from(pack.points,(_,i)=>h.flows.reduce((s,q,m)=>s+q[i]*MONTH_DAYS[m],0)/365);
  let totalLandArea=0,landCount=0;
@@ -306,56 +302,17 @@ export function generateNaturalGeography(pack,climate,seed,language='zh-TW',opti
   base.rivers.push({id,name:language==='zh-TW'?`河流 ${base.rivers.length+1}`:`River ${base.rivers.length+1}`,notes:'',geometry:path.map(k=>toLonLat(pack.points[k])),parentId:null,sourceLakeId:null,mouthLakeId:h.lakeAt[path.at(-1)]>=0?lakes[h.lakeAt[path.at(-1)]].id:null});
  }
  for(let k=0;k<base.rivers.length;k++){const r=base.rivers[k];r.parentId=cellToRiver.get(ends[k])??null;const first=pack.findCell(r.geometry[0]);for(let li=0;li<lakes.length;li++)if(!h.lakes[li].closed&&lakes[li].bed.some(b=>{const i=pack.findCell(b.position);return h.lakeAt[i]===li&&h.receiver[i]===first&&h.flows.some(q=>q[i]>=.05);}))r.sourceLakeId=lakes[li].id;}
+ // Persist the strongest channels within the authored geography contract.
+ // Unselected channels still participate in physical drainage.
+ const lakeVertices=lakes.reduce((sum,l)=>sum+l.bed.reduce((n,b)=>n+b.ring.length,0),0);
+ let vertices=lakeVertices;
+ const ranked=base.rivers.slice().sort((a,b)=>annualFlow[pack.findCell(b.geometry[0])]-annualFlow[pack.findCell(a.geometry[0])]||a.id.localeCompare(b.id));
+ const selected=new Set();
+ for(const r of ranked){if(selected.size>=2000)break;if(r.geometry.length>1000||vertices+r.geometry.length>100000)continue;selected.add(r.id);vertices+=r.geometry.length;}
+ base.rivers=base.rivers.filter(r=>selected.has(r.id));
+ for(const r of base.rivers)if(r.parentId&&!selected.has(r.parentId))r.parentId=null;
  for(const l of lakes){l.inletIds=base.rivers.filter(r=>r.mouthLakeId===l.id).map(r=>r.id);l.outletId=base.rivers.find(r=>r.sourceLakeId===l.id)?.id??null;}
+ if(typeof options.onPreparedWater==='function')options.onPreparedWater(h.preparedWater);
+ if(typeof options.onPreparedRouting==='function')options.onPreparedRouting(h.preparedRouting);
  return base;
-}
-
- // Conservative allocation of reservoir evaporation to represented parent areas.
-export function buildLakeFeedback(grid,pack,base,hydrology){
- const n=grid.points.length,byId=new Map(hydrology.lakes.map(l=>[l.id,l])),cellsById=new Map();
- if(hydrology.lakeFloorM)for(let i=0;i<hydrology.lakeAt.length;i++){const id=hydrology.lakes[hydrology.lakeAt[i]]?.id;if(id!==undefined){if(!cellsById.has(id))cellsById.set(id,[]);cellsById.get(id).push(i);}}
- return Array.from({length:12},(_,m)=>{
-  const evaporationMm=new Float64Array(n),wetFraction=new Float64Array(n),wetPackCells=new Uint8Array(pack.sources.length);
-  for(let li=0;li<base.lakes.length;li++){
-   const lake=base.lakes[li],result=byId.get(lake.id),month=result?.months[m];if(!month)continue;
-   const weights=new Map(),seen=new Set();let total=0;
-   const cells=hydrology.lakeFloorM?(cellsById.get(lake.id)??[]).filter(i=>hydrology.lakeFloorM[i]<month.waterLevelM):lake.bed.filter(b=>b.floorM<month.waterLevelM).map(b=>pack.findCell(b.position));
-   for(const i of cells){if(hydrology.lakes[hydrology.lakeAt[i]]?.id!==lake.id||seen.has(i))continue;seen.add(i);if(month.storageM3>0)wetPackCells[i]=1;
-    for(let k=0;k<pack.sources[i].length;k++){const g=pack.sources[i][k],a=pack.sourceAreas[i][k];weights.set(g,(weights.get(g)??0)+a);total+=a;}
-   }
-   if(!total&&month.evaporationM3>0){seen.clear();for(const b of lake.bed){const i=pack.findCell(b.position);if(hydrology.lakes[hydrology.lakeAt[i]]?.id!==lake.id||seen.has(i))continue;seen.add(i);for(let k=0;k<pack.sources[i].length;k++){const g=pack.sources[i][k],a=pack.sourceAreas[i][k];weights.set(g,(weights.get(g)??0)+a);total+=a;}}}
-   if(!total&&month.evaporationM3>0)throw Error('Lake evaporation has no parent grid allocation: '+lake.id);
-   for(const [g,a] of weights){if(!(grid.areas[g]>0))throw Error('Invalid lake feedback area');evaporationMm[g]+=month.evaporationM3*a/total/(grid.areas[g]*1000);}
-  }
-  for(let i=0;i<wetPackCells.length;i++)if(wetPackCells[i])for(let k=0;k<pack.sources[i].length;k++){const g=pack.sources[i][k];wetFraction[g]+=pack.sourceAreas[i][k]/grid.areas[g];}
-  for(let i=0;i<n;i++)wetFraction[i]=Math.min(1,wetFraction[i]);
-  return {evaporationMm,wetFraction,wetPackCells};
- });
-}
-export function lakeFeedbackResidual(a,b){
- let evaporationMm=0,wetFraction=0,changedWetCells=0;
- for(let m=0;m<12;m++)for(let i=0;i<b[m].evaporationMm.length;i++){
-  evaporationMm=Math.max(evaporationMm,Math.abs((a?.[m].evaporationMm[i]??0)-b[m].evaporationMm[i]));
-  wetFraction=Math.max(wetFraction,Math.abs((a?.[m].wetFraction[i]??0)-b[m].wetFraction[i]));
- }
- for(let m=0;m<12;m++)if(b[m].wetPackCells)for(let i=0;i<b[m].wetPackCells.length;i++)if((a?.[m].wetPackCells?.[i]??0)!==b[m].wetPackCells[i])changedWetCells++;
- return {evaporationMm,wetFraction,changedWetCells,converged:evaporationMm<=.1&&wetFraction<=.001&&changedWetCells===0};
-}
-
-// Aitken acceleration of the evaporation fixed point, only on unchanged wet
-// footprints and contracting sequences. The extrapolation is a trial input,
-// never a convergence claim; the next complete solve checks its true residual.
-export const MAX_LAKE_COUPLING_PASSES=8;
-export function accelerateLakeFeedback(previous,current,next){
- if(!previous||lakeFeedbackResidual(current,next).changedWetCells||lakeFeedbackResidual(previous,current).changedWetCells)return next;
- return next.map((month,m)=>{
-  const evaporationMm=month.evaporationMm.slice();
-  for(let i=0;i<evaporationMm.length;i++){
-   const a=previous[m].evaporationMm[i],b=current[m].evaporationMm[i],c=month.evaporationMm[i],d=b-a,e=c-b;
-   if(Math.abs(d)<1e-9)continue;
-   const ratio=e/d,trial=c+e*ratio/(1-ratio);
-   if(Math.abs(ratio)<.8&&trial>=0&&Number.isFinite(trial))evaporationMm[i]=trial;
-  }
-  return {...month,evaporationMm};
- });
 }

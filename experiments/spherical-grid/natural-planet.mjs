@@ -22,6 +22,7 @@ export function createNaturalPlanet(settings,{emergentIslands=true,onProgress=ig
  const seed=tectonicSeedFromLandMask(draft.grid);
  // Crust and mountain hints come from the completed terrestrial surface.
  onProgress({stage:'tectonics',fraction:.33});
+ const geologyLandHeights=Float64Array.from(draft.grid.heights,h=>h<0?-1:h);
  const tectonics=analyzeSphericalPlates(draft.grid,{seed});
  onProgress({stage:'seafloor',fraction:.45});
  const seafloor=generatePlateSeafloor(draft.grid,{seed,tectonics});
@@ -41,5 +42,5 @@ export function createNaturalPlanet(settings,{emergentIslands=true,onProgress=ig
  const total=draft.grid.areas.reduce((s,a)=>s+a,0);
  const measuredLandPercent=100*draft.grid.areas.reduce((s,a,i)=>s+(draft.grid.heights[i]>=0?a:0),0)/total;
  return {...draft,measuredLandPercent,tolerancePercent:draft.tolerancePercent+(emergentIslands ? .12 : 0),islandGenesis,
-  addedIslandLandPercent:proposal?.addedAreaPercent??0,refinement,tectonics,seafloor,generator:'nexus-natural-planet-v5'};
+  addedIslandLandPercent:proposal?.addedAreaPercent??0,refinement,tectonics,geologyLandHeights,seafloor,generator:'nexus-natural-planet-v5'};
 }

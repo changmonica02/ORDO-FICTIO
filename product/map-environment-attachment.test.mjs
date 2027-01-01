@@ -37,3 +37,14 @@ test('Drive attachments use the private appDataFolder, match item and digest, de
  await assert.rejects(drive.saveMapEnvironment('map-a',reference,new Blob(['bad'])),/Invalid environment/);
  assert.equal(writes,1);
 });
+
+test('chunked encoding preserves typed array offsets and legacy version one payloads',async()=>{
+ const backing=new Uint8Array(30007);for(let i=0;i<backing.length;i++)backing[i]=i%251;
+ const result={month:backing.subarray(3,30006),temperature:new Float32Array([1.25,-3.5])};
+ const {reference,blob}=await encodeEnvironment('source',result);
+ assert.deepEqual(await decodeEnvironment(reference,blob,'source'),result);
+ const raw=JSON.parse(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text());
+ assert.equal(raw.version,1);assert.equal(raw.result.month.data,Buffer.from(result.month).toString('base64'));
+ await assert.rejects(encodeEnvironment('source',{bad:new Float32Array([NaN])}),/Invalid environment array/);
+ await assert.rejects(encodeEnvironment('source',{bad:new Uint8Array(2000001)}),/Invalid environment array/);
+});
