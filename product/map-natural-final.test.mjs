@@ -146,3 +146,21 @@ test('full-grid geology is invariant to submerged depth changes',async()=>{
  assert.equal(canReuseInitialGeology(grid,null,land),true);
  assert.deepEqual(analyzePlanetGeology(grid,null),before);
 });
+
+test('full-resolution single-pass climate hydrology ecology and attachment', {timeout:900000},async()=>{
+ const start=performance.now(),grid=generate(60);
+ grid.heights=Float64Array.from(grid.points,([x,y,z])=>x>.25?12+16*Math.max(0,1-Math.abs(y)*3):-25);
+ const ocean=oceanConnected(grid,grid.heights.findIndex(h=>h===-25));
+ assert.equal(grid.points.length,36002);
+ const mark=(stage)=>console.log('FULL-NATURE',JSON.stringify({stage,ms:performance.now()-start,rssMiB:process.memoryUsage().rss/1048576}));
+ const climate=generateMonthlyClimate(grid,{oceanMask:ocean});mark('climate');assert.equal(climate.months.length,12);
+ const pack=generateSphericalPack(grid,{oceanMask:ocean});mark('pack');
+ let preparedWater,preparedRouting;const baseDrainage=prepareBaseDrainage(pack);
+ const base=generateNaturalGeography(pack,climate,721,undefined,{baseDrainage,onPreparedWater:v=>preparedWater=v,onPreparedRouting:v=>preparedRouting=v});mark('geography');
+ const hydro=deriveHydrology(pack,climate,base,{baseDrainage,preparedWater,preparedRouting});mark('hydrology');
+ for(const b of hydro.routingBudget){assert.ok(Math.abs(b.residualM3)<Math.max(1,b.inputM3*1e-10));assert.ok(Math.abs(b.transferResidualM3)<Math.max(1,b.inputM3*1e-10));}
+ const natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro));mark('ecology');
+ const {reference,blob}=await encodeEnvironment('full-grid-721',{climate:projectClimate(grid,climate,[]),natural});mark('attachment');
+ const restored=await decodeEnvironment(reference,blob,'full-grid-721');assert.equal(restored.natural.lakes.length,base.lakes.length);mark('complete');
+ console.log('FULL-NATURE-RESULT',JSON.stringify({cells:grid.points.length,packCells:pack.points.length,rivers:base.rivers.length,lakes:base.lakes.length,bytes:blob.size,ms:performance.now()-start}));
+});
