@@ -134,3 +134,15 @@ test('initial geology reuse invalidates changed land and preserves submerged dep
  assert.equal(canReuseInitialGeology(grid,{cells:[1]},land),false);
  assert.equal(canReuseInitialGeology(grid,null,new Float64Array(2)),false);
 });
+
+test('full-grid geology is invariant to submerged depth changes',async()=>{
+ const {createGlobalGrid}=await import('../experiments/spherical-grid/global-config.mjs');
+ const {analyzePlanetGeology,canReuseInitialGeology}=await import('../experiments/spherical-grid/emergent-islands.mjs');
+ const grid=createGlobalGrid();
+ for(let i=0;i<grid.points.length;i++)grid.heights[i]=grid.points[i][0]>.2?12+Math.max(0,grid.points[i][2])*20:-1;
+ const land=Float64Array.from(grid.heights,h=>h<0?-1:h);
+ const before=analyzePlanetGeology(grid,null);
+ for(let i=0;i<grid.heights.length;i++)if(grid.heights[i]<0)grid.heights[i]=-10-(i%50);
+ assert.equal(canReuseInitialGeology(grid,null,land),true);
+ assert.deepEqual(analyzePlanetGeology(grid,null),before);
+});
