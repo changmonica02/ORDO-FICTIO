@@ -121,3 +121,16 @@ test('F6 polar, humid tropical and dry tropical classification; snow and growing
  assert.ok(ecologicalThermalIndicators(t).degreeDays5>0);
  console.log('F6',JSON.stringify({peakSnowMm:Math.max(...w.snow),gdd5:ecologicalThermalIndicators(t).degreeDays5}));
 });
+
+test('initial geology reuse invalidates changed land and preserves submerged depth changes',async()=>{
+ const {canReuseInitialGeology}=await import('../experiments/spherical-grid/emergent-islands.mjs');
+ const land=Float64Array.from([12,-1,25,-1]);
+ const grid={heights:Float64Array.from([12,-80,25,-4])};
+ assert.equal(canReuseInitialGeology(grid,null,land),true);
+ grid.heights[1]=3;
+ assert.equal(canReuseInitialGeology(grid,null,land),false);
+ assert.equal(canReuseInitialGeology(grid,{cells:[1]},land),true);
+ grid.heights[2]=26;
+ assert.equal(canReuseInitialGeology(grid,{cells:[1]},land),false);
+ assert.equal(canReuseInitialGeology(grid,null,new Float64Array(2)),false);
+});
