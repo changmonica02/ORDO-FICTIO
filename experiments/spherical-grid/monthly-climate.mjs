@@ -333,7 +333,7 @@ export function summarizeTemperature(grid,context,atmosphere,sst){
 }
 export function classifyMonthlyClimate(months,oceanMask){
  const koppen=new Uint8Array(oceanMask.length);
- for(let i=0;i<koppen.length;i++)if(!oceanMask[i])koppen[i]=KOPPEN_CODES.indexOf(classifyKoppen(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i])));
+ for(let i=0;i<koppen.length;i++)if(!oceanMask[i])koppen[i]=KOPPEN_CODES.indexOf(classifyKoppen(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),{latitude:Math.asin(clamp(grid.points[i][2]))*180/Math.PI}));
  return koppen;
 }
 // Release generation-only coefficient buffers after climate derivation.
