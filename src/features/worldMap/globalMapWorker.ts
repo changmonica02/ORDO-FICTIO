@@ -27,6 +27,18 @@ function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid']
  if(coastCache?.seed!==seed||coastCache.mask.length!==mask.length||coastCache.mask.some((value,i)=>value!==mask[i]))coastCache={seed,mask,surface:createPackedCoast(grid,mask,seed)};
  return coastCache.surface;
 }
+// One terrain-scoped upstream entry; never persist solver buffers in attachments.
+let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateMonthlyClimate>}|undefined;
+function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean){
+ const key=JSON.stringify([2,project.environmentTerrain??project.terrain,project.islandGenesis]);
+ if(!force&&upstreamCache?.key===key)return upstreamCache;
+ upstreamCache=undefined;
+ report({stage:'tectonics',fraction:.53});
+ const tectonics=analyzePlanetGeology(environment.grid,project.islandGenesis);
+ const climate=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
+ releaseMonthlyClimateCoefficients(climate);
+ return upstreamCache={key,tectonics,climate};
+}
 const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
 const WATER_FIELDS=['pet','aet','runoff','baseflow','soil','snow','groundwater'] as const;
 type StoredWater={version:1;capacityMm:Float32Array;months:Record<typeof WATER_FIELDS[number],Float32Array>[]};
@@ -131,10 +143,11 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   let climate:StoredEnvironment['climate']|undefined,tectonics:StoredEnvironment['tectonics']|undefined,natural:NaturalMapDrawing|undefined,environmentBlob:Blob|undefined;
   if(derive){
    project.climateVersion=2;project.packSettings??={version:1,detail:1};
-   tectonics=analyzePlanetGeology(environment.grid,project.islandGenesis);
+   const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature');
+   tectonics=upstream.tectonics;
    let result:StoredEnvironment;
    {
-   const climateModel=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
+   const climateModel=upstream.climate;
    report({stage:'hydrology',fraction:.90});
    const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
    if(!project.naturalGeography)project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language) as GlobalMapProject['naturalGeography'];
@@ -163,7 +176,6 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
     report({stage:'ecosystems',fraction:.95});
     natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
    }
-   releaseMonthlyClimateCoefficients(climateModel);
    climateModel.koppen=classifyMonthlyClimate(climateModel.months,environment.geography.ocean);
    climate=projectClimate(environment.grid,climateModel,[]);
    result={climate,natural,tectonics,water:compactWater(climateModel)};
