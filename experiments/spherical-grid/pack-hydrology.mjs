@@ -252,7 +252,7 @@ export function generateNaturalGeography(pack,climate,seed,language='zh-TW',opti
  const baseDrainage=options.baseDrainage??prepareBaseDrainage(pack);
  if(baseDrainage.pack!==pack)throw Error('Base drainage input mismatch');
  const routing=baseDrainage.routing,lakes=options.lakes?structuredClone(options.lakes).map(l=>({...l,inletIds:[],outletId:null})):discoverLakes(pack,routing,seed).map((l,i)=>({...l,name:language==='zh-TW'?`湖泊 ${i+1}`:`Lake ${i+1}`})),base={version:1,rivers:[],lakes,overlays:[]};
- let h=deriveHydrology(pack,climate,base,{baseDrainage});
+ let h=deriveHydrology(pack,climate,base,{baseDrainage,preparedWater:options.preparedWater??null});
  if(!options.lakes){const dry=new Set(h.lakes.filter(l=>l.converged&&l.dry&&l.closed).map(l=>l.id));if(dry.size){for(let i=lakes.length-1;i>=0;i--)if(dry.has(lakes[i].id))lakes.splice(i,1);h=deriveHydrology(pack,climate,base,{preparedWater:h.preparedWater,baseDrainage});}}
  const n=pack.points.length,channel=new Uint8Array(n),indegree=new Uint16Array(n);
  const annualFlow=Float64Array.from(pack.points,(_,i)=>h.flows.reduce((s,q,m)=>s+q[i]*MONTH_DAYS[m],0)/365);
