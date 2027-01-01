@@ -231,11 +231,20 @@ export function classifyPotentialHabitat(t,p,water,options={}){
  if(biome==='T6')return hot<=0||(water.snow?.length===12&&water.snow.every(x=>x>50)&&hot<5)?'snow-ice':(options.relativeHeightM??0)>50||elevation>=1500?'alpine':'tundra';
  const vegetation=(options.scoredProfile??evaluatePotentialEcosystems(t,p,water,options)).vegetation;
  if(biome==='T5')return vegetation.cover>=.18?'semi-desert':mean<12?'cold-desert':'hot-desert';
- if(biome==='T1')return elevation>=800?'montane-forest':moisture.growingSatisfaction>=.92&&moisture.longestDrySeason<=1&&moisture.severeMonths===0?'rainforest':'seasonal-forest';
- if(biome==='T2'){
-  if(cold< -3&&(mean<7||ecologicalThermalIndicators(t).degreeDays5<1200))return 'boreal';
-  if(annual>=1400&&aridity>1.2&&moisture.growingSatisfaction>=.9&&dry<=1&&hot<24)return 'temperate-rainforest';
-  if(cold>=8&&hot>=22)return 'evergreen';return 'deciduous';
+ if(biome==='T1'||biome==='T2'){
+  const wet=rising(moisture.growingSatisfaction,.55,.95)*falling(moisture.longestDrySeason,1,6);
+  const thermal=ecologicalThermalIndicators(t);
+  const candidates=biome==='T1'?[
+   ['rainforest',wet*rising(cold,15,22)*falling(elevation,600,1800)],
+   ['seasonal-forest',(.3+.7*(1-wet))*rising(cold,12,19)],
+   ['montane-forest',rising(elevation,500,1800)*(.3+.7*wet)]
+  ]:[
+   ['boreal',falling(cold,-8,2)*falling(thermal.degreeDays5,700,1800)],
+   ['temperate-rainforest',wet*rising(aridity,.7,1.5)*falling(hot,20,28)],
+   ['evergreen',rising(cold,3,12)*rising(hot,16,25)],
+   ['deciduous',(.35+.65*falling(cold,3,12))*rising(thermal.degreeDays5,400,1400)]
+  ];
+  return candidates.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0][0];
  }
  if(biome==='T3')return cold>=12?'dry-shrub':'seasonal-shrub';
  const f=vegetation.fractions;
