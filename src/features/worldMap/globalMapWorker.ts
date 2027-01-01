@@ -8,10 +8,10 @@ import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/
 import {applyGlobalHeightEdits} from '../../../experiments/spherical-grid/terrain-edits.mjs';
 import type {HeightBrush,HeightStroke} from './globalMapClient';
 import {generateSphericalPack,createPackedCoast} from '../../../experiments/spherical-grid/spherical-pack.mjs';
-import {generateNaturalGeography,deriveHydrology,resolveRiverPath,buildLakeFeedback,lakeFeedbackResidual,accelerateLakeFeedback,MAX_LAKE_COUPLING_PASSES} from '../../../experiments/spherical-grid/pack-hydrology.mjs';
+import {generateNaturalGeography,deriveHydrology,prepareHydrologyTopology,resolveRiverPath,buildLakeFeedback,lakeFeedbackResidual,accelerateLakeFeedback,MAX_LAKE_COUPLING_PASSES} from '../../../experiments/spherical-grid/pack-hydrology.mjs';
 import {derivePackEcosystems} from '../../../experiments/spherical-grid/pack-ecosystems.mjs';
 import {projectNaturalGeography} from '../../../experiments/spherical-grid/natural-display.mjs';
-import {generateMonthlyClimate} from '../../../experiments/spherical-grid/monthly-climate.mjs';
+import {generateMonthlyClimate,classifyMonthlyClimate,releaseMonthlyClimateCoefficients} from '../../../experiments/spherical-grid/monthly-climate.mjs';
 import {createNaturalPlanet} from '../../../experiments/spherical-grid/natural-planet.mjs';
 import {oceanConnected} from '../../../experiments/spherical-grid/pack.mjs';
 import {createNaturalLand,largestOceanSeed} from '../../../experiments/spherical-grid/natural-land.mjs';
@@ -132,8 +132,9 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   if(derive){
    project.climateVersion=2;project.packSettings??={version:1,detail:1};
    tectonics=analyzePlanetGeology(environment.grid,project.islandGenesis);
-   let climateModel=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean});
-   climate=projectClimate(environment.grid,climateModel,[]);
+   let result:StoredEnvironment;
+   {
+   let climateModel=generateMonthlyClimate(environment.grid,{onProgress:report,oceanMask:environment.geography.ocean,deferClassification:true});
    report({stage:'hydrology',fraction:.90});
    const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
    if(!project.naturalGeography)project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language) as GlobalMapProject['naturalGeography'];
@@ -156,25 +157,33 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    if(project.naturalGeography){
     const base=project.environmentGeography??project.naturalGeography;
     const routingOptions={repairProjection:!project.naturalGeography.rivers.some(r=>r.lock&&r.lock!=='none')};
-    let hydro=deriveHydrology(pack,climateModel,base,routingOptions);
+    // Reuse only within this generation; edits and new requests rebuild topology.
+    const topology=prepareHydrologyTopology(pack,base,routingOptions);
+    const solveOptions={...routingOptions,topology};
+    let hydro=deriveHydrology(pack,climateModel,base,solveOptions);
     let feedback=buildLakeFeedback(environment.grid,pack,base,hydro);
     let residual=lakeFeedbackResidual(null,feedback);
     let passes=0,priorFeedback:typeof feedback|undefined;
     for(let pass=0;pass<MAX_LAKE_COUPLING_PASSES&&!residual.converged;pass++){
      passes++;
-     climateModel=generateMonthlyClimate(environment.grid,{oceanMask:environment.geography.ocean,lakeFeedback:feedback,thermalState:climateModel.thermalState});
-     hydro=deriveHydrology(pack,climateModel,base,routingOptions);
+     climateModel=generateMonthlyClimate(environment.grid,{oceanMask:environment.geography.ocean,lakeFeedback:feedback,thermalState:climateModel.thermalState,deferClassification:true});
+     hydro=deriveHydrology(pack,climateModel,base,solveOptions);
      const next=buildLakeFeedback(environment.grid,pack,base,hydro);
      residual=lakeFeedbackResidual(feedback,next);
      const trial=accelerateLakeFeedback(priorFeedback,feedback,next);priorFeedback=feedback;feedback=trial;
     }
-    climate=projectClimate(environment.grid,climateModel,[]);
     coupling={version:1,passes,...residual};
     if(!residual.converged)console.warn('Lake atmosphere coupling did not converge',residual);
     report({stage:'ecosystems',fraction:.95});
     natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro)) as NaturalMapDrawing;
    }
-   const source=await environmentSource(project),result={climate,natural,tectonics,coupling,water:compactWater(climateModel)};
+   releaseMonthlyClimateCoefficients(climateModel);
+   climateModel.koppen=classifyMonthlyClimate(climateModel.months,environment.geography.ocean);
+   climate=projectClimate(environment.grid,climateModel,[]);
+   result={climate,natural,tectonics,coupling,water:compactWater(climateModel)};
+   }
+   // Solver-only data is out of scope before attachment encoding allocates buffers.
+   const source=await environmentSource(project);
    const encoded=await encodeEnvironment(source,compact(result));
    project.environmentAttachment=encoded.reference as GlobalMapProject['environmentAttachment'];environmentBlob=encoded.blob;
    hydrated={sha:encoded.reference.sha256,source,result};

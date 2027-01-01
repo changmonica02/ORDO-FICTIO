@@ -73,7 +73,7 @@ function project(points,map,item,scale,values){
   if(value>values[i])values[i]=value;
  }
 }
-function compose(grid,points,patches,scale){
+function compose(points,patches,scale){
  const scores=new Float32Array(points.length);scores.fill(-30);
  const groups=new Map();
  for(const {map,item} of patches){
@@ -81,10 +81,10 @@ function compose(grid,points,patches,scale){
   if(!groups.has(item.groupId)){const field=new Float32Array(points.length);field.fill(-30);groups.set(item.groupId,field);}
   project(points,map,item,scale,groups.get(item.groupId));
  }
- const fields=[...groups.values()],owners=new Int8Array(points.length);
+ const fields=[...groups.values()];
  for(let i=0;i<points.length;i++){
   let best=-30,second=-30;
-  for(let k=0;k<fields.length;k++){const v=fields[k][i];if(v>best){second=best;best=v;owners[i]=k;}else if(v>second)second=v;}
+  for(let k=0;k<fields.length;k++){const v=fields[k][i];if(v>best){second=best;best=v;}else if(v>second)second=v;}
   // As in grouped crust construction, neighbouring cores in one group may
   // merge. Different groups retain a meandering strait where their fields
   // compete, rather than joining automatically at a pole or narrow isthmus.
@@ -94,24 +94,15 @@ function compose(grid,points,patches,scale){
   }
   scores[i]=best;
  }
- // At 36,002 cells a narrow continuous channel can fall BETWEEN samples.
- // Preserve one sea cell on each competing-group edge, on the lower side.
- // Aggregated worlds deliberately permit inter-group joining instead.
- const channel=new Uint8Array(points.length);
- if(patches[0].item.structure!=='aggregated')for(let i=0;i<scores.length;i++)if(scores[i]>=0){
-  for(const j of grid.neighbors[i])if(scores[j]>=0&&owners[i]!==owners[j]&&
-   (scores[i]<scores[j]||(scores[i]===scores[j]&&i<j))){channel[i]=1;break;}
- }
+ // Let native terrain and field competition determine straits without forced cell cuts.
  for(const {map,item} of patches)if(item.type!=='continent')project(points,map,item,1,scores);
- // Keep the explicit strait below the allowed land-calibration cutoff.
- for(let i=0;i<scores.length;i++)if(channel[i])scores[i]=Math.min(scores[i],-6);
  return scores;
 }
 function landArea(grid,scores){let area=0;for(let i=0;i<scores.length;i++)if(scores[i]>=0)area+=grid.areas[i];return area;}
 function calibrate(grid,points,patches,target){
  let lo=.45,hi=3.2,best=null;
  for(let k=0;k<11;k++){
-  const scale=(lo+hi)/2,scores=compose(grid,points,patches,scale),area=landArea(grid,scores);
+  const scale=(lo+hi)/2,scores=compose(points,patches,scale),area=landArea(grid,scores);
   if(!best||Math.abs(area-target)<Math.abs(best.area-target))best={scale,scores,area};
   if(area<target)lo=scale;else hi=scale;
  }

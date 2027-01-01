@@ -110,8 +110,9 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
    const project=await readGlobalMapProject(blob);
    if(!mounted)throw new Error('地圖工作區已關閉');
    const ref=project.environmentAttachment,attachment=ref&&pendingEnvironment(ref);
-   if(ref&&attachment&&ref.sha256!==currentItem.project?.environmentAttachment?.sha256){
-    try{await storeDraftEnvironment(attachmentScope,ref,attachment);}catch{await saveEnvironment(ref,attachment);}
+   if(ref&&ref.sha256!==currentItem.project?.environmentAttachment?.sha256){
+    if(attachment){try{await storeDraftEnvironment(attachmentScope,ref,attachment);}catch{await saveEnvironment(ref,attachment);}}
+    else if(!await readDraftEnvironment(attachmentScope,ref)&&!await readEnvironment(ref))throw Error('地圖環境附件不完整；保留原草稿。');
    }
    checkpoint.save({project,revision:base});
    if(draft?.source!==checkpoint)draft?.source.clear();
@@ -172,7 +173,9 @@ export function mountWorldMap(host:HTMLElement,{item,revision,checkpoint,previou
  }
  if(item.project)showEditor();
  else root.render(<WorldMapCreator onImport={name=>void importMap(name)} initialName={item.title} onCancel={onClose} onCreate={async(title,_blob,result)=>{
+   await repository.stageDraft(item.parent??item.id,item.id,currentRevision,globalMapBlob(result.project));
    await commit(result.project,title);
+   checkpoint.clear();draft=undefined;
    rememberGeneratedMap(item.id,result);
    showEditor();
   }}/>);
