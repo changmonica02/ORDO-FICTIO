@@ -15,12 +15,12 @@ import {prepareFFSL,applyFFSL} from '../transport/spherical-ffsl.mjs';
 import {prepareDualGeometry} from '../transport/spherical-transport-geometry.mjs';
 /** @type {(progress: import('../../globalMapProgress').GenerationProgress)=>void} */
 const ignoreProgress=()=>{};
-import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperatureTransport} from '../../core/oceanHeat.mjs';
+import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperatureTransport} from '../ocean/oceanHeat.mjs';
 export {transportSST};
 // Monthly climatological equilibrium, not a sequence of daily weather states.
 import {dot,clamp,km,sphericalField} from '../../core/grid/sphericalField.mjs';
-import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../../core/surfaceOcean.mjs';
-import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../core/surfaceAtmosphere.mjs';
+import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../ocean/surfaceOcean.mjs';
+import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../atmosphere/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
 import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,releaseSlowLandWater,prepareLayeredLandWaterCoefficients,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from '../hydrology/ecosystem-water.mjs';
