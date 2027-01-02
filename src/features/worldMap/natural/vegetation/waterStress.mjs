@@ -1,0 +1,20 @@
+import {MONTH_DAYS} from '../climate/environment-indicators.mjs';
+// Monthly actual water availability, with a precipitation proxy for legacy inputs.
+export function vegetationWaterStress(t,p,water){
+ const capacity=water.capacityMm??150;
+ const actual=water.aet?.length===12&&Array.from(water.aet).every(x=>Number.isFinite(x)&&x>=0);
+ const soil=water.soil?.length===12&&Array.from(water.soil).every(x=>Number.isFinite(x)&&x>=0);
+ let demand=0,supply=0,activeDays=0,stressDays=0,severity=0,dryMonths=0,severeMonths=0,streak=0,longest=0;
+ const stress=Array.from(t,(temp,m)=>{
+  const pet=water.evaporativeDemand?.[m]??water.pet[m],aet=actual?Math.min(pet,water.aet[m]):Math.min(pet,p[m]);
+  const ratio=pet>1?aet/pet:1,saturation=soil?Math.min(1,water.soil[m]/Math.max(1,capacity)):null;
+  const active=temp>5&&pet>1;
+  if(active){demand+=pet;supply+=aet;activeDays+=MONTH_DAYS[m];stressDays+=MONTH_DAYS[m]*(1-ratio);severity+=pet*(1-ratio)**2;}
+  const dry=active&&ratio<.75&&(saturation===null||saturation<.5);
+  if(dry)dryMonths++;
+  if(active&&ratio<.5)severeMonths++;
+  return dry;
+ });
+ for(let m=0;m<24;m++){streak=stress[m%12]?Math.min(12,streak+1):0;longest=Math.max(longest,streak);}
+ return {activeDays,stressDays,droughtSeverity:demand>1?severity/demand:0,growingSatisfaction:demand>1?supply/demand:1,dryMonths,severeMonths,longestDrySeason:longest,actual};
+}

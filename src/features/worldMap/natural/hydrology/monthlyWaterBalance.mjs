@@ -1,0 +1,56 @@
+import {MONTH_DAYS} from '../climate/environment-indicators.mjs';
+import {potentialEvapotranspiration} from '../climate/evapotranspiration.mjs';
+import {monthlySolarRadiation} from '../climate/solarRadiation.mjs';
+import {SEASONAL_WATER_PARAMETERS,snowfallFraction} from '../cryosphere/seasonalSnow.mjs';
+import {layeredLandWaterStep} from './landWater.mjs';
+import {ecologicalWaterIndicators} from './waterIndicators.mjs';
+export function monthlyWaterBalance(temperature,precipitation,latitude,{capacityMm=150,...forcing}={}){
+ const capacity=Math.max(60,Math.min(240,capacityMm)),p=SEASONAL_WATER_PARAMETERS;
+ const pet=forcing.petOverride?Array.from(forcing.petOverride):potentialEvapotranspiration(temperature,latitude,forcing),runoff=Array(12).fill(0),aet=Array(12).fill(0),soil=Array(12).fill(0),snow=Array(12).fill(0),storageChange=Array(12).fill(0),snowChange=Array(12).fill(0);
+ const groundwater=Array(12).fill(0),groundwaterChange=Array(12).fill(0),quickRunoff=Array(12).fill(0),overflowRunoff=Array(12).fill(0),infiltration=Array(12).fill(0),recharge=Array(12).fill(0),baseflow=Array(12).fill(0);
+ if(pet.length!==12||pet.some(v=>!Number.isFinite(v)||v<0))throw Error('Invalid monthly PET');
+ const waterSteps=forcing.waterSteps??80;if(!Number.isInteger(waterSteps)||waterSteps<1||waterSteps>80)throw Error('Invalid water steps');
+ const slope=Math.max(0,forcing.effectiveSlope??forcing.slope??0);
+ const rootSoil=Array(12).fill(0),deepSoil=Array(12).fill(0),capillaryReturn=Array(12).fill(0),deepReturn=Array(12).fill(0);
+ const snowfall=Array(12).fill(0),rainfall=Array(12).fill(0),snowmelt=Array(12).fill(0),budgetError=Array(12).fill(0);
+ const meltPotential=temperature.map((t,m)=>Math.max(0,t)*MONTH_DAYS[m]*p.meltDegreeDay*(.5+Math.min(1,monthlySolarRadiation(latitude,m)/40)));
+ const permanentIce=Array(12).fill(0),permanentIceChange=Array(12).fill(0),minimumSnowByMonth=Array(12).fill(0),iceMelt=Array(12).fill(0);
+ const separateIce=forcing.separateIce===true;
+ let ice=0;
+ let storage=capacity/2,deep=0,snowpack=0,groundwaterStorage=0,groundwaterClosure=0,years=0,converged=false,soilClosure=0,snowClosure=0,previousAccumulation=null,previousMinimum=null,perennialAccumulation=false;
+ for(let year=0;year<p.maxYears;year++){
+  const startRoot=storage,startDeep=deep,startSnow=snowpack,startGroundwater=groundwaterStorage;let minimumSnow=snowpack;
+  for(let m=0;m<12;m++){
+   const initialSoil=storage+deep,initialSnow=snowpack,initialGroundwater=groundwaterStorage,initialIce=ice,precip=precipitation[m];
+   snowfall[m]=precip*snowfallFraction(temperature[m]);rainfall[m]=precip-snowfall[m];
+   const steps=waterSteps,dt=MONTH_DAYS[m]/steps;
+   let monthMinimum=snowpack;iceMelt[m]=0;
+   for(const field of [aet,runoff,quickRunoff,overflowRunoff,infiltration,recharge,baseflow,capillaryReturn,deepReturn,snowmelt])field[m]=0;
+   for(let sub=0;sub<steps;sub++){
+    snowpack+=snowfall[m]/steps;
+    const melt=Math.min(snowpack,meltPotential[m]/steps);snowpack-=melt;snowmelt[m]+=melt;
+    const thaw=separateIce?Math.min(ice,Math.max(0,meltPotential[m]/steps-melt)*2):0;ice-=thaw;iceMelt[m]+=thaw;monthMinimum=Math.min(monthMinimum,snowpack);
+    const step=layeredLandWaterStep(storage,deep,groundwaterStorage,rainfall[m]/steps+melt+thaw,pet[m]/steps,capacity,temperature[m],slope,dt);
+    storage=step.storage;deep=step.deep;groundwaterStorage=step.groundwater;
+    aet[m]+=step.aet;runoff[m]+=step.runoff;quickRunoff[m]+=step.quick;overflowRunoff[m]+=step.overflow;infiltration[m]+=step.infiltration;recharge[m]+=step.recharge;baseflow[m]+=step.baseflow;capillaryReturn[m]+=step.capillaryReturn;deepReturn[m]+=step.deepReturn;
+    minimumSnow=Math.min(minimumSnow,snowpack);
+   }
+   permanentIce[m]=ice;permanentIceChange[m]=ice-initialIce;
+   // Minimum seasonal stock within the month, before annual firn transfer.
+   minimumSnowByMonth[m]=monthMinimum;
+   rootSoil[m]=storage;deepSoil[m]=deep;groundwater[m]=groundwaterStorage;groundwaterChange[m]=groundwaterStorage-initialGroundwater;
+   soil[m]=storage+deep;snow[m]=snowpack;storageChange[m]=storage+deep-initialSoil;snowChange[m]=snowpack-initialSnow;
+   budgetError[m]=precip-aet[m]-runoff[m]-storageChange[m]-snowChange[m]-groundwaterChange[m]-permanentIceChange[m];
+   minimumSnow=Math.min(minimumSnow,snowpack);
+  }
+  if(separateIce){const transfer=Math.max(0,minimumSnow);snowpack-=transfer;ice+=transfer;snow[11]=snowpack;snowChange[11]-=transfer;permanentIce[11]=ice;permanentIceChange[11]+=transfer;}
+  years=year+1;groundwaterClosure=Math.abs(groundwaterStorage-startGroundwater);soilClosure=Math.abs(storage-startRoot)+Math.abs(deep-startDeep);const accumulation=snowpack-startSnow;snowClosure=Math.abs(accumulation);
+  // Stable positive annual accumulation is a separate regime, not periodic snow closure.
+  perennialAccumulation=previousAccumulation!==null&&previousMinimum>p.closureMm&&minimumSnow>p.closureMm&&accumulation>p.closureMm&&Math.abs(accumulation-previousAccumulation)<=p.closureMm;
+  converged=soilClosure<=p.closureMm&&groundwaterClosure<=p.closureMm&&snowClosure<=p.closureMm;
+  if(converged||(soilClosure<=p.closureMm&&groundwaterClosure<=p.closureMm&&perennialAccumulation))break;
+  previousAccumulation=accumulation;previousMinimum=minimumSnow;
+ }
+ const result={capacityMm:capacity,permanentIce,permanentIceChange,minimumSnow:minimumSnowByMonth,iceMelt,pet,aet,runoff,soil,rootSoil,deepSoil,capillaryReturn,deepReturn,snow,storageChange,snowChange,snowfall,rainfall,snowmelt,groundwater,groundwaterChange,quickRunoff,overflowRunoff,infiltration,recharge,baseflow,annualDeficit:pet.reduce((s,x,m)=>s+Math.max(0,x-aet[m]),0),snowAccumulationMm:snowChange.reduce((s,x)=>s+x,0),seasonalDiagnostics:{years,converged,perennialAccumulation,soilClosureMm:soilClosure,groundwaterClosureMm:groundwaterClosure,snowClosureMm:snowClosure,maxBudgetErrorMm:Math.max(...budgetError.map(Math.abs))}};
+ result.waterIndicators=ecologicalWaterIndicators(temperature,precipitation,result);return result;
+}
