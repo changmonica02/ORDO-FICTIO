@@ -1,3 +1,4 @@
+import {derivePackSoil} from './natural/soil/soilProperties.mjs';
 import {deriveClimateIndicators} from './natural/climate/environment-indicators.mjs';
 import {deriveBedrock,samplePackBedrock} from './natural/geology/bedrock.mjs';
 import {packedCoast,upstreamCache,packStageCache,setUpstreamCache,setPackStageCache,type PackStage} from './workerGenerationCache';
@@ -40,7 +41,9 @@ export function derivePackStage(environment:ReturnType<typeof importGlobalTerrai
  if(packStageCache?.upstream===upstream&&packStageCache.key===key)return packStageCache;
  setPackStageCache(undefined);
  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
- return setPackStageCache({key,upstream,pack,bedrock:samplePackBedrock(pack,upstream.bedrock),baseDrainage:prepareBaseDrainage(pack)})!;
+ const bedrock=samplePackBedrock(pack,upstream.bedrock),baseDrainage=prepareBaseDrainage(pack);
+ const soil=derivePackSoil(pack,bedrock,upstream.climate,baseDrainage.routing);
+ return setPackStageCache({key,upstream,pack,bedrock,soil,baseDrainage})!;
 }
 export function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined,preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined,report:(p:GenerationProgress)=>void):NaturalMapDrawing|undefined{
  if(!project.naturalGeography)return;
