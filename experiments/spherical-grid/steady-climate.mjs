@@ -1,10 +1,48 @@
 import {prepareParameterizedThermalClimate,prepareMonthlyMoistureCoefficients,prepareOceanExchange} from './monthly-climate.mjs';
 export const STEADY_RAIN_PARAMETERS=Object.freeze({humidityThreshold:.5,convectiveThreshold:.75,condensationDays:1.5,supersaturationDays:.75,softRate:35});
 const days=[31,28,31,30,31,30,31,31,30,31,30,31];
+export const STEADY_TERRAIN_PARAMETERS=Object.freeze({localWeight:.25,regionalWeight:.5,broadWeight:.25,regionalDiffusionKm2:20000,broadDiffusionKm2:80000,leeGainPerMps:8});
+const terrainDot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+// Smooth elevation, never precipitation; cache geometry and terrain across months.
+export function prepareSteadyTerrain(grid,context){
+ if(context.steadyTerrain)return context.steadyTerrain;
+ const p=STEADY_TERRAIN_PARAMETERS,n=grid.points.length,area=grid.areas,edges=context.edges;
+ const local=Float64Array.from(grid.heights,(v,i)=>context.oceanMask[i]?0:Math.max(0,v*100));
+ const rates=new Float64Array(n),coeff=Float64Array.from(edges,({i,j,d})=>{
+  const k=2*(area[i]/grid.neighbors[i].length+area[j]/grid.neighbors[j].length)/(d*d);
+  rates[i]+=k/area[i];rates[j]+=k/area[j];return k;
+ });
+ const maxRate=rates.reduce((a,b)=>Math.max(a,b),0);
+ const smooth=(initial,diffusion)=>{
+  let field=initial.slice(),next=new Float64Array(n);
+  const steps=Math.max(1,Math.ceil(diffusion*maxRate/.5)),dt=diffusion/steps;
+  for(let pass=0;pass<steps;pass++){
+   next.set(field);
+   for(let k=0;k<edges.length;k++){const {i,j}=edges[k],q=dt*coeff[k]*(field[j]-field[i]);next[i]+=q/area[i];next[j]-=q/area[j];}
+   [field,next]=[next,field];
+  }
+  return field;
+ };
+ const regional=smooth(local,p.regionalDiffusionKm2),broad=smooth(regional,p.broadDiffusionKm2-p.regionalDiffusionKm2);
+ const blended=Float64Array.from(local,(v,i)=>p.localWeight*v+p.regionalWeight*regional[i]+p.broadWeight*broad[i]);
+ const weight=new Float64Array(n),gradient=Array.from({length:n},()=>[0,0,0]);
+ for(const {i,j,d,ti,tj} of edges){
+  const slope=(blended[j]-blended[i])/(1000*d),w=1/d;
+  for(let k=0;k<3;k++){gradient[i][k]+=w*ti[k]*slope;gradient[j][k]-=w*tj[k]*slope;}
+  weight[i]+=w;weight[j]+=w;
+ }
+ for(let i=0;i<n;i++)for(let k=0;k<3;k++)gradient[i][k]/=Math.max(weight[i],1e-12);
+ return context.steadyTerrain={local,regional,broad,gradient};
+}
+export function steadyTerrainVelocity(grid,context,winds){
+ const {gradient}=prepareSteadyTerrain(grid,context);
+ return Float64Array.from(gradient,(g,i)=>terrainDot(g,winds[i]));
+}
 // Positive nonlinear local sinks; paired edge fluxes cancel exactly globally.
 // Single column prototype: PET-limited same-month liquid rain recycling, not coupled hydrology.
 export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7}={}){
  const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month]);
+ const terrainVelocity=steadyTerrainVelocity(grid,context,winds);
  const diag=new Float64Array(n),eq=new Float64Array(n),exchange=new Float64Array(n),recycle=new Float64Array(n);
  const invArea=Float64Array.from(area,v=>1/v),invCapacity=Float64Array.from(c.capacity,v=>1/Math.max(1e-9,v));
  const background=new Float64Array(n),frontal=new Float64Array(n),convective=new Float64Array(n),orographic=new Float64Array(n),convergence=new Float64Array(n),oceanOffer=new Float64Array(n),baseActive=new Float64Array(n);
@@ -35,8 +73,9 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  for(let i=0;i<n;i++){
   if(context.oceanMask[i]){const e=prepareOceanExchange(sst[i],temperature[i],c.speed[i]);eq[i]=e.equilibrium;exchange[i]=e.rate;}
   else recycle[i]=(.25+.45*Math.max(0,Math.min(1,temperature[i]/20)))*(1-c.snowFraction[i]);
-  const d=c.dynamics.divergence[i]*86400,v=c.steadyRainDrivers.orographicVelocity[i];
-  const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+.35*Math.max(0,d)+8*Math.max(0,-v)));
+  const d=c.dynamics.divergence[i]*86400,v=terrainVelocity[i];
+  const lee=1/(1+STEADY_TERRAIN_PARAMETERS.leeGainPerMps*Math.max(0,-v));
+  const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+.35*Math.max(0,d)))*lee;
   background[i]=c.steadyRainDrivers.background*down;
   frontal[i]=c.rainRates.frontal[i]*down;
   convective[i]=c.rainRates.convective[i]*down;
@@ -99,7 +138,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  }
  const precipitation=Float64Array.from(w,(v,i)=>rain(i,v)*days[month]);
  let oceanEvap=0,landEvap=0,precip=0,landPet=0,petLimitedArea=0;const petMonthly=new Float64Array(n),landEvapMonthly=new Float64Array(n);for(let i=0;i<n;i++){const gross=rain(i,w[i]),limit=pet(i,w[i]);petMonthly[i]=limit*days[month];landEvapMonthly[i]=landEvaporation(i,w[i],gross)*days[month];oceanEvap+=area[i]*source(i,w[i])*days[month];landEvap+=area[i]*landEvapMonthly[i];landPet+=area[i]*petMonthly[i];if(recycle[i]*gross>limit)petLimitedArea+=area[i];precip+=area[i]*precipitation[i];}
- return {water:w,precipitation,pet:petMonthly,landEvaporation:landEvapMonthly,temperature,relativeHumidity:Float32Array.from(w,(v,i)=>Math.min(1,v/Math.max(1e-9,c.capacity[i]))),windMps:c.speed,diagnostics:{solver:'picard-algebraic',rainModel:'separated-soft-condensation',scan:'upstream-reverse-natural-reverse',adjacency:'csr',relaxation:.35,iterations,residual,relativeBudgetError,converged:residual<tolerance,oceanEvaporationGlobalMm:oceanEvap/total,landRecyclingGlobalMm:landEvap/total,landPetGlobalMm:landPet/total,petLimitedGlobalAreaFraction:petLimitedArea/total,precipitationGlobalMm:precip/total}};
+ return {water:w,precipitation,pet:petMonthly,landEvaporation:landEvapMonthly,temperature,relativeHumidity:Float32Array.from(w,(v,i)=>Math.min(1,v/Math.max(1e-9,c.capacity[i]))),windMps:c.speed,diagnostics:{solver:'picard-algebraic',rainModel:'separated-soft-condensation',terrainModel:'multiscale-lee',scan:'upstream-reverse-natural-reverse',adjacency:'csr',relaxation:.35,iterations,residual,relativeBudgetError,converged:residual<tolerance,oceanEvaporationGlobalMm:oceanEvap/total,landRecyclingGlobalMm:landEvap/total,landPetGlobalMm:landPet/total,petLimitedGlobalAreaFraction:petLimitedArea/total,precipitationGlobalMm:precip/total}};
 }
 export function generateSteadyClimate(grid,oceanMask){
  const start=performance.now(),t=prepareParameterizedThermalClimate(grid,oceanMask),prepMs=performance.now()-start,months=[];let initial=null;
