@@ -2,7 +2,7 @@ import {prepareParameterizedThermalClimate,prepareMonthlyMoistureCoefficients,pr
 export const STEADY_RAIN_PARAMETERS=Object.freeze({humidityThreshold:.5,convectiveThreshold:.75,condensationDays:1.5,supersaturationDays:.75,softRate:35});
 const days=[31,28,31,30,31,30,31,31,30,31,30,31];
 // Positive nonlinear local sinks; paired edge fluxes cancel exactly globally.
-// Single column prototype: empirical land recycling is not coupled hydrology.
+// Single column prototype: PET-limited same-month liquid rain recycling, not coupled hydrology.
 export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7}={}){
  const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month]);
  const diag=new Float64Array(n),eq=new Float64Array(n),exchange=new Float64Array(n),recycle=new Float64Array(n);
@@ -34,7 +34,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  const orders=[order,order.slice().reverse(),natural,natural.slice().reverse()];
  for(let i=0;i<n;i++){
   if(context.oceanMask[i]){const e=prepareOceanExchange(sst[i],temperature[i],c.speed[i]);eq[i]=e.equilibrium;exchange[i]=e.rate;}
-  else recycle[i]=.25+.45*Math.max(0,Math.min(1,temperature[i]/20));
+  else recycle[i]=(.25+.45*Math.max(0,Math.min(1,temperature[i]/20)))*(1-c.snowFraction[i]);
   const d=c.dynamics.divergence[i]*86400,v=c.steadyRainDrivers.orographicVelocity[i];
   const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+.35*Math.max(0,d)+8*Math.max(0,-v)));
   background[i]=c.steadyRainDrivers.background*down;
@@ -55,6 +55,15 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
   const emergency=-Math.expm1(-Math.max(0,excess*invCapacity[i]-.25));
   return softened+(requested-softened)*emergency;
  };
+ // Daily PET uses the existing reference radiation and aerodynamic terms.
+ // Freeze PET during each Picard update; recompute from final humidity for closure.
+ const petBase=new Float64Array(n),petDry=new Float64Array(n);
+ for(let i=0;i<n;i++)if(!context.oceanMask[i]&&temperature[i]>0&&c.petDenominator[i]>0){
+  petBase[i]=c.petRadiation[i]/c.petDenominator[i];
+  petDry[i]=c.petWind[i]/c.petDenominator[i];
+ }
+ const pet=(i,v)=>Math.max(0,petBase[i]+petDry[i]*(1-Math.min(1,Math.max(0,v*invCapacity[i]))));
+ const landEvaporation=(i,v,rainRate)=>Math.min(recycle[i]*rainRate,pet(i,v));
  const source=(i,v)=>exchange[i]*Math.max(0,eq[i]-v);
  let iterations=0,residual=Infinity,relativeBudgetError=Infinity;
  const total=area.reduce((a,v)=>a+v,0);
@@ -66,26 +75,31 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
    // Picard: freeze the nonlinear rain coefficient, not the rain amount.
    // Solve the ocean exchange active set exactly for this frozen coefficient.
    const old=w[i];
-   const sink=old>0?(1-recycle[i])*rain(i,old)/old:0;
-   const denominator=diag[i]+sink;
-   const equilibrium=eq[i];
-   const activeDenominator=baseActive[i]+sink;
-   let candidate=activeDenominator>0?(input+oceanOffer[i])/activeDenominator:old;
-   if(candidate>equilibrium&&denominator>0)candidate=input/denominator;
+   const kRain=old>0?rain(i,old)/old:0;
+   let candidate=old;
+   if(context.oceanMask[i]){
+    const denominator=diag[i]+kRain,activeDenominator=baseActive[i]+kRain;
+    candidate=activeDenominator>0?(input+oceanOffer[i])/activeDenominator:old;
+    if(candidate>eq[i]&&denominator>0)candidate=input/denominator;
+   }else{
+    const limit=pet(i,old),denominator=diag[i]+(1-recycle[i])*kRain;
+    candidate=denominator>0?input/denominator:old;
+    if(recycle[i]*kRain*candidate>limit&&diag[i]+kRain>0)candidate=(input+limit)/(diag[i]+kRain);
+   }
    if(!Number.isFinite(candidate)||candidate<0)throw new Error('Invalid steady moisture candidate at cell '+i);
    // Under-relaxation stabilizes the quartic sub-saturation sink.
    w[i]=old+.35*(candidate-old);
   }
   if(iterations%5===4||iterations===maxIterations-1){
    let abs=0,net=0,scale=0;
-   for(let i=0;i<n;i++){let input=0;for(let j=offsets[i];j<offsets[i+1];j++)input+=weights[j]*w[neighbors[j]];const p=(1-recycle[i])*rain(i,w[i]),e=source(i,w[i]);abs+=area[i]*Math.abs(input-diag[i]*w[i]+e-p);net+=area[i]*(e-p);scale+=area[i]*(e+p);}
+   for(let i=0;i<n;i++){let input=0;for(let j=offsets[i];j<offsets[i+1];j++)input+=weights[j]*w[neighbors[j]];const gross=rain(i,w[i]),p=gross-landEvaporation(i,w[i],gross),e=source(i,w[i]);abs+=area[i]*Math.abs(input-diag[i]*w[i]+e-p);net+=area[i]*(e-p);scale+=area[i]*(e+p);}
    residual=abs/Math.max(1,scale);relativeBudgetError=Math.abs(net)/Math.max(1,scale);
    if(residual<tolerance){iterations++;break;}
   }
  }
  const precipitation=Float64Array.from(w,(v,i)=>rain(i,v)*days[month]);
- let oceanEvap=0,landEvap=0,precip=0;for(let i=0;i<n;i++){oceanEvap+=area[i]*source(i,w[i])*days[month];landEvap+=area[i]*recycle[i]*precipitation[i];precip+=area[i]*precipitation[i];}
- return {water:w,precipitation,temperature,relativeHumidity:Float32Array.from(w,(v,i)=>Math.min(1,v/Math.max(1e-9,c.capacity[i]))),windMps:c.speed,diagnostics:{solver:'picard-algebraic',rainModel:'separated-soft-condensation',scan:'upstream-reverse-natural-reverse',adjacency:'csr',relaxation:.35,iterations,residual,relativeBudgetError,converged:residual<tolerance,oceanEvaporationGlobalMm:oceanEvap/total,landRecyclingGlobalMm:landEvap/total,precipitationGlobalMm:precip/total}};
+ let oceanEvap=0,landEvap=0,precip=0,landPet=0,petLimitedArea=0;const petMonthly=new Float64Array(n),landEvapMonthly=new Float64Array(n);for(let i=0;i<n;i++){const gross=rain(i,w[i]),limit=pet(i,w[i]);petMonthly[i]=limit*days[month];landEvapMonthly[i]=landEvaporation(i,w[i],gross)*days[month];oceanEvap+=area[i]*source(i,w[i])*days[month];landEvap+=area[i]*landEvapMonthly[i];landPet+=area[i]*petMonthly[i];if(recycle[i]*gross>limit)petLimitedArea+=area[i];precip+=area[i]*precipitation[i];}
+ return {water:w,precipitation,pet:petMonthly,landEvaporation:landEvapMonthly,temperature,relativeHumidity:Float32Array.from(w,(v,i)=>Math.min(1,v/Math.max(1e-9,c.capacity[i]))),windMps:c.speed,diagnostics:{solver:'picard-algebraic',rainModel:'separated-soft-condensation',scan:'upstream-reverse-natural-reverse',adjacency:'csr',relaxation:.35,iterations,residual,relativeBudgetError,converged:residual<tolerance,oceanEvaporationGlobalMm:oceanEvap/total,landRecyclingGlobalMm:landEvap/total,landPetGlobalMm:landPet/total,petLimitedGlobalAreaFraction:petLimitedArea/total,precipitationGlobalMm:precip/total}};
 }
 export function generateSteadyClimate(grid,oceanMask){
  const start=performance.now(),t=prepareParameterizedThermalClimate(grid,oceanMask),prepMs=performance.now()-start,months=[];let initial=null;
