@@ -768,13 +768,19 @@ export function parameterizedMoisture(grid,context,temperature,sst,winds,month,s
 }
 // Monthly land-water balance is solved only after all precipitation fields
 // exist. Empirical atmospheric recycling is reported separately from AET.
-export function attachMonthlyLandWater(grid,context,months){
+export function attachMonthlyLandWater(grid,context,months,{waterSteps=80,useSolverPet=false}={}){
+ if(months.length!==12)throw Error('Land water requires twelve months');
  const n=grid.points.length,{landCapacity,slope}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
- const keys=['pet','aet','runoff','soil','snow','storageChange','snowChange','snowfall','rainfall','snowmelt','groundwater','groundwaterChange','quickRunoff','overflowRunoff','infiltration','recharge','baseflow'];
+ const keys=['pet','aet','runoff','soil','snow','storageChange','snowChange','snowfall','rainfall','snowmelt','groundwater','groundwaterChange','quickRunoff','overflowRunoff','infiltration','recharge','baseflow','rootSoil','deepSoil','capillaryReturn','deepReturn','evaporativeDemand'];
  const result=months.map(m=>({...m,landWater:{...Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),capacityMm:landCapacity},aet:new Float32Array(n)}));
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
-  const w=monthlyWaterBalance(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),context.latitude[i],{capacityMm:landCapacity[i],effectiveSlope:slope[i],elevationM:Math.max(0,grid.heights[i]*100),relativeHumidity:months.map(m=>m.relativeHumidity[i]),windMps:months.map(m=>m.windMps[i])});
-  for(let m=0;m<12;m++){for(const k of keys)result[m].landWater[k][i]=w[k][m];result[m].aet[i]=w.aet[m];}
+  const w=monthlyWaterBalance(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),context.latitude[i],{capacityMm:landCapacity[i],effectiveSlope:slope[i],elevationM:Math.max(0,grid.heights[i]*100),relativeHumidity:months.map(m=>m.relativeHumidity[i]),windMps:months.map(m=>m.windMps[i]),waterSteps,...(useSolverPet?{petOverride:months.map(m=>m.pet[i])}:{})});
+  for(let m=0;m<12;m++){for(const k of keys)result[m].landWater[k][i]=(k==='evaporativeDemand'?w.pet:w[k])[m];result[m].aet[i]=w.aet[m];}
+ }
+ for(let m=0;m<12;m++){
+  let balance=0,recyclingMismatch=0,total=0,maxCellError=0;
+  for(let i=0;i<n;i++)if(!context.oceanMask[i]){const w=result[m].landWater,a=grid.areas[i],error=months[m].precipitation[i]-w.aet[i]-w.runoff[i]-w.storageChange[i]-w.snowChange[i]-w.groundwaterChange[i];if(!Number.isFinite(error)||Math.abs(error)>1e-6)throw Error('Invalid land water closure at '+i);balance+=a*error;maxCellError=Math.max(maxCellError,Math.abs(error));recyclingMismatch+=a*(w.aet[i]-(months[m].landEvaporation?.[i]??0));total+=a;}
+  result[m].diagnostics={...result[m].diagnostics,landWaterBudgetMeanMm:balance/Math.max(1,total),landWaterMaxCellErrorMm:maxCellError,landAtmosphereEvaporationMismatchMm:recyclingMismatch/Math.max(1,total)};
  }
  return result;
 }
