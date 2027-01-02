@@ -1,3 +1,4 @@
+import {validateEnvironmentResult} from './workerEnvironmentValidation';
 import {encodeEnvironment,decodeEnvironment,environmentHash} from './environmentAttachment.mjs';
 import {categoricalRegions} from './core/categoricalRegions.mjs';
 import {toLonLat} from './natural/grid/spherical-pack.mjs';
@@ -69,34 +70,13 @@ function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedW
  return projectNaturalGeography(pack,base,hydro,ecosystems) as NaturalMapDrawing;
 }
 const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
-const WATER_FIELDS=['pet','aet','runoff','baseflow','soil','snow','groundwater'] as const;
-type StoredWater={version:1;capacityMm:Float32Array;months:(Record<typeof WATER_FIELDS[number],Float32Array>&{evaporativeDemand?:Float32Array;permanentIce?:Float32Array})[]};
-function compactWater(model:ReturnType<typeof generateSteadyClimate>):StoredWater{
- const months=model.months;
- const copy=(a:ArrayLike<number>)=>{const v=Float32Array.from(a);if(!v.every(x=>Number.isFinite(x)&&x>=0))throw Error('Invalid land water field');return v;};
- return {version:1,capacityMm:copy(months[0].landWater.capacityMm),months:months.map(m=>({...Object.fromEntries(WATER_FIELDS.map(k=>[k,copy(m.landWater[k])])),evaporativeDemand:copy(m.landWater.evaporativeDemand??m.landWater.pet),permanentIce:copy(m.landWater.permanentIce)}) as StoredWater['months'][number])};
-}
-function validateStoredWater(w:StoredWater|undefined,n:number){
- if(w===undefined)return; // Legacy attachments retain their original projected results.
- const valid=(a:unknown)=>a instanceof Float32Array&&a.length===n&&a.every(x=>Number.isFinite(x)&&x>=0);
- if(w?.version!==1||!valid(w.capacityMm)||!Array.isArray(w.months)||w.months.length!==12||!w.months.every(m=>m&&WATER_FIELDS.every(k=>valid(m[k]))&&(m.evaporativeDemand===undefined||valid(m.evaporativeDemand))&&(m.permanentIce===undefined||valid(m.permanentIce))))throw Error('Invalid stored water');
-}
-type CouplingDiagnostics={version:1;passes:number;evaporationMm:number;wetFraction:number;changedWetCells?:number;converged:boolean};
-type StoredEnvironment={coupling?:CouplingDiagnostics;water?:StoredWater;climate:ReturnType<typeof projectClimate>;natural?:NaturalMapDrawing;tectonics:ReturnType<typeof analyzePlanetGeology>};
+import {compactWater,validateStoredWater,type StoredEnvironment,type CouplingDiagnostics} from './workerEnvironmentTypes';
 let hydrated:{sha:string;source:string;result:StoredEnvironment}|undefined;
 const environmentSource=async(p:GlobalMapProject)=>environmentHash(new TextEncoder().encode(JSON.stringify([p.climateSolver==='steady-picard'?3:p.climateVersion===3?2:1,p.settings,p.islandGenesis,p.environmentTerrain??p.terrain,p.packSettings,geographyKey(p.environmentGeography??p.naturalGeography)])));
-function compact(result:StoredEnvironment){
- const {climate,natural,tectonics}=result;
- const climateData={...climate,rings:[]};
- const {domains,boundaries,features,drawing,plateCount,version}=tectonics;
- return {coupling:result.coupling,water:result.water,climate:climateData,tectonics:{domains:{owners:domains.owners,plates:domains.plates},boundaries:boundaries.map(({type,mode,start,end,normal,smoothedNormal,center,plates,subductingPlate,overridingPlate,activity,segmentId})=>({type,mode,start,end,normal,smoothedNormal,center,plates,subductingPlate,overridingPlate,activity,segmentId})),features:features&&{displaySegmentIds:features.displaySegmentIds,volcanoes:features.volcanoes.map(({cell})=>({cell})),islandChains:features.islandChains.map(({cells})=>({cells})),orogenProvinces:{activeCells:features.orogenProvinces.activeCells,historicalCells:features.orogenProvinces.historicalCells}},drawing,plateCount,version},natural:natural&&{...natural,pack:{...natural.pack,rings:[]},ecosystems:{...natural.ecosystems,landRegions:undefined,seaRegions:undefined,floorRegions:undefined}}};
-}
+import {compact} from './workerEnvironmentAttachment';
 function restoreGeometry(result:StoredEnvironment,environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject){
- const {climate,tectonics,natural}=result,n=environment.grid.points.length;
- validateStoredWater(result.water,n);
- const c=result.coupling;if(c&&(c.version!==1||!Number.isInteger(c.passes)||c.passes<0||c.passes>8||!Number.isFinite(c.evaporationMm)||c.evaporationMm<0||!Number.isFinite(c.wetFraction)||c.wetFraction<0||c.wetFraction>1||(c.changedWetCells!==undefined&&(!Number.isSafeInteger(c.changedWetCells)||c.changedWetCells<0))||typeof c.converged!=='boolean'))throw Error('Invalid lake coupling diagnostics');
- const validClimateMonth=(m:StoredEnvironment['climate']['months'][number])=>m&&[m.sst,m.sstAnomaly,m.temperature].every(a=>a instanceof Int16Array&&a.length===n)&&m.precipitation instanceof Uint16Array&&m.precipitation.length===n;
- if(climate?.version!==1||climate.months?.length!==12||!(climate.koppen instanceof Uint8Array)||climate.koppen.length!==n||climate.koppen.some(v=>v>=31)||!(climate.ocean instanceof Uint8Array)||climate.ocean.length!==n||climate.ocean.some(v=>v>1)||!climate.months.every(validClimateMonth)||!Array.isArray(climate.streams)||!Array.isArray(climate.arrows)||tectonics?.domains?.owners?.length!==n||!Array.isArray(tectonics.domains.plates)||!Array.isArray(tectonics.boundaries)||!Array.isArray(tectonics.drawing)||tectonics.domains.owners.some(i=>i<0||i>=tectonics.domains.plates.length))throw Error('Invalid environment result');
+ const {natural}=result;
+ validateEnvironmentResult(result,environment.grid.points.length);
  if(natural){
   const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
   const e=natural.ecosystems;
