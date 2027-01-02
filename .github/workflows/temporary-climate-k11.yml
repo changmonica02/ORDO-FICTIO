@@ -1,0 +1,36 @@
+name: K11 climate quick validation
+on:
+  push:
+    branches: ['work/climate-ecosystem-m62']
+    paths: ['.github/workflows/temporary-climate-k11.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  january:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/build-azgaar-command-tools.mjs
+      - name: Validate modules
+        run: |
+          node --check experiments/spherical-grid/monthly-climate.mjs
+          node --check experiments/spherical-grid/steady-climate.mjs
+          node --check scripts/temporary-climate-k11.mjs
+          node --input-type=module -e "await import('./experiments/spherical-grid/steady-climate.mjs')"
+      - name: January full-grid validation
+        run: |
+          mkdir -p k11-results
+          set -o pipefail
+          timeout --kill-after=10s 180s node --max-old-space-size=6144 scripts/temporary-climate-k11.mjs 20270321 1 2>&1 | tee k11-results/validation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k11-january-validation
+          path: k11-results/
+          retention-days: 7
