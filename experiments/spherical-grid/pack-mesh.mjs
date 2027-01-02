@@ -1,7 +1,6 @@
 // Isolated experimental spherical Delaunay/Voronoi Pack. Grid remains immutable.
 import {RADIUS_KM} from './grid.mjs';
-import {triangleArea} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
-import {dot,cross} from './geologic-fields.mjs';
+import {triangleArea,dot,cross} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const norm=a=>{const len=Math.hypot(...a);return a.map(x=>x/len)};
 const midpoint=(a,b)=>norm([a[0]+b[0],a[1]+b[1],a[2]+b[2]]);
