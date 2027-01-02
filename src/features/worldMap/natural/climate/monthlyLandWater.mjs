@@ -10,9 +10,11 @@ export function attachMonthlyLandWater(grid,context,months,{waterSteps=80,useSol
   for(let m=0;m<12;m++){for(const k of keys)result[m].landWater[k][i]=(k==='evaporativeDemand'?w.pet:w[k])[m];result[m].aet[i]=w.aet[m];}
  }
  for(let m=0;m<12;m++){
-  let balance=0,recyclingMismatch=0,total=0,maxCellError=0,iceChange=0,iceStock=0;
-  for(let i=0;i<n;i++)if(!context.oceanMask[i]){const w=result[m].landWater,a=grid.areas[i],error=months[m].precipitation[i]-w.aet[i]-w.runoff[i]-w.storageChange[i]-w.snowChange[i]-w.groundwaterChange[i]-w.permanentIceChange[i];if(!Number.isFinite(error)||Math.abs(error)>1e-6)throw Error('Invalid land water closure at '+i);iceChange+=a*w.permanentIceChange[i];iceStock+=a*w.permanentIce[i];balance+=a*error;maxCellError=Math.max(maxCellError,Math.abs(error));recyclingMismatch+=a*(w.aet[i]-(months[m].landEvaporation?.[i]??0));total+=a;}
-  result[m].diagnostics={...result[m].diagnostics,permanentIceMeanMm:iceStock/Math.max(1,total),permanentIceChangeMeanMm:iceChange/Math.max(1,total),landWaterBudgetMeanMm:balance/Math.max(1,total),landWaterMaxCellErrorMm:maxCellError,landAtmosphereEvaporationMismatchMm:recyclingMismatch/Math.max(1,total)};
+  let balance=0,recyclingMismatch=0,absoluteMismatch=0,maxMismatch=0,total=0,maxCellError=0,iceChange=0,iceStock=0;
+  const evaporationMismatch=new Float64Array(n),waterBalanceResidual=new Float64Array(n);
+  for(let i=0;i<n;i++)if(!context.oceanMask[i]){const w=result[m].landWater,a=grid.areas[i],error=months[m].precipitation[i]-w.aet[i]-w.runoff[i]-w.storageChange[i]-w.snowChange[i]-w.groundwaterChange[i]-w.permanentIceChange[i];if(!Number.isFinite(error)||Math.abs(error)>1e-6)throw Error('Invalid land water closure at '+i);iceChange+=a*w.permanentIceChange[i];iceStock+=a*w.permanentIce[i];balance+=a*error;maxCellError=Math.max(maxCellError,Math.abs(error));const mismatch=w.aet[i]-(months[m].landEvaporation?.[i]??0);evaporationMismatch[i]=mismatch;waterBalanceResidual[i]=error;recyclingMismatch+=a*mismatch;absoluteMismatch+=a*Math.abs(mismatch);maxMismatch=Math.max(maxMismatch,Math.abs(mismatch));if(useSolverPet&&Math.abs(w.pet[i]-months[m].pet[i])>1e-9)throw Error('Inconsistent solver PET '+i);total+=a;}
+  result[m].landWaterDiagnostics={evaporationMismatch,waterBalanceResidual};
+  result[m].diagnostics={...result[m].diagnostics,permanentIceMeanMm:iceStock/Math.max(1,total),permanentIceChangeMeanMm:iceChange/Math.max(1,total),landWaterBudgetMeanMm:balance/Math.max(1,total),landWaterMaxCellErrorMm:maxCellError,landAtmosphereEvaporationMismatchMm:recyclingMismatch/Math.max(1,total),landAtmosphereAbsoluteMismatchMm:absoluteMismatch/Math.max(1,total),landAtmosphereMaxCellMismatchMm:maxMismatch};
  }
  return result;
 }

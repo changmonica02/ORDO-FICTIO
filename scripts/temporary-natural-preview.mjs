@@ -1,6 +1,7 @@
 import {monthlyAtmosphere} from '../src/features/worldMap/natural/climate/monthlyAtmosphere.mjs';
 import {dailyInsolation} from '../src/features/worldMap/natural/climate/insolation.mjs';
 import fs from 'node:fs';
+import {gzipSync} from 'node:zlib';
 import {createNaturalPlanet} from '../src/features/worldMap/natural/planet/natural-planet.mjs';
 import {generateSteadyClimate} from '../src/features/worldMap/natural/climate/steady-climate.mjs';
 import {deriveBedrock,samplePackBedrock} from '../src/features/worldMap/natural/geology/bedrock.mjs';
@@ -18,7 +19,7 @@ const seed=Number(process.argv[2]),detail=Number(process.argv[3]),out='map-outpu
 fs.mkdirSync(out,{recursive:true});
 const planet=createNaturalPlanet({seed,landPercent:32,continentCores:8}),grid=planet.grid,ocean=Uint8Array.from(grid.heights,h=>h<0?1:0);
 console.log('planet',seed,detail);
-const climate=generateSteadyClimate(grid,ocean,{integrateLandWater:true,onProgress:p=>console.log(p.stage,p.month)});
+const climate=generateSteadyClimate(grid,ocean,{integrateLandWater:true,onProgress:p=>console.log(p.stage,p.month??'',p.stage==='coupling-complete'?JSON.stringify(p):'')});
 const projection=projectClimate(grid,climate,[]);
 const pack=generateSphericalPack(grid,{detail,oceanMask:ocean}),bedrock=samplePackBedrock(pack,deriveBedrock(grid,planet.tectonics)),baseDrainage=prepareBaseDrainage(pack),soil=derivePackSoil(pack,bedrock,climate,baseDrainage.routing,grid);
 let preparedWater,preparedRouting;
@@ -26,6 +27,17 @@ const base=generateNaturalGeography(pack,climate,seed,'zh-TW',{baseDrainage,soil
 const hydro=deriveHydrology(pack,climate,base,{baseDrainage,soil,bedrock,preparedWater,preparedRouting});
 const vegetation=derivePackVegetation(pack,hydro,soil),eco=derivePackEcosystems(pack,hydro,vegetation,soil);
 const prefix=out+'/'+seed+'-pack'+detail;
+// Full-grid, full-precision diagnostics in existing temporary preview artifacts.
+// Column-major Float64 LE; the manifest records ordering, units and cell count.
+const monthlyDiagnostics=climate.months.map((v,m)=>{
+ const columns={...v.columnDiagnostics,...v.landWaterDiagnostics,water:v.water,upper:v.upper,cloudLower:v.cloudLower,cloudUpper:v.cloudUpper,precipitation:v.precipitation,pet:v.pet,unlimitedPet:v.unlimitedPet,landEvaporation:v.landEvaporation,oceanEvaporation:v.oceanEvaporation,landAet:v.landWater.aet,runoff:v.landWater.runoff,condensation:v.condensation,cloudReevaporation:v.cloudReevaporation,rainReevaporation:v.rainReevaporation,stability:v.stability,effectiveLowerRh:v.effectiveLowerRh,effectiveUpperRh:v.effectiveUpperRh};
+ const names=Object.keys(columns),cells=grid.points.length,data=Buffer.allocUnsafe(names.length*cells*8);
+ for(let k=0;k<names.length;k++)for(let i=0;i<cells;i++)data.writeDoubleLE(columns[names[k]][i],(k*cells+i)*8);
+ const file='m'+(m+1)+'-grid-diagnostics.f64.gz';fs.writeFileSync(prefix+'-'+file,gzipSync(data));
+ return {month:m+1,file,columns:names,cells,diagnostics:v.diagnostics,format:'column-major float64 little endian, gzip',units:{water:'mm',precipitation:'mm/month',pet:'mm/month',cellResidual:'mm/day',cellWaterResidual:'mm/day',massCellResidual:'kg/m²/day',netUp:'kg/m²/day',netDown:'kg/m²/day',verticalMps:'m/s',deltaL:'K',deltaU:'K',stability:'K',evaporationMismatch:'mm/month',waterBalanceResidual:'mm/month',surfaceEnergy:'mm/day equivalent latent heat'}};
+});
+fs.writeFileSync(prefix+'-coupling-diagnostics.json',JSON.stringify({parameters:climate.parameters,monthlyDiagnostics,waterTransferDiagnostics:hydro.waterTransferDiagnostics},null,2));
+
 const xy=p=>{const [lon,lat]=toLonLat(p);return [(lon+180)*3,(90-lat)*3];};
 const svg=(name,points,color,radius)=>{const body=points.map((p,i)=>{const [x,y]=xy(p);return '<circle cx="'+x.toFixed(2)+'" cy="'+y.toFixed(2)+'" r="'+radius+'" fill="'+color(i)+'"/>';}).join('');fs.writeFileSync(prefix+'-'+name+'.svg','<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="540" viewBox="0 0 1080 540"><rect width="1080" height="540" fill="#8ab8d0"/>'+body+'</svg>');};
 const main=['#8ab8d0','#398b55','#d5ac63','#85bcb0','#7987be','#b9c5ce'],sub=['#8ab8d0','#146a3e','#43934d','#9fbc59','#dca64e','#e1c985','#a6c77b','#72b7a5','#428d80','#ae83b0','#8285c1','#5386b8','#aebdb4','#e0e7eb'];
