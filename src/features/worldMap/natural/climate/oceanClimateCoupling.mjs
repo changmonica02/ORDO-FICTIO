@@ -2,7 +2,7 @@ import {THERMAL_RESPONSE,latitudeTemperatureBaseline} from './thermalResponse.mj
 import {dailyInsolation} from './insolation.mjs';
 import {prepareSeaSurfaceTemperatureTransport} from '../ocean/oceanHeat.mjs';
 import {dot,clamp} from '../../core/grid/sphericalField.mjs';
-import {parameterizedSurfaceOcean,coastalOceanContext} from '../ocean/surfaceOcean.mjs';
+import {generateSurfaceOcean,coastalOceanContext} from '../ocean/surfaceOcean.mjs';
 import {summarizeAtmosphere} from '../atmosphere/surfaceAtmosphere.mjs';
 import {MONTH_DAYS as DAYS} from './environment-indicators.mjs';
 import {climateContext} from './climateContext.mjs';
@@ -23,7 +23,7 @@ export function parameterizedSeaTemperature(grid,context,coast,month){
 }
 export function prepareParameterizedOceanClimate(grid,context){
  const coast=coastalOceanContext(grid,context.oceanMask);
- const ocean=parameterizedSurfaceOcean(grid,{oceanMask:context.oceanMask,coastalContext:coast});
+ const ocean=generateSurfaceOcean(grid,{oceanMask:context.oceanMask,coastalContext:coast});
  const equilibriumMonths=Array.from({length:12},(_,m)=>seaEquilibrium(context,m));
  // Use the existing conservative ocean heat solver with monthly equilibrium forcing.
  let seaMonths=[],oceanHeatDiagnostics=[],state=equilibriumMonths[11],oceanHeatResidual=Infinity,oceanHeatCycles=0;
@@ -48,7 +48,7 @@ export function prepareParameterizedThermalClimate(grid,oceanMask){
  const {ocean,equilibriumMonths,seaMonths,oceanHeatDiagnostics,oceanHeatResidual,oceanHeatCycles,oceanHeatConverged}=prepareParameterizedOceanClimate(grid,context);
  const airMonths=seaMonths.map((sst,m)=>{
   const atmosphere=monthlyAtmosphere(grid,context,sst,m,null,{parameterized:true});
-  return {temperature:atmosphere.temperature,thermalForcing:atmosphere.thermalForcing,winds:atmosphere.winds,diagnostics:summarizeAtmosphere(grid,atmosphere),thermalDiagnostics:summarizeTemperature(grid,context,atmosphere,sst)};
+  return {temperature:atmosphere.temperature,thermalForcing:atmosphere.thermalForcing,winds:atmosphere.winds,unblockedWinds:atmosphere.unblockedWinds,diagnostics:summarizeAtmosphere(grid,atmosphere),thermalDiagnostics:summarizeTemperature(grid,context,atmosphere,sst)};
  });
  return {grid,oceanMask,context,ocean,equilibriumMonths,seaMonths,airMonths,oceanHeatDiagnostics,oceanHeatResidual,oceanHeatCycles,oceanHeatConverged,airClosure:null,airCycles:0};
 }

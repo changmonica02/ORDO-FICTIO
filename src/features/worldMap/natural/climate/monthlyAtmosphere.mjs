@@ -79,7 +79,7 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
   thermal[i]=(1-blend)*(local-mean-(eq[i]-latitudeTemperatureBaseline(lat,true)))+THERMAL_RESPONSE.marineMaxBlend*marine.signal[i];
  }
  const adjusted=regionalAtmosphere(grid,context,thermal,month,seasonalThermalEquator(grid,context,temp,month));
- const transported=parameterized?referenceTemperature:advectReferenceTemperature(grid,context,referenceTemperature,adjusted.winds,month,previous);
+ const transported=advectReferenceTemperature(grid,context,referenceTemperature,adjusted.winds,month,parameterized?referenceTemperature:previous);
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
   thermal[i]+=transported[i]-referenceTemperature[i];
   referenceTemperature[i]=transported[i];

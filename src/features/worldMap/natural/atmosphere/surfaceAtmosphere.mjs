@@ -57,7 +57,7 @@ export function regionalAtmosphere(grid,context,thermal,month,axis=null){
   return background.map((v,k)=>v+regional[k]*scale);
  });
  const terrainWinds=terrainAdjustedWinds(grid,context,winds);
- return {winds:terrainWinds,pressureAnomaly:pressureAnomaly.map((v,i)=>v+regionalPressure[i]+beltPressure[i]),...atmosphericDiagnostics(grid,context,terrainWinds)};
+ return {winds:terrainWinds,unblockedWinds:winds,pressureAnomaly:pressureAnomaly.map((v,i)=>v+regionalPressure[i]+beltPressure[i]),...atmosphericDiagnostics(grid,context,terrainWinds)};
 }
 
  // Terrain heights are in 100 m units; gradients are dimensionless.

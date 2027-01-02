@@ -41,9 +41,9 @@ export function steadyTerrainVelocity(grid,context,winds){
 }
 // Positive nonlinear local sinks; paired edge fluxes cancel exactly globally.
 // Single column prototype: PET-limited same-month liquid rain recycling, not coupled hydrology.
-export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7,onProgress=null}={}){
+export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7,onProgress=null,unblockedWinds=winds}={}){
  const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month]);
- const terrainVelocity=steadyTerrainVelocity(grid,context,winds),circulation=STEADY_CIRCULATION_PARAMETERS;
+ const terrainVelocity=steadyTerrainVelocity(grid,context,unblockedWinds),circulation=STEADY_CIRCULATION_PARAMETERS;
  const storm=c.steadyRainDrivers.stormTrack;
  let baseMixSum=0,stormMixSum=0;
  const diag=new Float64Array(n),eq=new Float64Array(n),exchange=new Float64Array(n),recycle=new Float64Array(n);
@@ -165,7 +165,7 @@ export function generateSteadyClimate(grid,oceanMask,{monthCount=12,maxIteration
  if(!Number.isInteger(monthCount)||monthCount<1||monthCount>12)throw Error('Invalid monthCount');
  const start=performance.now(),t=prepareParameterizedThermalClimate(grid,oceanMask),prepMs=performance.now()-start,months=[];let initial=null;
  onProgress?.({stage:'thermal-ready',prepMs});
- for(let m=0;m<monthCount;m++){const a=t.airMonths[m],begin=performance.now();onProgress?.({stage:'month-start',month:m+1});const v=steadyMoisture(grid,t.context,a.temperature,t.seaMonths[m],a.winds,m,{initial,maxIterations,tolerance,onProgress:p=>onProgress?.({stage:'iteration',month:m+1,...p})});v.diagnostics.ms=performance.now()-begin;const sst=t.seaMonths[m];
+ for(let m=0;m<monthCount;m++){const a=t.airMonths[m],begin=performance.now();onProgress?.({stage:'month-start',month:m+1});const v=steadyMoisture(grid,t.context,a.temperature,t.seaMonths[m],a.winds,m,{initial,maxIterations,tolerance,unblockedWinds:a.unblockedWinds,onProgress:p=>onProgress?.({stage:'iteration',month:m+1,...p})});v.diagnostics.ms=performance.now()-begin;const sst=t.seaMonths[m];
  const snapshot={...v,sst,sstAnomaly:Float32Array.from(sst,(value,i)=>value-t.equilibriumMonths[m][i]),diagnostics:{...v.diagnostics,atmosphere:a.diagnostics,temperature:a.thermalDiagnostics,oceanHeat:t.oceanHeatDiagnostics[m]}};
  months.push(snapshot);initial=v.water;onMonth?.(m,snapshot);onProgress?.({stage:'month-complete',month:m+1,...v.diagnostics});}
  if(integrateLandWater&&monthCount!==12)throw Error('Land water requires full annual climate');
