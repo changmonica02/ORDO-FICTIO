@@ -60,9 +60,11 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
  // parameterizes it. Retain longitudinal and regional thermal anomalies.
  const thickness=singleLayer?null:Float64Array.from(temperature,(_,i)=>287.05*(273.15+.5*(columns.lower.temperature[i]+columns.upper.temperature[i]))/9.80665*Math.log(columns.lower.pressure[i]/columns.upper.pressure[i]));
  const zonalSum=new Float64Array(37),zonalArea=new Float64Array(37);
- const band=i=>Math.max(0,Math.min(36,Math.round((context.latitude[i]+90)/5)));
- if(!singleLayer)for(let i=0;i<n;i++){const k=band(i);zonalSum[k]+=area[i]*thickness[i];zonalArea[k]+=area[i];}
- const anomaly=singleLayer?null:Float64Array.from(thickness,(v,i)=>v-zonalSum[band(i)]/zonalArea[band(i)]);
+ const band=i=>Math.max(0,Math.min(36,(context.latitude[i]+90)/5));
+ if(!singleLayer)for(let i=0;i<n;i++){const x=band(i),k=Math.floor(x),j=Math.min(36,k+1),f=x-k;zonalSum[k]+=area[i]*thickness[i]*(1-f);zonalArea[k]+=area[i]*(1-f);zonalSum[j]+=area[i]*thickness[i]*f;zonalArea[j]+=area[i]*f;}
+ const mean=Float64Array.from(zonalSum,(v,i)=>zonalArea[i]>0?v/zonalArea[i]:NaN);
+ for(let k=0;k<37;k++)if(!Number.isFinite(mean[k])){let j=0;while(j<37&&!Number.isFinite(mean[j]))j++;mean[k]=k>0?mean[k-1]:mean[j];}
+ const anomaly=singleLayer?null:Float64Array.from(thickness,(v,i)=>{const x=band(i),k=Math.floor(x),f=x-k;return v-((1-f)*mean[k]+f*mean[Math.min(36,k+1)]);});
  const upperWinds=singleLayer?null:grid.points.map((point,i)=>{
   const lat=context.latitude[i],a=Math.abs(lat),east=context.bases[i].east;
   const zonal=8*Math.tanh((a-18)/12)*Math.exp(-(((a-42)/38)**2));
@@ -90,7 +92,8 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
   // Along-flow mixing is stronger; upper-layer exchange is not blocked by surface ridges.
   const alignment=Math.min(1,Math.abs(velocity)/Math.max(1,.5*(Math.hypot(...winds[i])+Math.hypot(...winds[j]))));
   mix[k]*=.8+.4*alignment;
-  if(!singleLayer)aloftMix[k]=mix[k];
+  if(!singleLayer){const speed=.5*(Math.hypot(...upperWinds[i])+Math.hypot(...upperWinds[j])),velocityU=.5*(dot(upperWinds[i],ti)-dot(upperWinds[j],tj));
+   aloftMix[k]=geometry[k]*(p.mixingKm2PerDay+p.eddyMixingKm2PerDay*(-Math.expm1(-speed/p.eddyWindScaleMps)))*(.8+.4*Math.min(1,Math.abs(velocityU)/Math.max(1,speed)));}
   mix[k]*=1-.5*barrier;
   flux[k]=velocity*86.4*width;
   upstream[k]=flux[k]>=0?i:j;
