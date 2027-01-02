@@ -1,5 +1,5 @@
 import {CLIMATE_PARAMETERS} from './climateParameters.mjs';
-export const THERMAL_RESPONSE=Object.freeze({landCoastalGain:.032,landInteriorGain:.072,oceanGain:.014,marineDecayKm:600,marineMaxBlend:.65,marineSweeps:24});
+export const THERMAL_RESPONSE=Object.freeze({landCoastalGain:.032,landInteriorGain:.105,oceanGain:.014,marineDecayKm:600,marineMaxBlend:.65,marineSweeps:24});
 export function continentalThermalGain(continental){
  return THERMAL_RESPONSE.landCoastalGain+(THERMAL_RESPONSE.landInteriorGain-THERMAL_RESPONSE.landCoastalGain)*continental;
 }
