@@ -18,7 +18,7 @@ const ignoreProgress=()=>{};
 import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperatureTransport} from '../../src/features/worldMap/core/oceanHeat.mjs';
 export {transportSST};
 // Monthly climatological equilibrium, not a sequence of daily weather states.
-import {dot,clamp,km,sphericalField} from './geologic-fields.mjs';
+import {dot,clamp,km,sphericalField} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../../src/features/worldMap/core/surfaceOcean.mjs';
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
