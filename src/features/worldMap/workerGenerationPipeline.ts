@@ -1,3 +1,4 @@
+import {generationVersionKey} from './natural/contracts/algorithmVersions.mjs';
 import {packedCoast,upstreamCache,packStageCache,setUpstreamCache,setPackStageCache,type PackStage} from './workerGenerationCache';
 export {packedCoast,clearGenerationCaches,releaseRoutingCaches} from './workerGenerationCache';
 export type {PackStage} from './workerGenerationCache';
@@ -15,7 +16,7 @@ import {type NaturalMapDrawing} from './globalMapGeometry';
 import {analyzePlanetGeology,canReuseInitialGeology} from './natural/geology/emergent-islands.mjs';
 export type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
 export function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology,mark?:(phase:string,details?:Record<string,unknown>)=>void){
- const key=JSON.stringify([6,project.environmentTerrain??project.terrain,project.islandGenesis]);
+ const key=JSON.stringify([6,generationVersionKey('upstream'),project.settings,project.environmentTerrain??project.terrain,project.islandGenesis]);
  if(!force&&upstreamCache?.key===key){mark?.('upstream-cache-hit');return upstreamCache;}
  setUpstreamCache(undefined);
  setPackStageCache(undefined);
@@ -32,7 +33,7 @@ export function deriveUpstream(environment:ReturnType<typeof importGlobalTerrain
 }
 // One downstream entry, tied to the exact upstream model and physical pack.
 export function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,upstream:NonNullable<typeof upstreamCache>):PackStage{
- const key=JSON.stringify([2,project.packSettings]);
+ const key=JSON.stringify([2,generationVersionKey('pack'),project.packSettings]);
  if(packStageCache?.upstream===upstream&&packStageCache.key===key)return packStageCache;
  setPackStageCache(undefined);
  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});

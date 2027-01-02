@@ -8,7 +8,7 @@ import type {StoredEnvironment} from './workerEnvironmentTypes';
 import {validateEnvironmentResult} from './workerEnvironmentValidation';
 import {packedCoast} from './workerGenerationPipeline';
 const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
-export const environmentSource=async(p:GlobalMapProject)=>environmentHash(new TextEncoder().encode(JSON.stringify([p.climateSolver==='steady-picard'?3:p.climateVersion===3?2:1,p.settings,p.islandGenesis,p.environmentTerrain??p.terrain,p.packSettings,geographyKey(p.environmentGeography??p.naturalGeography)])));
+export const environmentSource=async(p:GlobalMapProject)=>environmentHash(new TextEncoder().encode(JSON.stringify([...(p.naturalAlgorithmVersion?[p.naturalAlgorithmVersion]:[]),p.climateSolver==='steady-picard'?3:p.climateVersion===3?2:1,p.settings,p.islandGenesis,p.environmentTerrain??p.terrain,p.packSettings,geographyKey(p.environmentGeography??p.naturalGeography)])));
 export function restoreGeometry(result:StoredEnvironment,environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject){
  const {natural}=result;
  validateEnvironmentResult(result,environment.grid.points.length);

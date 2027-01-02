@@ -18,7 +18,7 @@ export type GlobalMapProject = {
  draftSession?:{version:1;kind:'height'|'river'|'human';wasDirty:boolean;base:Omit<GlobalMapProject,'draftSession'>};
  riverEdit?:{version:1;geometryChanged:boolean;wasDirty:boolean;base:NaturalGeography};
  humanGeography?:HumanGeography;
- format:'nexus-global-map';version:1;settings:GlobalMapSettings;geologyVersion?:4;islandGenesis?:IslandGenesis;climateVersion?:2|3;climateSolver?:'steady-picard';packSettings?:{version:1;detail:1|2};naturalGeography?:NaturalGeography;
+ format:'nexus-global-map';version:1;naturalAlgorithmVersion?:string;settings:GlobalMapSettings;geologyVersion?:4;islandGenesis?:IslandGenesis;climateVersion?:2|3;climateSolver?:'steady-picard';packSettings?:{version:1;detail:1|2};naturalGeography?:NaturalGeography;
  environmentTerrain?:GlobalMapProject['terrain'];
  environmentGeography?:NaturalGeography;
  terrain:{format:'nexus-spherical-grid-prototype';version:2;frequency:60;cells:36002;
@@ -36,6 +36,7 @@ export function validateGlobalMapProject(value:unknown):asserts value is GlobalM
  if(p.environmentAttachment!==undefined&&!validEnvironmentReference(p.environmentAttachment))throw Error('Invalid environment attachment reference');
  if(p.newRiverDraft!==undefined){const d=p.newRiverDraft;if(!d||typeof d.id!=='string'||!d.id||d.id.length>160||typeof d.name!=='string'||d.name.length>160||typeof d.notes!=='string'||d.notes.length>10000||!Number.isFinite(d.attach)||d.attach<0||!Array.isArray(d.points)||d.points.length>1000||d.points.some(q=>!Array.isArray(q)||q.length!==2||!q.every(Number.isFinite)||Math.abs(q[0])>180||Math.abs(q[1])>90))throw Error('Invalid new river draft');}
  if(p.draftSession!==undefined){const d=p.draftSession;if(!d||d.version!==1||!['height','river','human'].includes(d.kind)||typeof d.wasDirty!=='boolean'||!d.base||'draftSession' in d.base)throw Error('Invalid map draft session');validateGlobalMapProject(d.base);}
+ if(p.naturalAlgorithmVersion!==undefined&&(typeof p.naturalAlgorithmVersion!=='string'||!/^\d+(\.\d+){6}$/.test(p.naturalAlgorithmVersion)))throw Error('Invalid natural algorithm version');
  if(p.climateSolver!==undefined&&(p.climateSolver!=='steady-picard'||p.climateVersion!==3))throw Error('Unsupported climate solver');
  if(p.climateVersion!==undefined&&p.climateVersion!==2&&p.climateVersion!==3)throw Error('Unsupported climate version');
  if(p.packSettings!==undefined&&(!p.packSettings||p.packSettings.version!==1||![1,2].includes(p.packSettings.detail)))throw Error('Unsupported Pack version');

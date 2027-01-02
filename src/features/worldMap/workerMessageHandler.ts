@@ -1,3 +1,4 @@
+import {generationVersionKey} from './natural/contracts/algorithmVersions.mjs';
 import {encodeEnvironment,decodeEnvironment} from './environmentAttachment.mjs';
 import {projectClimate} from './natural/climate/climate-display.mjs';
 import type {GenerationProgress} from './globalMapProgress';
@@ -73,7 +74,7 @@ export async function handleGlobalMapMessage(event:GlobalMapWorkerMessage){
   if(action==='editNatural')throw Error('Natural geometry changes require an edit session');
   let climate:StoredEnvironment['climate']|undefined,tectonics:StoredEnvironment['tectonics']|undefined,natural:NaturalMapDrawing|undefined,environmentBlob:Blob|undefined;
   if(derive){
-   project.climateVersion=3;project.climateSolver='steady-picard';project.packSettings??={version:1,detail:1};
+   project.naturalAlgorithmVersion=generationVersionKey('all');project.climateVersion=3;project.climateSolver='steady-picard';project.packSettings??={version:1,detail:1};
    mark('snapshot-import');
    const upstream=deriveUpstream(environment,project,report,action==='generate'||action==='recalculateNature',initialGeology,mark);
    mark('upstream-climate');
