@@ -1,172 +1,45 @@
-import {normalCdf,SNOW_PDD_PARAMETERS,expectedPositiveTemperature} from '../cryosphere/positiveDegreeDays.mjs';
-export {SNOW_PDD_PARAMETERS,expectedPositiveTemperature};
+export {SNOW_PDD_PARAMETERS,expectedPositiveTemperature} from '../cryosphere/positiveDegreeDays.mjs';
 import {CLIMATE_PARAMETERS} from './climateParameters.mjs';
-export {CLIMATE_PARAMETERS};
-import {THERMAL_RESPONSE,continentalThermalGain,marineThermalInfluence,latitudeTemperatureBaseline,surfaceAirTemperature} from './thermalResponse.mjs';
-export {THERMAL_RESPONSE,continentalThermalGain,marineThermalInfluence,latitudeTemperatureBaseline,surfaceAirTemperature};
-import {annualInsolation,dailyInsolation} from './insolation.mjs';
-export {annualInsolation,dailyInsolation};
-import {MOISTURE_PARAMETERS,saturationVapourPressurePa,COLUMN_THERMODYNAMICS,prepareColumnThermodynamics,prepareColumnFields,saturationSpecificHumidity,implicitColumnCondensation,moistureCapacityMm} from '../atmosphere/columnThermodynamics.mjs';
-export {MOISTURE_PARAMETERS,saturationVapourPressurePa,COLUMN_THERMODYNAMICS,prepareColumnThermodynamics,prepareColumnFields,saturationSpecificHumidity,implicitColumnCondensation,moistureCapacityMm};
-import {prepareOceanExchange,oceanEvaporationMmPerDay,oceanMoistureInput} from '../ocean/airSeaExchange.mjs';
-export {prepareOceanExchange,oceanEvaporationMmPerDay,oceanMoistureInput};
-import {RAIN_RESPONSE,moistureCondensation,regionalRainResponse} from './rainResponse.mjs';
-export {RAIN_RESPONSE,moistureCondensation,regionalRainResponse};
+export {CLIMATE_PARAMETERS} from './climateParameters.mjs';
+export {THERMAL_RESPONSE,continentalThermalGain,marineThermalInfluence,latitudeTemperatureBaseline,surfaceAirTemperature} from './thermalResponse.mjs';
+import {dailyInsolation} from './insolation.mjs';
+export {annualInsolation,dailyInsolation} from './insolation.mjs';
+export {MOISTURE_PARAMETERS,saturationVapourPressurePa,COLUMN_THERMODYNAMICS,prepareColumnThermodynamics,prepareColumnFields,saturationSpecificHumidity,implicitColumnCondensation,moistureCapacityMm} from '../atmosphere/columnThermodynamics.mjs';
+export {prepareOceanExchange,oceanEvaporationMmPerDay,oceanMoistureInput} from '../ocean/airSeaExchange.mjs';
+export {RAIN_RESPONSE,moistureCondensation,regionalRainResponse} from './rainResponse.mjs';
 // Gaussian daily temperature variability; analytical expected positive degree days.
-import {prepareFFSL,applyFFSL} from '../transport/spherical-ffsl.mjs';
-import {prepareDualGeometry} from '../transport/spherical-transport-geometry.mjs';
 /** @type {(progress: import('../../globalMapProgress').GenerationProgress)=>void} */
 const ignoreProgress=()=>{};
-import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperatureTransport} from '../ocean/oceanHeat.mjs';
-export {transportSST};
+export {transportSeaSurfaceTemperature as transportSST} from '../ocean/oceanHeat.mjs';
 // Monthly climatological equilibrium, not a sequence of daily weather states.
-import {dot,clamp,km,sphericalField} from '../../core/grid/sphericalField.mjs';
-import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../ocean/surfaceOcean.mjs';
-import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../atmosphere/surfaceAtmosphere.mjs';
-import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
+import {regionalAtmosphere,summarizeAtmosphere} from '../atmosphere/surfaceAtmosphere.mjs';
 import {evaluatePotentialEcosystems} from '../ecosystem/ecosystemClassification.mjs';
-import {landWaterStep,layeredLandWaterStep,releaseSlowLandWater,prepareLayeredLandWaterCoefficients} from '../hydrology/landWater.mjs';
-import {netRadiationFraction,PET_PARAMETERS,referenceWindMps} from './evapotranspiration.mjs';
-import {monthlyWaterBalance} from '../hydrology/monthlyWaterBalance.mjs';
-import {snowfallFraction,SEASONAL_WATER_PARAMETERS} from '../cryosphere/seasonalSnow.mjs';
-import {monthlySolarRadiation} from './solarRadiation.mjs';
 import {MONTH_DAYS as DAYS} from './environment-indicators.mjs';
-const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
-import {climateContext} from './climateContext.mjs';
-export {climateContext};
-import {seaEquilibrium,advectReferenceTemperature,monthlyAtmosphere,seaEquilibriumAt} from './monthlyAtmosphere.mjs';
-export {seaEquilibrium,advectReferenceTemperature,monthlyAtmosphere};
+export {climateContext} from './climateContext.mjs';
+export {seaEquilibrium,advectReferenceTemperature,monthlyAtmosphere} from './monthlyAtmosphere.mjs';
 // Effective moisture column: empirical scale height, not a resolved vertical profile.
-import {GLOBAL_RAIN_PARAMETERS,seasonalThermalEquator,STORM_TRACK_PARAMETERS,stormTrackField,globalRainDrivers} from './globalRainDrivers.mjs';
-export {GLOBAL_RAIN_PARAMETERS,seasonalThermalEquator,STORM_TRACK_PARAMETERS,stormTrackField,globalRainDrivers};
-import {OROGRAPHIC_PARAMETERS,regionalOrographicVelocity,prepareMonthlyMoistureCoefficients,transportMoisture,prepareLandWaterTerrain,createMoistureWorkspace} from './moistureTransport.mjs';
-export {OROGRAPHIC_PARAMETERS,regionalOrographicVelocity,prepareMonthlyMoistureCoefficients,transportMoisture};
-export function summarizeTemperature(grid,context,atmosphere,sst){
- let min=Infinity,max=-Infinity,polarMin=null,highlandMin=null,seaMin=null,seaMax=null,area=0,sum=0,maxReferenceGradient=0,maxLapseError=0;
- for(let i=0;i<grid.points.length;i++){
-  const t=atmosphere.temperature[i],ref=atmosphere.referenceTemperature[i],a=grid.areas[i];
-  if(!Number.isFinite(t)||!Number.isFinite(ref)||!(a>0)||Math.abs(t*10)>32767)throw Error('Invalid temperature at cell '+i);
-  min=Math.min(min,t);max=Math.max(max,t);area+=a;sum+=t*a;
-  if(context.oceanMask[i]){
-   if(!Number.isFinite(sst[i])||Math.abs(sst[i]*10)>32767)throw Error('Invalid SST at cell '+i);
-   seaMin=seaMin===null?sst[i]:Math.min(seaMin,sst[i]);seaMax=seaMax===null?sst[i]:Math.max(seaMax,sst[i]);
-  }else{
-   if(Math.abs(context.latitude[i])>=66.56)polarMin=polarMin===null?t:Math.min(polarMin,t);
-   if(grid.heights[i]>=30)highlandMin=highlandMin===null?t:Math.min(highlandMin,t);
-   maxLapseError=Math.max(maxLapseError,Math.abs(t-surfaceAirTemperature(ref,grid.heights[i])));
-  }
- }
- for(const {i,j,d} of context.edges)maxReferenceGradient=Math.max(maxReferenceGradient,100*Math.abs(atmosphere.referenceTemperature[i]-atmosphere.referenceTemperature[j])/Math.max(1,d));
- return {minC:min,maxC:max,areaMeanC:sum/area,polarLandMinC:polarMin,highlandMinC:highlandMin,seaMinC:seaMin,seaMaxC:seaMax,maxReferenceGradientCPer100Km:maxReferenceGradient,maxLapseErrorC:maxLapseError};
-}
-export function classifyMonthlyClimate(months,oceanMask,grid){
- const koppen=new Uint8Array(oceanMask.length);
- for(let i=0;i<koppen.length;i++)if(!oceanMask[i])koppen[i]=KOPPEN_CODES.indexOf(classifyKoppen(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),{latitude:grid?Math.asin(clamp(grid.points[i][2],-1,1))*180/Math.PI:undefined}));
- return koppen;
-}
+import {seasonalThermalEquator} from './globalRainDrivers.mjs';
+export {GLOBAL_RAIN_PARAMETERS,seasonalThermalEquator,STORM_TRACK_PARAMETERS,stormTrackField,globalRainDrivers} from './globalRainDrivers.mjs';
+import {transportMoisture,createMoistureWorkspace} from './moistureTransport.mjs';
+export {OROGRAPHIC_PARAMETERS,regionalOrographicVelocity,prepareMonthlyMoistureCoefficients,transportMoisture} from './moistureTransport.mjs';
+import {classifyMonthlyClimate} from './climateDiagnostics.mjs';
+export {summarizeTemperature,classifyMonthlyClimate} from './climateDiagnostics.mjs';
 // Release generation-only coefficient buffers after climate derivation.
 export function releaseMonthlyClimateCoefficients(model){
  if(model.context)delete model.context.moistureMix;
 }
 // Direct periodic SST approximation: seasonal lag plus coastal circulation
 // anomaly. No annual spin-up or conservative heat transport is implied.
-export function parameterizedSeaTemperature(grid,context,coast,month){
- return Float64Array.from(context.latitude,(lat,i)=>{
-  const seasonal=.35*dailyInsolation(lat,month)+.65*dailyInsolation(lat,(month+11)%12)-context.insolationMean[i];
-  let anomaly=0;
-  const j=coast.nearest[i];
-  if(context.oceanMask[i]&&j>=0){
-   const orientation=dot(coast.normals[j],context.bases[j].east),a=Math.abs(lat);
-   const west=Math.max(0,-orientation)*Math.exp(-coast.distance[i]/350),east=Math.max(0,orientation)*Math.exp(-coast.distance[i]/900);
-   anomaly=(4.5*west-4*east)*Math.exp(-(((a-30)/14)**2))-(3.5*west-3.5*east)*Math.exp(-(((a-56)/10)**2));
-  }
-  return clamp(latitudeTemperatureBaseline(lat,true)+THERMAL_RESPONSE.oceanGain*seasonal+anomaly,-1.8,33);
- });
-}
-export function prepareParameterizedOceanClimate(grid,context){
- const coast=coastalOceanContext(grid,context.oceanMask);
- const ocean=parameterizedSurfaceOcean(grid,{oceanMask:context.oceanMask,coastalContext:coast});
- const equilibriumMonths=Array.from({length:12},(_,m)=>seaEquilibrium(context,m));
- // Use the existing conservative ocean heat solver with monthly equilibrium forcing.
- let seaMonths=[],oceanHeatDiagnostics=[],state=equilibriumMonths[11],oceanHeatResidual=Infinity,oceanHeatCycles=0;
- const solvers=new Map([...new Set(DAYS)].map(days=>[days,prepareSeaSurfaceTemperatureTransport(grid,ocean,{days,relaxationDays:35,diffusivity:150})]));
- for(let year=0;year<4;year++){
-  const cycleStart=state;seaMonths=[];oceanHeatDiagnostics=[];
-  for(let m=0;m<12;m++){
-   const transported=solvers.get(DAYS[m])(equilibriumMonths[m],state);
-   state=Float32Array.from(transported,(v,i)=>context.oceanMask[i]?clamp(v,-1.8,33):v);
-   let area=0,clipHeat=0;for(let i=0;i<state.length;i++)if(context.oceanMask[i]){if(!Number.isFinite(state[i]))throw Error('Invalid SST at '+i);area+=grid.areas[i];clipHeat+=(state[i]-transported[i])*grid.areas[i];}
-   seaMonths.push(state);oceanHeatDiagnostics.push({...transported.diagnostics,clipHeatPerArea:clipHeat/Math.max(1,area)});
-  }
-  let area=0,residual=0;for(let i=0;i<state.length;i++)if(context.oceanMask[i]){area+=grid.areas[i];residual+=Math.abs(state[i]-cycleStart[i])*grid.areas[i];}
-  oceanHeatResidual=residual/Math.max(1,area);oceanHeatCycles=year+1;
-  if(year>=1&&oceanHeatResidual<.05)break;
- }
- return {ocean,equilibriumMonths,seaMonths,oceanHeatDiagnostics,oceanHeatResidual,oceanHeatCycles,oceanHeatConverged:oceanHeatResidual<.05};
-}
-// Independent monthly thermal fields, with a bounded marine exposure pass.
-export function prepareParameterizedThermalClimate(grid,oceanMask){
- const context=climateContext(grid,oceanMask);
- const {ocean,equilibriumMonths,seaMonths,oceanHeatDiagnostics,oceanHeatResidual,oceanHeatCycles,oceanHeatConverged}=prepareParameterizedOceanClimate(grid,context);
- const airMonths=seaMonths.map((sst,m)=>{
-  const atmosphere=monthlyAtmosphere(grid,context,sst,m,null,{parameterized:true});
-  return {temperature:atmosphere.temperature,thermalForcing:atmosphere.thermalForcing,winds:atmosphere.winds,diagnostics:summarizeAtmosphere(grid,atmosphere),thermalDiagnostics:summarizeTemperature(grid,context,atmosphere,sst)};
- });
- return {grid,oceanMask,context,ocean,equilibriumMonths,seaMonths,airMonths,oceanHeatDiagnostics,oceanHeatResidual,oceanHeatCycles,oceanHeatConverged,airClosure:null,airCycles:0};
-}
+import {prepareParameterizedThermalClimate} from './oceanClimateCoupling.mjs';
+export {parameterizedSeaTemperature,prepareParameterizedOceanClimate,prepareParameterizedThermalClimate} from './oceanClimateCoupling.mjs';
 // Fixed monthly atmospheric sweeps; conservative edge exchange with a
 // precomputed donor export bound. Land recycling is an empirical source,
 // not a coupled soil-water calculation.
-export function parameterizedMoisture(grid,context,temperature,sst,winds,month,sweeps=80){
- const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps;
- const c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
- // Preserve physical edge velocities; subdivide the transport interval instead of clipping donor flux.
- const from=context.edgeFrom,to=context.edgeTo,{substeps,h,maxRate}=c;
- if(!Number.isFinite(h)||h<=0||!Number.isSafeInteger(substeps)||substeps<1)throw Error('Invalid moisture transport timestep');
- const forward=new Float64Array(from.length),backward=new Float64Array(from.length);
- for(let k=0;k<from.length;k++){forward[k]=h*(Math.max(0,c.flux[k])+c.mix[k]);backward[k]=h*(Math.max(0,-c.flux[k])+c.mix[k]);}
- let water=Float64Array.from(c.capacity,v=>v*.5),next=new Float64Array(n);
- const rain=new Float64Array(n),humidity=new Float64Array(n);
- const initial=water.reduce((a,v,i)=>a+v*area[i],0),total=area.reduce((a,v)=>a+v,0);
- let oceanSource=0,recycled=0,condensed=0;
- for(let step=0;step<sweeps;step++){
-  for(let i=0;i<n;i++){
-   const rh=clamp(water[i]/Math.max(1e-9,c.capacity[i]),0,1);humidity[i]+=rh;
-   const input=context.oceanMask[i]?oceanMoistureInput(sst[i],temperature[i],water[i],c.speed[i],dt):.15*rain[i]/Math.max(1,step);
-   if(context.oceanMask[i])oceanSource+=input*area[i];else recycled+=input*area[i];
-   const available=water[i]+input;
-   const loss=moistureCondensation(available,c.capacity[i],c.fraction[i],dt);
-   rain[i]+=loss;condensed+=loss*area[i];water[i]=available-loss;
-  }
-  for(let sub=0;sub<substeps;sub++){
-   next.set(water);
-   for(let k=0;k<from.length;k++){const i=from[k],j=to[k],q=forward[k]*water[i]-backward[k]*water[j];next[i]-=q/area[i];next[j]+=q/area[j];}
-   [water,next]=[next,water];
-  }
- }
- const storage=water.reduce((a,v,i)=>a+v*area[i],0);
- for(let i=0;i<n;i++)if(!Number.isFinite(rain[i])||rain[i]<0||!Number.isFinite(water[i])||water[i]<-1e-8)throw Error('Invalid parameterized moisture at '+i);
- return {precipitation:Float32Array.from(rain),relativeHumidity:Float32Array.from(humidity,v=>v/sweeps),windMps:Float32Array.from(c.speed),diagnostics:{method:'adaptive-conservative',sweeps,transportSubsteps:substeps,transportStepDays:h,maxTransportRatePerDay:maxRate,maxExportFraction:h*maxRate,meanDailyMm:condensed/total/DAYS[month],oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:recycled/total,relativeBudgetError:Math.abs(storage-initial-oceanSource-recycled+condensed)/Math.max(1,oceanSource+recycled),waterColumnMm:storage/total}};
-}
+export {parameterizedMoisture} from './parameterizedMoisture.mjs';
 // Monthly land-water balance is solved only after all precipitation fields
 // exist. Empirical atmospheric recycling is reported separately from AET.
-export function attachMonthlyLandWater(grid,context,months,{waterSteps=80,useSolverPet=false,separateIce=false}={}){
- if(months.length!==12)throw Error('Land water requires twelve months');
- const n=grid.points.length,{landCapacity,slope}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
- const keys=['pet','aet','runoff','soil','snow','storageChange','snowChange','snowfall','rainfall','snowmelt','groundwater','groundwaterChange','quickRunoff','overflowRunoff','infiltration','recharge','baseflow','rootSoil','deepSoil','capillaryReturn','deepReturn','evaporativeDemand','permanentIce','permanentIceChange','minimumSnow','iceMelt'];
- const result=months.map(m=>({...m,landWater:{...Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),capacityMm:landCapacity},aet:new Float32Array(n)}));
- for(let i=0;i<n;i++)if(!context.oceanMask[i]){
-  const w=monthlyWaterBalance(months.map(m=>m.temperature[i]),months.map(m=>m.precipitation[i]),context.latitude[i],{capacityMm:landCapacity[i],effectiveSlope:slope[i],elevationM:Math.max(0,grid.heights[i]*100),relativeHumidity:months.map(m=>m.relativeHumidity[i]),windMps:months.map(m=>m.windMps[i]),waterSteps,separateIce,...(useSolverPet?{petOverride:months.map(m=>m.pet[i])}:{})});
-  for(let m=0;m<12;m++){for(const k of keys)result[m].landWater[k][i]=(k==='evaporativeDemand'?w.pet:w[k])[m];result[m].aet[i]=w.aet[m];}
- }
- for(let m=0;m<12;m++){
-  let balance=0,recyclingMismatch=0,total=0,maxCellError=0,iceChange=0,iceStock=0;
-  for(let i=0;i<n;i++)if(!context.oceanMask[i]){const w=result[m].landWater,a=grid.areas[i],error=months[m].precipitation[i]-w.aet[i]-w.runoff[i]-w.storageChange[i]-w.snowChange[i]-w.groundwaterChange[i]-w.permanentIceChange[i];if(!Number.isFinite(error)||Math.abs(error)>1e-6)throw Error('Invalid land water closure at '+i);iceChange+=a*w.permanentIceChange[i];iceStock+=a*w.permanentIce[i];balance+=a*error;maxCellError=Math.max(maxCellError,Math.abs(error));recyclingMismatch+=a*(w.aet[i]-(months[m].landEvaporation?.[i]??0));total+=a;}
-  result[m].diagnostics={...result[m].diagnostics,permanentIceMeanMm:iceStock/Math.max(1,total),permanentIceChangeMeanMm:iceChange/Math.max(1,total),landWaterBudgetMeanMm:balance/Math.max(1,total),landWaterMaxCellErrorMm:maxCellError,landAtmosphereEvaporationMismatchMm:recyclingMismatch/Math.max(1,total)};
- }
- return result;
-}
+export {attachMonthlyLandWater} from './monthlyLandWater.mjs';
 // Compatibility entry point: all callers now use the single-pass model.
 export const generateMonthlyClimate=generateParameterizedClimate;
 // Candidate pipeline preserves monthly field names for downstream hydrology.
