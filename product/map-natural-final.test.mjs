@@ -1,3 +1,7 @@
+import {derivePackVegetation} from '../src/features/worldMap/natural/vegetation/packVegetation.mjs';
+import {derivePackSoil} from '../src/features/worldMap/natural/soil/soilProperties.mjs';
+import {deriveBedrock,samplePackBedrock} from '../src/features/worldMap/natural/geology/bedrock.mjs';
+import {analyzePlanetGeology} from '../src/features/worldMap/natural/geology/emergent-islands.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generate,RADIUS_KM} from '../experiments/spherical-grid/grid.mjs';
@@ -102,7 +106,7 @@ test('F5/F6/F7/F9 single-pass synthetic terrain, routing closure and attachment'
  assert.equal(hydro.order.length,pack.points.length);
  for(const b of hydro.routingBudget){assert.ok(Math.abs(b.residualM3)<Math.max(1,b.inputM3*1e-10));assert.ok(Math.abs(b.transferResidualM3)<Math.max(1,b.inputM3*1e-10));}
  assert.ok(climate.months.every(m=>m.diagnostics.relativeBudgetError<1e-10));
- const ecosystem=derivePackEcosystems(pack,hydro);
+ const ecosystem=deriveTestEcosystems(grid,pack,climate,hydro);
  assert.ok(Math.abs(sum(Object.values(ecosystem.diagnostics.areasKm2))/sum(pack.catchmentAreas)-1)<1e-10);
  const drawing=projectNaturalGeography(pack,base,hydro,ecosystem);
  const result={climate:projectClimate(grid,climate,[]),natural:drawing};
@@ -159,7 +163,7 @@ test('full-resolution single-pass climate hydrology ecology and attachment', {ti
  const base=generateNaturalGeography(pack,climate,721,undefined,{baseDrainage,onPreparedWater:v=>preparedWater=v,onPreparedRouting:v=>preparedRouting=v});mark('geography');
  const hydro=deriveHydrology(pack,climate,base,{baseDrainage,preparedWater,preparedRouting});mark('hydrology');
  for(const b of hydro.routingBudget){assert.ok(Math.abs(b.residualM3)<Math.max(1,b.inputM3*1e-10));assert.ok(Math.abs(b.transferResidualM3)<Math.max(1,b.inputM3*1e-10));}
- const natural=projectNaturalGeography(pack,base,hydro,derivePackEcosystems(pack,hydro));mark('ecology');
+ const natural=projectNaturalGeography(pack,base,hydro,deriveTestEcosystems(grid,pack,climate,hydro));mark('ecology');
  const {reference,blob}=await encodeEnvironment('full-grid-721',{climate:projectClimate(grid,climate,[]),natural});mark('attachment');
  const restored=await decodeEnvironment(reference,blob,'full-grid-721');assert.equal(restored.natural.lakes.length,base.lakes.length);mark('complete');
  console.log('FULL-NATURE-RESULT',JSON.stringify({cells:grid.points.length,packCells:pack.points.length,rivers:base.rivers.length,lakes:base.lakes.length,bytes:blob.size,ms:performance.now()-start}));
@@ -193,7 +197,7 @@ test('parameterized climate on varied full-resolution terrain seeds',{timeout:90
   const ocean=oceanConnected(grid,grid.heights.findIndex(h=>h<0));
   const climate=generateParameterizedClimate(grid,{oceanMask:ocean});
   const pack=generateSphericalPack(grid,{oceanMask:ocean}),base=generateNaturalGeography(pack,climate,seed),hydro=deriveHydrology(pack,climate,base);
-  const eco=derivePackEcosystems(pack,hydro);
+  const eco=deriveTestEcosystems(grid,pack,climate,hydro);
   assert.equal(climate.months.length,12);
   assert.ok(climate.months.every(m=>m.diagnostics.relativeBudgetError<1e-10));
   for(const b of hydro.routingBudget){assert.ok(Math.abs(b.residualM3)<Math.max(1,b.inputM3*1e-10));assert.ok(Math.abs(b.transferResidualM3)<Math.max(1,b.inputM3*1e-10));}
@@ -210,3 +214,9 @@ test('parameterized climate on varied full-resolution terrain seeds',{timeout:90
   console.log('CLIMATE-SEED',JSON.stringify({seed,cells:grid.points.length,classes:classes.size,tropicalC:tropical/nt,polarC:polar/np,rivers:base.rivers.length,lakes:base.lakes.length,ms:performance.now()-start,rssMiB:process.memoryUsage().rss/1048576}));
  }
 });
+
+function deriveTestEcosystems(grid,pack,climate,hydro){
+ const bedrock=samplePackBedrock(pack,deriveBedrock(grid,analyzePlanetGeology(grid)));
+ const soil=derivePackSoil(pack,bedrock,climate,prepareBaseDrainage(pack).routing);
+ return derivePackEcosystems(pack,hydro,derivePackVegetation(pack,hydro,soil),soil);
+}

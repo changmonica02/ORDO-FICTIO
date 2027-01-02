@@ -1,3 +1,4 @@
+import {miamiNpp} from '../ecosystem/ecosystem-suitability.mjs';
 // Static CLORPT-inspired soil inference; no erosion or soil evolution simulation.
 // Water retention: Saxton & Rawls (2006), doi:10.2136/sssaj2005.0117.
 import {km} from '../../core/grid/sphericalField.mjs';
@@ -42,7 +43,7 @@ export function derivePackSoil(pack,bedrock,climate,routing){
   const sand=clamp(native[0]*(1-mix)+deposit[0]*mix-.12*weather,.05,.9);
   const clay=clamp(native[2]*(1-mix)+deposit[2]*mix+.10*weather,.03,1-sand-.02);
   const silt=1-sand-clay,gravel=clamp(.08+.55*exposed+.25*colluvial+.2*glacial-.15*alluvial,.02,.85);
-  const npp=Math.min(3000/(1+Math.exp(1.315-.119*mean)),3000*(1-Math.exp(-.000664*rain)));
+  const npp=miamiNpp(mean,rain).potential;
   const organic=clamp(.005+.055*npp/3000*(1-.65*warm)*(.5+.5*wet),.005,.08);
   const hydraulic=soilHydraulicProperties(sand,clay,organic);
   const exposure=clamp(exposed*(1-depth/3)+(material===6?.25:0));

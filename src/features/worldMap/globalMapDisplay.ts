@@ -69,6 +69,7 @@ const entry=(key:string,zh:string,en:string,color:string):LegendEntry=>({key,zh,
 const water=entry('water','水域','Water','#90b9cc');
 const climateMain=[entry('A','熱帶氣候','Tropical','#398b55'),entry('B','乾燥氣候','Arid','#d5ac63'),entry('C','溫帶氣候','Temperate','#85bcb0'),entry('D','冷帶氣候','Continental','#7987be'),entry('E','極地氣候','Polar','#b9c5ce')];
 const climateSub=[entry('Af','熱帶雨林氣候','Rainforest','#146a3e'),entry('Am','熱帶季風氣候','Monsoon','#43934d'),entry('Aw','熱帶莽原氣候','Savanna','#9fbc59'),entry('BW','沙漠氣候','Desert','#dca64e'),entry('BS','半乾燥氣候','Semi-arid','#e1c985'),entry('Cs','夏乾型溫帶氣候','Temperate dry summer','#a6c77b'),entry('Cw','冬乾型溫帶氣候','Temperate dry winter','#72b7a5'),entry('Cf','全年濕潤型溫帶氣候','Temperate humid','#428d80'),entry('Ds','夏乾型冷帶氣候','Continental dry summer','#ae83b0'),entry('Dw','冬乾型冷帶氣候','Continental dry winter','#8285c1'),entry('Df','全年濕潤型冷帶氣候','Continental humid','#5386b8'),entry('ET','苔原氣候','Tundra','#aebdb4'),entry('EF','冰原氣候','Ice cap','#e0e7eb')];
+export function climateClassById(id:number,sub:boolean){return (sub?climateSub:climateMain)[id-1]??water;}
 export function climateLegend(sub:boolean){return [...(sub?climateSub:climateMain),water];}
 export function climateClass(code:string,sub:boolean){const key=code==='Ocean'?'water':sub?(code==='As'?'Aw':code.slice(0,2)):code[0];return climateLegend(sub).find(e=>e.key===key)??water;}
 const ecoColors=['#267448','#428b59','#68985e','#496e68','#93a56a','#aca477','#bec77d','#d5ba8c','#a49a91','#a6b9ad','#dce5e9','#589e8a'];
