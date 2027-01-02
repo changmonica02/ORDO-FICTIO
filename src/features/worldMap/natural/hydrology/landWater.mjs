@@ -24,7 +24,7 @@ export function landWaterStep(storage,groundwater,water,pet,capacity,temperature
  storage-=recharge;
  const baseflow=deferRelease?0:groundwater*(prepared?.baseflowFraction??(1-Math.exp(-days/p.baseflowDays)));
  groundwater+=recharge-baseflow;
- out.storage=storage;out.groundwater=groundwater;out.aet=aet;out.quick=quick;out.overflow=overflow;out.infiltration=infiltration;out.recharge=recharge;out.baseflow=baseflow;out.capillaryReturn=capillaryReturn;out.runoff=quick+overflow+baseflow;
+ out.deepDrainage=0;out.storage=storage;out.groundwater=groundwater;out.aet=aet;out.quick=quick;out.overflow=overflow;out.infiltration=infiltration;out.recharge=recharge;out.baseflow=baseflow;out.capillaryReturn=capillaryReturn;out.runoff=quick+overflow+baseflow;
  return out;
 }
 export function layeredLandWaterStep(storage,deep,groundwater,water,pet,capacity,temperature,slope,days,tree=.25,prepared=null,out={},deferRelease=false){
