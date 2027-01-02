@@ -1,5 +1,6 @@
+import {annualInsolation} from './insolation.mjs';
 import {CLIMATE_PARAMETERS} from './climateParameters.mjs';
-export const THERMAL_RESPONSE=Object.freeze({landCoastalGain:.032,landInteriorGain:.105,oceanGain:.014,marineDecayKm:600,marineMaxBlend:.65,marineSweeps:24});
+export const THERMAL_RESPONSE=Object.freeze({landCoastalGain:.070,landInteriorGain:.160,oceanGain:.036,marineDecayKm:600,marineMaxBlend:.65,marineSweeps:24});
 export function continentalThermalGain(continental){
  return THERMAL_RESPONSE.landCoastalGain+(THERMAL_RESPONSE.landInteriorGain-THERMAL_RESPONSE.landCoastalGain)*continental;
 }
@@ -32,8 +33,21 @@ export function marineThermalInfluence(grid,context,sst,eq,winds){
 }
 // Preserve the existing empirical latitude calibration until numerical validation.
 export function latitudeTemperatureBaseline(latitude,marine=false){
- return 28-(marine?38:45)*Math.sin(latitude*Math.PI/180)**2;
+ const x=(417-annualInsolation(latitude))/244;return 27-50*Math.sign(x)*Math.abs(x)**1.5;
 }
 export function surfaceAirTemperature(referenceC,heightUnits){
  return referenceC-CLIMATE_PARAMETERS.lapseRate*Math.max(0,heightUnits)/10;
+}
+
+export function continentalAnnualOffset(latitude){
+ const a=Math.abs(latitude);return a<=25?7*a/25:a<=40?7*(40-a)/15:a<=60?-.4*(a-40):-8;
+}
+export function annualThermalBaseline(q){const x=(417-q)/244;return 27-50*Math.sign(x)*Math.abs(x)**1.5;}
+export function landAnnualTemperature(q,latitude,continental){
+ const t=annualThermalBaseline(q)+continental*continentalAnnualOffset(latitude);
+ const x=Math.max(0,Math.min(1,(-9-t)/6));return t-2.5*x*x*(3-2*x);
+}
+export function seaAirTemperature(sst,equilibrium){
+ const ice=Math.max(0,Math.min(1,(-equilibrium-1.8)/8));
+ return sst*(1-ice)+ice*Math.min(equilibrium,sst);
 }

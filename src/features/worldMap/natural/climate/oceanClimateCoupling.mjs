@@ -24,7 +24,7 @@ export function parameterizedSeaTemperature(grid,context,coast,month){
 export function prepareParameterizedOceanClimate(grid,context){
  const coast=coastalOceanContext(grid,context.oceanMask);
  const ocean=generateSurfaceOcean(grid,{oceanMask:context.oceanMask,coastalContext:coast});
- const equilibriumMonths=Array.from({length:12},(_,m)=>seaEquilibrium(context,m));
+ const equilibriumMonths=Array.from({length:12},(_,m)=>Float64Array.from(seaEquilibrium(context,m),v=>clamp(v,-1.8,33)));
  // Use the existing conservative ocean heat solver with monthly equilibrium forcing.
  let seaMonths=[],oceanHeatDiagnostics=[],state=equilibriumMonths[11],oceanHeatResidual=Infinity,oceanHeatCycles=0;
  const solvers=new Map([...new Set(DAYS)].map(days=>[days,prepareSeaSurfaceTemperatureTransport(grid,ocean,{days,relaxationDays:70,diffusivity:150})]));
