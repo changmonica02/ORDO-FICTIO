@@ -35,6 +35,26 @@ export function prepareSteadyTerrain(grid,context){
  for(let i=0;i<n;i++)for(let k=0;k<3;k++)gradient[i][k]/=Math.max(weight[i],1e-12);
  return context.steadyTerrain={local,regional,broad,gradient};
 }
+// Advect descending-air influence downwind with distance-dependent decay.
+function regionalRainShadow(grid,context,winds,vertical){
+ const n=grid.points.length,{offsets,adjacent,distance,directions}=context;
+ const local=Float64Array.from(vertical,v=>shadow[i]);
+ let field=local.slice(),next=local.slice();
+ for(let pass=0;pass<16;pass++){
+  for(let i=0;i<n;i++){
+   let sum=0,weight=0;
+   for(let e=offsets[i];e<offsets[i+1];e++){
+    const k=e*3,j=adjacent[e],d=distance[e];
+    const upstream=Math.max(0,-(winds[i][0]*directions[k]+winds[i][1]*directions[k+1]+winds[i][2]*directions[k+2]));
+    const w=upstream/d;weight+=w;sum+=w*field[j]*Math.exp(-d/350);
+   }
+   const recovery=Math.exp(-12*Math.max(0,vertical[i]));
+   next[i]=context.oceanMask[i]?0:Math.max(local[i],weight>0?recovery*sum/weight:0);
+  }
+  [field,next]=[next,field];
+ }
+ return field;
+}
 export function steadyTerrainVelocity(grid,context,winds){
  const {gradient}=prepareSteadyTerrain(grid,context);
  return Float64Array.from(gradient,(g,i)=>terrainDot(g,winds[i]));
@@ -44,7 +64,7 @@ export function steadyTerrainVelocity(grid,context,winds){
 export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7,onProgress=null,unblockedWinds=winds}={}){
  const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month]);
  const terrainVelocity=steadyTerrainVelocity(grid,context,unblockedWinds),circulation=STEADY_CIRCULATION_PARAMETERS;
- const storm=c.steadyRainDrivers.stormTrack;
+ const storm=c.steadyRainDrivers.stormTrack,shadow=regionalRainShadow(grid,context,winds,terrainVelocity);
  let baseMixSum=0,stormMixSum=0;
  const diag=new Float64Array(n),eq=new Float64Array(n),exchange=new Float64Array(n),recycle=new Float64Array(n);
  const invArea=Float64Array.from(area,v=>1/v),invCapacity=Float64Array.from(c.capacity,v=>1/Math.max(1e-9,v));

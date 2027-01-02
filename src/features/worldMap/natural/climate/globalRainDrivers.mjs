@@ -57,14 +57,14 @@ export function globalRainDrivers(grid,context,temperature,winds,dynamics,month)
  for(let i=0;i<n;i++){
   const lat=context.latitude[i],a=Math.abs(lat-axis[i]),div=dynamics.divergence[i]*86400;
   const convergence=clamp(-div/1.5,0,1),warmth=clamp((temperature[i]-12)/16,0,1);
-  const tropical=Math.exp(-((a/28)**2)),solar=clamp(dailyInsolation(lat,month)/420,0,1);
+  const tropical=Math.exp(-((a/16)**2)),solar=clamp(dailyInsolation(lat,month)/420,0,1);
   // Separate the tropical convergence prior from locally driven convection.
   const tropicalInfluence=1-clamp((Math.abs(lat)-25)/25,0,1);
-  convection[i]=p.convectivePerDay*warmth*solar*(.25+.75*convergence)*(.25+.75*(tropicalInfluence*tropical+(1-tropicalInfluence)*convergence));
-  fronts[i]=p.frontalPerDay*stormTrack[i]*(.5+.5*convergence);
+  convection[i]=p.convectivePerDay*warmth*solar*(.2+.8*Math.max(convergence,.55*tropicalInfluence*tropical))*(.35+.65*(tropicalInfluence*tropical+(1-tropicalInfluence)*convergence));
+  fronts[i]=p.frontalPerDay*stormTrack[i]*(.75+.25*convergence);
   // Weak zonal prior only; local convergence reduces the subsidence proxy.
   const descent=clamp(div/1.5,0,1);
-  subsidence[i]=p.subtropicalDescent*Math.exp(-(((a-27)/11)**2))*(.25+.75*descent)*(1-convergence);
+  subsidence[i]=p.subtropicalDescent*Math.exp(-(((a-27)/11)**2))*(.55+.45*descent)*(1-convergence);
   background[i]=p.basePerDay+convection[i]+fronts[i];
  }
  return {background,subsidence,convection,fronts,stormTrack};
