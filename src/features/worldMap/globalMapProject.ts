@@ -1,7 +1,7 @@
 import {validEnvironmentReference} from './environmentAttachment.mjs';
 import {validateHuman,type HumanGeography} from './humanGeography';
 import {heightFieldChecksum,isTerrainHeight} from './core/terrainField.mjs';
-import {validateNaturalGeography} from '../../../experiments/spherical-grid/natural-geography.mjs';
+import {validateNaturalGeography} from './natural/planet/natural-geography.mjs';
 /** Pure-data contract. Validation never regenerates terrain from the seed. */
 export const GLOBAL_MAP_ENGINE = 'nexus-global' as const;
 export const GLOBAL_MAP_VERSION = '1';

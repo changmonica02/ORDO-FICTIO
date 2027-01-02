@@ -1,9 +1,9 @@
 import {quantizeHeight} from '../../core/terrainField.mjs';
 // Isolated edit coordinator. No persistence, Supabase or Azgaar runtime side effects.
 import {setHeight} from '../grid/grid.mjs';
-import {oceanConnected} from '../../../../../experiments/spherical-grid/pack.mjs';
-import {deriveSphericalGeography} from '../../../../../experiments/spherical-grid/geography.mjs';
-import {assertGlobalGrid,HEIGHT_MIN,HEIGHT_MAX} from '../../../../../experiments/spherical-grid/global-config.mjs';
+import {oceanConnected} from '../grid/pack.mjs';
+import {deriveSphericalGeography} from './geography.mjs';
+import {assertGlobalGrid,HEIGHT_MIN,HEIGHT_MAX} from '../grid/global-config.mjs';
 
 // The editor's rendering and hydrology already build their own meshes.
 // Consumers of this lightweight state only need the canonical ocean mask.

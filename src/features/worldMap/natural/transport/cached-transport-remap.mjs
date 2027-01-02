@@ -1,7 +1,7 @@
 // Graph-based conservative remap prototype, not geometric swept-polygon FFSL.
 // Compose the existing CFL-limited donor-cell operator into sparse mass weights.
 // No pruning or renormalization: if fill-in exceeds the budget, use the reference.
-import {explicitTransport} from '../../../../../experiments/spherical-grid/conservative-transport.mjs';
+import {explicitTransport} from './conservative-transport.mjs';
 export function prepareCachedRemap(p,dt,{cfl=.65,maxEntriesPerCell=128,maxEntries=4000000}={}){
  if(!Number.isFinite(dt)||dt<=0||!(cfl>0&&cfl<=1)||!Number.isSafeInteger(maxEntriesPerCell)||maxEntriesPerCell<1||!Number.isSafeInteger(maxEntries)||maxEntries<1)throw Error('Invalid remap controls');
  const n=p.area.length,steps=Math.max(1,Math.ceil(dt*p.maxRate/cfl)),h=dt/steps;
