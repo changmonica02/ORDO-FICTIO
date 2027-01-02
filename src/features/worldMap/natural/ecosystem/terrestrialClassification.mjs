@@ -13,22 +13,22 @@ export function classifyTerrestrialDetail(t,p,water,v,{elevation=0,relativeHeigh
  const seasonal=s.longestDrySeason>=3||s.growingSatisfaction<.7,dry=ai!==null&&ai<.5;
  if(ice>=.5||(e.hot<=0&&a.annual>0))return 24;
  if(wetland)return coastal?26:25;
- if(cover<.2&&(bedrockExposure>=.5||(soilDepth<.08&&bedrockExposure>=.35)))return 20;
+ if((bedrockExposure>=.5&&bedrockExposure>=cover)||(cover<.2&&soilDepth<.08&&bedrockExposure>=.35))return 20;
  if(thermal.treeThermalPotential<.5&&tree<.15&&(e.hot<10||low>=Math.max(grass,shrub))){
   if(cover<.08&&a.annual<100&&e.hot>0)return 18;
   if(alpine&&grass>=.1&&grass>low)return 16;
   return alpine?23:22;
  }
  if(tree>=.4){
-  if(e.cold>=18)return seasonal?2:1;
+  if(e.cold>=18)return (s.climateLongest>=3&&s.evergreenStressDays>=30)||s.woodyMoisture<.7?2:1;
   if(e.cold>=5&&e.hot>=22&&e.mean>=15&&e.warmMonths>=8)return seasonal?4:3;
   const q=vegetationSuitability(t,p,water,soilDepth*rootableFraction,nutrientPotential);
   if(q.coldDominant&&(e.cold<=-5||e.degreeDays5<900))return 7;
   return seasonal?6:5;
  }
  if(tree>=.2)return e.cold>=10?8:9;
- if(e.cold>=18&&grass>=.3&&shrub<.5)return 13;
- if(grass>=.3&&shrub<.5)return alpine?16:dry||seasonal?14:15;
+ if(e.cold>=18&&grass>=.3&&grass>=shrub)return 13;
+ if(grass>=.3&&grass>=shrub)return alpine?16:dry||seasonal?14:15;
  if(ai!==null&&ai<.2&&cover<.15&&s.grassMoisture<.25)return e.mean>=18?17:18;
  if(ai!==null&&ai<.35&&cover<.25&&grass<.1&&shrub<.1&&s.grassMoisture<.35)return 19;
  const grassWins=grass>shrub||(grass===shrub&&v.herbaceous>=v.shrub);

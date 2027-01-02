@@ -1,8 +1,6 @@
 name: Temporary natural map preview
 on:
-  push:
-    branches: ['work/natural-environment-refactor']
-    paths: ['.github/workflows/natural-preview.yml', 'scripts/temporary-natural-preview.mjs', 'src/features/worldMap/natural/**']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

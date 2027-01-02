@@ -6,9 +6,8 @@ import {treelinePotential} from '../ecosystem/ecosystem-local.mjs';
 const clamp=x=>Math.max(0,Math.min(1,x));
 export function vegetationSuitability(t,p,w,depth,nutrient){
  const e=thermalIndicators(t),s=vegetationWaterStress(t,p,w),h=treelinePotential(t),m=clamp(s.growingSatisfaction),d=s.longestDrySeason;
- const deep=depth>.25&&w.deepCapacityMm>0;
- const moisture=f=>clamp(m+(deep?.25*f*(s.deepSaturation-s.rootSaturation):0));
- const [wt,ct,sh]=[.4,.15,.5].map(moisture),gr=clamp(s.grassMoisture),lv=clamp(s.lowMoisture);
+ const deep=rising(depth,.05,.5);
+ const wt=m+deep*(s.woodyMoisture-m),ct=m+.5*deep*(s.woodyMoisture-m),sh=m+deep*(s.shrubMoisture-m),gr=clamp(s.grassMoisture),lv=clamp(s.lowMoisture);
  const absolute=[
  Math.min(h.warm,rising(wt,.15,.70),rising(depth,.05,.30)),
  Math.min(h.cold,rising(ct,.15,.65),rising(depth,.03,.25)),
@@ -28,7 +27,7 @@ export function layeredVegetation(cover,limits,scores,waterSatisfaction,groundCo
  const grassBase=Math.min(groundCover,limits[2],scores[2]/1.15)*(.2+.8*light)*competition;
  const shortage=1-clamp(grassMoisture);
  const shrub=shrubBase*(1-.3*grassBase*shortage);
- const grass=grassBase*(1-.3*shrubBase*shortage);
+ const grass=grassBase*(1-.5*shrubBase*shortage);
  const low=Math.min(groundCover,limits[3],scores[3],clamp(lowMoisture/.35))*competition;
  return [tree,shrub,grass,low];
 }
@@ -43,9 +42,11 @@ export function derivePackVegetation(pack,hydrology,soil){
   const ice=w.waterIndicators?.permanentIcePotential??0;
   const cover=ice>=.5||q.e.hot<=0?0:Math.min(rising(q.e.hot,0,10),clamp((q.s.growingSatisfaction-.02)/.58),1-ice,1-soil.bedrockExposure[i]);
   const groundCover=ice>=.5||q.e.hot<=0?0:Math.min(1-ice,1-soil.bedrockExposure[i]);
-  const [tc,sc,gc,lc]=layeredVegetation(cover,q.limits,q.scores,q.s.growingSatisfaction,groundCover,q.s.grassMoisture,q.s.lowMoisture);
+  const substrate=groundCover;
+  const local=layeredVegetation(substrate>0?cover/substrate:0,q.limits,q.scores,q.s.woodyMoisture,substrate>0?1:0,q.s.grassMoisture,q.s.lowMoisture);
+  const [tc,sc,gc,lc]=local.map(x=>x*substrate);
   const [tree,shrub,grass,low]=q.scores.map(clamp);
-  const values={potentialNpp:npp.potential,treePotential:tree,shrubPotential:shrub,grassPotential:grass,lowVegetationPotential:low,treeCover:tc,shrubCover:sc,grassCover:gc,lowVegetationCover:lc,bareCover:clamp((1-tc)*(1-sc)*(1-gc)*(1-lc))};
+  const values={potentialNpp:npp.potential,treePotential:tree,shrubPotential:shrub,grassPotential:grass,lowVegetationPotential:low,treeCover:tc,shrubCover:sc,grassCover:gc,lowVegetationCover:lc,bareCover:clamp(1-substrate+substrate*local.reduce((a,x)=>a*(1-x),1))};
   for(const [key,v] of Object.entries(values))fields[key][i]=v;
  }
  return fields;
