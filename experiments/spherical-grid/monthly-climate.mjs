@@ -800,15 +800,13 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
  const snowInitializationHistory=[];
  for(let cycle=0;cycle<maxClimateCycles;cycle++){
   cycles=cycle+1;
-  // Analytic snow initialization is a spin-up boundary correction, not precipitation.
-  // Keep the preceding December snapshot and physical annual budget unchanged.
+  // Keep physical snow storage continuous across annual boundaries.
+  // The analytic periodic target is diagnostic only, not a water source or sink.
   const uncorrectedStart=state;
   if(state&&snowInitialization){
-   const corrected=state.snow.slice();let signed=0,absolute=0,total=0;
-   for(let i=0;i<corrected.length;i++){const a=grid.areas[i],delta=snowInitialization[i]-corrected[i];corrected[i]=snowInitialization[i];signed+=delta*a;absolute+=Math.abs(delta)*a;total+=a;}
-   state={...state,snow:corrected};
-   snowBoundarySigned+=signed/total;snowBoundaryAbsolute+=absolute/total;
-   snowInitializationHistory.push({cycle:cycle+1,signedGlobalMm:signed/total,absoluteGlobalMm:absolute/total});
+   let signed=0,absolute=0,total=0;
+   for(let i=0;i<state.snow.length;i++){const a=grid.areas[i],delta=snowInitialization[i]-state.snow[i];signed+=delta*a;absolute+=Math.abs(delta)*a;total+=a;}
+   snowInitializationHistory.push({cycle:cycle+1,targetSignedGlobalMm:signed/total,targetAbsoluteGlobalMm:absolute/total,signedGlobalMm:0,absoluteGlobalMm:0});
   }
   const start=state;
   completedMonths=airMonths.map((a,m)=>{
