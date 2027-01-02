@@ -61,7 +61,7 @@ export function prepareLayeredLandWaterCoefficients(capacity,temperature,slope,d
  const frozen=Math.max(0,Math.min(1,-temperature/5));
  return {rootCapacity,deepCapacity,frozen,quickBase:p.minimumQuickFraction+p.slopeGain*Math.max(0,Math.min(1,slope/.08)),fieldCapacity:rootCapacity*p.fieldCapacityFraction,capillaryLimit:rootCapacity*.005*days,rechargeFraction:1-Math.exp(-days/p.rechargeDays),baseflowFraction:1-Math.exp(-days/p.baseflowDays),deepReturnLimit:deepCapacity*(.015+.06*tree)*days,deepTarget:rootCapacity*.6,deepDrainFraction:-Math.expm1(-days/90)};
 }
-export function landWaterStep(storage,groundwater,water,pet,capacity,temperature,slope,days,prepared=null,out={}){
+export function landWaterStep(storage,groundwater,water,pet,capacity,temperature,slope,days,prepared=null,out={},deferRelease=false){
  const p=LAND_WATER_PARAMETERS;
  const saturation=Math.max(0,Math.min(1,storage/capacity)),frozen=prepared?.frozen??Math.max(0,Math.min(1,-temperature/5));
  const quickBase=prepared?.quickBase??(p.minimumQuickFraction+p.slopeGain*Math.max(0,Math.min(1,slope/.08)));
@@ -75,22 +75,30 @@ export function landWaterStep(storage,groundwater,water,pet,capacity,temperature
  const aet=Math.min(storage,pet*soilMoistureStress(storage,capacity));storage-=aet;
  const recharge=Math.max(0,storage-fieldCapacity)*(prepared?.rechargeFraction??(1-Math.exp(-days/p.rechargeDays)))*(1-frozen);
  storage-=recharge;
- const baseflow=groundwater*(prepared?.baseflowFraction??(1-Math.exp(-days/p.baseflowDays)));
+ const baseflow=deferRelease?0:groundwater*(prepared?.baseflowFraction??(1-Math.exp(-days/p.baseflowDays)));
  groundwater+=recharge-baseflow;
  out.storage=storage;out.groundwater=groundwater;out.aet=aet;out.quick=quick;out.overflow=overflow;out.infiltration=infiltration;out.recharge=recharge;out.baseflow=baseflow;out.capillaryReturn=capillaryReturn;out.runoff=quick+overflow+baseflow;
  return out;
 }
-export function layeredLandWaterStep(storage,deep,groundwater,water,pet,capacity,temperature,slope,days,tree=.25,prepared=null,out={}){
+export function layeredLandWaterStep(storage,deep,groundwater,water,pet,capacity,temperature,slope,days,tree=.25,prepared=null,out={},deferRelease=false){
  const c=prepared??prepareLayeredLandWaterCoefficients(capacity,temperature,slope,days,tree);
  const {rootCapacity,deepCapacity}=c;
  const deepReturn=Math.min(deep,Math.max(0,c.deepTarget-storage),c.deepReturnLimit)*(1-c.frozen);
  deep-=deepReturn;storage+=deepReturn;
- const result=landWaterStep(storage,groundwater,water,pet,rootCapacity,temperature,slope,days,c,out);
+ const result=landWaterStep(storage,groundwater,water,pet,rootCapacity,temperature,slope,days,c,out,deferRelease);
  const deepInput=Math.min(result.recharge+result.overflow,Math.max(0,deepCapacity-deep));
  const fromRecharge=Math.min(result.recharge,deepInput),fromOverflow=deepInput-fromRecharge;
  deep+=deepInput;result.groundwater-=fromRecharge;result.recharge-=fromRecharge;result.overflow-=fromOverflow;result.runoff-=fromOverflow;
- const deepDrain=deep*c.deepDrainFraction;deep-=deepDrain;result.groundwater+=deepDrain;result.recharge+=deepDrain;
- result.deep=deep;result.deepReturn=deepReturn;return result;
+ result.deep=deep;result.deepReturn=deepReturn;
+ if(!deferRelease)releaseDeepDrain(result,c.deepDrainFraction);
+ return result;
+}
+function releaseDeepDrain(result,fraction){
+ const drain=result.deep*fraction;result.deep-=drain;result.groundwater+=drain;result.recharge+=drain;
+}
+export function releaseSlowLandWater(result,baseflowFraction,deepDrainFraction){
+ const base=result.groundwater*baseflowFraction;result.groundwater-=base;result.baseflow+=base;result.runoff+=base;
+ releaseDeepDrain(result,deepDrainFraction);return result;
 }
 export function monthlyWaterBalance(temperature,precipitation,latitude,{capacityMm=150,...forcing}={}){
  const capacity=Math.max(60,Math.min(240,capacityMm)),p=SEASONAL_WATER_PARAMETERS;
