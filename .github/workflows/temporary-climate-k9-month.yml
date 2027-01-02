@@ -1,0 +1,37 @@
+name: Temporary K9 monthly benchmark
+on:
+  push:
+    branches: ['work/climate-ecosystem-m62']
+    paths: ['.github/workflows/temporary-climate-k9-month.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        config: ['explicit 80 1','explicit 60 1','explicit 40 1','explicit 20 1','explicit 80 2','explicit 80 4','explicit 80 8','ffsl 80 1']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/build-azgaar-command-tools.mjs
+      - name: Benchmark
+        env:
+          CONFIG: ${{ matrix.config }}
+        run: |
+          mkdir -p k9-month
+          set -o pipefail
+          timeout --kill-after=10s 300s node --max-old-space-size=6144 scripts/temporary-climate-k9-month.mjs 20270321 $CONFIG 2>&1 | tee k9-month/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k9-month-${{ strategy.job-index }}
+          path: k9-month/
+          retention-days: 7
