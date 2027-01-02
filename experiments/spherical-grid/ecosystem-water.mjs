@@ -102,8 +102,10 @@ export function releaseSlowLandWater(result,baseflowFraction,deepDrainFraction){
 }
 export function monthlyWaterBalance(temperature,precipitation,latitude,{capacityMm=150,...forcing}={}){
  const capacity=Math.max(60,Math.min(240,capacityMm)),p=SEASONAL_WATER_PARAMETERS;
- const pet=potentialEvapotranspiration(temperature,latitude,forcing),runoff=Array(12).fill(0),aet=Array(12).fill(0),soil=Array(12).fill(0),snow=Array(12).fill(0),storageChange=Array(12).fill(0),snowChange=Array(12).fill(0);
+ const pet=forcing.petOverride?Array.from(forcing.petOverride):potentialEvapotranspiration(temperature,latitude,forcing),runoff=Array(12).fill(0),aet=Array(12).fill(0),soil=Array(12).fill(0),snow=Array(12).fill(0),storageChange=Array(12).fill(0),snowChange=Array(12).fill(0);
  const groundwater=Array(12).fill(0),groundwaterChange=Array(12).fill(0),quickRunoff=Array(12).fill(0),overflowRunoff=Array(12).fill(0),infiltration=Array(12).fill(0),recharge=Array(12).fill(0),baseflow=Array(12).fill(0);
+ if(pet.length!==12||pet.some(v=>!Number.isFinite(v)||v<0))throw Error('Invalid monthly PET');
+ const waterSteps=forcing.waterSteps??80;if(!Number.isInteger(waterSteps)||waterSteps<1||waterSteps>80)throw Error('Invalid water steps');
  const slope=Math.max(0,forcing.effectiveSlope??forcing.slope??0);
  const rootSoil=Array(12).fill(0),deepSoil=Array(12).fill(0),capillaryReturn=Array(12).fill(0),deepReturn=Array(12).fill(0);
  const snowfall=Array(12).fill(0),rainfall=Array(12).fill(0),snowmelt=Array(12).fill(0),budgetError=Array(12).fill(0);
@@ -114,7 +116,7 @@ export function monthlyWaterBalance(temperature,precipitation,latitude,{capacity
   for(let m=0;m<12;m++){
    const initialSoil=storage+deep,initialSnow=snowpack,initialGroundwater=groundwaterStorage,precip=precipitation[m];
    snowfall[m]=precip*snowfallFraction(temperature[m]);rainfall[m]=precip-snowfall[m];
-   const steps=80,dt=MONTH_DAYS[m]/steps;
+   const steps=waterSteps,dt=MONTH_DAYS[m]/steps;
    for(const field of [aet,runoff,quickRunoff,overflowRunoff,infiltration,recharge,baseflow,capillaryReturn,deepReturn,snowmelt])field[m]=0;
    for(let sub=0;sub<steps;sub++){
     snowpack+=snowfall[m]/steps;
