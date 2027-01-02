@@ -14,13 +14,13 @@ export function derivePackVegetation(pack,hydrology,soil){
   const moisture=clamp(stress.growingSatisfaction),depth=soil.soilDepth[i]*soil.rootableFraction[i],nutrient=.55+.45*soil.nutrientPotential[i];
   const ice=w.waterIndicators?.permanentIcePotential??0;
   const substrate=1-ice;
-  const tree=rising(e.degreeDays5,250,1200)*rising(moisture,.15,.8)*falling(stress.longestDrySeason,3,10)*treelinePotential(t).treeThermalPotential*rising(depth,.08,.65)*nutrient;
-  const shrub=rising(e.degreeDays5,70,500)*rising(moisture,.04,.55)*rising(depth,.02,.25)*(.5+.5*falling(moisture,.65,1))*nutrient;
-  const grass=rising(e.degreeDays5,30,400)*rising(moisture,.02,.5)*rising(depth,.01,.15)*nutrient;
+  const tree=Math.min(rising(e.degreeDays5,250,1200),treelinePotential(t).treeThermalPotential,rising(moisture,.15,.8),falling(stress.longestDrySeason,3,10),rising(depth,.08,.65))*nutrient;
+  const shrub=Math.min(rising(e.degreeDays5,70,500),rising(moisture,.04,.55),rising(depth,.02,.25))*(.5+.5*falling(moisture,.65,1))*nutrient;
+  const grass=Math.min(rising(e.degreeDays5,30,400),rising(moisture,.02,.5),rising(depth,.01,.15))*nutrient;
   const low=rising(e.hot,0,8)*rising(moisture,.01,.4)*(.35+.65*falling(e.degreeDays5,200,900));
   const cover=clamp(Math.min(rising(npp.temperatureLimited,10,850),rising(moisture,.01,.65),rising(e.hot,0,8))*substrate);
   // Allocate projected ground cover by structural priority, not population competition.
-  const tc=cover*clamp(tree),sc=(cover-tc)*clamp(shrub),gc=(cover-tc-sc)*clamp(grass),lc=(cover-tc-sc-gc)*clamp(low);
+  const tc=Math.min(cover,clamp(tree)),sc=Math.min(cover-tc,clamp(shrub)),gc=Math.min(cover-tc-sc,clamp(grass)),lc=Math.min(cover-tc-sc-gc,clamp(low));
   const values={potentialNpp:npp.potential,treePotential:tree,shrubPotential:shrub,grassPotential:grass,lowVegetationPotential:low,treeCover:tc,shrubCover:sc,grassCover:gc,lowVegetationCover:lc,bareCover:clamp(1-tc-sc-gc-lc)};
   for(const [key,v] of Object.entries(values))fields[key][i]=v;
  }

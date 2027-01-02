@@ -43,7 +43,7 @@ export function regionalOrographicVelocity(grid,context,winds,local){
  }
  return Float64Array.from(vertical,(v,i)=>p.regionalWeight*v/Math.max(weight[i],1e-12)+(1-p.regionalWeight)*local[i]);
 }
-export function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps){
+export function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps,{singleLayer=false}={}){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  const edges=context.edges,flux=new Float64Array(edges.length),rates=new Float64Array(n);
  // Cache geometry only: monthly eddy diffusivity depends on the current wind.
@@ -53,9 +53,9 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
   const activity=-Math.expm1(-speed/p.eddyWindScaleMps);
   return geometry[k]*(p.mixingKm2PerDay+p.eddyMixingKm2PerDay*activity);
  });
- const upstream=new Uint32Array(edges.length),aloftMix=new Float64Array(edges.length),aloftFlux=new Float64Array(edges.length),aloftUpstream=new Uint32Array(edges.length);
+ const upstream=new Uint32Array(edges.length),aloftMix=singleLayer?null:new Float64Array(edges.length),aloftFlux=singleLayer?null:new Float64Array(edges.length),aloftUpstream=singleLayer?null:new Uint32Array(edges.length);
  // Free-tropospheric zonal return-flow proxy, blended with regional surface circulation.
- const upperWinds=grid.points.map((point,i)=>{const lat=context.latitude[i],a=Math.abs(lat),east=context.bases[i].east;
+ const upperWinds=singleLayer?null:grid.points.map((point,i)=>{const lat=context.latitude[i],a=Math.abs(lat),east=context.bases[i].east;
  const zonal=8*Math.tanh((a-18)/12)*Math.exp(-(((a-42)/38)**2));
  return winds[i].map((v,k)=>.45*v+zonal*east[k]);});
  const dynamics=atmosphericDiagnostics(grid,context,winds);
@@ -72,17 +72,17 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
   // Along-flow mixing is stronger; upper-layer exchange is not blocked by surface ridges.
   const alignment=Math.min(1,Math.abs(velocity)/Math.max(1,.5*(Math.hypot(...winds[i])+Math.hypot(...winds[j]))));
   mix[k]*=.8+.4*alignment;
-  aloftMix[k]=mix[k];
+  if(!singleLayer)aloftMix[k]=mix[k];
   mix[k]*=1-.5*barrier;
   flux[k]=velocity*86.4*width;
   upstream[k]=flux[k]>=0?i:j;
-  aloftFlux[k]=.5*(dot(upperWinds[i],ti)-dot(upperWinds[j],tj))*86.4*width;
-  aloftUpstream[k]=aloftFlux[k]>=0?i:j;
-  rates[i]+=Math.max(Math.max(0,flux[k])+mix[k],Math.max(0,aloftFlux[k])+aloftMix[k])/area[i];rates[j]+=Math.max(Math.max(0,-flux[k])+mix[k],Math.max(0,-aloftFlux[k])+aloftMix[k])/area[j];
+  if(!singleLayer){aloftFlux[k]=.5*(dot(upperWinds[i],ti)-dot(upperWinds[j],tj))*86.4*width;
+  aloftUpstream[k]=aloftFlux[k]>=0?i:j;}
+  rates[i]+=Math.max(Math.max(0,flux[k])+mix[k],singleLayer?0:Math.max(0,aloftFlux[k])+aloftMix[k])/area[i];rates[j]+=Math.max(Math.max(0,-flux[k])+mix[k],singleLayer?0:Math.max(0,-aloftFlux[k])+aloftMix[k])/area[j];
  }
  let maxRate=0;for(const rate of rates)maxRate=Math.max(maxRate,rate);
  const substeps=Math.max(1,Math.ceil(dt*maxRate/p.maxExportFraction)),h=dt/substeps;
- const columns=prepareColumnFields(grid,context,temperature);
+ const columns=prepareColumnFields(grid,context,temperature,{singleLayer});
  const radiation=Float64Array.from(context.latitude,lat=>monthlySolarRadiation(lat,month)),fraction=new Float64Array(n),capacity=columns.lower.capacity,speed=new Float64Array(n);
  const {gamma}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
  const snowFraction=new Float64Array(n),meltPotential=new Float64Array(n),petRadiation=new Float64Array(n),petWind=new Float64Array(n),petDenominator=new Float64Array(n);
@@ -90,7 +90,7 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
  const rainRates={convective:drivers.convection,frontal:drivers.fronts,orographic:Float64Array.from(orographic,v=>Math.min(2,RAIN_RESPONSE.orographicGainPerMps*Math.max(0,v)))};
  for(let i=0;i<n;i++){
   speed[i]=Math.hypot(...winds[i]);
-  fraction[i]=regionalRainResponse(dynamics.divergence[i],orographic[i],drivers.background[i],dt,drivers.subsidence[i]).fraction;
+  if(!singleLayer)fraction[i]=regionalRainResponse(dynamics.divergence[i],orographic[i],drivers.background[i],dt,drivers.subsidence[i]).fraction;
   if(!context.oceanMask[i]){
    const t=temperature[i],g=gamma[i],u=referenceWindMps(speed[i]);
    snowFraction[i]=normalCdf(-t/SNOW_PDD_PARAMETERS.sigma);

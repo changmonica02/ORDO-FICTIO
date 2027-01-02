@@ -62,7 +62,7 @@ export function steadyTerrainVelocity(grid,context,winds){
 // Positive nonlinear local sinks; paired edge fluxes cancel exactly globally.
 // Single column prototype: PET-limited same-month liquid rain recycling, not coupled hydrology.
 export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7,onProgress=null,unblockedWinds=winds,landWaterSupply=null}={}){
- const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month]);
+ const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month],{singleLayer:true});
  const terrainVelocity=steadyTerrainVelocity(grid,context,unblockedWinds),circulation=STEADY_CIRCULATION_PARAMETERS;
  const storm=c.steadyRainDrivers.stormTrack,shadow=regionalRainShadow(grid,context,winds,terrainVelocity);
  let baseMixSum=0,stormMixSum=0;

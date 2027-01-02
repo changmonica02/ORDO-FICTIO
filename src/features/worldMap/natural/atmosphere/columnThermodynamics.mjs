@@ -6,7 +6,7 @@ export function saturationVapourPressurePa(t){
 }
 // Effective two-layer pressure coordinates, not a resolved vertical atmosphere.
 export const COLUMN_THERMODYNAMICS=Object.freeze({gravity:9.80665,seaLevelPressurePa:101325,airHeatCapacity:1004,latentHeat:2.5e6,lowerBottom:1,lowerTop:.75,upperTop:.45,referenceLapseKPerKm:6.5});
-export function prepareColumnThermodynamics(t,elevationM=0){
+export function prepareColumnThermodynamics(t,elevationM=0,{singleLayer=false}={}){
  const p=COLUMN_THERMODYNAMICS,z=Math.max(0,elevationM);
  const surfacePressure=p.seaLevelPressurePa*Math.pow(Math.max(.1,1-.0065*z/288.15),5.25588);
  const layer=(bottom,top)=>{
@@ -18,16 +18,16 @@ export function prepareColumnThermodynamics(t,elevationM=0){
   const derivative=airMass*.622*pressure/((pressure-.378*e)**2)*e*(temperature>=0?17.67*243.5/(temperature+243.5)**2:22.46*272.62/(temperature+272.62)**2);
   return {pressure,airMass,temperature,capacity,capacityDerivative:derivative,heatCapacity:airMass*p.airHeatCapacity};
  };
- return {surfacePressure,lower:layer(p.lowerBottom,p.lowerTop),upper:layer(p.lowerTop,p.upperTop)};
+ return {surfacePressure,lower:layer(p.lowerBottom,p.lowerTop),upper:singleLayer?null:layer(p.lowerTop,p.upperTop)};
 }
 // Monthly structure-of-arrays cache; all water masses are kg/m² (= mm).
-export function prepareColumnFields(grid,context,temperature){
+export function prepareColumnFields(grid,context,temperature,{singleLayer=false}={}){
  const n=temperature.length,keys=['pressure','airMass','temperature','capacity','capacityDerivative','heatCapacity','potentialTemperature','latentWarming'];
- const lower=Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),upper=Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),surfacePressure=new Float64Array(n);
+ const lower=Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),upper=singleLayer?null:Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),surfacePressure=new Float64Array(n);
  for(let i=0;i<n;i++){
-  const c=prepareColumnThermodynamics(temperature[i],context.oceanMask[i]?0:grid.heights[i]*100);
+  const c=prepareColumnThermodynamics(temperature[i],context.oceanMask[i]?0:grid.heights[i]*100,{singleLayer});
   surfacePressure[i]=c.surfacePressure;
-  for(const [src,dst] of [[c.lower,lower],[c.upper,upper]]){
+  for(const [src,dst] of (singleLayer?[[c.lower,lower]]:[[c.lower,lower],[c.upper,upper]])){
    for(const k of keys.slice(0,6))dst[k][i]=src[k];
    dst.potentialTemperature[i]=(src.temperature+273.15)*Math.pow(100000/src.pressure,287.05/COLUMN_THERMODYNAMICS.airHeatCapacity);
    dst.latentWarming[i]=COLUMN_THERMODYNAMICS.latentHeat/src.heatCapacity;
