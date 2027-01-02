@@ -2,7 +2,7 @@ import {buildDrainageGraph} from '../../core/drainage.mjs';
 // Independent graph-scale drainage erosion and area-weighted hypsometry.
 // This is not a hydraulic droplet simulator or a river/lake data model.
 import {assertGlobalGrid} from '../grid/global-config.mjs';
-import {valueNoise3} from './spherical-terrain-refinement.mjs';
+import {valueNoise3} from '../../core/math/valueNoise.mjs';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export function drainageReceivers(grid,heights){return buildDrainageGraph(grid,{heights});}
 function remapHypsometry(grid,h){

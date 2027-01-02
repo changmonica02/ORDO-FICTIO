@@ -3,7 +3,7 @@
 import Delaunator from 'delaunator';
 import {createAzgaarCommandTools} from '../../../../../.cache/azgaar-command-tools.mjs';
 import {AZGAAR_TEMPLATE_SCRIPTS} from './azgaar-template-data.mjs';
-import {templateRng} from './azgaar-template-engine.mjs';
+import {templateRng} from '../../core/math/seededRandom.mjs';
 const WIDTH=128,HEIGHT=80;
 export function createAzgaarPatchGraph(seed,{padding=0}={}){
  const rng=templateRng(seed^0x3819),points=[],nx=WIDTH+2*padding,ny=HEIGHT+2*padding;

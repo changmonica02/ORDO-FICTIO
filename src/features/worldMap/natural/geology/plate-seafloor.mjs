@@ -4,7 +4,7 @@
 // Geological staging follows MapRegionizer's tectonics/elevation design.
 import {assertGlobalGrid} from '../grid/global-config.mjs';
 import {analyzeSphericalPlates} from './tectonic-plates.mjs';
-import {valueNoise3} from '../planet/spherical-terrain-refinement.mjs';
+import {valueNoise3} from '../../core/math/valueNoise.mjs';
 
 export const SEAFLOOR=Object.freeze({
  shelf:1,slope:2,abyssalPlain:3,midOceanRidge:4,trench:5,seamount:6

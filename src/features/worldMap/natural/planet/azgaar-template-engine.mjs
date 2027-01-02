@@ -6,11 +6,8 @@ import {AZGAAR_TEMPLATE_SCRIPTS} from './azgaar-template-data.mjs';
 
 const SIDE=64, COUNT=SIDE*SIDE, SEA=20;
 const clamp=(v,lo=0,hi=100)=>Math.min(hi,Math.max(lo,v));
-export function templateRng(seed){
- let a=seed>>>0;
- return ()=>{a=(a+0x6D2B79F5)>>>0;let t=Math.imul(a^(a>>>15),1|a);
- t^=t+Math.imul(t^(t>>>7),61|t);return ((t^(t>>>14))>>>0)/4294967296;};
-}
+import {templateRng} from '../../core/math/seededRandom.mjs';
+export {templateRng};
 const neighbours=Array.from({length:COUNT},(_,i)=>{
  const x=i%SIDE,y=Math.floor(i/SIDE),out=[];
  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){

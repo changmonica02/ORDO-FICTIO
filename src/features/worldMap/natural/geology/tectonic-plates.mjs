@@ -4,8 +4,8 @@
 // the immutable 36,002-cell spherical Grid. It never writes grid.heights.
 // Reference: https://github.com/Muhv16/MapRegionizer/blob/master/docs/tectonics.md
 import {assertGlobalGrid} from '../grid/global-config.mjs';
-import {templateRng} from '../planet/azgaar-template-engine.mjs';
-import {valueNoise3} from '../planet/spherical-terrain-refinement.mjs';
+import {templateRng} from '../../core/math/seededRandom.mjs';
+import {valueNoise3} from '../../core/math/valueNoise.mjs';
 import {sphericalField,dot,cross,FieldHeap} from '../../core/grid/sphericalField.mjs';
 import {deriveGeologicFeatures} from './tectonic-features.mjs';
 

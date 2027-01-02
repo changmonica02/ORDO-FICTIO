@@ -3,8 +3,8 @@ import {assignContinentalAreas,planIslandMargins} from '../../core/worldLayout.m
 // persisted surface is still the canonical spherical Grid.
 import {createGlobalGrid} from '../grid/global-config.mjs';
 import {executeNativeAzgaarPatch,sampleNativePatch} from './azgaar-native-patch.mjs';
-import {templateRng} from './azgaar-template-engine.mjs';
-import {valueNoise3} from './spherical-terrain-refinement.mjs';
+import {templateRng} from '../../core/math/seededRandom.mjs';
+import {valueNoise3} from '../../core/math/valueNoise.mjs';
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=v=>{const n=Math.hypot(...v);return v.map(x=>x/n);};
