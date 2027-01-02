@@ -1,3 +1,4 @@
+import {vegetationAt} from '../vegetation/packVegetation.mjs';
 import {regionalNeighborhood,regionalCandidate} from './ecosystem-regional.mjs';
 import {localWaterSupport} from './ecosystem-local.mjs';
 import {km} from '../../core/grid/sphericalField.mjs';
@@ -14,7 +15,7 @@ export function extendRealm(pack,values,isSource){
  for(let k=0;k<queue.length;k++)for(const j of pack.neighbors[queue[k]])if(!seen[j]){seen[j]=1;result[j]=result[queue[k]];queue.push(j);}
  return result;
 }
-export function derivePackEcosystems(pack,hydrology){
+export function derivePackEcosystems(pack,hydrology,vegetation=null){
  const ocean=i=>pack.oceanMask?!!pack.oceanMask[i]:pack.heights[i]<0;
  const n=pack.points.length,surface=new Uint8Array(n),seabed=new Uint8Array(n),evidence=new Uint8Array(n),habitat=new Uint8Array(n),river=new Map();
  for(const r of hydrology.rivers)for(const i of r.path.slice(0,-1))river.set(i,r);
@@ -33,7 +34,7 @@ export function derivePackEcosystems(pack,hydrology){
   const local=localWaterSupport({terrain,water,sources});
   const wetland=!ocean(i)&&local.wetland;
   const lake=Boolean(hydrology.lakeWet[i]);
-  const options={ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland,riparian:local.riparian,relativeHeightM:terrain.relativeHeightM};
+  const options={vegetation:vegetation?vegetationAt(vegetation,i):undefined,ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland,riparian:local.riparian,relativeHeightM:terrain.relativeHeightM};
   inputs[i]={t,p,water,options};
   if(!options.ocean&&!lake&&!wetland&&Math.max(...t)>=10){
    const profile=evaluatePotentialEcosystems(t,p,water,options);
@@ -84,7 +85,7 @@ export function derivePackEcosystems(pack,hydrology){
  const landSurface=extendRealm(pack,habitat,i=>!ocean(i)),seaSurface=extendRealm(pack,habitat,i=>ocean(i));
  const seaFloor=Uint8Array.from(seaSurface,h=>HABITATS[h][4]==='M2'?habitatIds.get('deep-floor'):h);
  const colors=HABITATS.map(h=>h[3]),landRegions=categoricalRegions(pack,landSurface,colors),seaRegions=categoricalRegions(pack,seaSurface,colors),floorRegions=categoricalRegions(pack,seaFloor,colors);
- return {diagnostics,landRegions,seaRegions,floorRegions,version:3,level:2,riverHabitats:hydrology.rivers.map(r=>({id:r.id,biome:'F1'})),scheme:'IUCN GET potential functional biomes',surface,seabed,evidence,catalog:ECOSYSTEMS,habitat,habitatCatalog:HABITATS,landSurface,seaSurface,seaFloor,subterraneanInferred:false};
+ return {vegetation,diagnostics,landRegions,seaRegions,floorRegions,version:3,level:2,riverHabitats:hydrology.rivers.map(r=>({id:r.id,biome:'F1'})),scheme:'IUCN GET potential functional biomes',surface,seabed,evidence,catalog:ECOSYSTEMS,habitat,habitatCatalog:HABITATS,landSurface,seaSurface,seaFloor,subterraneanInferred:false};
 }
 
 // Report isolated classifications without erasing genuine local habitats.

@@ -47,20 +47,21 @@ export const TERRESTRIAL_REQUIREMENTS=Object.freeze({
  T5:e=>({dryness:Math.max(down(e.aridity,.08,.45),down(e.annual,50,250)),growth:down(e.growingSatisfaction,.15,.65),heat:up(e.degreeDays5,50,350)}),
  T6:e=>({heat:Math.max(down(e.hot,5,13),down(e.degreeDays5,100,500))})
 });
-export function scoreTerrestrialEcosystems(environment){
+export function scoreTerrestrialEcosystems(environment,physicalVegetation=null){
  const e={...environment};
  for(const k of ['cold','hot','degreeDays5','annual','growingSatisfaction','longestDrySeason'])if(!Number.isFinite(e[k]))throw RangeError('Invalid ecosystem indicator: '+k);
  // No evaporative demand is not evidence of aridity. Thermal constraints
  // still distinguish polar environments from warm, water-limited ones.
  if(e.aridity===null)e.aridity=1;
  if(!Number.isFinite(e.aridity)||e.aridity<0)throw RangeError('Invalid aridity');
- const vegetation=vegetationGrowthPotential({...e,mean:e.mean??(e.hot+e.cold)/2});
+ const vegetation=physicalVegetation??vegetationGrowthPotential({...e,mean:e.mean??(e.hot+e.cold)/2});
 
  const candidates=Object.entries(TERRESTRIAL_REQUIREMENTS).map(([code,curve])=>{
   const factors=curve(e);
   // Local water evidence modestly supports existing vegetation; never overrides heat or drought exclusions.
   if(Number.isFinite(e.riparian)&&['T1','T2','T3','T4'].includes(code)&&factors.water>0)factors.water=clamp(factors.water+.15*clamp(e.riparian));
   // Woody potential is reported separately; it reuses the same climate indicators.
+  if(physicalVegetation&&(code==='T1'||code==='T2'))factors.vegetation=vegetation.woody;
   if(code==='T3')factors.vegetation=vegetation.shrub;
   if(code==='T4')factors.vegetation=vegetation.herbaceous;
   if(code==='T5')factors.vegetation=vegetation.fractions.bare;

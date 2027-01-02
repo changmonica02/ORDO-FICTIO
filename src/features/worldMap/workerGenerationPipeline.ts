@@ -1,3 +1,4 @@
+import {derivePackVegetation} from './natural/vegetation/packVegetation.mjs';
 import {derivePackSoil} from './natural/soil/soilProperties.mjs';
 import {deriveClimateIndicators} from './natural/climate/environment-indicators.mjs';
 import {deriveBedrock,samplePackBedrock} from './natural/geology/bedrock.mjs';
@@ -53,7 +54,8 @@ export function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,pr
  const topology=prepareHydrologyTopology(pack,base,{...routingOptions,baseDrainage});
  const hydro=deriveHydrology(pack,upstream.climate,base,{...routingOptions,topology,preparedWater,preparedRouting,soil:stage.soil,bedrock:stage.bedrock});
  report({stage:'ecosystems',fraction:.95});
- const ecosystems=derivePackEcosystems(pack,hydro);
+ const vegetation=derivePackVegetation(pack,hydro,stage.soil);
+ const ecosystems=derivePackEcosystems(pack,hydro,vegetation);
  return projectNaturalGeography(pack,base,hydro,ecosystems) as NaturalMapDrawing;
 }
 

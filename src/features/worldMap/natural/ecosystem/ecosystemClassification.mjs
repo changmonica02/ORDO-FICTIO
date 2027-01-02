@@ -10,7 +10,7 @@ export function ecologicalThermalIndicators(t){
 export function evaluatePotentialEcosystems(t,p,water,options={}){
  const thermal=thermalIndicators(t),hydro=aridityIndicators(p,water.pet),moisture=vegetationWaterStress(t,p,water);
  const environment={...thermal,...hydro,...moisture,...treelinePotential(t),riparian:options.riparian??0};
- return {...scoreTerrestrialEcosystems(environment),environment};
+ return {...scoreTerrestrialEcosystems(environment,options.vegetation),environment};
 }
 export function classifyLegacyPotentialEcosystem(t,p,water,{ocean=false,depth=0,lake=false,river=false,wetland=false}={}){
  if(ocean)return depth<=200?'M1':'M2';if(lake)return 'F2';if(river)return 'F1';
