@@ -232,7 +232,7 @@ export function moistureCapacityMm(t){
  return prepareColumnThermodynamics(t).lower.capacity;
 }
 // Bulk exchange in kg/m² (equivalent mm liquid water), days, and J/m².
-export function prepareOceanExchange(sst,air,wind,column=prepareColumnThermodynamics(air)){
+export export function prepareOceanExchange(sst,air,wind,column=prepareColumnThermodynamics(air)){
  const p=MOISTURE_PARAMETERS,pressure=column.surfacePressure,airMass=column.lower.airMass;
  const density=pressure/(287.05*(clamp(air,-90,60)+273.15));
  const ice=clamp((sst+1.8)/2,0,1);
@@ -373,7 +373,7 @@ export function regionalOrographicVelocity(grid,context,winds,local){
  }
  return Float64Array.from(vertical,(v,i)=>p.regionalWeight*v/Math.max(weight[i],1e-12)+(1-p.regionalWeight)*local[i]);
 }
-function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps){
+export function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps){
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  const edges=context.edges,flux=new Float64Array(edges.length),rates=new Float64Array(n);
  // Cache geometry only: monthly eddy diffusivity depends on the current wind.
