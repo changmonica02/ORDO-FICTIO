@@ -1,6 +1,9 @@
 name: Temporary natural map preview
 on:
   workflow_dispatch:
+  push:
+    branches: [work/natural-environment-refactor]
+    paths: [.github/workflows/natural-preview.yml]
 permissions:
   contents: read
 jobs:
