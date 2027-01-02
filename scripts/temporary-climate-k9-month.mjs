@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import {createHash} from 'node:crypto';
+import {createNaturalPlanet} from '../experiments/spherical-grid/natural-planet.mjs';
+import {oceanConnected} from '../experiments/spherical-grid/pack.mjs';
+import {prepareParameterizedThermalClimate,transportMoisture} from '../experiments/spherical-grid/monthly-climate.mjs';
+import assert from 'node:assert/strict';
+const [seedArg,method,sweepArg,strideArg]=process.argv.slice(2),seed=Number(seedArg),sweeps=Number(sweepArg),hydrologyStride=Number(strideArg);
+const p=createNaturalPlanet({seed,landPercent:32,continentCores:8}),grid=p.grid,ocean=oceanConnected(grid,p.oceanSeed);
+assert.equal(grid.points.length,36002);
+const hash=createHash('sha256').update(JSON.stringify([grid.points,Array.from(grid.heights),Array.from(ocean)])).digest('hex');
+const start=performance.now(),t=prepareParameterizedThermalClimate(grid,ocean),prepMs=performance.now()-start,a=t.airMonths[0];
+const begin=performance.now(),m=transportMoisture(grid,t.context,a.temperature,t.seaMonths[0],a.winds,0,{sweeps,transportMethod:method,hydrologyStride}),ms=performance.now()-begin;
+const rain=Array.from(m.precipitation),summary={seed,method,sweeps,hydrologyStride,hash,prepMs,ms,memory:process.memoryUsage(),diagnostics:m.diagnostics};
+fs.mkdirSync('k9-month',{recursive:true});fs.writeFileSync('k9-month/'+[seed,method,sweeps,hydrologyStride].join('-')+'.json',JSON.stringify({...summary,rain}));
+console.log(JSON.stringify(summary));assert.ok(rain.every(v=>Number.isFinite(v)&&v>=0));assert.ok(Math.abs(m.diagnostics.coupledBudgetError)<1e-7);
