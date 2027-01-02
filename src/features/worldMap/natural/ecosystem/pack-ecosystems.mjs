@@ -33,13 +33,13 @@ export function derivePackEcosystems(pack,hydrology,vegetation=null,soil=null){
  for(let i=0;i<n;i++){
   const t=hydrology.monthly.map(m=>m.temperature[i]),p=hydrology.monthly.map(m=>m.precipitation[i]),water=hydrology.water[i];
   const terrain=terrainWaterCapacity(pack,i);
-  const localRadius=Math.max(20,...pack.neighbors[i].filter(land).map(j=>km(pack.points[i],pack.points[j])));
+  const localRadius=ocean(i)?0:Math.max(20,...pack.neighbors[i].filter(land).map(j=>km(pack.points[i],pack.points[j])));
   const sourceCells=ocean(i)?[]:[...new Set([i,...regionalNeighborhood(pack,i,localRadius,land).keys(),...pack.neighbors[i].filter(land)])];
   const sources=sourceCells.filter(j=>!ocean(j)&&(river.has(j)||hydrology.lakeWet[j])).map(j=>({
    distanceKm:Math.max(0,km(pack.points[i],pack.points[j])-Math.sqrt(pack.catchmentAreas[j]/Math.PI)),heightAboveM:pack.heights[i]-pack.heights[j],
    lake:Boolean(hydrology.lakeWet[j]),monthlyDischarge:river.get(j)?.monthlyDischargeM3s
   }));
-  const local=localWaterSupport({terrain,water,sources});
+  const local=ocean(i)?{wetland:false,riparian:0}:localWaterSupport({terrain,water,sources});
   const wetland=!ocean(i)&&local.wetland;
   const lake=Boolean(hydrology.lakeWet[i]);
   const options={vegetation:vegetation?vegetationAt(vegetation,i):undefined,ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland,riparian:local.riparian,relativeHeightM:terrain.relativeHeightM};
@@ -65,9 +65,9 @@ export function derivePackEcosystems(pack,hydrology,vegetation=null,soil=null){
  }
  // One synchronous pass: only near-tied terrestrial candidates may change.
  // Never smooth across water, strong environmental gradients or hard exclusions.
- const original=habitat.slice();
+ const original=modern?habitat:habitat.slice();
  let coherenceChanges=0,coherenceEligible=0,coherenceRejectedSupport=0;
- for(let i=0;i<n;i++){
+ for(let i=0;!modern&&i<n;i++){
   const profile=profiles[i];if(!profile)continue;
   const current=HABITATS[original[i]][4],env=profile.environment;
   const votes=new Map(),counts=new Map();let total=0,eligibleArea=0,eligibleCount=0;

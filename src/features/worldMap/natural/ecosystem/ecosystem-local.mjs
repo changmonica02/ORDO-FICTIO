@@ -12,7 +12,7 @@ export function treelinePotential(t){
 // Distances in km, elevations in metres, discharge in m3/s.
 export function localWaterSupport({terrain,water,sources=[]}){
  const capacity=water.capacityMm??150;
- const saturation=Array.from(water.soil??[],x=>Math.max(0,Math.min(1,x/Math.max(1,capacity))));
+ const saturation=Array.from(water.soil??[],(x,m)=>Math.max(0,Math.min(1,(water.rootLiquid?water.rootLiquid[m]+water.deepLiquid[m]:x)/Math.max(1,capacity))));
  const wetMonths=saturation.filter(x=>x>=.85).length;
  const meanSaturation=saturation.length?saturation.reduce((a,b)=>a+b,0)/saturation.length:0;
  const slope=terrain.effectiveSlope??terrain.slope,relative=terrain.effectiveRelativeHeight??terrain.relativeHeightM;

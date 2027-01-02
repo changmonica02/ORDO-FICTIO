@@ -11,6 +11,7 @@ export function climateColor(layer,value){
  if(layer==='precipitation')return RAIN_COLORS[RAIN_LEVELS.filter(x=>value>=x).length];
  return TEMPERATURE_COLORS[TEMPERATURE_LEVELS.filter(x=>value>=x).length];
 }
+const climateDetails=KOPPEN_CODES.map(climateDetailForKoppen);
 export function projectClimate(grid,model,rings){
  const project=p=>[Math.atan2(p[1],p[0])*180/Math.PI,Math.asin(Math.max(-1,Math.min(1,p[2])))*180/Math.PI];
  const oceanMask=model.ocean.oceanMask??Uint8Array.from(grid.heights,h=>h<0?1:0);
@@ -46,7 +47,7 @@ export function projectClimate(grid,model,rings){
  }
  return {version:1,rings,ocean:Uint8Array.from(oceanMask),months:model.months.map(m=>({
   sstAnomaly:Int16Array.from(m.sstAnomaly,x=>Math.round(x*10)),temperature:Int16Array.from(m.temperature,x=>Math.round(x*10)),sst:Int16Array.from(m.sst,x=>Math.round(x*10)),precipitation:Uint16Array.from(m.precipitation,x=>Math.min(65535,Math.round(x)))})),
-  koppen:model.koppen,climateMajor:Uint8Array.from(model.koppen,id=>climateDetailForKoppen(KOPPEN_CODES[id])?.majorId??0),climateDetail:Uint8Array.from(model.koppen,id=>climateDetailForKoppen(KOPPEN_CODES[id])?.id??0),arrows,streams,codes:KOPPEN_CODES,diagnostics:{ocean:model.ocean.diagnostics,months:model.months.map(m=>m.diagnostics)}};
+  koppen:model.koppen,climateMajor:Uint8Array.from(model.koppen,id=>climateDetails[id]?.majorId??0),climateDetail:Uint8Array.from(model.koppen,id=>climateDetails[id]?.id??0),arrows,streams,codes:KOPPEN_CODES,diagnostics:{ocean:model.ocean.diagnostics,months:model.months.map(m=>m.diagnostics)}};
 }
 
 // Full names for presentation; compact codes remain stable model identifiers.

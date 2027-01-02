@@ -7,7 +7,7 @@ export function vegetationWaterStress(t,p,water){
  let demand=0,supply=0,activeDays=0,stressDays=0,severity=0,dryMonths=0,severeMonths=0,streak=0,longest=0;
  const stress=Array.from(t,(temp,m)=>{
   const pet=water.evaporativeDemand?.[m]??water.pet[m],aet=actual?Math.min(pet,water.aet[m]):Math.min(pet,p[m]);
-  const ratio=pet>1?aet/pet:1,saturation=soil?Math.min(1,(water.rootLiquid?water.rootLiquid[m]+.35*(water.deepLiquid?.[m]??0):water.soil[m])/Math.max(1,capacity)):null;
+  const ratio=pet>1?aet/pet:1,saturation=soil?Math.min(1,(water.rootLiquid?water.rootLiquid[m]+.35*(water.deepLiquid?.[m]??0):water.soil[m])/Math.max(1,water.rootLiquid?(water.rootCapacityMm??capacity)+.35*(water.deepCapacityMm??0):capacity)):null;
   const active=temp>5&&pet>1;
   if(active){demand+=pet;supply+=aet;activeDays+=MONTH_DAYS[m];stressDays+=MONTH_DAYS[m]*(1-ratio);severity+=pet*(1-ratio)**2;}
   const dry=active&&ratio<.75&&(saturation===null||saturation<.5);
