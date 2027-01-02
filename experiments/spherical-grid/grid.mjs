@@ -1,11 +1,11 @@
 // Standalone spherical Grid experiment. Does not import or modify Nexus runtime.
-export const RADIUS_KM=6371;
+import {dot,cross,EARTH_KM} from './geologic-fields.mjs';
+export const RADIUS_KM=EARTH_KM;
 const p=(1+Math.sqrt(5))/2;
 const base=[[-1,p,0],[1,p,0],[-1,-p,0],[1,-p,0],[0,-1,p],[0,1,p],[0,-1,-p],[0,1,-p],[p,0,-1],[p,0,1],[-p,0,-1],[-p,0,1]];
 const faces=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
 const unit=a=>{const n=Math.hypot(...a);return a.map(x=>x/n)};
-const V=base.map(unit),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const V=base.map(unit);
 const minus=(a,b)=>a.map((x,i)=>x-b[i]);
 const triangleArea=(a,b,c)=>2*Math.atan2(Math.abs(dot(a,cross(b,c))),1+dot(a,b)+dot(b,c)+dot(c,a));
 const key=(f,w)=>f.map((v,i)=>[v,w[i]]).filter(x=>x[1]).sort((a,b)=>a[0]-b[0]).map(x=>x.join(":")).join("|");
