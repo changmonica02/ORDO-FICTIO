@@ -38,7 +38,7 @@ export function prepareSteadyTerrain(grid,context){
 // Advect descending-air influence downwind with distance-dependent decay.
 function regionalRainShadow(grid,context,winds,vertical){
  const n=grid.points.length,{offsets,adjacent,distance,directions}=context;
- const local=Float64Array.from(vertical,v=>shadow[i]);
+ const local=Float64Array.from(vertical,v=>Math.max(0,-v));
  let field=local.slice(),next=local.slice();
  for(let pass=0;pass<16;pass++){
   for(let i=0;i<n;i++){
@@ -61,7 +61,7 @@ export function steadyTerrainVelocity(grid,context,winds){
 }
 // Positive nonlinear local sinks; paired edge fluxes cancel exactly globally.
 // Single column prototype: PET-limited same-month liquid rain recycling, not coupled hydrology.
-export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7,onProgress=null,unblockedWinds=winds}={}){
+export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7,onProgress=null,unblockedWinds=winds,landWaterSupply=null}={}){
  const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month]);
  const terrainVelocity=steadyTerrainVelocity(grid,context,unblockedWinds),circulation=STEADY_CIRCULATION_PARAMETERS;
  const storm=c.steadyRainDrivers.stormTrack,shadow=regionalRainShadow(grid,context,winds,terrainVelocity);
@@ -114,7 +114,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
   for(let j=offsets[i];j<offsets[i+1];j++)incomingAdvection+=weights[j];
   outgoingAdvection=diag[i];
   const d=outgoingAdvection-incomingAdvection,v=terrainVelocity[i];
-  const lee=1/(1+STEADY_TERRAIN_PARAMETERS.leeGainPerMps*Math.max(0,-v));
+  const lee=1/(1+STEADY_TERRAIN_PARAMETERS.leeGainPerMps*shadow[i]);
   const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+circulation.descentGain*Math.max(0,d)))*lee;
   background[i]=c.steadyRainDrivers.background*down;
   frontal[i]=c.rainRates.frontal[i]*down;
@@ -142,7 +142,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
   petDry[i]=c.petWind[i]/c.petDenominator[i];
  }
  const pet=(i,v)=>Math.max(0,petBase[i]+petDry[i]*(1-Math.min(1,Math.max(0,v*invCapacity[i]))));
- const landEvaporation=(i,v,rainRate)=>Math.min(recycle[i]*rainRate,pet(i,v));
+ const landEvaporation=(i,v,rainRate)=>Math.min(landWaterSupply?landWaterSupply[i]/days[month]:recycle[i]*rainRate,pet(i,v));
  const source=(i,v)=>exchange[i]*Math.max(0,eq[i]-v);
  let iterations=0,residual=Infinity,relativeBudgetError=Infinity;
  const total=area.reduce((a,v)=>a+v,0);
@@ -163,7 +163,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
    }else{
     const limit=pet(i,old),denominator=diag[i]+(1-recycle[i])*kRain;
     candidate=denominator>0?input/denominator:old;
-    if(recycle[i]*kRain*candidate>limit&&diag[i]+kRain>0)candidate=(input+limit)/(diag[i]+kRain);
+    if(landWaterSupply){if(diag[i]+kRain>0)candidate=(input+Math.min(limit,landWaterSupply[i]/days[month]))/(diag[i]+kRain);}else if(recycle[i]*kRain*candidate>limit&&diag[i]+kRain>0)candidate=(input+limit)/(diag[i]+kRain);
    }
    if(!Number.isFinite(candidate)||candidate<0)throw new Error('Invalid steady moisture candidate at cell '+i);
    // Under-relaxation stabilizes the quartic sub-saturation sink.
@@ -189,6 +189,7 @@ export function generateSteadyClimate(grid,oceanMask,{monthCount=12,maxIteration
  const snapshot={...v,sst,sstAnomaly:Float32Array.from(sst,(value,i)=>value-t.equilibriumMonths[m][i]),diagnostics:{...v.diagnostics,atmosphere:a.diagnostics,temperature:a.thermalDiagnostics,oceanHeat:t.oceanHeatDiagnostics[m]}};
  months.push(snapshot);initial=v.water;onMonth?.(m,snapshot);onProgress?.({stage:'month-complete',month:m+1,...v.diagnostics});}
  if(integrateLandWater&&monthCount!==12)throw Error('Land water requires full annual climate');
- const outputMonths=integrateLandWater?attachMonthlyLandWater(grid,t.context,months,{waterSteps,useSolverPet:true,separateIce:true}):months;
- return {version:3,units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},parameters:{version:3,method:'steady-picard',monthCount,maxIterations,tolerance,atmosphereConverged:months.every(m=>m.diagnostics.converged),oceanHeatConverged:t.oceanHeatConverged,landWaterIntegrated:integrateLandWater,landWaterSteps:integrateLandWater?waterSteps:null,landAtmosphereCoupled:false,permanentIceEquilibriumNotRequired:true,permanentIceIntegrated:integrateLandWater},context:t.context,ocean:t.ocean,koppen:monthCount===12&&!deferClassification?classifyMonthlyClimate(outputMonths,oceanMask,grid):null,months:outputMonths,prepMs,ms:performance.now()-start,oceanHeatResidual:t.oceanHeatResidual,oceanHeatCycles:t.oceanHeatCycles,oceanHeatConverged:t.oceanHeatConverged,oceanHeatDiagnostics:t.oceanHeatDiagnostics};
+ let outputMonths=integrateLandWater?attachMonthlyLandWater(grid,t.context,months,{waterSteps,useSolverPet:true,separateIce:true}):months;
+ if(integrateLandWater){const first=outputMonths;initial=null;for(let m=0;m<12;m++){const a=t.airMonths[m],sst=t.seaMonths[m];const v=steadyMoisture(grid,t.context,a.temperature,sst,a.winds,m,{initial,maxIterations,tolerance,unblockedWinds:a.unblockedWinds,landWaterSupply:first[m].landWater.aet});initial=v.water;months[m]={...months[m],...v,diagnostics:{...months[m].diagnostics,...v.diagnostics}};}outputMonths=attachMonthlyLandWater(grid,t.context,months,{waterSteps,useSolverPet:true,separateIce:true});}
+ return {version:3,units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},parameters:{version:3,method:'steady-picard',monthCount,maxIterations,tolerance,atmosphereConverged:months.every(m=>m.diagnostics.converged),oceanHeatConverged:t.oceanHeatConverged,landWaterIntegrated:integrateLandWater,landWaterSteps:integrateLandWater?waterSteps:null,landAtmosphereCoupled:integrateLandWater,landAtmospherePasses:integrateLandWater?2:1,permanentIceEquilibriumNotRequired:true,permanentIceIntegrated:integrateLandWater},context:t.context,ocean:t.ocean,koppen:monthCount===12&&!deferClassification?classifyMonthlyClimate(outputMonths,oceanMask,grid):null,months:outputMonths,prepMs,ms:performance.now()-start,oceanHeatResidual:t.oceanHeatResidual,oceanHeatCycles:t.oceanHeatCycles,oceanHeatConverged:t.oceanHeatConverged,oceanHeatDiagnostics:t.oceanHeatDiagnostics};
 }

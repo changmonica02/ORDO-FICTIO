@@ -1,3 +1,4 @@
+import {climateDetailForKoppen} from './classificationCatalog.mjs';
 import {traceOceanStreams} from '../ocean/ocean-streamlines.mjs';
 import {KOPPEN_CODES} from './koppen-climate.mjs';
 export const KOPPEN_COLORS=['#8ab8d0','#006b34','#32954a','#95ba4c','#efb554','#d7cf82','#d69d76','#cbbb9c','#e9e478','#bad46f','#98b97b','#83c7b2','#63ad96','#438d80','#b3d954','#75bd65','#3f966c','#dc9cba','#c487b0','#a773a5','#8a648d','#9da5df','#7f8bd0','#646fbd','#5057a5','#72b4df','#5797ce','#437cba','#315a9e','#b3b9b0','#f0f1ef'];
@@ -45,7 +46,7 @@ export function projectClimate(grid,model,rings){
  }
  return {version:1,rings,ocean:Uint8Array.from(oceanMask),months:model.months.map(m=>({
   sstAnomaly:Int16Array.from(m.sstAnomaly,x=>Math.round(x*10)),temperature:Int16Array.from(m.temperature,x=>Math.round(x*10)),sst:Int16Array.from(m.sst,x=>Math.round(x*10)),precipitation:Uint16Array.from(m.precipitation,x=>Math.min(65535,Math.round(x)))})),
-  koppen:model.koppen,arrows,streams,codes:KOPPEN_CODES,diagnostics:{ocean:model.ocean.diagnostics,months:model.months.map(m=>m.diagnostics)}};
+  koppen:model.koppen,climateMajor:Uint8Array.from(model.koppen,id=>climateDetailForKoppen(KOPPEN_CODES[id])?.majorId??0),climateDetail:Uint8Array.from(model.koppen,id=>climateDetailForKoppen(KOPPEN_CODES[id])?.id??0),arrows,streams,codes:KOPPEN_CODES,diagnostics:{ocean:model.ocean.diagnostics,months:model.months.map(m=>m.diagnostics)}};
 }
 
 // Full names for presentation; compact codes remain stable model identifiers.

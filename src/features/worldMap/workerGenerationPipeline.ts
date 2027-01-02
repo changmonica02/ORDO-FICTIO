@@ -1,3 +1,4 @@
+import {deriveClimateIndicators} from './natural/climate/environment-indicators.mjs';
 import {deriveBedrock,samplePackBedrock} from './natural/geology/bedrock.mjs';
 import {packedCoast,upstreamCache,packStageCache,setUpstreamCache,setPackStageCache,type PackStage} from './workerGenerationCache';
 export {packedCoast,clearGenerationCaches,releaseRoutingCaches} from './workerGenerationCache';
@@ -28,9 +29,10 @@ export function deriveUpstream(environment:ReturnType<typeof importGlobalTerrain
  const climate=generateSteadyClimate(environment.grid,environment.geography.ocean,{integrateLandWater:true,deferClassification:true,onProgress:p=>{if(p.stage==='month-complete')report({stage:'climate',fraction:.62+.23*p.month/12});}});
  mark?.('monthly-climate');
  climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean,environment.grid);
+ const indicators=deriveClimateIndicators(climate.months,environment.geography.ocean,climate.context.latitude);
  releaseMonthlyClimateCoefficients(climate);
  mark?.('climate-classification');
- return setUpstreamCache({key,tectonics,climate,bedrock})!;
+ return setUpstreamCache({key,tectonics,climate:Object.assign(climate,{indicators}),bedrock})!;
 }
 // One downstream entry, tied to the exact upstream model and physical pack.
 export function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,upstream:NonNullable<typeof upstreamCache>):PackStage{

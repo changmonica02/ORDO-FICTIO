@@ -26,3 +26,6 @@ export function aridityIndicators(p,pet,aet){
  const aridity=annualPET>0?annual/annualPET:null;
  return {annual,annualPET,annualAET,aridity,annualDemandSatisfaction:annualPET>0&&annualAET!==null?annualAET/annualPET:null,climaticWaterBalance:annual-annualPET,aridityClass:aridity===null?null:aridity<.05?'hyper-arid':aridity<.2?'arid':aridity<.5?'semi-arid':aridity<.65?'dry-subhumid':'humid'};
 }
+
+// Annual fields shared by downstream solvers; zero PET uses zero as an undefined-ratio sentinel; consult annualPET.
+export function deriveClimateIndicators(months,oceanMask,latitude){const n=oceanMask.length;const fields=Object.fromEntries(['annualPrecipitation','annualPET','growingDegreeDays5','growingDays','meanTemperature','coldestTemperature','warmestTemperature','aridityIndex'].map(k=>[k,new Float32Array(n)]));for(let i=0;i<n;i++)if(!oceanMask[i]){const t=months.map(m=>m.temperature[i]),p=months.map(m=>m.precipitation[i]),pet=months.map(m=>m.pet[i]);const c=climateIndicators(t,p,{latitude:latitude[i]}),a=aridityIndicators(p,pet);fields.annualPrecipitation[i]=c.annual;fields.annualPET[i]=a.annualPET;fields.growingDegreeDays5[i]=c.degreeDays5;fields.growingDays[i]=c.growingDays;fields.meanTemperature[i]=c.mean;fields.coldestTemperature[i]=c.cold;fields.warmestTemperature[i]=c.hot;fields.aridityIndex[i]=a.aridity??0;}return fields;}
