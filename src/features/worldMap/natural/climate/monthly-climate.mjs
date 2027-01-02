@@ -1,16 +1,18 @@
+import {SNOW_PDD_PARAMETERS,expectedPositiveTemperature} from '../cryosphere/positiveDegreeDays.mjs';
+export {SNOW_PDD_PARAMETERS,expectedPositiveTemperature};
+import {CLIMATE_PARAMETERS} from './climateParameters.mjs';
+export {CLIMATE_PARAMETERS};
+import {THERMAL_RESPONSE,continentalThermalGain,marineThermalInfluence,latitudeTemperatureBaseline,surfaceAirTemperature} from './thermalResponse.mjs';
+export {THERMAL_RESPONSE,continentalThermalGain,marineThermalInfluence,latitudeTemperatureBaseline,surfaceAirTemperature};
+import {annualInsolation,dailyInsolation} from './insolation.mjs';
+export {annualInsolation,dailyInsolation};
+import {MOISTURE_PARAMETERS,saturationVapourPressurePa,COLUMN_THERMODYNAMICS,prepareColumnThermodynamics,prepareColumnFields,saturationSpecificHumidity,implicitColumnCondensation,moistureCapacityMm} from '../atmosphere/columnThermodynamics.mjs';
+export {MOISTURE_PARAMETERS,saturationVapourPressurePa,COLUMN_THERMODYNAMICS,prepareColumnThermodynamics,prepareColumnFields,saturationSpecificHumidity,implicitColumnCondensation,moistureCapacityMm};
+import {prepareOceanExchange,oceanEvaporationMmPerDay,oceanMoistureInput} from '../ocean/airSeaExchange.mjs';
+export {prepareOceanExchange,oceanEvaporationMmPerDay,oceanMoistureInput};
+import {RAIN_RESPONSE,moistureCondensation,regionalRainResponse} from './rainResponse.mjs';
+export {RAIN_RESPONSE,moistureCondensation,regionalRainResponse};
 // Gaussian daily temperature variability; analytical expected positive degree days.
-export const SNOW_PDD_PARAMETERS=Object.freeze({sigma:4,iceToSnowMeltRatio:2});
-function normalCdf(x){
- const a=Math.abs(x),t=1/(1+.2316419*a);
- const tail=Math.exp(-a*a/2)/Math.sqrt(2*Math.PI)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));
- return x>=0?1-tail:tail;
-}
-export function expectedPositiveTemperature(t,sigma=SNOW_PDD_PARAMETERS.sigma){
- if(!Number.isFinite(t)||!Number.isFinite(sigma)||sigma<0)throw Error('Invalid snow temperature');
- if(sigma===0)return Math.max(0,t);
- const z=t/sigma;
- return Math.max(0,sigma*Math.exp(-z*z/2)/Math.sqrt(2*Math.PI)+t*normalCdf(z));
-}
 import {prepareFFSL,applyFFSL} from '../transport/spherical-ffsl.mjs';
 import {prepareDualGeometry} from '../transport/spherical-transport-geometry.mjs';
 /** @type {(progress: import('../../globalMapProgress').GenerationProgress)=>void} */
@@ -22,7 +24,6 @@ import {dot,clamp,km,sphericalField} from '../../core/grid/sphericalField.mjs';
 import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '../ocean/surfaceOcean.mjs';
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../atmosphere/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
-export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
 import {evaluatePotentialEcosystems} from '../ecosystem/ecosystemClassification.mjs';
 import {landWaterStep,layeredLandWaterStep,releaseSlowLandWater,prepareLayeredLandWaterCoefficients} from '../hydrology/landWater.mjs';
 import {netRadiationFraction,PET_PARAMETERS,referenceWindMps} from './evapotranspiration.mjs';
@@ -32,53 +33,6 @@ import {monthlySolarRadiation} from './solarRadiation.mjs';
 import {MONTH_DAYS as DAYS} from './environment-indicators.mjs';
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
-export const THERMAL_RESPONSE=Object.freeze({landCoastalGain:.032,landInteriorGain:.072,oceanGain:.014,marineDecayKm:600,marineMaxBlend:.65,marineSweeps:24});
-export function continentalThermalGain(continental){
- return THERMAL_RESPONSE.landCoastalGain+(THERMAL_RESPONSE.landInteriorGain-THERMAL_RESPONSE.landCoastalGain)*continental;
-}
-// Transport marine exposure and SST anomaly together along upstream edges.
-// A fixed ocean boundary and distance decay keep the bounded iteration stable.
-export function marineThermalInfluence(grid,context,sst,eq,winds){
- const n=grid.points.length,{offsets,adjacent,distance,directions,oceanMask}=context;
- let exposure=Float64Array.from(oceanMask),signal=Float64Array.from(oceanMask,(wet,i)=>wet?sst[i]-eq[i]:0);
- let nextExposure=exposure.slice(),nextSignal=signal.slice();
- const weights=new Float64Array(adjacent.length),totals=new Float64Array(n);
- for(let i=0;i<n;i++)if(!oceanMask[i]){
-  for(let e=offsets[i];e<offsets[i+1];e++){
-   const j=adjacent[e],k=e*3;
-   const upstream=Math.max(0,-(winds[i][0]*directions[k]+winds[i][1]*directions[k+1]+winds[i][2]*directions[k+2]));
-   const w=(.15+upstream)/Math.max(1,distance[e]);
-   totals[i]+=w;
-   const barrier=Math.exp(-Math.max(0,grid.heights[i]-Math.max(0,grid.heights[j]))*100/2500);
-   weights[e]=w*Math.exp(-distance[e]/THERMAL_RESPONSE.marineDecayKm)*barrier;
-  }
- }
- for(let pass=0;pass<THERMAL_RESPONSE.marineSweeps;pass++){
-  for(let i=0;i<n;i++)if(!oceanMask[i]){
-   let a=0,b=0;
-   for(let e=offsets[i];e<offsets[i+1];e++){const j=adjacent[e],w=weights[e];a+=w*exposure[j];b+=w*signal[j];}
-   nextExposure[i]=a/(totals[i]||1);nextSignal[i]=b/(totals[i]||1);
-  }
-  [exposure,nextExposure]=[nextExposure,exposure];[signal,nextSignal]=[nextSignal,signal];
- }
- return {exposure,signal};
-}
-// Preserve the existing empirical latitude calibration until numerical validation.
-export function latitudeTemperatureBaseline(latitude,marine=false){
- return 28-(marine?38:45)*Math.sin(latitude*Math.PI/180)**2;
-}
-export function surfaceAirTemperature(referenceC,heightUnits){
- return referenceC-CLIMATE_PARAMETERS.lapseRate*Math.max(0,heightUnits)/10;
-}
-export function annualInsolation(latitude){
- return DAYS.reduce((sum,days,m)=>sum+days*dailyInsolation(latitude,m),0)/YEAR_DAYS;
-}
-export function dailyInsolation(latitude,month,tilt=CLIMATE_PARAMETERS.axialTilt){
- const lat=latitude*Math.PI/180,decl=tilt*Math.PI/180*Math.sin(2*Math.PI*(month-2.5)/12);
- const a=Math.sin(lat)*Math.sin(decl),b=Math.cos(lat)*Math.cos(decl);
- const h=b<1e-12?(a>0?Math.PI:0):Math.acos(clamp(-a/b));
- return Math.max(0,CLIMATE_PARAMETERS.solarConstant/Math.PI*(h*Math.sin(lat)*Math.sin(decl)+Math.cos(lat)*Math.cos(decl)*Math.sin(h)));
-}
 export function climateContext(grid,oceanMask=grid.heights.map(h=>h<0?1:0)){
  const ocean=[];for(let i=0;i<grid.points.length;i++)if(oceanMask[i])ocean.push(i);
  const sea=sphericalField(grid,ocean),latitude=Float64Array.from(grid.points,p=>Math.asin(clamp(p[2]))*180/Math.PI);
@@ -188,94 +142,6 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
  return {temperature:temp,referenceTemperature,thermalForcing:thermal,...regionalAtmosphere(grid,context,thermal,month,axis)};
 }
 // Effective moisture column: empirical scale height, not a resolved vertical profile.
-export const MOISTURE_PARAMETERS=Object.freeze({vapourScaleHeightM:2200,exchangeWindFloorMps:1,bulkTransfer:.0013,mixingKm2PerDay:500,eddyMixingKm2PerDay:18000,eddyWindScaleMps:8,maxExportFraction:.65});
-export function saturationVapourPressurePa(t){
- const x=clamp(t,-90,60);
- return 611.2*Math.exp((x>=0?17.67:22.46)*x/(x+(x>=0?243.5:272.62)));
-}
-// Effective two-layer pressure coordinates, not a resolved vertical atmosphere.
-export const COLUMN_THERMODYNAMICS=Object.freeze({gravity:9.80665,seaLevelPressurePa:101325,airHeatCapacity:1004,latentHeat:2.5e6,lowerBottom:1,lowerTop:.75,upperTop:.45,referenceLapseKPerKm:6.5});
-export function prepareColumnThermodynamics(t,elevationM=0){
- const p=COLUMN_THERMODYNAMICS,z=Math.max(0,elevationM);
- const surfacePressure=p.seaLevelPressurePa*Math.pow(Math.max(.1,1-.0065*z/288.15),5.25588);
- const layer=(bottom,top)=>{
-  const pressure=surfacePressure*(bottom+top)/2,airMass=surfacePressure*(bottom-top)/p.gravity;
-  const height=-287.05*(clamp(t,-90,60)+273.15)/p.gravity*Math.log((bottom+top)/2);
-  const temperature=clamp(t-p.referenceLapseKPerKm*height/1000,-90,60);
-  const e=Math.min(.95*pressure,saturationVapourPressurePa(temperature));
-  const capacity=airMass*.622*e/(pressure-.378*e);
-  const derivative=airMass*.622*pressure/((pressure-.378*e)**2)*e*(temperature>=0?17.67*243.5/(temperature+243.5)**2:22.46*272.62/(temperature+272.62)**2);
-  return {pressure,airMass,temperature,capacity,capacityDerivative:derivative,heatCapacity:airMass*p.airHeatCapacity};
- };
- return {surfacePressure,lower:layer(p.lowerBottom,p.lowerTop),upper:layer(p.lowerTop,p.upperTop)};
-}
-// Monthly structure-of-arrays cache; all water masses are kg/m² (= mm).
-export function prepareColumnFields(grid,context,temperature){
- const n=temperature.length,keys=['pressure','airMass','temperature','capacity','capacityDerivative','heatCapacity','potentialTemperature','latentWarming'];
- const lower=Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),upper=Object.fromEntries(keys.map(k=>[k,new Float64Array(n)])),surfacePressure=new Float64Array(n);
- for(let i=0;i<n;i++){
-  const c=prepareColumnThermodynamics(temperature[i],context.oceanMask[i]?0:grid.heights[i]*100);
-  surfacePressure[i]=c.surfacePressure;
-  for(const [src,dst] of [[c.lower,lower],[c.upper,upper]]){
-   for(const k of keys.slice(0,6))dst[k][i]=src[k];
-   dst.potentialTemperature[i]=(src.temperature+273.15)*Math.pow(100000/src.pressure,287.05/COLUMN_THERMODYNAMICS.airHeatCapacity);
-   dst.latentWarming[i]=COLUMN_THERMODYNAMICS.latentHeat/src.heatCapacity;
-  }
- }
- return {lower,upper,surfacePressure};
-}
-export function saturationSpecificHumidity(t,pressure){
- const e=Math.min(.95*pressure,saturationVapourPressurePa(t));
- return .622*e/(pressure-.378*e);
-}
-// Linearized saturation adjustment. Caller must apply both water and heat changes.
-export function implicitColumnCondensation(water,capacity,capacityDerivative,latentWarming){
- const mass=Math.max(0,water-capacity)/(1+Math.max(0,capacityDerivative*latentWarming));
- return {mass,warming:mass*latentWarming};
-}
-export function moistureCapacityMm(t){
- return prepareColumnThermodynamics(t).lower.capacity;
-}
-// Bulk exchange in kg/m² (equivalent mm liquid water), days, and J/m².
-export function prepareOceanExchange(sst,air,wind,column=prepareColumnThermodynamics(air)){
- const p=MOISTURE_PARAMETERS,pressure=column.surfacePressure,airMass=column.lower.airMass;
- const density=pressure/(287.05*(clamp(air,-90,60)+273.15));
- const ice=clamp((sst+1.8)/2,0,1);
- const conductance=86400*p.bulkTransfer*Math.hypot(wind,p.exchangeWindFloorMps)*(.04+.96*ice)*density;
- return {equilibrium:.98*saturationSpecificHumidity(sst,pressure)*airMass,rate:conductance/airMass,sensibleJPerM2PerDay:conductance*COLUMN_THERMODYNAMICS.airHeatCapacity*(sst-air)};
-}
-export function oceanEvaporationMmPerDay(sst,air,water,wind){
- const c=prepareOceanExchange(sst,air,wind);return Math.max(0,c.equilibrium-water)*c.rate;
-}
-export function oceanMoistureInput(sst,air,water,wind,dt){
- const c=prepareOceanExchange(sst,air,wind);return Math.max(0,c.equilibrium-water)*(-Math.expm1(-c.rate*dt));
-}
-// Effective ascent and descent proxies; not resolved vertical air trajectories.
-export const RAIN_RESPONSE=Object.freeze({convergenceSeconds:86400,convergenceGain:.35,orographicGainPerMps:12,descentGainPerMps:8,humidityThreshold:.65,humidityExponent:3,condensationTimescaleDays:1.5,supersaturationTimescaleDays:.75,condensationSoftRateMmPerDay:35,orographicSaturationPerDay:1.2,convergenceSaturationPerDay:.8});
-// Continuous subgrid condensation probability; supersaturation is removed conservatively.
-export function moistureCondensation(available,capacity,fraction,dt){
- const humidity=clamp(available/Math.max(1e-9,capacity),0,1);
- const activation=humidity**RAIN_RESPONSE.humidityExponent;
- const excess=Math.max(0,available-capacity);
- const relaxation=-Math.expm1(-dt/RAIN_RESPONSE.supersaturationTimescaleDays);
- const boundedFraction=Math.min(fraction,-Math.expm1(-dt/RAIN_RESPONSE.condensationTimescaleDays));
- // Compress the requested rate, not the accumulated rainfall. Retain
- // uncondensed water for later transport. Strong supersaturation progressively
- // disables compression so the limiter cannot trap arbitrarily large columns.
- const requested=Math.max(available*boundedFraction*activation,excess*relaxation,0);
- const scale=RAIN_RESPONSE.condensationSoftRateMmPerDay*dt;
- const softened=scale*Math.log1p(requested/Math.max(1e-12,scale));
- const emergency=-Math.expm1(-Math.max(0,excess/Math.max(1e-9,capacity)-.25));
- return Math.min(available,softened+(requested-softened)*emergency);
-}
-export function regionalRainResponse(divergence,vertical,background,dt,subsidence=0){
- const p=RAIN_RESPONSE;
- const convergence=p.convergenceGain*Math.max(0,-divergence)*p.convergenceSeconds,orographic=p.orographicGainPerMps*Math.max(0,vertical);
- const ascent=p.convergenceSaturationPerDay*(-Math.expm1(-convergence/p.convergenceSaturationPerDay))+p.orographicSaturationPerDay*(-Math.expm1(-orographic/p.orographicSaturationPerDay));
- const descent=subsidence+p.convergenceGain*Math.max(0,divergence)*p.convergenceSeconds+p.descentGainPerMps*Math.max(0,-vertical);
- return {fraction:1-Math.exp(-dt*(background+Math.min(5,ascent))*Math.exp(-Math.min(3,descent))),ascent,descent};
-}
-// Monthly climatological proxies, not individual storms or resolved convection.
 export const GLOBAL_RAIN_PARAMETERS=Object.freeze({basePerDay:.045,convectivePerDay:.32,frontalPerDay:.22,subtropicalDescent:.55});
 // Longitude-dependent thermal equator, with circular smoothing over ~30 degrees.
 export function seasonalThermalEquator(grid,context,temperature,month){
