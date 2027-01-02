@@ -440,10 +440,10 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const invDt=1/dt;
  const edgeStepFlux=Float64Array.from(flux,v=>h*v),edgeStepMix=Float64Array.from(mix,v=>h*v);
  const edgeStepAloftFlux=Float64Array.from(aloftFlux,v=>h*v),edgeStepAloftMix=Float64Array.from(aloftMix,v=>h*v);
- let ffsl=null,ffslAccepted=0,ffslFallback=0,ffslReason=null;
+ let ffsl=null,ffslAccepted=0,ffslFallback=0,ffslReason=null,ffslLongAccepted=0,ffslLongRejected=0;
  if(transportMethod==='ffsl'){
   const geometry=context.ffslGeometry??(context.ffslGeometry=prepareDualGeometry(grid));
-  const make=field=>prepareFFSL(grid,(i,j)=>field[i].map((v,k)=>(v+field[j][k])*.5),h,{geometry});
+  const make=field=>prepareFFSL(grid,(i,j)=>field[i].map((v,k)=>(v+field[j][k])*.5),dt,{geometry});
   if(upperWinds){const lower=make(winds),upper=make(upperWinds);ffslReason=lower.fallback??upper.fallback??null;if(!ffslReason)ffsl={lower,upper};}
   else ffslReason='missing-upper-winds';
  }else if(transportMethod!=='explicit')throw Error('Unknown moisture transport method');
@@ -507,25 +507,34 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  for(let step=0;step<sweeps;step++){
   if(step===sweeps-1)lastPrevious=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0);lastSource=0;lastPrecip=0;
   moistureConvergence.fill(0);
-  for(let sub=0;sub<substeps;sub++){
-   if(ffsl){
+  let longAccepted=false;
+  if(ffsl){
     const a=applyFFSL(ffsl.lower,water,{linear:true}),b=applyFFSL(ffsl.upper,upper,{linear:true}),c=applyFFSL(ffsl.upper,cloud,{linear:true});
     if(a.state&&b.state&&c.state){
      // Apply the existing symmetric mixing operator separately. Its CFL
      // bound is covered by the original combined transport timestep.
      const states=[a.state,b.state,c.state],mixed=mixedBuffers;
      for(let f=0;f<3;f++)mixed[f].set(states[f]);
-     for(let k=0;k<edgeCount;k++){
-      const i=edgeFrom[k],j=edgeTo[k];
-      for(let f=0;f<3;f++){const x=(f===0?edgeStepMix[k]:edgeStepAloftMix[k])*(states[f][i]-states[f][j]);mixed[f][i]-=x*invArea[i];mixed[f][j]+=x*invArea[j];}
+     // Split diffusion from the long advective step. Retain the known safe
+     // explicit substep bound for mixing; commit only after all checks pass.
+     let valid=true;
+     for(let sub=0;sub<substeps&&valid;sub++){
+      for(let f=0;f<3;f++)states[f].set(mixed[f]);
+      for(let k=0;k<edgeCount;k++){
+       const i=edgeFrom[k],j=edgeTo[k];
+       for(let f=0;f<3;f++){const x=(f===0?edgeStepMix[k]:edgeStepAloftMix[k])*(states[f][i]-states[f][j]);mixed[f][i]-=x*invArea[i];mixed[f][j]+=x*invArea[j];}
+      }
+      valid=mixed.every(s=>s.every(v=>Number.isFinite(v)&&v>=0));
      }
-     if(mixed.every(s=>s.every(v=>Number.isFinite(v)&&v>=0))){
+     if(valid){
       for(let i=0;i<n;i++)moistureConvergence[i]+=(mixed[0][i]-water[i])/dt;
-      water.set(mixed[0]);upper.set(mixed[1]);cloud.set(mixed[2]);ffslAccepted++;continue;
+      water.set(mixed[0]);upper.set(mixed[1]);cloud.set(mixed[2]);ffslAccepted++;ffslLongAccepted++;longAccepted=true;
      }
-     ffslReason='mixing-negative';
+     if(!valid)ffslReason='mixing-negative';
     }else ffslReason=a.fallback??b.fallback??c.fallback;
    }
+  if(transportMethod==='ffsl'&&!longAccepted)ffslLongRejected++;
+  for(let sub=0;sub<(longAccepted?0:substeps);sub++){
    if(transportMethod==='ffsl')ffslFallback++;
    next.set(water);cloudNext.set(cloud);upperNext.set(upper);
    for(let k=0;k<edgeCount;k++){
@@ -618,7 +627,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  for(let i=0;i<n;i++)if(!Number.isFinite(upper[i])||upper[i]<-1e-8||!Number.isFinite(cloud[i])||cloud[i]<-1e-8||!Number.isFinite(water[i])||water[i]<-1e-8||!Number.isFinite(surface[i])||surface[i]<-1e-8||!Number.isFinite(deepSoil[i])||deepSoil[i]<-1e-8||!Number.isFinite(ground[i])||ground[i]<-1e-8||!Number.isFinite(snow[i])||snow[i]<-1e-8||!Number.isFinite(permanentIce[i])||permanentIce[i]<0||!Number.isFinite(pending[i])||pending[i]<-1e-8||!Number.isFinite(rainfall[i])||rainfall[i]<0||rainfall[i]>65535)throw Error('Invalid moisture field at cell '+i);
  const landWater={...landFields,aet:aetSum,soil:surface.map((v,i)=>v+deepSoil[i]),snow:snow.slice(),permanentIce:permanentIce.slice(),minimumSnow,snowForcing,snowForcingMinimum,permanentIceChange:permanentIce.map((v,i)=>v-startIce[i]),groundwater:ground.slice(),capacityMm:landCapacity,storageChange:surface.map((v,i)=>v+deepSoil[i]-startSoil[i]),snowChange:snow.map((v,i)=>v-startSnow[i]),groundwaterChange:ground.map((v,i)=>v-startGround[i])};
  for(const [key,field] of Object.entries(landWater))for(const v of field)if(!Number.isFinite(v)||(!key.endsWith('Change')&&key!=='snowForcing'&&key!=='snowForcingMinimum'&&v< -1e-8))throw Error('Invalid land water '+key);
- return {trace,landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper:upper===scratch.upperNext?upper.slice():upper,cloud:cloud===scratch.cloudNext?cloud.slice():cloud,surface,deepSoil,snow,permanentIce,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{oceanLatentEnergyJPerM2:oceanLatentEnergy/total,oceanSensibleEnergyJPerM2:oceanSensibleEnergy/total,transportMethod,physicalSweeps:sweeps,physicalStepDays:dt,totalTransportSteps:sweeps*substeps,ffslAccepted,ffslFallback,ffslReason,grossPrecipitationGlobalMm:grossPrecipitation/total,precipitationEvaporationGlobalMm:precipitationEvaporation/total,convectiveRainGlobalMm:convectiveRain/total,frontalRainGlobalMm:frontalRain/total,orographicRainGlobalMm:orographicRain/total,backgroundRainGlobalMm:backgroundRain/total,precipitationPartitionError:Math.abs(precip-convectiveRain-frontalRain-orographicRain-backgroundRain)/Math.max(1,precip),falloutBudgetError:Math.abs(grossPrecipitation-precipitationEvaporation-precip)/Math.max(1,grossPrecipitation),maxThermalAnomaly,latentEnergyJPerM2:latentEnergy/total,thermalRelaxationJPerM2:relaxedEnergy/total,maxColumnRatio,maxColumnCell,maxColumnSweep,maxPostColumnRatio,lowerCondensationGlobalMm:lowerCondensed/total,upperCondensationGlobalMm:upperCondensed/total,cloudEvaporationGlobalMm:cloudEvaporation/total,lowerVapourGlobalMm:water.reduce((s,v,i)=>s+v*area[i],0)/total,upperVapourGlobalMm:upper.reduce((s,v,i)=>s+v*area[i],0)/total,cloudWaterGlobalMm:cloud.reduce((s,v,i)=>s+v*area[i],0)/total,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
+ return {trace,landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper:upper===scratch.upperNext?upper.slice():upper,cloud:cloud===scratch.cloudNext?cloud.slice():cloud,surface,deepSoil,snow,permanentIce,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{oceanLatentEnergyJPerM2:oceanLatentEnergy/total,oceanSensibleEnergyJPerM2:oceanSensibleEnergy/total,transportMethod,physicalSweeps:sweeps,physicalStepDays:dt,totalTransportSteps:(sweeps-ffslLongAccepted)*substeps+ffslLongAccepted,ffslLongAccepted,ffslLongRejected,ffslAccepted,ffslFallback,ffslReason,grossPrecipitationGlobalMm:grossPrecipitation/total,precipitationEvaporationGlobalMm:precipitationEvaporation/total,convectiveRainGlobalMm:convectiveRain/total,frontalRainGlobalMm:frontalRain/total,orographicRainGlobalMm:orographicRain/total,backgroundRainGlobalMm:backgroundRain/total,precipitationPartitionError:Math.abs(precip-convectiveRain-frontalRain-orographicRain-backgroundRain)/Math.max(1,precip),falloutBudgetError:Math.abs(grossPrecipitation-precipitationEvaporation-precip)/Math.max(1,grossPrecipitation),maxThermalAnomaly,latentEnergyJPerM2:latentEnergy/total,thermalRelaxationJPerM2:relaxedEnergy/total,maxColumnRatio,maxColumnCell,maxColumnSweep,maxPostColumnRatio,lowerCondensationGlobalMm:lowerCondensed/total,upperCondensationGlobalMm:upperCondensed/total,cloudEvaporationGlobalMm:cloudEvaporation/total,lowerVapourGlobalMm:water.reduce((s,v,i)=>s+v*area[i],0)/total,upperVapourGlobalMm:upper.reduce((s,v,i)=>s+v*area[i],0)/total,cloudWaterGlobalMm:cloud.reduce((s,v,i)=>s+v*area[i],0)/total,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
 }
 // Diagnose rather than clamp land temperatures or smooth away real mountains.
 export function summarizeTemperature(grid,context,atmosphere,sst){
