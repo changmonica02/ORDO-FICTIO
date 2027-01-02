@@ -1,4 +1,4 @@
-name: K11 full world generation
+name: K11.15 integrated product world diagnostics
 on:
   push:
     branches: ['work/climate-ecosystem-m62']
@@ -9,7 +9,7 @@ permissions:
 jobs:
   world:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -27,11 +27,11 @@ jobs:
           node --check experiments/spherical-grid/steady-climate.mjs
           node --check scripts/temporary-climate-k11.mjs
           node --input-type=module -e "await import('./experiments/spherical-grid/steady-climate.mjs')"
-      - name: Annual full-grid generation
+      - name: Integrated annual climate and downstream generation
         run: |
           mkdir -p k11-results
           set -o pipefail
-          timeout --kill-after=10s 300s node --max-old-space-size=6144 scripts/temporary-climate-k11.mjs ${{ matrix.seed }} 12 2>&1 | tee k11-results/validation.log
+          timeout --kill-after=10s 600s node --max-old-space-size=6144 scripts/temporary-climate-k11.mjs ${{ matrix.seed }} 12 2>&1 | tee k11-results/validation.log
       - name: Render annual rainfall
         if: always()
         run: |
