@@ -3,7 +3,10 @@ import {buildDrainageGraph} from '../../core/drainage.mjs';
 // major tributary continuation. Entity identity / geometry is independent of Pack.
 import {FieldHeap,km,dot,cross} from '../../core/grid/sphericalField.mjs';
 import {toLonLat,fromLonLat,pathLength,samplePackClimate} from '../grid/spherical-pack.mjs';
-import {monthlyWaterBalance,MONTH_DAYS,terrainWaterCapacity,ecologicalWaterIndicators} from './ecosystem-water.mjs';
+import {monthlyWaterBalance} from './monthlyWaterBalance.mjs';
+import {MONTH_DAYS} from '../climate/environment-indicators.mjs';
+import {terrainWaterCapacity} from './terrainWaterCapacity.mjs';
+import {ecologicalWaterIndicators} from './waterIndicators.mjs';
 const isOcean=(pack,i)=>pack.oceanMask?!!pack.oceanMask[i]:pack.heights[i]<0;
 export function routePack(pack){return buildDrainageGraph(pack,{ocean:Uint8Array.from(pack.heights,(_,i)=>isOcean(pack,i)?1:0)});}
 export function drainageOrder(receivers){

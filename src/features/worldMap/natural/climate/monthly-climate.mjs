@@ -23,7 +23,12 @@ import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../atmosphere/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
-import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,releaseSlowLandWater,prepareLayeredLandWaterCoefficients,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from '../hydrology/ecosystem-water.mjs';
+import {evaluatePotentialEcosystems} from '../ecosystem/ecosystemClassification.mjs';
+import {landWaterStep,layeredLandWaterStep,releaseSlowLandWater,prepareLayeredLandWaterCoefficients} from '../hydrology/landWater.mjs';
+import {netRadiationFraction,PET_PARAMETERS,referenceWindMps} from './evapotranspiration.mjs';
+import {monthlyWaterBalance} from '../hydrology/monthlyWaterBalance.mjs';
+import {snowfallFraction,SEASONAL_WATER_PARAMETERS} from '../cryosphere/seasonalSnow.mjs';
+import {monthlySolarRadiation} from './solarRadiation.mjs';
 import {MONTH_DAYS as DAYS} from './environment-indicators.mjs';
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.

@@ -2,7 +2,9 @@ import {regionalNeighborhood,regionalCandidate} from './ecosystem-regional.mjs';
 import {localWaterSupport} from './ecosystem-local.mjs';
 import {km} from '../../core/grid/sphericalField.mjs';
 import {categoricalRegions} from '../../core/categoricalRegions.mjs';
-import {ECOSYSTEMS,HABITATS,classifyPotentialHabitat,terrainWaterCapacity,evaluatePotentialEcosystems} from '../hydrology/ecosystem-water.mjs';
+import {ECOSYSTEMS,HABITATS} from './ecosystemCatalog.mjs';
+import {classifyPotentialHabitat,evaluatePotentialEcosystems} from './ecosystemClassification.mjs';
+import {terrainWaterCapacity} from '../hydrology/terrainWaterCapacity.mjs';
 
 // Extend each realm's existing classifications into the opposite realm solely
 // for clipping onto the detailed shared shoreline. No ecology is reassigned.
