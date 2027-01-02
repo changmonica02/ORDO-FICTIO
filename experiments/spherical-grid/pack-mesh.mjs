@@ -1,11 +1,11 @@
 // Isolated experimental spherical Delaunay/Voronoi Pack. Grid remains immutable.
 import {RADIUS_KM} from './grid.mjs';
+import {triangleArea} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 import {dot,cross} from './geologic-fields.mjs';
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const norm=a=>{const len=Math.hypot(...a);return a.map(x=>x/len)};
 const midpoint=(a,b)=>norm([a[0]+b[0],a[1]+b[1],a[2]+b[2]]);
 const edgeKey=(a,b)=>a<b?`${a}:${b}`:`${b}:${a}`;
-const triangleArea=(a,b,c)=>2*Math.atan2(Math.abs(dot(a,cross(b,c))),1+dot(a,b)+dot(b,c)+dot(c,a));
 function outward(face,pts){const [a,b,c]=face.map(i=>pts[i]);return dot(a,cross(b,c))>0?face:[face[0],face[2],face[1]]}
 function circumcenter(face,pts){const [a,b,c]=face.map(i=>pts[i]);let n=norm(cross(sub(b,a),sub(c,a)));return dot(n,a)>0?n:n.map(x=>-x)}
 // Reuse unchanged Voronoi dual cells by patching only faces and sites touched
