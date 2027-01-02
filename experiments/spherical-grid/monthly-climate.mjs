@@ -216,24 +216,21 @@ export function implicitColumnCondensation(water,capacity,capacityDerivative,lat
  return {mass,warming:mass*latentWarming};
 }
 export function moistureCapacityMm(t){
- return saturationVapourPressurePa(t)/(461.5*(clamp(t,-90,60)+273.15))*MOISTURE_PARAMETERS.vapourScaleHeightM;
+ return prepareColumnThermodynamics(t).lower.capacity;
+}
+// Bulk exchange in kg/m² (equivalent mm liquid water), days, and J/m².
+export function prepareOceanExchange(sst,air,wind,column=prepareColumnThermodynamics(air)){
+ const p=MOISTURE_PARAMETERS,pressure=column.surfacePressure,airMass=column.lower.airMass;
+ const density=pressure/(287.05*(clamp(air,-90,60)+273.15));
+ const ice=clamp((sst+1.8)/2,0,1);
+ const conductance=86400*p.bulkTransfer*Math.hypot(wind,p.exchangeWindFloorMps)*(.04+.96*ice)*density;
+ return {equilibrium:.98*saturationSpecificHumidity(sst,pressure)*airMass,rate:conductance/airMass,sensibleJPerM2PerDay:conductance*COLUMN_THERMODYNAMICS.airHeatCapacity*(sst-air)};
 }
 export function oceanEvaporationMmPerDay(sst,air,water,wind){
- const p=MOISTURE_PARAMETERS,seaDensity=saturationVapourPressurePa(sst)/(461.5*(clamp(sst,-90,60)+273.15));
- // Use actual effective column humidity, including temporarily retained excess.
- const airDensity=Math.max(0,water)/p.vapourScaleHeightM;
- const ice=clamp((sst+1.8)/2,0,1);
- return 86400*p.bulkTransfer*Math.hypot(wind,p.exchangeWindFloorMps)*Math.max(0,.98*seaDensity-airDensity)*(.04+.96*ice);
+ const c=prepareOceanExchange(sst,air,wind);return Math.max(0,c.equilibrium-water)*c.rate;
 }
-// Integrate the bulk evaporation deficit over the source interval rather
-// than overshooting sea-surface equilibrium with an explicit source step.
 export function oceanMoistureInput(sst,air,water,wind,dt){
- const p=MOISTURE_PARAMETERS;
- const equilibrium=.98*saturationVapourPressurePa(sst)/(461.5*(clamp(sst,-90,60)+273.15))*p.vapourScaleHeightM;
- const deficit=Math.max(0,equilibrium-water);
- const ice=clamp((sst+1.8)/2,0,1);
- const rate=86400*p.bulkTransfer*Math.hypot(wind,p.exchangeWindFloorMps)*(.04+.96*ice)/p.vapourScaleHeightM;
- return deficit*(-Math.expm1(-rate*dt));
+ const c=prepareOceanExchange(sst,air,wind);return Math.max(0,c.equilibrium-water)*(-Math.expm1(-c.rate*dt));
 }
 // Effective ascent and descent proxies; not resolved vertical air trajectories.
 export const RAIN_RESPONSE=Object.freeze({convergenceSeconds:86400,convergenceGain:.35,orographicGainPerMps:12,descentGainPerMps:8,humidityThreshold:.65,humidityExponent:3,condensationTimescaleDays:1.5,supersaturationTimescaleDays:.75,condensationSoftRateMmPerDay:35,orographicSaturationPerDay:1.2,convergenceSaturationPerDay:.8});
@@ -467,12 +464,13 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const convectiveRelease=Float64Array.from(capacity,(_,i)=>Math.max(0,rainRates?.convective[i]??0));
  const demandFactor=Float64Array.from(capacity,(_,i)=>.55+.45*(vegetation?.cover[i]??.5));
  const treeFraction=Float64Array.from(capacity,(_,i)=>vegetation?.tree[i]??.25);
- const oceanEquilibrium=new Float64Array(n),oceanExchangeFraction=new Float64Array(n);
+ const oceanEquilibrium=new Float64Array(n),oceanExchangeFraction=new Float64Array(n),oceanSensible=new Float64Array(n);
+ let oceanLatentEnergy=0,oceanSensibleEnergy=0;
  for(let i=0;i<n;i++)if(context.oceanMask[i]){
-  const sea=sst[i];oceanEquilibrium[i]=.98*saturationSpecificHumidity(sea,columns.surfacePressure[i])*columns.lower.airMass[i];
-  const density=columns.surfacePressure[i]/(287.05*(clamp(temperature[i],-90,60)+273.15));
-  const ice=clamp((sea+1.8)/2,0,1),rate=86400*p.bulkTransfer*Math.hypot(speed[i],p.exchangeWindFloorMps)*(.04+.96*ice)*density/columns.lower.airMass[i];
-  oceanExchangeFraction[i]=-Math.expm1(-rate*dt);
+  const exchange=prepareOceanExchange(sst[i],temperature[i],speed[i],{surfacePressure:columns.surfacePressure[i],lower:{airMass:columns.lower.airMass[i]}});
+  oceanEquilibrium[i]=exchange.equilibrium;oceanExchangeFraction[i]=-Math.expm1(-exchange.rate*dt);
+  oceanSensible[i]=exchange.sensibleJPerM2PerDay*dt;
+
  }
  const condensationRelaxation=-Math.expm1(-dt/RAIN_RESPONSE.supersaturationTimescaleDays),condensationFraction=-Math.expm1(-dt/RAIN_RESPONSE.condensationTimescaleDays),condensationScale=RAIN_RESPONSE.condensationSoftRateMmPerDay*dt;
  const boundedCondensation=Float64Array.from(fraction,v=>Math.min(v,condensationFraction));
@@ -534,7 +532,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const upperSat=Math.max(1e-9,upperCapacity[i]+uc.capacityDerivative[i]*upperHeat[i]);
    const rh=clamp(water[i]/lowerSat,0,1);humiditySum[i]+=rh;
    const input=wet?Math.max(0,oceanEquilibrium[i]-water[i])*oceanExchangeFraction[i]:pending[i];
-   if(wet)oceanSource+=input*area[i];else{pending[i]=0;landSource+=input*area[i];}
+   if(wet){oceanSource+=input*area[i];oceanLatentEnergy+=input*COLUMN_THERMODYNAMICS.latentHeat*area[i];oceanSensibleEnergy+=oceanSensible[i]*area[i];}else{pending[i]=0;landSource+=input*area[i];}
    let available=water[i]+input;
    const ascent=clamp(ascentBase[i]+.5*Math.max(0,regionalConvergence[i])/ascentCapacity[i],0,2);
    // Virtual potential temperature contrast is a bulk stability proxy, not resolved CAPE.
@@ -600,7 +598,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  for(let i=0;i<n;i++)if(!Number.isFinite(upper[i])||upper[i]<-1e-8||!Number.isFinite(cloud[i])||cloud[i]<-1e-8||!Number.isFinite(water[i])||water[i]<-1e-8||!Number.isFinite(surface[i])||surface[i]<-1e-8||!Number.isFinite(deepSoil[i])||deepSoil[i]<-1e-8||!Number.isFinite(ground[i])||ground[i]<-1e-8||!Number.isFinite(snow[i])||snow[i]<-1e-8||!Number.isFinite(pending[i])||pending[i]<-1e-8||!Number.isFinite(rainfall[i])||rainfall[i]<0||rainfall[i]>65535)throw Error('Invalid moisture field at cell '+i);
  const landWater={...landFields,aet:aetSum,soil:surface.map((v,i)=>v+deepSoil[i]),snow:snow.slice(),groundwater:ground.slice(),capacityMm:landCapacity,storageChange:surface.map((v,i)=>v+deepSoil[i]-startSoil[i]),snowChange:snow.map((v,i)=>v-startSnow[i]),groundwaterChange:ground.map((v,i)=>v-startGround[i])};
  for(const [key,field] of Object.entries(landWater))for(const v of field)if(!Number.isFinite(v)||(!key.endsWith('Change')&&v< -1e-8))throw Error('Invalid land water '+key);
- return {trace,landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper:upper===scratch.upperNext?upper.slice():upper,cloud:cloud===scratch.cloudNext?cloud.slice():cloud,surface,deepSoil,snow,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{transportMethod,ffslAccepted,ffslFallback,ffslReason,grossPrecipitationGlobalMm:grossPrecipitation/total,precipitationEvaporationGlobalMm:precipitationEvaporation/total,convectiveRainGlobalMm:convectiveRain/total,frontalRainGlobalMm:frontalRain/total,orographicRainGlobalMm:orographicRain/total,backgroundRainGlobalMm:backgroundRain/total,precipitationPartitionError:Math.abs(precip-convectiveRain-frontalRain-orographicRain-backgroundRain)/Math.max(1,precip),falloutBudgetError:Math.abs(grossPrecipitation-precipitationEvaporation-precip)/Math.max(1,grossPrecipitation),maxThermalAnomaly,latentEnergyJPerM2:latentEnergy/total,thermalRelaxationJPerM2:relaxedEnergy/total,maxColumnRatio,maxColumnCell,maxColumnSweep,maxPostColumnRatio,lowerCondensationGlobalMm:lowerCondensed/total,upperCondensationGlobalMm:upperCondensed/total,cloudEvaporationGlobalMm:cloudEvaporation/total,lowerVapourGlobalMm:water.reduce((s,v,i)=>s+v*area[i],0)/total,upperVapourGlobalMm:upper.reduce((s,v,i)=>s+v*area[i],0)/total,cloudWaterGlobalMm:cloud.reduce((s,v,i)=>s+v*area[i],0)/total,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
+ return {trace,landWater,precipitation:rainfall,state:{water:water===scratch.next?water.slice():water,upper:upper===scratch.upperNext?upper.slice():upper,cloud:cloud===scratch.cloudNext?cloud.slice():cloud,surface,deepSoil,snow,ground,pending},moistureFluxConvergence:Float32Array.from(convergenceSum,v=>v/sweeps),relativeHumidity:Float32Array.from(humiditySum,v=>v/sweeps),windMps:Float32Array.from(speed),aet:Float32Array.from(aetSum),diagnostics:{oceanLatentEnergyJPerM2:oceanLatentEnergy/total,oceanSensibleEnergyJPerM2:oceanSensibleEnergy/total,transportMethod,ffslAccepted,ffslFallback,ffslReason,grossPrecipitationGlobalMm:grossPrecipitation/total,precipitationEvaporationGlobalMm:precipitationEvaporation/total,convectiveRainGlobalMm:convectiveRain/total,frontalRainGlobalMm:frontalRain/total,orographicRainGlobalMm:orographicRain/total,backgroundRainGlobalMm:backgroundRain/total,precipitationPartitionError:Math.abs(precip-convectiveRain-frontalRain-orographicRain-backgroundRain)/Math.max(1,precip),falloutBudgetError:Math.abs(grossPrecipitation-precipitationEvaporation-precip)/Math.max(1,grossPrecipitation),maxThermalAnomaly,latentEnergyJPerM2:latentEnergy/total,thermalRelaxationJPerM2:relaxedEnergy/total,maxColumnRatio,maxColumnCell,maxColumnSweep,maxPostColumnRatio,lowerCondensationGlobalMm:lowerCondensed/total,upperCondensationGlobalMm:upperCondensed/total,cloudEvaporationGlobalMm:cloudEvaporation/total,lowerVapourGlobalMm:water.reduce((s,v,i)=>s+v*area[i],0)/total,upperVapourGlobalMm:upper.reduce((s,v,i)=>s+v*area[i],0)/total,cloudWaterGlobalMm:cloud.reduce((s,v,i)=>s+v*area[i],0)/total,maxCondensationRateMmPerDay:maxCondensationRate,meanDailyMm:meanDaily,oceanEvaporationGlobalMm:oceanSource/total,landEvaporationGlobalMm:landSource/total,landRainGlobalMm:landRain/total,oceanRainGlobalMm:oceanRain/total,surfaceOverflowGlobalMm:drainage/total,surfaceStorageGlobalMm:surfaceStorage/total,coupledBudgetError:Math.abs(storage+surfaceStorage-previous-initialSurface-oceanSource+oceanRain+drainage)/Math.max(1,oceanSource+previous+initialSurface),relativeBudgetError:Math.abs(storage-previous-source+precip)/Math.max(1,source),storageChangeMmPerDay:(storage-lastPrevious)/total/dt,waterColumnMm:storage/total,transportSubsteps:substeps,maxExportFraction:h*maxRate,sourceMm:source/total,condensedMm:precip/total,lastStepBudgetError:Math.abs(storage-lastPrevious-lastSource+lastPrecip)/Math.max(1,lastSource)}};
 }
 // Diagnose rather than clamp land temperatures or smooth away real mountains.
 export function summarizeTemperature(grid,context,atmosphere,sst){
