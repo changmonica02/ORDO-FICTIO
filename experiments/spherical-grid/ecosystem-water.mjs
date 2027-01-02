@@ -1,6 +1,6 @@
 import {treelinePotential} from './ecosystem-local.mjs';
 import {scoreTerrestrialEcosystems,rising,falling} from './ecosystem-suitability.mjs';
-import {km} from './geologic-fields.mjs';
+import {km} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 // Monthly radiation-based PET + soil bucket, units mm/month.
 // Method / limitations: https://doi.org/10.5194/essd-14-163-2022
 import {MONTH_DAYS,thermalIndicators,aridityIndicators} from './environment-indicators.mjs';
