@@ -115,7 +115,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
   outgoingAdvection=diag[i];
   const d=outgoingAdvection-incomingAdvection,v=terrainVelocity[i];
   const lee=1/(1+STEADY_TERRAIN_PARAMETERS.leeGainPerMps*shadow[i]);
-  const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+circulation.descentGain*Math.max(0,d)))*lee;
+  const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+circulation.descentGain*Math.max(0,d-c.steadyRainDrivers.subsidence[i])))*lee;
   background[i]=c.steadyRainDrivers.background*down;
   frontal[i]=c.rainRates.frontal[i]*down;
   convective[i]=c.rainRates.convective[i]*down;
@@ -128,7 +128,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  // Rates are mm/day. Soft condensation leaves unused moisture in the column.
  const rain=(i,v)=>{
   const rh=Math.max(0,v*invCapacity[i]),wet=Math.min(1,rh/p.humidityThreshold),deep=Math.min(1,rh/p.convectiveThreshold);
-  const ordinary=v*Math.min(1/p.condensationDays,(background[i]+frontal[i])*wet*wet+orographic[i]*wet+(convective[i]+convergence[i])*deep*deep);
+  const ordinary=v*Math.min(1/p.condensationDays,(background[i]+frontal[i])*wet*wet+orographic[i]*wet+Math.max(convective[i],convergence[i])*deep*deep);
   const excess=Math.max(0,v-c.capacity[i]),requested=Math.max(ordinary,excess/p.supersaturationDays);
   const softened=p.softRate*Math.log1p(requested/p.softRate);
   const emergency=-Math.expm1(-Math.max(0,excess*invCapacity[i]-.25));

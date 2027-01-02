@@ -31,9 +31,10 @@ const ramp=(v,lo,hi,a,b)=>{const t=Math.max(0,Math.min(1,(v-lo)/(hi-lo)));return
 svg('rain',grid.points,i=>ramp(climate.months.reduce((s,m)=>s+m.precipitation[i],0),0,3000,[250,252,255],[0,45,100]),4);
 svg('temperature',grid.points,i=>{const t=climate.months.reduce((s,m)=>s+m.temperature[i],0)/12;return t<0?ramp(t,-40,0,[45,65,150],[230,230,230]):ramp(t,0,40,[230,230,230],[170,25,20]);},4);
 svg('climate-major',grid.points,i=>main[projection.climateMajor[i]],4);
-svg('climate-detail',grid.points,i=>sub[projection.climateDetail[i]],4);
 svg('eco-major',pack.points,i=>eco.catalog[eco.surface[i]][3],3);
-svg('eco-detail',pack.points,i=>eco.habitatCatalog[eco.habitat[i]][3],3);
+const areaStats=(areas,mask,ids)=>{const totals={};let total=0;for(let i=0;i<areas.length;i++)if(!mask[i]){total+=areas[i];totals[ids[i]]=(totals[ids[i]]??0)+areas[i];}return Object.fromEntries(Object.entries(totals).map(([k,v])=>[k,100*v/total]));};
+const mean=(fn)=>grid.areas.reduce((s,a,i)=>s+a*fn(i),0)/grid.areas.reduce((s,a)=>s+a,0);
+fs.writeFileSync(prefix+'-diagnostics.json',JSON.stringify({annualRainMm:mean(i=>climate.months.reduce((s,m)=>s+m.precipitation[i],0)),annualTemperatureC:mean(i=>climate.months.reduce((s,m)=>s+m.temperature[i],0)/12),climateLandPercent:areaStats(grid.areas,ocean,projection.climateMajor),ecosystemLandPercent:areaStats(pack.areas,pack.oceanMask,eco.ecosystemMajor)},null,2));
 const fields=['pet','aet','runoff','rootLiquid','deepLiquid','rootFrozen','deepFrozen','groundwater','snow','permanentIce','infiltration','recharge','baseflow','deepDrainage','snowmelt'];
 const water=Object.fromEntries(fields.map(k=>[k,Array.from({length:12},(_,m)=>Float32Array.from(hydro.water,w=>w[k]?.[m]??0))]));
 const natural={...projectNaturalGeography(pack,base,hydro,eco),physical:{bedrock,soil,water,riverFlow:hydro.flows.map(a=>Float32Array.from(a))}};

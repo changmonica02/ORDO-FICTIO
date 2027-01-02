@@ -12,9 +12,9 @@ export function derivePackVegetation(pack,hydrology,soil){
   const t=hydrology.monthly.map(m=>m.temperature[i]),p=hydrology.monthly.map(m=>m.precipitation[i]),w=hydrology.water[i];
   const e=thermalIndicators(t),stress=vegetationWaterStress(t,p,w),npp=miamiNpp(e.mean,p.reduce((a,b)=>a+b,0));
   const moisture=clamp(stress.growingSatisfaction),depth=soil.soilDepth[i]*soil.rootableFraction[i],nutrient=.55+.45*soil.nutrientPotential[i];
-  const ice=w.waterIndicators?.permanentIcePotential??0,permafrost=w.waterIndicators?.permafrostPotential??0;
-  const substrate=(1-soil.bedrockExposure[i])*(1-ice);
-  const tree=rising(e.degreeDays5,250,1200)*rising(moisture,.15,.8)*falling(stress.longestDrySeason,3,10)*treelinePotential(t).treeThermalPotential*rising(depth,.08,.65)*(1-.8*permafrost)*nutrient;
+  const ice=w.waterIndicators?.permanentIcePotential??0;
+  const substrate=1-ice;
+  const tree=rising(e.degreeDays5,250,1200)*rising(moisture,.15,.8)*falling(stress.longestDrySeason,3,10)*treelinePotential(t).treeThermalPotential*rising(depth,.08,.65)*nutrient;
   const shrub=rising(e.degreeDays5,70,500)*rising(moisture,.04,.55)*rising(depth,.02,.25)*(.5+.5*falling(moisture,.65,1))*nutrient;
   const grass=rising(e.degreeDays5,30,400)*rising(moisture,.02,.5)*rising(depth,.01,.15)*nutrient;
   const low=rising(e.hot,0,8)*rising(moisture,.01,.4)*(.35+.65*falling(e.degreeDays5,200,900));

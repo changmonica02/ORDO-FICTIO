@@ -31,7 +31,7 @@ export function advectReferenceTemperature(grid,context,target,winds,month,previ
  let state=Float64Array.from(previous??target),next=state.slice();
  for(let i=0;i<n;i++)if(oceanMask[i])state[i]=equilibrium[i];
  const days=DAYS[month],steps=days*2,dt=days/steps;
- const decay=new Float64Array(n),restore=1/12;
+ const decay=new Float64Array(n),restore=1/20;
  for(let i=0;i<n;i++)decay[i]=Math.exp(-(rates[i]+restore)*dt);
  for(let step=0;step<steps;step++){
   for(let i=0;i<n;i++){
