@@ -25,7 +25,7 @@ export function verticalColumnPhysics(lower,upper,surfacePressure,netUp,terrainW
  // dry adiabatic ascent cools faster than the environment; descent warms.
  // Condensation heating remains implicit in the moisture solver.
  const terrainDisplacement=clamp(independentTerrain*21600,-height,height);
- const terrainDelta=-terrainDisplacement*(dryLapse-environmentalLapse);
+ const terrainDelta=-(clamp(displacement+terrainDisplacement,-height,height)-displacement)*(dryLapse-environmentalLapse);
  const deltaL=clamp(regionalDelta+terrainDelta,-12,12),deltaU=clamp(regionalDelta+.5*terrainDelta,-12,12);
  const tempL=clamp(lower.temperature+deltaL,-90,60),tempU=clamp(upper.temperature+deltaU,-90,60);
  const thetaL=(tempL+273.15)*(100000/lower.pressure)**(R/P.airHeatCapacity);
