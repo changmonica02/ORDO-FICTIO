@@ -431,7 +431,7 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
    }
   }
  }
- return {columns,dynamics,upperWinds,flux,mix,aloftMix,aloftFlux,aloftUpstream,rainRates,upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
+ return {columns,dynamics,upperWinds,flux,mix,aloftMix,aloftFlux,aloftUpstream,rainRates,steadyRainDrivers:{background:GLOBAL_RAIN_PARAMETERS.basePerDay,subsidence:drivers.subsidence,orographicVelocity:orographic},upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
 }
 // Only scratch arrays that never escape a monthly result may be reused.
 function createMoistureWorkspace(n){return {averages:new Float64Array(n),humiditySum:new Float64Array(n),next:new Float64Array(n),upperNext:new Float64Array(n),cloudNext:new Float64Array(n),moistureConvergence:new Float64Array(n),regionalConvergence:new Float64Array(n),convergenceSum:new Float64Array(n)};}
