@@ -55,7 +55,7 @@ export function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,pr
  const hydro=deriveHydrology(pack,upstream.climate,base,{...routingOptions,topology,preparedWater,preparedRouting,soil:stage.soil,bedrock:stage.bedrock});
  report({stage:'ecosystems',fraction:.95});
  const vegetation=derivePackVegetation(pack,hydro,stage.soil);
- const ecosystems=derivePackEcosystems(pack,hydro,vegetation);
+ const ecosystems=derivePackEcosystems(pack,hydro,vegetation,stage.soil);
  return projectNaturalGeography(pack,base,hydro,ecosystems) as NaturalMapDrawing;
 }
 
