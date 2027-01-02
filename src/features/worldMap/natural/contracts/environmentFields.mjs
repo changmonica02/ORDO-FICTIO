@@ -71,6 +71,7 @@ export const ENVIRONMENT_FIELDS={
       "floodDuration:days/year"
     ]
   },
+  // Cover fields describe overlapping strata; bareCover is the uncovered union complement.
   "vegetation": {
     "pack": [
       "potentialNpp:gDM/m2/year",

@@ -18,5 +18,5 @@ export function vegetationWaterStress(t,p,water){
   return dry;
  });
  for(let m=0;m<24;m++){streak=stress[m%12]?Math.min(12,streak+1):0;longest=Math.max(longest,streak);}
- return {rootSaturation:growingDays?rootSum/growingDays:0,deepSaturation:growingDays?deepSum/growingDays:0,activeDays,stressDays,droughtSeverity:demand>1?severity/demand:0,growingSatisfaction:demand>1?supply/demand:1,dryMonths,severeMonths,longestDrySeason:longest,actual};
+ return {rootSaturation:growingDays?rootSum/growingDays:0,deepSaturation:growingDays?deepSum/growingDays:0,activeDays,stressDays,droughtSeverity:demand>1?severity/demand:0,growingSatisfaction:demand>1?supply/demand:growingDays?1:0,dryMonths,severeMonths,longestDrySeason:longest,actual};
 }

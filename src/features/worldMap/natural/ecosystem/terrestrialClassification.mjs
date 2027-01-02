@@ -26,15 +26,17 @@ export function classifyTerrestrialDetail(t,p,water,v,{elevation=0,relativeHeigh
   if(q.coldDominant&&(e.cold<=-5||e.degreeDays5<900))return 7;
   return seasonal?6:5;
  }
- if(tree>=.15&&tree>=Math.max(shrub,grass,low))return e.cold>=10?8:9;
+ if(tree>=.2)return e.cold>=10?8:9;
+ if(tree>=.1&&e.cold>=18&&grass>=.3)return 13;
+ if(ai!==null&&ai<.2&&cover<.15)return e.mean>=18?17:18;
+ if(ai!==null&&ai<.35&&cover<.25&&grass<.1&&shrub<.1)return 19;
  const grassWins=grass>shrub||(grass===shrub&&v.herbaceous>=v.shrub);
  if(grassWins&&grass>=.1&&grass>=low&&grass>=tree)return alpine?16:e.cold>=18?13:dry||seasonal?14:15;
  if(!grassWins&&shrub>=.1&&shrub>=low&&shrub>=tree)return e.cold< -5||e.degreeDays5<450?12:dry?10:11;
- if(ai!==null&&ai<.2&&cover<.15)return e.mean>=18?17:18;
- if(ai!==null&&ai<.35&&cover<.25)return 19;
+
  if(cover<.12)return bedrockExposure>=.35||soilDepth<.08?20:21;
  if(low>=Math.max(tree,grass,shrub)&&thermal.treeThermalPotential<.5)return alpine?23:22;
- if(tree>=.15&&tree>=Math.max(grass,shrub))return e.cold>=10?8:9;
+
  if(grassWins)return alpine?16:e.cold>=18?13:dry||seasonal?14:15;
  return e.cold< -5||e.degreeDays5<450?12:dry?10:11;
 }
