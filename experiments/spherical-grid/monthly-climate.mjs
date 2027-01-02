@@ -232,7 +232,7 @@ export function moistureCapacityMm(t){
  return prepareColumnThermodynamics(t).lower.capacity;
 }
 // Bulk exchange in kg/m² (equivalent mm liquid water), days, and J/m².
-export export function prepareOceanExchange(sst,air,wind,column=prepareColumnThermodynamics(air)){
+export function prepareOceanExchange(sst,air,wind,column=prepareColumnThermodynamics(air)){
  const p=MOISTURE_PARAMETERS,pressure=column.surfacePressure,airMass=column.lower.airMass;
  const density=pressure/(287.05*(clamp(air,-90,60)+273.15));
  const ice=clamp((sst+1.8)/2,0,1);
