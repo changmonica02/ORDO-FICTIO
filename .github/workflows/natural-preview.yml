@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: npm run generate:azgaar
       - run: npx --no-install esbuild scripts/temporary-natural-preview.mjs --bundle --platform=node --format=esm --outfile=.temporary-natural-preview.mjs
       - run: node --max-old-space-size=6144 .temporary-natural-preview.mjs ${{ matrix.seed }} ${{ matrix.detail }}
       - uses: actions/upload-artifact@v4

@@ -13,7 +13,9 @@ const ignoreProgress=()=>{};
 export {transportSeaSurfaceTemperature as transportSST} from '../ocean/oceanHeat.mjs';
 // Monthly climatological equilibrium, not a sequence of daily weather states.
 import {regionalAtmosphere,summarizeAtmosphere} from '../atmosphere/surfaceAtmosphere.mjs';
-import {evaluatePotentialEcosystems} from '../ecosystem/ecosystemClassification.mjs';
+import {miamiNpp,rising} from '../ecosystem/ecosystem-suitability.mjs';
+import {vegetationWaterStress} from '../vegetation/waterStress.mjs';
+import {thermalIndicators} from './environment-indicators.mjs';
 import {MONTH_DAYS as DAYS} from './environment-indicators.mjs';
 // Empirical effective thermal response, not measured material heat capacity.
 export {climateContext} from './climateContext.mjs';
@@ -115,8 +117,9 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
    const t=completedMonths.map(a=>a.temperature[i]),p=completedMonths.map(a=>a.precipitation[i]);
    const water=Object.fromEntries(['pet','evaporativeDemand','aet','soil'].map(k=>[k,completedMonths.map(a=>a.landWater[k][i])]));
    water.capacityMm=completedMonths[0].landWater.capacityMm[i];
-   const growth=evaluatePotentialEcosystems(t,p,water).vegetation;
-   const target=growth.cover,wood=growth.fractions.tree;
+   const thermal=thermalIndicators(t),stress=vegetationWaterStress(t,p,water),npp=miamiNpp(thermal.mean,p.reduce((a,b)=>a+b,0));
+   const target=Math.min(rising(npp.temperatureLimited,10,850),rising(stress.growingSatisfaction,.01,.65),rising(thermal.hot,0,8));
+   const wood=target*rising(thermal.degreeDays5,250,1200)*rising(stress.growingSatisfaction,.15,.8);
    if(!Number.isFinite(target)||!Number.isFinite(wood)||target<0||target>1||wood<0||wood>target+1e-9)throw Error('Invalid vegetation at '+i);
    cover[i]=vegetation?.cover? .5*vegetation.cover[i]+.5*target:target;tree[i]=vegetation?.tree? .5*vegetation.tree[i]+.5*wood:wood;
   }
