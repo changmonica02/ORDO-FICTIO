@@ -2,7 +2,7 @@ import {classifyMonthlyClimate,attachMonthlyLandWater,prepareParameterizedTherma
 export const STEADY_RAIN_PARAMETERS=Object.freeze({humidityThreshold:.5,convectiveThreshold:.75,condensationDays:1.5,supersaturationDays:.75,softRate:35});
 export const STEADY_CIRCULATION_PARAMETERS=Object.freeze({stormMixGain:1,backgroundMixGain:1.5,oceanCondensationEfficiency:.75,convergenceGain:.35,convergenceScale:.8,descentGain:.35});
 const days=[31,28,31,30,31,30,31,31,30,31,30,31];
-export const STEADY_TERRAIN_PARAMETERS=Object.freeze({localWeight:.25,regionalWeight:.5,broadWeight:.25,regionalDiffusionKm2:20000,broadDiffusionKm2:80000,leeGainPerMps:8});
+export const STEADY_TERRAIN_PARAMETERS=Object.freeze({localWeight:.25,regionalWeight:.5,broadWeight:.25,regionalDiffusionKm2:20000,broadDiffusionKm2:80000,leeGainPerMps:3});
 const terrainDot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 // Smooth elevation, never precipitation; cache geometry and terrain across months.
 export function prepareSteadyTerrain(grid,context){
@@ -115,11 +115,11 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
   outgoingAdvection=diag[i];
   const d=outgoingAdvection-incomingAdvection,v=terrainVelocity[i];
   const lee=1/(1+STEADY_TERRAIN_PARAMETERS.leeGainPerMps*shadow[i]);
-  const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+circulation.descentGain*Math.max(0,d-c.steadyRainDrivers.subsidence[i])))*lee;
+  const down=Math.exp(-Math.min(3,Math.max(c.steadyRainDrivers.subsidence[i],circulation.descentGain*Math.max(0,d))))*lee;
   background[i]=c.steadyRainDrivers.background*down;
   frontal[i]=c.rainRates.frontal[i]*down;
   convective[i]=c.rainRates.convective[i]*down;
-  orographic[i]=1.2*(-Math.expm1(-12*Math.max(0,v)/1.2))*down;
+  orographic[i]=1.2*(-Math.expm1(-12*Math.max(0,v)/1.2));
   convergence[i]=circulation.convergenceScale*(-Math.expm1(-circulation.convergenceGain*Math.max(0,-d)/circulation.convergenceScale))*lee;
   oceanOffer[i]=exchange[i]*eq[i];baseActive[i]=diag[i]+exchange[i];
  }

@@ -73,7 +73,7 @@ export function prepareAtmosphericTerrain(grid,context){
   const steepness=Math.hypot(...slope);if(steepness<1e-9)return {normal:[0,0,0],blocking:0};
   const normal=slope.map(v=>v/steepness);
   // Reduce cross-slope flow without blocking along-ridge or downhill flow.
-  const blocking=.8*(1-Math.exp(-steepness/.015));
+  const blocking=.55*(1-Math.exp(-steepness/.015));
   return {normal,blocking};
  });
  return slopes;

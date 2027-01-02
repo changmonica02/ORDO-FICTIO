@@ -1,7 +1,7 @@
 import {dot,clamp} from '../../core/grid/sphericalField.mjs';
 import {CLIMATE_PARAMETERS} from './climateParameters.mjs';
 import {dailyInsolation} from './insolation.mjs';
-export const GLOBAL_RAIN_PARAMETERS=Object.freeze({basePerDay:.045,convectivePerDay:.32,frontalPerDay:.22,subtropicalDescent:.55});
+export const GLOBAL_RAIN_PARAMETERS=Object.freeze({basePerDay:.045,convectivePerDay:.32,frontalPerDay:.22,subtropicalDescent:.25});
 // Longitude-dependent thermal equator, with circular smoothing over ~30 degrees.
 export function seasonalThermalEquator(grid,context,temperature,month){
  const bins=72,weights=new Float64Array(bins),sums=new Float64Array(bins);
@@ -47,7 +47,7 @@ export function stormTrackField(grid,context,temperature,winds,month){
   const westerly=Math.max(0,dot(winds[i],context.bases[i].east));
   const extratropical=clamp((Math.abs(lat)-20)/15,0,1);
   const frontalCompression=1-Math.exp(-frontogenesis[i]/Math.max(weight[i],1e-12)/p.contrastKPer100Km);
-  return extratropical*(.35+.65*belt)*contrast*(.25+.75*(1-Math.exp(-westerly/p.windMps)))*(.5+.5*frontalCompression);
+  return extratropical*contrast*(.5+.5*belt)*(.6+.4*Math.max(1-Math.exp(-westerly/p.windMps),frontalCompression));
  });
 }
 export function globalRainDrivers(grid,context,temperature,winds,dynamics,month){
@@ -60,8 +60,10 @@ export function globalRainDrivers(grid,context,temperature,winds,dynamics,month)
   const tropical=Math.exp(-((a/16)**2)),solar=clamp(dailyInsolation(lat,month)/420,0,1);
   // Separate the tropical convergence prior from locally driven convection.
   const tropicalInfluence=1-clamp((Math.abs(lat)-25)/25,0,1);
-  convection[i]=p.convectivePerDay*warmth*solar*(.2+.8*Math.max(convergence,.55*tropicalInfluence*tropical))*(.35+.65*(tropicalInfluence*tropical+(1-tropicalInfluence)*convergence));
-  fronts[i]=p.frontalPerDay*stormTrack[i]*(.75+.25*convergence);
+  const tropicalLift=tropicalInfluence*tropical;
+  const warmLand=context.oceanMask[i]?0:.35*warmth*solar;
+  convection[i]=p.convectivePerDay*warmth*solar*(.2+.8*Math.max(convergence,.55*tropicalLift,warmLand));
+  fronts[i]=p.frontalPerDay*stormTrack[i];
   // Weak zonal prior only; local convergence reduces the subsidence proxy.
   const descent=clamp(div/1.5,0,1);
   subsidence[i]=p.subtropicalDescent*Math.exp(-(((a-27)/11)**2))*(.55+.45*descent)*(1-convergence);

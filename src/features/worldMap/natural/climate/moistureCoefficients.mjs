@@ -73,7 +73,7 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
   const alignment=Math.min(1,Math.abs(velocity)/Math.max(1,.5*(Math.hypot(...winds[i])+Math.hypot(...winds[j]))));
   mix[k]*=.8+.4*alignment;
   aloftMix[k]=mix[k];
-  mix[k]*=1-.85*barrier;
+  mix[k]*=1-.5*barrier;
   flux[k]=velocity*86.4*width;
   upstream[k]=flux[k]>=0?i:j;
   aloftFlux[k]=.5*(dot(upperWinds[i],ti)-dot(upperWinds[j],tj))*86.4*width;
