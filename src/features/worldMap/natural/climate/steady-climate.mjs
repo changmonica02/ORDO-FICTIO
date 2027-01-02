@@ -73,10 +73,11 @@ function prepareTwoLayer(grid,context,temperature,sst,winds,month,unblockedWinds
  const ml=c.columns.lower.airMass,mu=c.columns.upper.airMass,edges=context.edges;
  const fl=new Float64Array(edges.length),fu=new Float64Array(edges.length),w=new Float64Array(edges.length),rhs=new Float64Array(n),diag=new Float64Array(n);
  for(let k=0;k<edges.length;k++){const {i,j,d}=edges[k];const a=.5*(ml[i]+ml[j]),b=.5*(mu[i]+mu[j]);fl[k]=c.flux[k]*a;fu[k]=c.aloftFlux[k]*b;w[k]=2*(area[i]/grid.neighbors[i].length+area[j]/grid.neighbors[j].length)/(d*d);const q=fl[k]+fu[k];rhs[i]+=q;rhs[j]-=q;diag[i]+=w[k];diag[j]+=w[k];}
+ const ei=Uint32Array.from(edges,e=>e.i),ej=Uint32Array.from(edges,e=>e.j);
  const phi=new Float64Array(n),rr=rhs.slice(),z=Float64Array.from(rr,(v,i)=>v/diag[i]),dir=z.slice(),ap=new Float64Array(n);
- const dot=(a,b)=>a.reduce((v,x,i)=>v+x*b[i],0);let rz=dot(rr,z),norm=Math.sqrt(dot(rhs,rhs)),projectionIterations=0;
+ const dot=(a,b)=>{let sum=0;for(let i=0;i<a.length;i++)sum+=a[i]*b[i];return sum;};let rz=dot(rr,z),norm=Math.sqrt(dot(rhs,rhs)),projectionIterations=0;
  for(;projectionIterations<1500&&Math.sqrt(dot(rr,rr))>Math.max(1e-8,norm*1e-9);projectionIterations++){
-  ap.fill(0);for(let k=0;k<edges.length;k++){const {i,j}=edges[k],q=w[k]*(dir[i]-dir[j]);ap[i]+=q;ap[j]-=q;}
+  ap.fill(0);for(let k=0;k<edges.length;k++){const i=ei[k],j=ej[k],q=w[k]*(dir[i]-dir[j]);ap[i]+=q;ap[j]-=q;}
   const den=dot(dir,ap);if(!(den>0))break;const alpha=rz/den;
   for(let i=0;i<n;i++){phi[i]+=alpha*dir[i];rr[i]-=alpha*ap[i];z[i]=rr[i]/diag[i];}
   const next=dot(rr,z),beta=next/rz;for(let i=0;i<n;i++)dir[i]=z[i]+beta*dir[i];rz=next;
@@ -114,13 +115,13 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  const start=performance.now(),n=grid.points.length,area=grid.areas,wet=context.oceanMask,D=days[month];
  const {c,offsets,neighbors,lo,hi,dl,du,eq,exchange,up,down,fall,petBase,petDry,recycle,capL,capU,sigma,energy,massResidual,projectionIterations}=prepared??prepareTwoLayer(grid,context,temperature,sst,winds,month,unblockedWinds);
  const lc=c.columns.lower,uc=c.columns.upper,L=Float64Array.from(initial?.water??initial??lc.capacity,v=>v),U=Float64Array.from(initial?.upper??uc.capacity,v=>v),C=Float64Array.from(initial?.cloud??new Float64Array(n));
- const rates=new Float64Array(5);
+ const rates=new Float64Array(5),invL=Float64Array.from(capL,x=>1/Math.max(1e-9,x)),invU=Float64Array.from(capU,x=>1/Math.max(1e-9,x)),condL=Float64Array.from(lc.capacityDerivative,(x,i)=>1/(.75*(1+x*lc.latentWarming[i]))),condU=Float64Array.from(uc.capacityDerivative,(x,i)=>1/(.75*(1+x*uc.latentWarming[i])));
+ const cond=(r,width,factor)=>{const x=r-1;const excess=x<=-width?0:x>=width?x:(x+width)*(x+width)/(4*width);return excess/Math.max(1e-9,r)*factor;};
  const local=(i,l,u,cloud)=>{
-  const rl=l/Math.max(1e-9,capL[i]),ru=u/Math.max(1e-9,capU[i]);
+  const rl=l*invL[i],ru=u*invU[i];
   // Subgrid saturation variability: finite condensation below mean saturation.
   // Uniform subgrid RH distribution; integrate positive supersaturation analytically.
-  const cond=(r,deriv,warm)=>{const width=sigma[i],x=r-1;const excess=x<=-width?0:x>=width?x:(x+width)**2/(4*width);return excess/(Math.max(1e-9,r)*.75*(1+deriv*warm));};
-  rates[0]=cond(rl,lc.capacityDerivative[i],lc.latentWarming[i]);rates[1]=cond(ru,uc.capacityDerivative[i],uc.latentWarming[i]);
+  rates[0]=cond(rl,sigma[i],condL[i]);rates[1]=cond(ru,sigma[i],condU[i]);
   rates[2]=Math.min(1/.75,Math.max(0,1-ru)/.75,Math.max(0,uc.capacity[i]-u)/Math.max(1e-9,cloud)/.75);
   rates[3]=Math.min(.9,Math.max(0,1-rl)*.8,Math.max(0,lc.capacity[i]-l)/Math.max(1e-9,cloud*fall[i]));
   const pet=Math.max(0,petBase[i]+petDry[i]*(1-Math.min(1,rl)));
@@ -132,7 +133,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
   for(let k=0;k<n;k++){
    const i=iterations%2?k:n-1-k;let il=0,iu=0,ic=0;
    for(let j=offsets[i];j<offsets[i+1];j++){const v=neighbors[j];il+=lo[j]*L[v];iu+=hi[j]*U[v];ic+=hi[j]*C[v];}
-   local(i,L[i],U[i],C[i]);const [kl,ku,ev,re,land]=rates;
+   local(i,L[i],U[i],C[i]);const kl=rates[0],ku=rates[1],ev=rates[2],re=rates[3],land=rates[4];
    const raw=exchange[i]*Math.max(0,eq[i]-L[i]),active=wet[i]&&raw>0&&raw<energy[i]?exchange[i]:0,limited=wet[i]&&raw>=energy[i]?energy[i]:0;
    const al=dl[i]+up[i]+kl+active,au=du[i]+down[i]+ku,ac=du[i]+ev+fall[i];
    const bl=il+land+active*eq[i]+limited,bu=iu,bc=ic;
@@ -145,11 +146,11 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
    if(!Number.isFinite(l+u+cloud)||Math.min(l,u,cloud)<0)throw Error('Invalid two-layer state '+i);
    L[i]+=.55*(l-L[i]);U[i]+=.55*(u-U[i]);C[i]+=.55*(cloud-C[i]);
   }
-  if(iterations%5===4||iterations===maxIterations-1){
+  if(iterations%10===9||iterations===maxIterations-1){
    let abs=0,net=0,scale=0;
    for(let i=0;i<n;i++){
     let il=0,iu=0,ic=0;for(let j=offsets[i];j<offsets[i+1];j++){const v=neighbors[j];il+=lo[j]*L[v];iu+=hi[j]*U[v];ic+=hi[j]*C[v];}
-    local(i,L[i],U[i],C[i]);const [kl,ku,ev,re,land]=rates;
+    local(i,L[i],U[i],C[i]);const kl=rates[0],ku=rates[1],ev=rates[2],re=rates[3],land=rates[4];
     const ocean=Math.min(energy[i],exchange[i]*Math.max(0,eq[i]-L[i])),rain=fall[i]*C[i]*(1-re);
     abs+=area[i]*(Math.abs(il-dl[i]*L[i]+ocean+land-up[i]*L[i]+down[i]*U[i]-kl*L[i]+re*fall[i]*C[i])+Math.abs(iu-du[i]*U[i]+up[i]*L[i]-down[i]*U[i]-ku*U[i]+ev*C[i])+Math.abs(ic-du[i]*C[i]+kl*L[i]+ku*U[i]-(ev+fall[i])*C[i]));
     net+=area[i]*(ocean+land-rain);scale+=area[i]*(ocean+land+rain);
@@ -173,7 +174,7 @@ export function generateSteadyClimate(grid,oceanMask,{monthCount=12,maxIteration
  months.push(snapshot);initial=v;onMonth?.(m,snapshot);onProgress?.({stage:'month-complete',month:m+1,...v.diagnostics});}
  if(integrateLandWater&&monthCount!==12)throw Error('Land water requires full annual climate');
  let outputMonths=integrateLandWater?attachMonthlyLandWater(grid,t.context,months,{waterSteps,useSolverPet:true,separateIce:true}):months;
- let couplingPasses=1,couplingResidual=null;
- if(integrateLandWater){for(let pass=1;pass<6;pass++){const first=outputMonths;initial=null;for(let m=0;m<12;m++){const a=t.airMonths[m],sst=t.seaMonths[m];const v=steadyMoisture(grid,t.context,a.temperature,sst,a.winds,m,{prepared:prepared[m],initial:months[m],maxIterations,tolerance,unblockedWinds:a.unblockedWinds,landWaterSupply:first[m].landWater.aet});initial=v.water;months[m]={...months[m],...v,diagnostics:{...months[m].diagnostics,...v.diagnostics,initialLandPrecipitationGlobalMm:months[m].diagnostics.initialLandPrecipitationGlobalMm??months[m].diagnostics.landPrecipitationGlobalMm,initialLandRecyclingGlobalMm:months[m].diagnostics.initialLandRecyclingGlobalMm??months[m].diagnostics.landRecyclingGlobalMm}};}outputMonths=attachMonthlyLandWater(grid,t.context,months,{waterSteps,useSolverPet:true,separateIce:true});couplingPasses=pass+1;let error=0,scale=0;for(let m=0;m<12;m++)for(let i=0;i<grid.points.length;i++){const a=grid.areas[i],x=outputMonths[m].landWater.aet[i],y=months[m].landEvaporation[i];error+=a*Math.abs(x-y);scale+=a*Math.max(x,y);}couplingResidual=error/Math.max(1,scale);if(couplingResidual<.01)break;}}
- return {version:3,units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},parameters:{version:3,method:'two-layer-block-picard',monthCount,maxIterations,tolerance,atmosphereConverged:months.every(m=>m.diagnostics.converged),oceanHeatConverged:t.oceanHeatConverged,landWaterIntegrated:integrateLandWater,landWaterSteps:integrateLandWater?waterSteps:null,landAtmosphereCoupled:integrateLandWater,landAtmospherePasses:couplingPasses,landAtmosphereResidual:couplingResidual,landAtmosphereConverged:!integrateLandWater||couplingResidual<.01,permanentIceEquilibriumNotRequired:true,permanentIceIntegrated:integrateLandWater},context:t.context,ocean:t.ocean,koppen:monthCount===12&&!deferClassification?classifyMonthlyClimate(outputMonths,oceanMask,grid):null,months:outputMonths,prepMs,ms:performance.now()-start,oceanHeatResidual:t.oceanHeatResidual,oceanHeatCycles:t.oceanHeatCycles,oceanHeatConverged:t.oceanHeatConverged,oceanHeatDiagnostics:t.oceanHeatDiagnostics};
+ let couplingPasses=1,couplingResidual=null;const couplingTimings=[];
+ if(integrateLandWater){for(let pass=1;pass<6;pass++){const passStart=performance.now(),first=outputMonths;initial=null;for(let m=0;m<12;m++){const a=t.airMonths[m],sst=t.seaMonths[m];const v=steadyMoisture(grid,t.context,a.temperature,sst,a.winds,m,{prepared:prepared[m],initial:months[m],maxIterations,tolerance,unblockedWinds:a.unblockedWinds,landWaterSupply:first[m].landWater.aet});initial=v.water;months[m]={...months[m],...v,diagnostics:{...months[m].diagnostics,...v.diagnostics,initialLandPrecipitationGlobalMm:months[m].diagnostics.initialLandPrecipitationGlobalMm??months[m].diagnostics.landPrecipitationGlobalMm,initialLandRecyclingGlobalMm:months[m].diagnostics.initialLandRecyclingGlobalMm??months[m].diagnostics.landRecyclingGlobalMm}};}outputMonths=attachMonthlyLandWater(grid,t.context,months,{waterSteps,useSolverPet:true,separateIce:true});couplingPasses=pass+1;let error=0,scale=0;for(let m=0;m<12;m++)for(let i=0;i<grid.points.length;i++){const a=grid.areas[i],x=outputMonths[m].landWater.aet[i],y=months[m].landEvaporation[i];error+=a*Math.abs(x-y);scale+=a*Math.max(x,y);}couplingResidual=error/Math.max(1,scale);couplingTimings.push({pass:pass+1,ms:performance.now()-passStart,residual:couplingResidual});onProgress?.({stage:'coupling-complete',...couplingTimings[couplingTimings.length-1]});if(couplingResidual<.01)break;}}
+ return {version:3,units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},parameters:{version:3,method:'two-layer-block-picard',monthCount,maxIterations,tolerance,atmosphereConverged:months.every(m=>m.diagnostics.converged),oceanHeatConverged:t.oceanHeatConverged,landWaterIntegrated:integrateLandWater,landWaterSteps:integrateLandWater?waterSteps:null,landAtmosphereCoupled:integrateLandWater,landAtmospherePasses:couplingPasses,couplingTimings,landAtmosphereResidual:couplingResidual,landAtmosphereConverged:!integrateLandWater||couplingResidual<.01,permanentIceEquilibriumNotRequired:true,permanentIceIntegrated:integrateLandWater},context:t.context,ocean:t.ocean,koppen:monthCount===12&&!deferClassification?classifyMonthlyClimate(outputMonths,oceanMask,grid):null,months:outputMonths,prepMs,ms:performance.now()-start,oceanHeatResidual:t.oceanHeatResidual,oceanHeatCycles:t.oceanHeatCycles,oceanHeatConverged:t.oceanHeatConverged,oceanHeatDiagnostics:t.oceanHeatDiagnostics};
 }
