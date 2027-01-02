@@ -3,7 +3,7 @@ import {derivePackSoil} from './natural/soil/soilProperties.mjs';
 import {deriveClimateIndicators} from './natural/climate/environment-indicators.mjs';
 import {deriveBedrock,samplePackBedrock} from './natural/geology/bedrock.mjs';
 import {packedCoast,upstreamCache,packStageCache,setUpstreamCache,setPackStageCache,type PackStage} from './workerGenerationCache';
-export {packedCoast,clearGenerationCaches,releaseRoutingCaches} from './workerGenerationCache';
+export {packedCoast,clearGenerationCaches} from './workerGenerationCache';
 export type {PackStage} from './workerGenerationCache';
 import type {GenerationProgress} from './globalMapProgress';
 import {generateSphericalPack} from './natural/grid/spherical-pack.mjs';

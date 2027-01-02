@@ -12,7 +12,7 @@ import {validateGlobalMapProject,validateGlobalSettings,type GlobalMapProject,ty
 import {createGlobalMapDrawing,type NaturalMapDrawing} from './globalMapGeometry';
 let landPreviewCache:{key:string;draft:ReturnType<typeof createNaturalLand>}|undefined;
 
-import {packedCoast,deriveUpstream,derivePackStage,deriveNaturalDisplay,clearGenerationCaches,releaseRoutingCaches,type InitialGeology} from './workerGenerationPipeline';
+import {packedCoast,deriveUpstream,derivePackStage,deriveNaturalDisplay,clearGenerationCaches ,type InitialGeology} from './workerGenerationPipeline';
 import {compactWater,type StoredEnvironment} from './workerEnvironmentTypes';
 let hydrated:{sha:string;source:string;result:StoredEnvironment}|undefined;
 import {compact} from './workerEnvironmentAttachment';
@@ -115,7 +115,7 @@ export async function handleGlobalMapMessage(event:GlobalMapWorkerMessage){
    mark('climate-projection-and-water');
    }
    // Drop large routing results before attachment encoding; retain only upstream and base drainage.
-   releaseRoutingCaches();
+
    initialGeology=undefined;
    // Solver-only data is out of scope before attachment encoding allocates buffers.
    report({stage:'packaging',fraction:.97});
@@ -136,7 +136,7 @@ export async function handleGlobalMapMessage(event:GlobalMapWorkerMessage){
      hydrated={sha:ref.sha256,source,result:restoreGeometry(stored,environment,project)};
     }
     ({climate,natural,tectonics}=hydrated.result);
-   }catch{hydrated=undefined;climate=undefined;natural=undefined;tectonics=undefined;delete project.environmentAttachment;}
+   }catch{hydrated=undefined;climate=undefined;natural=undefined;tectonics=undefined;if(event.data.environmentBlob)delete project.environmentAttachment;}
   }
   natural??=authoredDrawing(project);
   if(action==='editRivers'&&riverEdit?.geometryChanged&&project.naturalGeography&&project.packSettings){const pack=generateSphericalPack(state.grid,{...project.packSettings,oceanMask:state.geography.ocean,coastSurface:packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed)});for(const river of project.naturalGeography.rivers){const old=riverEdit.base.rivers.find(r=>r.id===river.id);if(!old||JSON.stringify(old.geometry)!==JSON.stringify(river.geometry))resolveRiverPath(pack,river);}}

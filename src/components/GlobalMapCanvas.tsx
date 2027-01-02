@@ -103,7 +103,7 @@ export default function GlobalMapCanvas({drawing,riverFocus,riverDrafts,hiddenRi
   const bands=new Map<string,number[][][]>();
   for(let i=0;i<c.rings.length;i++){
    if(climateLayer==='sst'&&!c.ocean[i])continue;
-   const value=climateLayer==='koppen'?c.koppen[i]:climateLayer==='precipitation'?c.months[fieldMonth].precipitation[i]:(climateLayer==='sst'||(climateLayer==='temperature'&&(drawing.scalarMesh?.oceanMask?.[i]??c.ocean[i])))?c.months[fieldMonth].sst[i]/10:c.months[fieldMonth].temperature[i]/10;
+   const value=climateLayer==='koppen'?0:climateLayer==='precipitation'?c.months[fieldMonth].precipitation[i]:(climateLayer==='sst'||(climateLayer==='temperature'&&(drawing.scalarMesh?.oceanMask?.[i]??c.ocean[i])))?c.months[fieldMonth].sst[i]/10:c.months[fieldMonth].temperature[i]/10;
    const color=climateLayer==='koppen'?climateClassById((mapClassification(display)==='sub'?c.climateDetail:c.climateMajor)[i],mapClassification(display)==='sub').color:climateColor(climateLayer,value);if(!bands.has(color))bands.set(color,[]);bands.get(color)!.push(c.rings[i]);
   }
   return [...bands].map(([color,rings])=>({color,rings}));
