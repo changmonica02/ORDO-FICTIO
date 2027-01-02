@@ -88,7 +88,12 @@ function prepareTwoLayer(grid,context,temperature,sst,winds,month,unblockedWinds
  const massDivL=new Float64Array(n),massDivU=new Float64Array(n);
  for(let k=0;k<edges.length;k++){const {i,j}=edges[k];fu[k]-=w[k]*(phi[i]-phi[j]);massDivL[i]+=fl[k]/area[i];massDivL[j]-=fl[k]/area[j];massDivU[i]+=fu[k]/area[i];massDivU[j]-=fu[k]/area[j];}
  const massResidual=massDivL.reduce((v,x,i)=>v+area[i]*Math.abs(x+massDivU[i]),0)/Math.max(1,massDivL.reduce((v,x,i)=>v+area[i]*Math.abs(x),0));
- const vertical=steadyTerrainVelocity(grid,context,unblockedWinds),storm=c.steadyRainDrivers.stormTrack;
+ // Only terrain-adjusted cross-slope transport lifts parcels. The removed
+ // component is diagnostic, not an additional source of vertical mass.
+ const vertical=steadyTerrainVelocity(grid,context,winds);
+ const potentialTerrainVertical=steadyTerrainVelocity(grid,context,unblockedWinds);
+ const blockedTerrainVertical=Float64Array.from(vertical,(v,i)=>potentialTerrainVertical[i]-v);
+ const storm=c.steadyRainDrivers.stormTrack;
  for(let k=0;k<context.edges.length;k++){
   const {i,j}=context.edges[k],f=fl[k],g=fu[k],mix=c.mix[k]*(1.5+.5*(storm[i]+storm[j])),mixU=c.aloftMix[k]*(1.5+.5*(storm[i]+storm[j]));
   const lf=Math.max(0,f)/ml[i]+mix*2*ml[j]/(ml[i]+ml[j]),lb=Math.max(0,-f)/ml[j]+mix*2*ml[i]/(ml[i]+ml[j]),uf=Math.max(0,g)/mu[i]+mixU*2*mu[j]/(mu[i]+mu[j]),ub=Math.max(0,-g)/mu[j]+mixU*2*mu[i]/(mu[i]+mu[j]);
@@ -111,7 +116,7 @@ function prepareTwoLayer(grid,context,temperature,sst,winds,month,unblockedWinds
   if(context.oceanMask[i]){const e=prepareOceanExchange(sst[i],temperature[i],c.speed[i],{surfacePressure:c.columns.surfacePressure[i],lower:{airMass:l.airMass[i]}});eq[i]=e.equilibrium;exchange[i]=e.rate;}
   else {recycle[i]=(.25+.45*Math.max(0,Math.min(1,temperature[i]/20)))*(1-c.snowFraction[i]);if(temperature[i]>0&&c.petDenominator[i]>0){petBase[i]=c.petRadiation[i]/c.petDenominator[i];petDry[i]=c.petWind[i]/c.petDenominator[i];}}
  }
- return {c,offsets,neighbors,lo,hi,dl,du,...arrays,massResidual,projectionIterations};
+ return {c,offsets,neighbors,lo,hi,dl,du,...arrays,terrainVertical:vertical,potentialTerrainVertical,blockedTerrainVertical,massResidual,projectionIterations};
 }
 // Integrate positive supersaturation of a uniform subgrid RH distribution.
 export function subgridCondensation(r,width,factor){
@@ -121,7 +126,7 @@ export function subgridCondensation(r,width,factor){
 export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7,onProgress=null,unblockedWinds=winds,landWaterSupply=null,prepared=null}={}){
  if(!Number.isInteger(maxIterations)||maxIterations<1||!Number.isFinite(tolerance)||tolerance<=0)throw Error('Invalid moisture convergence parameters');
  const start=performance.now(),n=grid.points.length,area=grid.areas,wet=context.oceanMask,D=days[month];
- const {c,offsets,neighbors,lo,hi,dl,du,eq,exchange,netUp,netDown,petBase,petDry,recycle,capL,capU,surfaceCap,energy,radiation,dryStability,moistReduction,uplift,shear,verticalMps,deltaL,deltaU,massCellResidual,massResidual,projectionIterations}=prepared??prepareTwoLayer(grid,context,temperature,sst,winds,month,unblockedWinds);
+ const {c,offsets,neighbors,lo,hi,dl,du,eq,exchange,netUp,netDown,petBase,petDry,recycle,capL,capU,surfaceCap,energy,radiation,dryStability,moistReduction,uplift,shear,verticalMps,deltaL,deltaU,massCellResidual,terrainVertical,potentialTerrainVertical,blockedTerrainVertical,massResidual,projectionIterations}=prepared??prepareTwoLayer(grid,context,temperature,sst,winds,month,unblockedWinds);
  if(landWaterSupply&&(landWaterSupply.length!==n||!landWaterSupply.every(v=>Number.isFinite(v)&&v>=0)))throw Error('Invalid land water supply');
  const lc=c.columns.lower,uc=c.columns.upper,L=Float64Array.from(initial?.water??initial??capL),U=Float64Array.from(initial?.upper??capU),CL=Float64Array.from(initial?.cloudLower??new Float64Array(n)),CU=Float64Array.from(initial?.cloudUpper??initial?.cloud??new Float64Array(n));
  const invL=Float64Array.from(capL,x=>1/Math.max(1e-9,x)),invU=Float64Array.from(capU,x=>1/Math.max(1e-9,x));
@@ -189,13 +194,13 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
    if(residual<tolerance&&relativeBudgetError<tolerance){iterations++;break;}
   }
  }
- const fields=Object.fromEntries(['precipitation','pet','landEvaporation','oceanEvaporation','relativeHumidity','effectiveLowerRh','effectiveUpperRh','landEnergyMmPerDay','unlimitedPet','condensation','cloudReevaporation','rainReevaporation','stability'].map(k=>[k,new Float64Array(n)]));
+ const fields=Object.fromEntries(['precipitation','pet','landEvaporation','oceanEvaporation','relativeHumidity','effectiveLowerRh','effectiveUpperRh','landEnergyMmPerDay','unlimitedPet','condensation','cloudReevaporation','rainReevaporation','stability','condensationLower','condensationUpper','cloudSedimentationUpper','cloudSedimentationLower'].map(k=>[k,new Float64Array(n)]));
  let ocean=0,land=0,rain=0,landRain=0,oceanRain=0,condensation=0,reevaporation=0,maxCellResidual=0,maxMassCellResidual=0,maxEnergyExcess=0;
  for(let i=0;i<n;i++){
   const r=local(i,L[i],U[i],CL[i],CU[i]),a=area[i];
   fields.precipitation[i]=D*r.fallL*CL[i]*(1-r.re);fields.pet[i]=D*r.pet;fields.landEvaporation[i]=D*r.land;fields.oceanEvaporation[i]=D*oceanAt(i);fields.relativeHumidity[i]=r.surfaceRh;
   fields.effectiveLowerRh[i]=L[i]*invL[i];fields.effectiveUpperRh[i]=U[i]*invU[i];fields.landEnergyMmPerDay[i]=r.landEnergy;fields.unlimitedPet[i]=D*r.unlimitedPet;fields.stability[i]=r.stability;
-  fields.condensation[i]=D*(r.kl*L[i]+r.ku*U[i]);fields.cloudReevaporation[i]=D*(r.evL*CL[i]+r.evU*CU[i]);fields.rainReevaporation[i]=D*r.re*r.fallL*CL[i];
+  fields.condensationLower[i]=D*r.kl*L[i];fields.condensationUpper[i]=D*r.ku*U[i];fields.cloudSedimentationUpper[i]=D*r.fallU*CU[i];fields.cloudSedimentationLower[i]=D*r.fallL*CL[i];fields.condensation[i]=fields.condensationLower[i]+fields.condensationUpper[i];fields.cloudReevaporation[i]=D*(r.evL*CL[i]+r.evU*CU[i]);fields.rainReevaporation[i]=D*r.re*r.fallL*CL[i];
   condensation+=a*fields.condensation[i];reevaporation+=a*(fields.cloudReevaporation[i]+fields.rainReevaporation[i]);
   maxCellResidual=Math.max(maxCellResidual,cellResidual[i]);maxMassCellResidual=Math.max(maxMassCellResidual,Math.abs(massCellResidual[i]));
   maxEnergyExcess=Math.max(maxEnergyExcess,r.land-r.landEnergy,oceanAt(i)-energy[i]);
@@ -203,7 +208,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  }
  const latentMJ=COLUMN_THERMODYNAMICS.latentHeat/1e6;
  return {water:L,upper:U,cloud:Float64Array.from(CL,(v,i)=>v+CU[i]),cloudLower:CL,cloudUpper:CU,...fields,relativeHumidity:Float32Array.from(fields.relativeHumidity),temperature,windMps:c.speed,
-  columnDiagnostics:{environmentCapacityLower:lc.capacity,environmentCapacityUpper:uc.capacity,effectiveCapacityLower:capL,effectiveCapacityUpper:capU,surfaceCapacity:surfaceCap,landSurfaceEnergyMmPerDay:fields.landEnergyMmPerDay,oceanSurfaceEnergyMmPerDay:energy,verticalMps,deltaL,deltaU,netUp,netDown,massCellResidual,cellResidual,cellWaterResidual},
+  columnDiagnostics:{environmentCapacityLower:lc.capacity,environmentCapacityUpper:uc.capacity,effectiveCapacityLower:capL,effectiveCapacityUpper:capU,surfaceCapacity:surfaceCap,landSurfaceEnergyMmPerDay:fields.landEnergyMmPerDay,oceanSurfaceEnergyMmPerDay:energy,verticalMps,terrainVertical,potentialTerrainVertical,blockedTerrainVertical,deltaL,deltaU,netUp,netDown,massCellResidual,cellResidual,cellWaterResidual},
   diagnostics:{solver:'two-layer-block-picard',iterations,residual,relativeBudgetError,massResidual,projectionIterations,converged:residual<tolerance&&relativeBudgetError<tolerance&&massResidual<1e-7,ms:performance.now()-start,maxCellResidualMmPerDay:maxCellResidual,maxMassCellResidualKgM2Day:maxMassCellResidual,maxEnergyExcessMmPerDay:maxEnergyExcess,
   oceanEvaporationGlobalMm:ocean/total,landRecyclingGlobalMm:land/total,precipitationGlobalMm:rain/total,landPrecipitationGlobalMm:landRain/total,oceanPrecipitationGlobalMm:oceanRain/total,waterBudgetSignedGlobalMm:(ocean+land-rain)/total,
   latentEnergy:{surfaceEvaporationMJm2:(ocean+land)/total*latentMJ,condensationMJm2:condensation/total*latentMJ,reevaporationMJm2:reevaporation/total*latentMJ,netAtmosphericReleaseMJm2:(condensation-reevaporation)/total*latentMJ,closedEnergyBudget:false}}};
