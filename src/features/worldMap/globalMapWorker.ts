@@ -23,70 +23,11 @@ import {createGlobalMapDrawing,type NaturalMapDrawing} from './globalMapGeometry
 import {analyzePlanetGeology,canReuseInitialGeology} from './natural/geology/emergent-islands.mjs';
 let landPreviewCache:{key:string;draft:ReturnType<typeof createNaturalLand>}|undefined;
 
-// Shoreline detail follows the saved physical reference, not editable seed provenance.
-let coastCache:{seed:number;mask:Uint8Array;surface:ReturnType<typeof createPackedCoast>}|undefined;
-function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid'],mask:Uint8Array,seed:number){
- if(coastCache?.seed!==seed||coastCache.mask.length!==mask.length||coastCache.mask.some((value,i)=>value!==mask[i]))coastCache={seed,mask,surface:createPackedCoast(grid,mask,seed)};
- return coastCache.surface;
-}
-// One terrain-scoped upstream entry; never persist solver buffers in attachments.
-let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateSteadyClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
-type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
-function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology,mark?:(phase:string,details?:Record<string,unknown>)=>void){
- const key=JSON.stringify([6,project.environmentTerrain??project.terrain,project.islandGenesis]);
- if(!force&&upstreamCache?.key===key){mark?.('upstream-cache-hit');return upstreamCache;}
- upstreamCache=undefined;
- packStageCache=undefined;
- report({stage:'tectonics',fraction:.53});
- const reusable=initialGeology&&canReuseInitialGeology(environment.grid,project.islandGenesis,initialGeology.geologyLandHeights);
- const tectonics=reusable&&initialGeology?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
- mark?.('geology',{reused:!!reusable});
- const climate=generateSteadyClimate(environment.grid,environment.geography.ocean,{integrateLandWater:true,deferClassification:true,onProgress:p=>{if(p.stage==='month-complete')report({stage:'climate',fraction:.62+.23*p.month/12});}});
- mark?.('monthly-climate');
- climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean,environment.grid);
- releaseMonthlyClimateCoefficients(climate);
- mark?.('climate-classification');
- return upstreamCache={key,tectonics,climate};
-}
-// One downstream entry, tied to the exact upstream model and physical pack.
-type PackStage={key:string;upstream:NonNullable<typeof upstreamCache>;pack:ReturnType<typeof generateSphericalPack>;baseDrainage:ReturnType<typeof prepareBaseDrainage>;preparedWater?:ReturnType<typeof deriveHydrology>['preparedWater'];preparedRouting?:ReturnType<typeof deriveHydrology>['preparedRouting']};
-let packStageCache:PackStage|undefined;
-function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,upstream:NonNullable<typeof upstreamCache>):PackStage{
- const key=JSON.stringify([2,project.packSettings]);
- if(packStageCache?.upstream===upstream&&packStageCache.key===key)return packStageCache;
- packStageCache=undefined;
- const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
- return packStageCache={key,upstream,pack,baseDrainage:prepareBaseDrainage(pack)};
-}
-function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined,preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined,report:(p:GenerationProgress)=>void):NaturalMapDrawing|undefined{
- if(!project.naturalGeography)return;
- const {pack,baseDrainage,upstream}=stage;
- const base=project.environmentGeography??project.naturalGeography;
- const routingOptions={repairProjection:!project.naturalGeography.rivers.some(r=>r.lock&&r.lock!=='none')};
- const topology=prepareHydrologyTopology(pack,base,{...routingOptions,baseDrainage});
- const hydro=deriveHydrology(pack,upstream.climate,base,{...routingOptions,topology,preparedWater,preparedRouting});
- report({stage:'ecosystems',fraction:.95});
- const ecosystems=derivePackEcosystems(pack,hydro);
- return projectNaturalGeography(pack,base,hydro,ecosystems) as NaturalMapDrawing;
-}
-const geographyKey=(g:GlobalMapProject['naturalGeography'])=>g?{rivers:g.rivers.map(({id,geometry,parentId,sourceLakeId,mouthLakeId})=>({id,geometry,parentId,sourceLakeId,mouthLakeId})),lakes:g.lakes.map(({name,notes,...l})=>l)}:null;
+import {packedCoast,deriveUpstream,derivePackStage,deriveNaturalDisplay,clearGenerationCaches,releaseRoutingCaches,type InitialGeology} from './workerGenerationPipeline';
 import {compactWater,validateStoredWater,type StoredEnvironment,type CouplingDiagnostics} from './workerEnvironmentTypes';
 let hydrated:{sha:string;source:string;result:StoredEnvironment}|undefined;
-const environmentSource=async(p:GlobalMapProject)=>environmentHash(new TextEncoder().encode(JSON.stringify([p.climateSolver==='steady-picard'?3:p.climateVersion===3?2:1,p.settings,p.islandGenesis,p.environmentTerrain??p.terrain,p.packSettings,geographyKey(p.environmentGeography??p.naturalGeography)])));
 import {compact} from './workerEnvironmentAttachment';
-function restoreGeometry(result:StoredEnvironment,environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject){
- const {natural}=result;
- validateEnvironmentResult(result,environment.grid.points.length);
- if(natural){
-  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
-  const e=natural.ecosystems;
-  if(natural.pack.cells!==pack.points.length||natural.pack.gridParents.length!==pack.points.length||!natural.pack.gridParents.every((v,i)=>v===pack.gridRefs[i])||!Array.isArray(e.habitatCatalog)||!e.habitatCatalog.length||!e.habitatCatalog.every(c=>Array.isArray(c)&&typeof c[3]==='string')||![e.landSurface,e.seaSurface,e.seaFloor].every(a=>a instanceof Uint8Array&&a.length===pack.points.length&&a.every(v=>v<e.habitatCatalog.length))||!Array.isArray(natural.rivers)||!Array.isArray(natural.lakes))throw Error('Invalid environment pack');
-  const colors=e.habitatCatalog.map(c=>c[3]);
-  natural.pack.rings=pack.rings.map((r,i)=>unwrapRing(r.map(toLonLat),pack.points[i][2]>0?90:-90));
-  e.landRegions=categoricalRegions(pack,e.landSurface,colors);e.seaRegions=categoricalRegions(pack,e.seaSurface,colors);e.floorRegions=categoricalRegions(pack,e.seaFloor,colors);
- }
- return result;
-}
+import {environmentSource,restoreGeometry} from './workerEnvironmentRestore';
 function authoredDrawing(project:GlobalMapProject):NaturalMapDrawing|undefined{
  const g=project.naturalGeography;if(!g)return;
  return {pack:{cells:0,gridParents:new Uint32Array(),rings:[],detail:0},ecosystems:{surface:new Uint8Array(),seabed:new Uint8Array(),evidence:new Uint8Array(),catalog:[],scheme:'',level:0,subterraneanInferred:false},
@@ -199,7 +140,7 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
    mark('climate-projection-and-water');
    }
    // Drop large routing results before attachment encoding; retain only upstream and base drainage.
-   if(packStageCache){packStageCache.preparedRouting=undefined;packStageCache.preparedWater=undefined;}
+   releaseRoutingCaches();
    initialGeology=undefined;
    // Solver-only data is out of scope before attachment encoding allocates buffers.
    report({stage:'packaging',fraction:.97});
@@ -236,5 +177,5 @@ self.onmessage=async(event:MessageEvent<{id:number;action:'preview'|'generate'|'
   mark('final-drawing');
   report({stage:'complete',fraction:1});
   self.postMessage({id,project,drawing,environmentBlob});
- }catch(error){mark('failure',{stage,error:error instanceof Error?error.message:String(error)});hydrated=undefined;upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;landPreviewCache=undefined;self.postMessage({id,error:`[${stage}] ${error instanceof Error?error.message:String(error)}`});}
+ }catch(error){mark('failure',{stage,error:error instanceof Error?error.message:String(error)});hydrated=undefined;clearGenerationCaches();landPreviewCache=undefined;self.postMessage({id,error:`[${stage}] ${error instanceof Error?error.message:String(error)}`});}
 };
