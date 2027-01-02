@@ -1,40 +1,24 @@
-import {validateEnvironmentResult} from './workerEnvironmentValidation';
-import {encodeEnvironment,decodeEnvironment,environmentHash} from './environmentAttachment.mjs';
-import {categoricalRegions} from './core/categoricalRegions.mjs';
-import {toLonLat} from './natural/grid/spherical-pack.mjs';
-import {unwrapRing} from './globalMapGeometry';
-import {projectClimate} from './natural/climate/climate-display.mjs';
+import {packedCoast,upstreamCache,packStageCache,setUpstreamCache,setPackStageCache,type PackStage} from './workerGenerationCache';
+export {packedCoast,clearGenerationCaches,releaseRoutingCaches} from './workerGenerationCache';
+export type {PackStage} from './workerGenerationCache';
 import type {GenerationProgress} from './globalMapProgress';
-import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/heightBrush.mjs';
-import {applyGlobalHeightEdits} from './natural/planet/terrain-edits.mjs';
-import type {HeightBrush,HeightStroke} from './globalMapClient';
-import {generateSphericalPack,createPackedCoast} from './natural/grid/spherical-pack.mjs';
-import {generateNaturalGeography,deriveHydrology,prepareBaseDrainage,prepareHydrologyTopology,resolveRiverPath} from './natural/hydrology/pack-hydrology.mjs';
+import {generateSphericalPack} from './natural/grid/spherical-pack.mjs';
+import {deriveHydrology,prepareBaseDrainage,prepareHydrologyTopology} from './natural/hydrology/pack-hydrology.mjs';
 import {derivePackEcosystems} from './natural/ecosystem/pack-ecosystems.mjs';
 import {projectNaturalGeography} from './natural/planet/natural-display.mjs';
 import {generateSteadyClimate} from './natural/climate/steady-climate.mjs';
 import {classifyMonthlyClimate,releaseMonthlyClimateCoefficients} from './natural/climate/monthly-climate.mjs';
 import {createNaturalPlanet} from './natural/planet/natural-planet.mjs';
-import {oceanConnected} from './natural/grid/pack.mjs';
-import {createNaturalLand,largestOceanSeed} from './natural/planet/natural-land.mjs';
-import {exportGlobalTerrainSnapshot,importGlobalTerrainSnapshot} from './natural/planet/snapshot.mjs';
-import {validateGlobalMapProject,validateGlobalSettings,type GlobalMapProject,type GlobalMapSettings,type NaturalFeaturePatch} from './globalMapProject';
-import {createGlobalMapDrawing,type NaturalMapDrawing} from './globalMapGeometry';
+import {importGlobalTerrainSnapshot} from './natural/planet/snapshot.mjs';
+import {type GlobalMapProject} from './globalMapProject';
+import {type NaturalMapDrawing} from './globalMapGeometry';
 import {analyzePlanetGeology,canReuseInitialGeology} from './natural/geology/emergent-islands.mjs';
-// Shoreline detail follows the saved physical reference, not editable seed provenance.
-let coastCache:{seed:number;mask:Uint8Array;surface:ReturnType<typeof createPackedCoast>}|undefined;
-export function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid'],mask:Uint8Array,seed:number){
- if(coastCache?.seed!==seed||coastCache.mask.length!==mask.length||coastCache.mask.some((value,i)=>value!==mask[i]))coastCache={seed,mask,surface:createPackedCoast(grid,mask,seed)};
- return coastCache.surface;
-}
-// One terrain-scoped upstream entry; never persist solver buffers in attachments.
-let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateSteadyClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
 export type InitialGeology=Pick<ReturnType<typeof createNaturalPlanet>,'tectonics'|'geologyLandHeights'>;
 export function deriveUpstream(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,report:(p:GenerationProgress)=>void,force:boolean,initialGeology?:InitialGeology,mark?:(phase:string,details?:Record<string,unknown>)=>void){
  const key=JSON.stringify([6,project.environmentTerrain??project.terrain,project.islandGenesis]);
  if(!force&&upstreamCache?.key===key){mark?.('upstream-cache-hit');return upstreamCache;}
- upstreamCache=undefined;
- packStageCache=undefined;
+ setUpstreamCache(undefined);
+ setPackStageCache(undefined);
  report({stage:'tectonics',fraction:.53});
  const reusable=initialGeology&&canReuseInitialGeology(environment.grid,project.islandGenesis,initialGeology.geologyLandHeights);
  const tectonics=reusable&&initialGeology?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
@@ -44,17 +28,15 @@ export function deriveUpstream(environment:ReturnType<typeof importGlobalTerrain
  climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean,environment.grid);
  releaseMonthlyClimateCoefficients(climate);
  mark?.('climate-classification');
- return upstreamCache={key,tectonics,climate};
+ return setUpstreamCache({key,tectonics,climate})!;
 }
 // One downstream entry, tied to the exact upstream model and physical pack.
-export type PackStage={key:string;upstream:NonNullable<typeof upstreamCache>;pack:ReturnType<typeof generateSphericalPack>;baseDrainage:ReturnType<typeof prepareBaseDrainage>;preparedWater?:ReturnType<typeof deriveHydrology>['preparedWater'];preparedRouting?:ReturnType<typeof deriveHydrology>['preparedRouting']};
-let packStageCache:PackStage|undefined;
 export function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,upstream:NonNullable<typeof upstreamCache>):PackStage{
  const key=JSON.stringify([2,project.packSettings]);
  if(packStageCache?.upstream===upstream&&packStageCache.key===key)return packStageCache;
- packStageCache=undefined;
+ setPackStageCache(undefined);
  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
- return packStageCache={key,upstream,pack,baseDrainage:prepareBaseDrainage(pack)};
+ return setPackStageCache({key,upstream,pack,baseDrainage:prepareBaseDrainage(pack)})!;
 }
 export function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined,preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined,report:(p:GenerationProgress)=>void):NaturalMapDrawing|undefined{
  if(!project.naturalGeography)return;
@@ -68,5 +50,3 @@ export function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,pr
  return projectNaturalGeography(pack,base,hydro,ecosystems) as NaturalMapDrawing;
 }
 
-export function clearGenerationCaches(){upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;}
-export function releaseRoutingCaches(){if(packStageCache){packStageCache.preparedRouting=undefined;packStageCache.preparedWater=undefined;}}
