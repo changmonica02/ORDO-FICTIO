@@ -47,7 +47,7 @@ export function prepareFFSL(grid,edgeVelocity,dt,{geometry=prepareDualGeometry(g
  // Runtime checks reject such a step; do not redistribute mass after the fact.
  return {dt,area:grid.areas,from:Uint32Array.from(from),to:Uint32Array.from(to),offsets:Uint32Array.from(offsets),donors:Uint32Array.from(donors),weights:Float64Array.from(weights),exports,maxClosureError};
 }
-export function applyFFSL(cache,q){
+export function applyFFSL(cache,q,{reference=null}={}){
  if(cache.fallback)return {fallback:cache.fallback};
  const {area,from,to,offsets,donors,weights,dt}=cache,n=area.length;
  if(q.length!==n)throw Error('Invalid FFSL state length');
@@ -58,9 +58,30 @@ export function applyFFSL(cache,q){
   if(!Number.isFinite(flux)||flux<0)return {fallback:'invalid-flux'};
   outgoing[from[e]]+=flux;net[from[e]]-=flux;net[to[e]]+=flux;
  }
+ // Limit the high-order correction relative to a positive conservative
+ // reference edge flux, using one shared factor per edge.
+ if(reference){
+  if(reference.length!==from.length)throw Error('Invalid reference flux length');
+  const base=mass.slice(),positive=new Float64Array(n),negative=new Float64Array(n),delta=new Float64Array(from.length);
+  for(let e=0;e<from.length;e++){
+   const i=from[e],j=to[e],f=reference[e];
+   if(!Number.isFinite(f)||f<0)return {fallback:'invalid-reference'};
+   base[i]-=f;base[j]+=f;
+   let high=0;for(let k=offsets[e];k<offsets[e+1];k++)high+=weights[k]*q[donors[k]];
+   const d=delta[e]=high-f;
+   if(d>=0){negative[i]+=d;positive[j]+=d;}else{positive[i]-=d;negative[j]-=d;}
+  }
+  const lo=new Float64Array(n),hi=new Float64Array(n);
+  for(let i=0;i<n;i++){if(!Number.isFinite(base[i])||base[i]<0)return {fallback:'reference-negative'};lo[i]=negative[i]?Math.min(1,base[i]/negative[i]):1;hi[i]=1;}
+  net.fill(0);outgoing.fill(0);
+  for(let e=0;e<from.length;e++){
+   const i=from[e],j=to[e],d=delta[e],alpha=d>=0?Math.min(lo[i],hi[j]):Math.min(hi[i],lo[j]),f=reference[e]+alpha*d;
+   net[i]-=f;net[j]+=f;outgoing[i]+=f;
+  }
+ }
  const state=new Float64Array(n),convergence=new Float64Array(n);let before=0,after=0;
  for(let i=0;i<n;i++){
-  if(outgoing[i]>mass[i]||mass[i]+net[i]<0)return {fallback:'donor-export'};
+  if((!reference&&outgoing[i]>mass[i])||mass[i]+net[i]<0)return {fallback:'donor-export'};
   state[i]=(mass[i]+net[i])/area[i];convergence[i]=net[i]/area[i]/dt;
   before+=mass[i];after+=mass[i]+net[i];
  }
