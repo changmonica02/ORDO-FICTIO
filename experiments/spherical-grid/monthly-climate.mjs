@@ -431,7 +431,7 @@ function prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month
    }
   }
  }
- return {columns,upperWinds,flux,mix,aloftMix,aloftFlux,aloftUpstream,rainRates,upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
+ return {columns,dynamics,upperWinds,flux,mix,aloftMix,aloftFlux,aloftUpstream,rainRates,upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
 }
 // Only scratch arrays that never escape a monthly result may be reused.
 function createMoistureWorkspace(n){return {averages:new Float64Array(n),humiditySum:new Float64Array(n),next:new Float64Array(n),upperNext:new Float64Array(n),cloudNext:new Float64Array(n),moistureConvergence:new Float64Array(n),regionalConvergence:new Float64Array(n),convergenceSum:new Float64Array(n)};}
@@ -439,9 +439,9 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const n=grid.points.length,area=grid.areas,dt=DAYS[month]/sweeps,p=MOISTURE_PARAMETERS;
  if(!Number.isInteger(sweeps)||sweeps<3)throw Error('Invalid moisture sweeps');
  if(!Number.isInteger(hydrologyStride)||hydrologyStride<1||hydrologyStride>16)throw Error('Invalid hydrology stride');
- const edges=context.edges,{columns:preparedColumns,upperWinds,flux,mix,aloftMix=mix,aloftFlux=flux,rainRates,upstream,aloftUpstream=upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator}=coefficients??prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
+ const edges=context.edges,{columns:preparedColumns,dynamics:preparedDynamics,upperWinds,flux,mix,aloftMix=mix,aloftFlux=flux,rainRates,upstream,aloftUpstream=upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator}=coefficients??prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,sweeps);
  if(!Number.isFinite(h)||h<=0||!Number.isSafeInteger(substeps)||substeps<1||!Number.isFinite(maxRate)||maxRate<0||h*maxRate>p.maxExportFraction+1e-9)throw Error('Invalid coupled moisture transport timestep');
- const edgeFrom=context.edgeFrom??Uint32Array.from(edges,e=>e.i),edgeTo=context.edgeTo??Uint32Array.from(edges,e=>e.j),edgeCount=edgeFrom.length;
+ const edgeFrom=context.edgeFrom??(context.edgeFrom=Uint32Array.from(edges,e=>e.i)),edgeTo=context.edgeTo??(context.edgeTo=Uint32Array.from(edges,e=>e.j)),edgeCount=edgeFrom.length;
  const scratch=workspace??createMoistureWorkspace(n);
  const invArea=context.moistureInvArea??(context.moistureInvArea=Float64Array.from(area,a=>1/a));
  const invDt=1/dt;
@@ -449,16 +449,16 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const edgeStepAloftFlux=Float64Array.from(aloftFlux,v=>h*v),edgeStepAloftMix=Float64Array.from(aloftMix,v=>h*v);
  let ffsl=null,ffslAccepted=0,ffslFallback=0,ffslReason=null,ffslLongAccepted=0,ffslLongRejected=0;
  let ffslAttempts=0,ffslConsecutiveFailures=0,ffslDisabled=false,ffslDiffusionSteps=0,ffslApplyCalls=0,ffslPrepareMs=0;
- const diffusionRates=new Float64Array(n);
+ const diffusionRates=transportMethod==='ffsl'?new Float64Array(n):null;
  if(transportMethod==='ffsl')for(let k=0;k<edgeCount;k++){const rate=Math.max(mix[k],aloftMix[k]);diffusionRates[edgeFrom[k]]+=rate*invArea[edgeFrom[k]];diffusionRates[edgeTo[k]]+=rate*invArea[edgeTo[k]];}
- const diffusionSubsteps=Math.max(1,Math.ceil(dt*diffusionRates.reduce((a,b)=>Math.max(a,b),0)/p.maxExportFraction));
+ const diffusionSubsteps=Math.max(1,Math.ceil(dt*(diffusionRates?.reduce((a,b)=>Math.max(a,b),0)??0)/p.maxExportFraction));
  const diffusionH=dt/diffusionSubsteps;
  const diffusionMix=transportMethod==='ffsl'?Float64Array.from(mix,v=>diffusionH*v):null,diffusionAloftMix=transportMethod==='ffsl'?Float64Array.from(aloftMix,v=>diffusionH*v):null;
  if(transportMethod==='ffsl'){
   const prepareStart=performance.now();
   const geometry=context.ffslGeometry??(context.ffslGeometry=prepareDualGeometry(grid));
   const make=field=>prepareFFSL(grid,(i,j)=>field[i].map((v,k)=>(v+field[j][k])*.5),dt,{geometry});
-  if(upperWinds){const lower=make(winds),upper=make(upperWinds);ffslReason=lower.fallback??upper.fallback??null;if(!ffslReason)ffsl={lower,upper};}
+  if(upperWinds){const lower=make(winds);if(lower.fallback)ffslReason=lower.fallback;else{const upper=make(upperWinds);ffslReason=upper.fallback??null;if(!ffslReason)ffsl={lower,upper};}}
   else ffslReason='missing-upper-winds';
   ffslPrepareMs=performance.now()-prepareStart;
   ffslDisabled=!ffsl;
@@ -477,7 +477,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  if(!initial)for(let i=0;i<n;i++)surface[i]=landCapacity[i]/2;
  const initialSurface=surface.reduce((s,v,i)=>s+(v+deepSoil[i]+snow[i]+permanentIce[i]+ground[i]+pending[i])*area[i],0);
  let oceanSource=0,landSource=0,landRain=0,oceanRain=0,drainage=0,maxColumnRatio=0,maxCondensationRate=0;
- const dynamics=atmosphericDiagnostics(grid,context,winds);
+ const dynamics=preparedDynamics??atmosphericDiagnostics(grid,context,winds);
  const columns=preparedColumns??prepareColumnFields(grid,context,temperature);
  const upperCapacity=columns.upper.capacity;
  // Local thermal anomalies relax toward the prescribed monthly background.
@@ -532,8 +532,9 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
   moistureConvergence.fill(0);
   let longAccepted=false;
   if(ffsl&&!ffslDisabled){
-    ffslAttempts++;ffslApplyCalls+=3;
-    const a=applyFFSL(ffsl.lower,water,{linear:true}),b=applyFFSL(ffsl.upper,upper,{linear:true}),c=applyFFSL(ffsl.upper,cloud,{linear:true});
+    ffslAttempts++;
+    const apply=(cache,field)=>{ffslApplyCalls++;return applyFFSL(cache,field,{linear:true});};
+    const a=apply(ffsl.lower,water),b=a.state?apply(ffsl.upper,upper):{},c=b.state?apply(ffsl.upper,cloud):{};
     if(a.state&&b.state&&c.state){
      // Apply the existing symmetric mixing operator separately. Its CFL
      // bound is covered by the original combined transport timestep.
@@ -650,7 +651,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  }
  const storage=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0);
  const rainfall=Float32Array.from(averages);
- const total=area.reduce((s,a)=>s+a,0),meanDaily=rainfall.reduce((s,p,i)=>s+p*area[i],0)/total/DAYS[month];
+ const total=context.moistureTotalArea??(context.moistureTotalArea=area.reduce((s,a)=>s+a,0)),meanDaily=rainfall.reduce((s,p,i)=>s+p*area[i],0)/total/DAYS[month];
  const surfaceStorage=surface.reduce((s,v,i)=>s+(v+deepSoil[i]+snow[i]+permanentIce[i]+ground[i]+pending[i])*area[i],0);
  for(let i=0;i<n;i++)if(!Number.isFinite(upper[i])||upper[i]<-1e-8||!Number.isFinite(cloud[i])||cloud[i]<-1e-8||!Number.isFinite(water[i])||water[i]<-1e-8||!Number.isFinite(surface[i])||surface[i]<-1e-8||!Number.isFinite(deepSoil[i])||deepSoil[i]<-1e-8||!Number.isFinite(ground[i])||ground[i]<-1e-8||!Number.isFinite(snow[i])||snow[i]<-1e-8||!Number.isFinite(permanentIce[i])||permanentIce[i]<0||!Number.isFinite(pending[i])||pending[i]<-1e-8||!Number.isFinite(rainfall[i])||rainfall[i]<0||rainfall[i]>65535)throw Error('Invalid moisture field at cell '+i);
  const landWater={...landFields,aet:aetSum,soil:surface.map((v,i)=>v+deepSoil[i]),snow:snow.slice(),permanentIce:permanentIce.slice(),minimumSnow,snowForcing,snowForcingMinimum,permanentIceChange:permanentIce.map((v,i)=>v-startIce[i]),groundwater:ground.slice(),capacityMm:landCapacity,storageChange:surface.map((v,i)=>v+deepSoil[i]-startSoil[i]),snowChange:snow.map((v,i)=>v-startSnow[i]),groundwaterChange:ground.map((v,i)=>v-startGround[i])};
