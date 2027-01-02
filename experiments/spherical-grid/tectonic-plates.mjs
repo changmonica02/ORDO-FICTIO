@@ -6,11 +6,9 @@
 import {assertGlobalGrid} from './global-config.mjs';
 import {templateRng} from './azgaar-template-engine.mjs';
 import {valueNoise3} from './spherical-terrain-refinement.mjs';
-import {sphericalField} from './geologic-fields.mjs';
+import {sphericalField,dot,cross} from './geologic-fields.mjs';
 import {deriveGeologicFeatures} from './tectonic-features.mjs';
 
-const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=a=>{const n=Math.hypot(...a);return a.map(x=>x/n);};
 const clamp=(v,lo=-1,hi=1)=>Math.min(hi,Math.max(lo,v));
 const sphereDistance=(a,b)=>Math.acos(clamp(dot(a,b)));
