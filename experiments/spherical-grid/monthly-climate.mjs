@@ -24,7 +24,7 @@ import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosph
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
 import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,releaseSlowLandWater,prepareLayeredLandWaterCoefficients,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
-const DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
+import {MONTH_DAYS as DAYS} from './environment-indicators.mjs';
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
 export const THERMAL_RESPONSE=Object.freeze({landCoastalGain:.032,landInteriorGain:.072,oceanGain:.014,marineDecayKm:600,marineMaxBlend:.65,marineSweeps:24});
