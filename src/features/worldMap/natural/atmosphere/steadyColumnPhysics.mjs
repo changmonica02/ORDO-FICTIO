@@ -21,14 +21,18 @@ export function verticalColumnPhysics(lower,upper,surfacePressure,netUp,terrainW
  // Terrain is a lower-boundary displacement, distinct from the pressure
  // interface exchange. Remove the same-signed part already represented by it.
  const independentTerrain=terrainW-Math.sign(terrainW)*Math.min(Math.abs(terrainW),Math.sign(terrainW)===Math.sign(w)?Math.abs(w):0);
- const terrainDelta=-clamp(independentTerrain*21600,-height,height)*environmentalLapse;
+ // Parcel temperature anomaly relative to the environmental profile:
+ // dry adiabatic ascent cools faster than the environment; descent warms.
+ // Condensation heating remains implicit in the moisture solver.
+ const terrainDisplacement=clamp(independentTerrain*21600,-height,height);
+ const terrainDelta=-terrainDisplacement*(dryLapse-environmentalLapse);
  const deltaL=clamp(regionalDelta+terrainDelta,-12,12),deltaU=clamp(regionalDelta+.5*terrainDelta,-12,12);
  const tempL=clamp(lower.temperature+deltaL,-90,60),tempU=clamp(upper.temperature+deltaU,-90,60);
  const thetaL=(tempL+273.15)*(100000/lower.pressure)**(R/P.airHeatCapacity);
  const thetaU=(tempU+273.15)*(100000/upper.pressure)**(R/P.airHeatCapacity);
  return {w,deltaL,deltaU,capL:lower.airMass*saturationSpecificHumidity(tempL,lower.pressure),capU:upper.airMass*saturationSpecificHumidity(tempU,upper.pressure),
   dryStability:thetaU-thetaL,moistReduction:Math.max(0,dryLapse-moistLapse)*height,
-  uplift:Math.max(0,w,terrainW),height};
+  uplift:Math.max(0,w)+Math.max(0,independentTerrain),height};
 }
 // Conditional moisture instability is activated only as the lower box
 // approaches saturation. The net mass exchange is never attenuated.
