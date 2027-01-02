@@ -1,6 +1,5 @@
 // Standalone spherical Grid experiment. Does not import or modify Nexus runtime.
-import {triangleArea} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
-import {dot,cross,EARTH_KM} from './geologic-fields.mjs';
+import {triangleArea,dot,cross,EARTH_KM} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 export const RADIUS_KM=EARTH_KM;
 const p=(1+Math.sqrt(5))/2;
 const base=[[-1,p,0],[1,p,0],[-1,-p,0],[1,-p,0],[0,-1,p],[0,1,p],[0,-1,-p],[0,1,-p],[p,0,-1],[p,0,1],[-p,0,-1],[-p,0,1]];
