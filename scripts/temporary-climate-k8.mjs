@@ -22,7 +22,7 @@ for(const seed of [20270321,20270762]){
  const baseDrainage=h.prepareBaseDrainage(pack);
  for(const transportMethod of ['explicit','ffsl']){
  const prefix='k8-results/'+seed+'-'+transportMethod;
- const stages=[];let start=performance.now();
+ console.log('Starting K8',seed,transportMethod); const stages=[];let start=performance.now();
  const climate=c.generateParameterizedClimate(grid,{oceanMask:ocean,transportMethod,deferClassification:false,diagnose:false,onProgress:x=>stages.push({...x,ms:performance.now()-start})});
  const ms=performance.now()-start;
  const session=new inspector.Session();session.connect();
