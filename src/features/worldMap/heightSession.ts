@@ -1,4 +1,4 @@
-import {oceanConnected} from '../../../experiments/spherical-grid/pack.mjs';
+import {oceanConnected} from './natural/grid/pack.mjs';
 import {smoothDisplayHeights} from './core/scalarBands.mjs';
 import {createCoastSurface} from './core/coastSurface.mjs';
 import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/heightBrush.mjs';

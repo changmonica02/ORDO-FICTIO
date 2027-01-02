@@ -8,8 +8,8 @@ export type NaturalMapDrawing={
  rivers:{id:string;name:string;parentId:string|null;pending?:boolean;streamOrder?:number;segmentFlows?:number[][];lines:number[][][];monthly:number[];catchmentAreaKm2:number;lengthKm:number;basinId:string}[];
  lakes:{id:string;name:string;rings:number[][][];shorelines?:number[][][];shoreRings?:number[][][];shoreInverse?:boolean;waterLevelM:number;spillM:number;areaKm2:number;months:{inflowM3:number;evaporationM3:number;outflowM3:number;storageM3:number;storageChangeM3:number;balanceErrorM3:number;dry:boolean}[]}[];
 };
-import {projectClimate} from '../../../experiments/spherical-grid/climate-display.mjs';
-import {createTectonicSymbols} from '../../../experiments/spherical-grid/tectonic-drawing.mjs';
+import {projectClimate} from './natural/climate/climate-display.mjs';
+import {createTectonicSymbols} from './natural/geology/tectonic-drawing.mjs';
 /** Spherical Voronoi cell polygons, projected only for display; no heights are changed. */
 export type GlobalMapDrawing={human?:import('./humanGeography').HumanGeography;scalarMesh?:{areas?:ArrayLike<number>;points:number[][];triangles:number[][];heights?:ArrayLike<number>;tintHeights?:Float64Array;cellRings?:number[][][];oceanMask?:Uint8Array;neighbors?:number[][]};surface?:ReturnType<typeof createCoastSurface>;contours?:{height:number;lines:number[][][];curves?:[number,number][][]}[];land:number[][][];coast:number[][][];landPercent:number;natural?:NaturalMapDrawing;climate?:ReturnType<typeof projectClimate>;plateBoundaries?:number[][][];plateCount?:number;tectonicSymbols?:ReturnType<typeof createTectonicSymbols>;relief?:{color:string;rings:number[][][]}[];plates?:{id:number;areaPercent:number;color:string;rings:number[][][];inverse?:boolean}[];
  geology?:{segments:{mode:string;activity:number;lines:number[][][];segmentId?:number;plates?:number[];lower?:number|null;upper?:number|null}[];volcanoes:number[][];islandChains:number[][][];activeMountains:number;historicalMountains:number}};
