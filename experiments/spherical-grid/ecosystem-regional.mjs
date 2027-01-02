@@ -1,4 +1,4 @@
-import {km,FieldHeap} from './geologic-fields.mjs';
+import {km,FieldHeap} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 // Bounded land-only graph distance, independent of number of neighbor rings.
 export function regionalNeighborhood(pack,start,radiusKm,allowed){
  const distances=new Map([[start,0]]),heap=new FieldHeap();
