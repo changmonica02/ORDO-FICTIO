@@ -11,8 +11,8 @@ export function expectedPositiveTemperature(t,sigma=SNOW_PDD_PARAMETERS.sigma){
  const z=t/sigma;
  return Math.max(0,sigma*Math.exp(-z*z/2)/Math.sqrt(2*Math.PI)+t*normalCdf(z));
 }
-import {prepareFFSL,applyFFSL} from '../../../../../experiments/spherical-grid/spherical-ffsl.mjs';
-import {prepareDualGeometry} from '../../../../../experiments/spherical-grid/spherical-transport-geometry.mjs';
+import {prepareFFSL,applyFFSL} from '../transport/spherical-ffsl.mjs';
+import {prepareDualGeometry} from '../transport/spherical-transport-geometry.mjs';
 /** @type {(progress: import('../../globalMapProgress').GenerationProgress)=>void} */
 const ignoreProgress=()=>{};
 import {transportSeaSurfaceTemperature as transportSST,prepareSeaSurfaceTemperatureTransport} from '../../core/oceanHeat.mjs';

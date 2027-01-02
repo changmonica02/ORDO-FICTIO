@@ -3,9 +3,9 @@
 // MapRegionizer's tectonic design; implementation is independent and runs on
 // the immutable 36,002-cell spherical Grid. It never writes grid.heights.
 // Reference: https://github.com/Muhv16/MapRegionizer/blob/master/docs/tectonics.md
-import {assertGlobalGrid} from '../../../../../experiments/spherical-grid/global-config.mjs';
-import {templateRng} from '../../../../../experiments/spherical-grid/azgaar-template-engine.mjs';
-import {valueNoise3} from '../../../../../experiments/spherical-grid/spherical-terrain-refinement.mjs';
+import {assertGlobalGrid} from '../grid/global-config.mjs';
+import {templateRng} from '../planet/azgaar-template-engine.mjs';
+import {valueNoise3} from '../planet/spherical-terrain-refinement.mjs';
 import {sphericalField,dot,cross,FieldHeap} from '../../core/grid/sphericalField.mjs';
 import {deriveGeologicFeatures} from './tectonic-features.mjs';
 

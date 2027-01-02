@@ -1,5 +1,5 @@
-import {toLonLat} from '../../../../../experiments/spherical-grid/spherical-pack.mjs';
-import {validateLakeLevel,deriveHydrology,lakeRimForBed} from '../../../../../experiments/spherical-grid/pack-hydrology.mjs';
+import {toLonLat} from '../grid/spherical-pack.mjs';
+import {validateLakeLevel,deriveHydrology,lakeRimForBed} from '../hydrology/pack-hydrology.mjs';
 export function validateNaturalGeography(base){
  const position=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90;
  const text=x=>typeof x==='string'&&x.length<=10000;

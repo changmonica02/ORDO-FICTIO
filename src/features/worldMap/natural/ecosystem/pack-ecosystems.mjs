@@ -1,6 +1,6 @@
 import {regionalNeighborhood,regionalCandidate} from './ecosystem-regional.mjs';
 import {localWaterSupport} from './ecosystem-local.mjs';
-import {km} from '../../../../../experiments/spherical-grid/geologic-fields.mjs';
+import {km} from '../../core/grid/sphericalField.mjs';
 import {categoricalRegions} from '../../core/categoricalRegions.mjs';
 import {ECOSYSTEMS,HABITATS,classifyPotentialHabitat,terrainWaterCapacity,evaluatePotentialEcosystems} from '../hydrology/ecosystem-water.mjs';
 

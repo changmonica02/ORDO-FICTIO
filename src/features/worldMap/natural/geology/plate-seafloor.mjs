@@ -2,9 +2,9 @@
 // authoritative Grid; never changes land or converts ocean to land.
 // Bathymetry is returned as a proposal, with a separate opt-in apply step.
 // Geological staging follows MapRegionizer's tectonics/elevation design.
-import {assertGlobalGrid} from '../../../../../experiments/spherical-grid/global-config.mjs';
+import {assertGlobalGrid} from '../grid/global-config.mjs';
 import {analyzeSphericalPlates} from './tectonic-plates.mjs';
-import {valueNoise3} from '../../../../../experiments/spherical-grid/spherical-terrain-refinement.mjs';
+import {valueNoise3} from '../planet/spherical-terrain-refinement.mjs';
 
 export const SEAFLOOR=Object.freeze({
  shelf:1,slope:2,abyssalPlain:3,midOceanRidge:4,trench:5,seamount:6

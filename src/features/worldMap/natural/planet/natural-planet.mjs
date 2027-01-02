@@ -2,7 +2,7 @@
 const ignoreProgress=()=>{};
 // New-world generation only. Persist the resulting heights, never a recipe
 // that would regenerate an existing user's world during load.
-import {createNaturalLand} from '../../../../../experiments/spherical-grid/natural-land.mjs';
+import {createNaturalLand} from './natural-land.mjs';
 import {shapeNaturalRelief} from './natural-relief.mjs';
 import {analyzeSphericalPlates} from '../geology/tectonic-plates.mjs';
 import {generatePlateSeafloor,applyPlateSeafloor,tectonicSeedFromLandMask,SEAFLOOR} from '../geology/plate-seafloor.mjs';
