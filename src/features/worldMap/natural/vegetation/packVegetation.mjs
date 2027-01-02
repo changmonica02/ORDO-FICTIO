@@ -4,23 +4,43 @@ import {vegetationWaterStress} from './waterStress.mjs';
 import {miamiNpp,rising,falling} from '../ecosystem/ecosystem-suitability.mjs';
 import {treelinePotential} from '../ecosystem/ecosystem-local.mjs';
 const clamp=x=>Math.max(0,Math.min(1,x));
+export function vegetationSuitability(t,p,w,depth,nutrient){
+ const e=thermalIndicators(t),s=vegetationWaterStress(t,p,w),h=treelinePotential(t),m=clamp(s.growingSatisfaction),d=s.longestDrySeason;
+ const deep=depth>.25&&w.deepCapacityMm>0;
+ const moisture=f=>clamp(m+(deep?.25*f*(s.deepSaturation-s.rootSaturation):0));
+ const [wt,ct,sh,gr,lv]=[.4,.15,.5,.05,0].map(moisture);
+ const absolute=[
+ Math.min(h.warm,rising(wt,.25,.85),rising(depth,.05,.45)),
+ Math.min(h.cold,rising(ct,.15,.65),rising(depth,.03,.25)),
+ Math.min(rising(e.degreeDays5,50,450),rising(sh,.03,.25)*(.25+.75*falling(sh,.35,.85)),rising(depth,.02,.2)),
+ Math.min(rising(e.degreeDays5,20,250),rising(gr,.05,.4)*(.45+.55*falling(gr,.65,1)),rising(depth,.01,.1)),
+ Math.min(rising(e.hot,0,6),rising(lv,.02,.35),rising(depth,0,.03))];
+ const factors=[(1-.6*rising(d,3,9))*(.75+.25*nutrient)*1.3,(1-.5*rising(d,2,6))*(.85+.15*nutrient)*1.3*falling(e.cold,-10,10),(.75+.25*rising(d,1,5))*(.9+.1*nutrient),(.85+.15*rising(d,1,4))*(.8+.2*nutrient)*1.15,(.95+.05*nutrient)*(.2+.8*falling(e.degreeDays5,150,650))];
+ const scores=absolute.map((x,i)=>x*factors[i]),winner=scores[1]>scores[0]?1:0;
+ return {e,s,coldDominant:winner===1,limits:[absolute[winner],...absolute.slice(2)],scores:[scores[winner],...scores.slice(2)]};
+}
+export function allocateVegetation(cover,limits,scores){
+ const c=[0,0,0,0];let remain=cover;
+ for(let pass=0;pass<4&&remain>1e-10;pass++){
+  const weights=scores.map((s,i)=>c[i]<limits[i]-1e-10?s**3.5:0),sum=weights.reduce((a,b)=>a+b,0);
+  if(!sum)break;
+  const add=weights.map((w,i)=>Math.min(Math.max(0,limits[i]-c[i]),remain*w/sum));
+  add.forEach((x,i)=>c[i]+=x);remain-=add.reduce((a,b)=>a+b,0);
+ }
+ return c;
+}
 export function derivePackVegetation(pack,hydrology,soil){
  const n=pack.points.length,fields={};
  for(const key of ['potentialNpp','treePotential','shrubPotential','grassPotential','lowVegetationPotential','treeCover','shrubCover','grassCover','lowVegetationCover','bareCover'])fields[key]=createEnvironmentField('vegetation','pack',key,n);
  for(let i=0;i<n;i++){
   if(pack.oceanMask[i]||hydrology.lakeWet[i])continue;
   const t=hydrology.monthly.map(m=>m.temperature[i]),p=hydrology.monthly.map(m=>m.precipitation[i]),w=hydrology.water[i];
-  const e=thermalIndicators(t),stress=vegetationWaterStress(t,p,w),npp=miamiNpp(e.mean,p.reduce((a,b)=>a+b,0));
-  const moisture=clamp(stress.growingSatisfaction),depth=soil.soilDepth[i]*soil.rootableFraction[i],nutrient=.55+.45*soil.nutrientPotential[i];
+  const depth=soil.soilDepth[i]*soil.rootableFraction[i],nutrient=soil.nutrientPotential[i];
+  const q=vegetationSuitability(t,p,w,depth,nutrient),npp=miamiNpp(q.e.mean,p.reduce((a,b)=>a+b,0));
   const ice=w.waterIndicators?.permanentIcePotential??0;
-  const substrate=1-ice;
-  const tree=Math.min(rising(e.degreeDays5,250,1200),treelinePotential(t).treeThermalPotential,rising(moisture,.15,.8),falling(stress.longestDrySeason,3,10),rising(depth,.08,.65))*nutrient;
-  const shrub=Math.min(rising(e.degreeDays5,70,500),rising(moisture,.04,.55),rising(depth,.02,.25))*(.5+.5*falling(moisture,.65,1))*nutrient;
-  const grass=Math.min(rising(e.degreeDays5,30,400),rising(moisture,.02,.5),rising(depth,.01,.15))*nutrient;
-  const low=rising(e.hot,0,8)*rising(moisture,.01,.4)*(.35+.65*falling(e.degreeDays5,200,900));
-  const cover=clamp(Math.min(rising(npp.temperatureLimited,10,850),rising(moisture,.01,.65),rising(e.hot,0,8))*substrate);
-  // Allocate projected ground cover by structural priority, not population competition.
-  const tc=Math.min(cover,clamp(tree)),sc=Math.min(cover-tc,clamp(shrub)),gc=Math.min(cover-tc-sc,clamp(grass)),lc=Math.min(cover-tc-sc-gc,clamp(low));
+  const cover=ice>=.5||q.e.hot<=0?0:Math.min(rising(q.e.hot,0,10),rising(q.s.growingSatisfaction,.02,.6),1-ice,1-soil.bedrockExposure[i]);
+  const [tc,sc,gc,lc]=allocateVegetation(cover,q.limits,q.scores);
+  const [tree,shrub,grass,low]=q.scores.map(clamp);
   const values={potentialNpp:npp.potential,treePotential:tree,shrubPotential:shrub,grassPotential:grass,lowVegetationPotential:low,treeCover:tc,shrubCover:sc,grassCover:gc,lowVegetationCover:lc,bareCover:clamp(1-tc-sc-gc-lc)};
   for(const [key,v] of Object.entries(values))fields[key][i]=v;
  }

@@ -45,7 +45,7 @@ export function derivePackEcosystems(pack,hydrology,vegetation,soil){
   const options={vegetation:vegetation?vegetationAt(vegetation,i):undefined,ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland,riparian:local.riparian,relativeHeightM:terrain.relativeHeightM};
 
   if(!ocean(i)&&!lake){const coastal=pack.neighbors[i].some(ocean)&&terrain.relativeHeightM<20&&pack.heights[i]<30;
-   const id=classifyTerrestrialDetail(t,p,water,options.vegetation,{...options,coastal,bedrockExposure:soil.bedrockExposure[i],soilDepth:soil.soilDepth[i]});ecosystemDetail[i]=id;ecosystemMajor[i]=ecosystemMajorForDetail(id);
+   const id=classifyTerrestrialDetail(t,p,water,options.vegetation,{...options,coastal,bedrockExposure:soil.bedrockExposure[i],soilDepth:soil.soilDepth[i],rootableFraction:soil.rootableFraction[i],nutrientPotential:soil.nutrientPotential[i]});ecosystemDetail[i]=id;ecosystemMajor[i]=ecosystemMajorForDetail(id);
   }
   const code=ocean(i)?(pack.heights[i]>=-200?'shelf':'ocean'):lake?'lake':habitatCatalog[ecosystemDetail[i]-1][0];
   if(!habitatIds.has(code))throw Error('Unknown habitat: '+code);

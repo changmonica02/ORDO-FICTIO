@@ -6,7 +6,8 @@ export function treelinePotential(t){
  let days=0,heat=0;
  for(let m=0;m<12;m++)if(t[m]>5){days+=MONTH_DAYS[m];heat+=t[m]*MONTH_DAYS[m];}
  const growingMean=days?heat/days:0;
- return {growingMean,growingDays:days,treeThermalPotential:rising(growingMean,5,9)*rising(days,60,120)*rising(h.degreeDays5,100,450)};
+ const warm=Math.min(rising(h.degreeDays5,350,1600),rising(h.cold,-25,-5)),cold=Math.min(rising(growingMean,5,9),rising(days,60,110));
+ return {growingMean,growingDays:days,warm,cold,treeThermalPotential:Math.max(warm,cold)};
 }
 // River/lake proximity alone is insufficient; require low relief and water evidence.
 // Distances in km, elevations in metres, discharge in m3/s.
