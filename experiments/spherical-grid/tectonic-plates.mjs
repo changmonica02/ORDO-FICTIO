@@ -6,7 +6,7 @@
 import {assertGlobalGrid} from './global-config.mjs';
 import {templateRng} from './azgaar-template-engine.mjs';
 import {valueNoise3} from './spherical-terrain-refinement.mjs';
-import {sphericalField,dot,cross} from './geologic-fields.mjs';
+import {sphericalField,dot,cross,FieldHeap} from './geologic-fields.mjs';
 import {deriveGeologicFeatures} from './tectonic-features.mjs';
 
 const unit=a=>{const n=Math.hypot(...a);return a.map(x=>x/n);};
@@ -14,12 +14,6 @@ const clamp=(v,lo=-1,hi=1)=>Math.min(hi,Math.max(lo,v));
 const sphereDistance=(a,b)=>Math.acos(clamp(dot(a,b)));
 const CRUST=Object.freeze({oceanic:0,continental:1,shelf:2,arc:3,rift:4,terrane:5});
 const TYPES=Object.freeze({convergent:'convergent',divergent:'divergent',transform:'transform',inactive:'inactive'});
-class Heap{
- constructor(){this.a=[];}
- push(value){const a=this.a;let i=a.length;a.push(value);while(i){const p=(i-1)>>1;if(a[p].cost<=value.cost)break;a[i]=a[p];i=p;}a[i]=value;}
- pop(){const a=this.a,root=a[0],v=a.pop();if(!a.length)return root;let i=0;while(2*i+1<a.length){let c=2*i+1;if(c+1<a.length&&a[c+1].cost<a[c].cost)c++;if(a[c].cost>=v.cost)break;a[i]=a[c];i=c;}a[i]=v;return root;}
- get length(){return this.a.length;}
-}
 const hashNoise=(seed,id)=>{
  let v=(Math.imul(id+1,0x9e3779b1)^(seed>>>0))>>>0;
  v=Math.imul(v^(v>>>16),0x85ebca6b)>>>0;
@@ -116,7 +110,7 @@ export function derivePlateDomains(grid,history,fields,seed,plateCount){
  let result;
  for(let cycle=0;cycle<5;cycle++){
   const speeds=initialSpeeds.map(s=>s**(.78**cycle));
-  const owners=new Int16Array(n),parents=new Int32Array(n),costs=new Float64Array(n),heap=new Heap();
+  const owners=new Int16Array(n),parents=new Int32Array(n),costs=new Float64Array(n),heap=new FieldHeap();
   owners.fill(-1);parents.fill(-1);costs.fill(Infinity);
   sites.forEach((cell,plate)=>{costs[cell]=0;heap.push({cell,plate,parent:-1,cost:0});});
   while(heap.length){
