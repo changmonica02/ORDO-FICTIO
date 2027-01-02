@@ -1,3 +1,5 @@
+import {monthlyAtmosphere} from '../src/features/worldMap/natural/climate/monthlyAtmosphere.mjs';
+import {dailyInsolation} from '../src/features/worldMap/natural/climate/insolation.mjs';
 import fs from 'node:fs';
 import {createNaturalPlanet} from '../src/features/worldMap/natural/planet/natural-planet.mjs';
 import {generateSteadyClimate} from '../src/features/worldMap/natural/climate/steady-climate.mjs';
@@ -40,3 +42,23 @@ const water=Object.fromEntries(fields.map(k=>[k,Array.from({length:12},(_,m)=>Fl
 const natural={...projectNaturalGeography(pack,base,hydro,eco),physical:{bedrock,soil,water,riverFlow:hydro.flows.map(a=>Float32Array.from(a))}};
 const result=compact({climate:projection,natural,tectonics:planet.tectonics,water:compactWater(climate)});
 try{const encoded=await encodeEnvironment('preview',result);fs.writeFileSync(prefix+'-capacity.json',JSON.stringify({seed,detail,cells:pack.points.length,bytes:encoded.blob.size},null,2));}catch(e){fs.writeFileSync(prefix+'-capacity.json',JSON.stringify({seed,detail,cells:pack.points.length,error:String(e)},null,2));throw e;}
+
+const diverge=(v,lim)=>v<0?ramp(v,-lim,0,[45,65,150],[240,240,240]):ramp(v,0,lim,[240,240,240],[170,25,20]);
+const masked=(i,fn)=>ocean[i]?'#8ab8d0':fn(i);
+svg('elevation',grid.points,i=>diverge(grid.heights[i]*100,6000),4);
+for(const m of [0,6]){
+ const a=monthlyAtmosphere(grid,climate.context,climate.months[m].sst,m,null,{parameterized:true}),v=climate.months[m],tag='m'+(m+1)+'-';
+ const field=(name,values,lo,hi)=>svg(tag+name,grid.points,i=>ramp(values[i],lo,hi,[250,252,255],[0,45,100]),4);
+ const signed=(name,values,lim)=>svg(tag+name,grid.points,i=>diverge(values[i],lim),4);
+ field('insolation',climate.context.latitude.map(lat=>dailyInsolation(lat,m)),0,500);
+ signed('air-temperature',v.temperature,40);
+ svg(tag+'sst',grid.points,i=>ocean[i]?diverge(v.sst[i],40):'#aaa69c',4);
+ signed('pressure-anomaly',a.pressureAnomaly,15);
+ signed('divergence-per-day',a.divergence.map(x=>x*86400),2);
+ signed('terrain-uplift',a.orographicVerticalVelocity,.1);
+ field('water-column',v.water,0,60);field('relative-humidity',v.relativeHumidity,0,1);
+ field('rain',v.precipitation,0,450);field('pet',v.pet,0,200);field('aet',v.landWater.aet,0,200);field('soil-water',v.landWater.soil,0,150);
+ const vectors=(name,vec,mask,scale)=>{let body='';for(let i=0;i<grid.points.length;i+=37){if(!mask(i))continue;const [x,y]=xy(grid.points[i]),b=climate.context.bases[i],w=vec[i],u=w.reduce((s,z,k)=>s+z*b.east[k],0),n=w.reduce((s,z,k)=>s+z*b.north[k],0);const speed=Math.hypot(u,n);if(speed<1e-6)continue;const len=Math.min(13,speed*scale),dx=u/speed*len,dy=-n/speed*len;body+='<path d="M'+x+' '+y+'l'+dx+' '+dy+'" stroke="#17456a" stroke-width="1" marker-end="url(#a)"/>';}fs.writeFileSync(prefix+'-'+tag+name+'.svg','<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="540"><defs><marker id="a" markerWidth="4" markerHeight="4" refX="3" refY="2" orient="auto"><path d="M0 0L4 2L0 4Z" fill="#17456a"/></marker></defs><rect width="1080" height="540" fill="#fafafa"/>'+body+'</svg>');};
+ vectors('wind',a.winds,()=>true,2);vectors('ocean-current',climate.ocean.vectors,i=>ocean[i],35);
+ fs.writeFileSync(prefix+'-'+tag+'physical.json',JSON.stringify({diagnostics:v.diagnostics,temperatureMatchMax: v.temperature.reduce((s,x,i)=>Math.max(s,Math.abs(x-a.temperature[i])),0)},null,2));
+}
