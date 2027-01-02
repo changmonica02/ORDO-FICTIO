@@ -1,11 +1,3 @@
-// Isolated experimental spherical Delaunay/Voronoi Pack. Grid remains immutable.
-import {dot,cross} from '../../core/grid/sphericalField.mjs';
-const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
-const norm=a=>{const len=Math.hypot(...a);return a.map(x=>x/len)};
-const midpoint=(a,b)=>norm([a[0]+b[0],a[1]+b[1],a[2]+b[2]]);
-const edgeKey=(a,b)=>a<b?`${a}:${b}`:`${b}:${a}`;
-function outward(face,pts){const [a,b,c]=face.map(i=>pts[i]);return dot(a,cross(b,c))>0?face:[face[0],face[2],face[1]]}
-function circumcenter(face,pts){const [a,b,c]=face.map(i=>pts[i]);let n=norm(cross(sub(b,a),sub(c,a)));return dot(n,a)>0?n:n.map(x=>-x)}
 import {finishPack} from './packDual.mjs';
 import {createSphericalPack} from './packSubdivision.mjs';
 // Exact sequential continuation when the existing coastal site sequence is
