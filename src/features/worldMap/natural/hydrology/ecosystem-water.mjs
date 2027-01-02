@@ -9,4 +9,4 @@ export * from '../hydrology/waterIndicators.mjs';
 export * from '../hydrology/terrainWaterCapacity.mjs';
 export * from '../vegetation/waterStress.mjs';
 export * from '../ecosystem/ecosystemCatalog.mjs';
-export * from '../ecosystem/ecosystemClassification.mjs';
+export {thermalIndicators as ecologicalThermalIndicators} from '../climate/environment-indicators.mjs';
