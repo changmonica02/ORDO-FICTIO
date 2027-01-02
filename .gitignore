@@ -2,3 +2,4 @@ node_modules/
 dist/
 .cache/
 product/config.mjs
+/src/features/worldMap/natural/planet/generated/azgaar-command-tools.mjs

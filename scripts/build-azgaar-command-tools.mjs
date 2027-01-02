@@ -18,5 +18,5 @@ const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
 const leastIndex=(a,compare)=>{if(!a.length)return undefined;let best=0;for(let i=1;i<a.length;i++)if(compare(a[i],a[best])<0)best=i;return best;};
 `;
 const {code}=await transform('export function createAzgaarCommandTools(random,findCell){'+helpers+tools+'\n}',{loader:'ts',format:'esm',target:'es2022'});
-await mkdir('.cache',{recursive:true});
-await writeFile('.cache/azgaar-command-tools.mjs','// Generated from vendor/azgaar MIT source; do not edit.\n'+code);
+await mkdir('src/features/worldMap/natural/planet/generated',{recursive:true});
+await writeFile('src/features/worldMap/natural/planet/generated/azgaar-command-tools.mjs','// Generated from vendor/azgaar MIT source; do not edit.\n'+code);

@@ -1,7 +1,7 @@
 // Execute the actual vendored Azgaar command methods on a seeded Delaunay
 // graph. Its requested point count selects the upstream blob/line powers.
 import Delaunator from 'delaunator';
-import {createAzgaarCommandTools} from '../../../../../.cache/azgaar-command-tools.mjs';
+import {createAzgaarCommandTools} from './generated/azgaar-command-tools.mjs';
 import {AZGAAR_TEMPLATE_SCRIPTS} from './azgaar-template-data.mjs';
 import {templateRng} from '../../core/math/seededRandom.mjs';
 const WIDTH=128,HEIGHT=80;

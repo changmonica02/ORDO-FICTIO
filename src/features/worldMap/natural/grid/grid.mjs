@@ -1,5 +1,5 @@
 // Standalone spherical Grid experiment. Does not import or modify Nexus runtime.
-import {triangleArea,dot,cross,EARTH_KM} from '../../core/grid/sphericalField.mjs';
+import {triangleArea,dot,cross,EARTH_KM,km} from '../../core/grid/sphericalField.mjs';
 export const RADIUS_KM=EARTH_KM;
 const p=(1+Math.sqrt(5))/2;
 const base=[[-1,p,0],[1,p,0],[-1,-p,0],[1,-p,0],[0,-1,p],[0,1,p],[0,-1,-p],[0,1,-p],[p,0,-1],[p,0,1],[-p,0,-1],[-p,0,1]];
@@ -40,7 +40,7 @@ export function setHeight(g,id,value){
  if(!Number.isFinite(value)||((g.heights instanceof Int8Array||g.heights instanceof Uint8Array)&&!Number.isInteger(value))||value< -100||value>100)throw RangeError("height outside [-100,100]");
  g.heights[id]=value;
 }
-const distance=(a,b)=>RADIUS_KM*Math.acos(Math.max(-1,Math.min(1,dot(a,b))));
+const distance=km;
 export function bench(frequency){
  const t=performance.now(),g=generate(frequency),ms=performance.now()-t;
  const n=g.points.length,edges=g.neighbors.reduce((s,v)=>s+v.length,0)/2;

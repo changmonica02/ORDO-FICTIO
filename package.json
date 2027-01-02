@@ -5,7 +5,10 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test product/*.test.mjs",
-    "check": "tsc --noEmit --allowImportingTsExtensions --skipLibCheck --allowJs --module preserve --moduleResolution bundler --target ES2022 --jsx react-jsx src/components/FictioWorldMap.tsx src/features/worldMap/globalMapWorker.ts && node --check product/app.mjs && node --check api/public-character-card.js && node --check api/drive-connection.js && node --check server/drive-connection.mjs"
+    "check": "tsc --noEmit --allowImportingTsExtensions --skipLibCheck --allowJs --module preserve --moduleResolution bundler --target ES2022 --jsx react-jsx src/components/FictioWorldMap.tsx src/features/worldMap/globalMapWorker.ts && node --check product/app.mjs && node --check api/public-character-card.js && node --check api/drive-connection.js && node --check server/drive-connection.mjs",
+    "generate:azgaar": "node scripts/build-azgaar-command-tools.mjs",
+    "precheck": "npm run generate:azgaar",
+    "pretest": "npm run generate:azgaar"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
