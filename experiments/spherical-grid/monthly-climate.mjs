@@ -436,6 +436,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  if(!Number.isFinite(h)||h<=0||!Number.isSafeInteger(substeps)||substeps<1||!Number.isFinite(maxRate)||maxRate<0||h*maxRate>p.maxExportFraction+1e-9)throw Error('Invalid coupled moisture transport timestep');
  const edgeFrom=context.edgeFrom??Uint32Array.from(edges,e=>e.i),edgeTo=context.edgeTo??Uint32Array.from(edges,e=>e.j),edgeCount=edgeFrom.length;
  const scratch=workspace??createMoistureWorkspace(n);
+ const invArea=context.moistureInvArea??(context.moistureInvArea=Float64Array.from(area,a=>1/a));
+ const invDt=1/dt;
  let ffsl=null,ffslAccepted=0,ffslFallback=0,ffslReason=null;
  if(transportMethod==='ffsl'){
   const geometry=context.ffslGeometry??(context.ffslGeometry=prepareDualGeometry(grid));
@@ -491,7 +493,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const soilCoefficients=Array.from({length:n},(_,i)=>context.oceanMask[i]?null:prepareLayeredLandWaterCoefficients(landCapacity[i],temperature[i],slope[i],dt,treeFraction[i]));
  const soilResult={};
  const neighbors=grid.neighbors;
- const neighborArea=Float64Array.from(area,(a,i)=>{let weight=a;for(const j of neighbors[i])weight+=area[j];return weight;});
+ const neighborArea=context.moistureNeighborArea??(context.moistureNeighborArea=Float64Array.from(area,(a,i)=>{let weight=a;for(const j of neighbors[i])weight+=area[j];return weight;}));
+ const mixedBuffers=transportMethod==='ffsl'?(scratch.ffslMixed??(scratch.ffslMixed=Array.from({length:3},()=>new Float64Array(n)))):null;
  let maxPostColumnRatio=0,cloudEvaporation=0,lowerCondensed=0,upperCondensed=0,maxColumnCell=-1,maxColumnSweep=-1;
  const trace=diagnose?Object.fromEntries(['oceanInput','landInput','lifted','returned','upperCondensation','lowerCondensation','cloudReturn','rain','grossPrecipitation','precipitationEvaporation','convectiveRain','frontalRain','orographicRain','backgroundRain','maxColumnRatio'].map(k=>[k,new Float64Array(n)])):null;
  const moistureConvergence=scratch.moistureConvergence??new Float64Array(n),regionalConvergence=scratch.regionalConvergence??new Float64Array(n),convergenceSum=scratch.convergenceSum??new Float64Array(n);
@@ -508,10 +511,11 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
     if(a.state&&b.state&&c.state){
      // Apply the existing symmetric mixing operator separately. Its CFL
      // bound is covered by the original combined transport timestep.
-     const states=[a.state,b.state,c.state],mixed=states.map(s=>s.slice());
+     const states=[a.state,b.state,c.state],mixed=mixedBuffers;
+     for(let f=0;f<3;f++)mixed[f].set(states[f]);
      for(let k=0;k<edgeCount;k++){
       const i=edgeFrom[k],j=edgeTo[k];
-      for(let f=0;f<3;f++){const x=h*(f===0?mix[k]:aloftMix[k])*(states[f][i]-states[f][j]);mixed[f][i]-=x/area[i];mixed[f][j]+=x/area[j];}
+      for(let f=0;f<3;f++){const x=h*(f===0?mix[k]:aloftMix[k])*(states[f][i]-states[f][j]);mixed[f][i]-=x*invArea[i];mixed[f][j]+=x*invArea[j];}
      }
      if(mixed.every(s=>s.every(v=>Number.isFinite(v)&&v>=0))){
       for(let i=0;i<n;i++)moistureConvergence[i]+=(mixed[0][i]-water[i])/dt;
@@ -523,12 +527,12 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    if(transportMethod==='ffsl')ffslFallback++;
    next.set(water);cloudNext.set(cloud);upperNext.set(upper);
    for(let k=0;k<edgeCount;k++){
-    const i=edgeFrom[k],j=edgeTo[k],ai=area[i],aj=area[j],donor=aloftUpstream[k],af=aloftFlux[k],am=aloftMix[k],exchange=h*(flux[k]*water[upstream[k]]+mix[k]*(water[i]-water[j]));
-    const qi=exchange/ai,qj=exchange/aj;
+    const i=edgeFrom[k],j=edgeTo[k],ai=invArea[i],aj=invArea[j],donor=aloftUpstream[k],af=aloftFlux[k],am=aloftMix[k],exchange=h*(flux[k]*water[upstream[k]]+mix[k]*(water[i]-water[j]));
+    const qi=exchange*ai,qj=exchange*aj;
     next[i]-=qi;next[j]+=qj;
-    moistureConvergence[i]-=qi/dt;moistureConvergence[j]+=qj/dt;
-    const upperExchange=h*(af*upper[donor]+am*(upper[i]-upper[j]));upperNext[i]-=upperExchange/ai;upperNext[j]+=upperExchange/aj;
-    const cloudExchange=h*(af*cloud[donor]+am*(cloud[i]-cloud[j]));cloudNext[i]-=cloudExchange/ai;cloudNext[j]+=cloudExchange/aj;
+    moistureConvergence[i]-=qi*invDt;moistureConvergence[j]+=qj*invDt;
+    const upperExchange=h*(af*upper[donor]+am*(upper[i]-upper[j]));upperNext[i]-=upperExchange*ai;upperNext[j]+=upperExchange*aj;
+    const cloudExchange=h*(af*cloud[donor]+am*(cloud[i]-cloud[j]));cloudNext[i]-=cloudExchange*ai;cloudNext[j]+=cloudExchange*aj;
    }
    const previousWater=water;water=next;next=previousWater;const oldCloud=cloud;cloud=cloudNext;cloudNext=oldCloud;const oldUpper=upper;upper=upperNext;upperNext=oldUpper;
   }
