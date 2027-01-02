@@ -56,6 +56,8 @@ export function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,pr
  report({stage:'ecosystems',fraction:.95});
  const vegetation=derivePackVegetation(pack,hydro,stage.soil);
  const ecosystems=derivePackEcosystems(pack,hydro,vegetation,stage.soil);
- return projectNaturalGeography(pack,base,hydro,ecosystems) as NaturalMapDrawing;
+ const fields=['pet','aet','runoff','soil','rootLiquid','deepLiquid','rootFrozen','deepFrozen','groundwater','snow','permanentIce','infiltration','recharge','baseflow','deepDrainage','snowmelt'] as const;
+ const water=Object.fromEntries(fields.map(k=>[k,Array.from({length:12},(_,m)=>Float32Array.from(hydro.water,w=>w[k]?.[m]??0))]));
+ return {...projectNaturalGeography(pack,base,hydro,ecosystems),physical:{bedrock:stage.bedrock,soil:stage.soil,water,riverFlow:hydro.flows.map(a=>Float32Array.from(a))}} as NaturalMapDrawing;
 }
 

@@ -1,3 +1,4 @@
+import {ECOSYSTEM_CATALOG} from './natural/ecosystem/classificationCatalog.mjs';
 import type {GlobalMapDrawing} from './globalMapGeometry';
 export type MapDisplayMode='outline'|'terrain'|'heightmap'|'contours'|'temperature'|'precipitation'|'ecosystems'|'koppen'|'political'|'sst'|'seabedEcosystems';
 export type MapStyle='terrain'|'antique'|'modern'|'nautical'|'blueprint'|'night';
@@ -25,7 +26,7 @@ export function modeAvailable(mode:MapDisplayMode,drawing:GlobalMapDrawing){
  if(mode==='terrain'||mode==='outline')return true;
  if(mode==='heightmap')return !!drawing.scalarMesh?.heights;
  if(mode==='contours')return !!drawing.contours;
- if(mode==='ecosystems'||mode==='seabedEcosystems')return !!drawing.natural;
+ if(mode==='ecosystems'||mode==='seabedEcosystems')return !!drawing.natural?.ecosystems.ecosystemDetail;
  return !!drawing.climate;
 }
 export function overlayAvailable(overlay:MapOverlay,drawing:GlobalMapDrawing){
@@ -70,22 +71,6 @@ const climateMain=[entry('A','熱帶氣候','Tropical','#398b55'),entry('B','乾
 const climateSub=[entry('Af','熱帶雨林氣候','Rainforest','#146a3e'),entry('Am','熱帶季風氣候','Monsoon','#43934d'),entry('Aw','熱帶莽原氣候','Savanna','#9fbc59'),entry('BW','沙漠氣候','Desert','#dca64e'),entry('BS','半乾燥氣候','Semi-arid','#e1c985'),entry('Cs','夏乾型溫帶氣候','Temperate dry summer','#a6c77b'),entry('Cw','冬乾型溫帶氣候','Temperate dry winter','#72b7a5'),entry('Cf','全年濕潤型溫帶氣候','Temperate humid','#428d80'),entry('Ds','夏乾型冷帶氣候','Continental dry summer','#ae83b0'),entry('Dw','冬乾型冷帶氣候','Continental dry winter','#8285c1'),entry('Df','全年濕潤型冷帶氣候','Continental humid','#5386b8'),entry('ET','苔原氣候','Tundra','#aebdb4'),entry('EF','冰原氣候','Ice cap','#e0e7eb')];
 export function climateLegend(sub:boolean){return [...(sub?climateSub:climateMain),water];}
 export function climateClass(code:string,sub:boolean){const key=code==='Ocean'?'water':sub?(code==='As'?'Aw':code.slice(0,2)):code[0];return climateLegend(sub).find(e=>e.key===key)??water;}
-const ecoGroups=[
- ['熱帶森林','Tropical forest','#246b40','rainforest seasonal-forest'],
- ['亞熱帶森林','Subtropical forest','#56874c','montane-forest'],
- ['溫帶森林','Temperate forest','#839c61','temperate-rainforest deciduous evergreen'],
- ['寒帶森林','Boreal forest','#365e57','boreal'],
- ['草原','Grassland','#b4bf70','woodland savanna steppe grassland'],
- ['灌叢','Shrubland','#a7a06a','dry-shrub seasonal-shrub'],
- ['荒漠','Desert','#d8c38c','hot-desert cold-desert semi-desert'],
- ['苔原','Tundra','#aab9a7','tundra alpine'],
- ['濕地','Wetland','#689f92','wetland'],
- ['冰雪','Ice and snow','#e2e8e8','snow-ice'],
- ['淡水水域','Freshwater','#4e9ec3','lake F1 F2'],
- ['海洋大陸棚','Marine shelf','#76bac8','shelf M1'],
- ['遠洋水域','Open ocean','#376e9d','ocean M2'],
- ['深海海床','Deep sea floor','#264964','deep-floor M3'],
- ['地下生態','Subterranean','#8d7a8b','S1']
-];
-export function ecosystemClass(c:readonly string[],sub:boolean){const group=ecoGroups.find(g=>g[3].split(' ').includes(c[0]));if(!group||sub)return entry(c[0],c[2],c[1],c[3]);return sub?entry(c[0],c[2],c[1],c[3]):entry(group[0],group[0],group[1],group[2]);}
+const ecoColors=['#267448','#428b59','#68985e','#496e68','#93a56a','#aca477','#bec77d','#d5ba8c','#a49a91','#a6b9ad','#dce5e9','#589e8a'];
+export function ecosystemClass(c:readonly string[],sub:boolean){const group=ECOSYSTEM_CATALOG.find(m=>m.key===c[4]);return !sub&&group?entry(group.key,group.label,group.key.replaceAll('-',' '),ecoColors[group.id-1]):entry(c[0],c[2],c[1],c[3]);}
 export function ecosystemLegend(catalog:readonly (readonly string[])[],sub:boolean){return [...new Map(catalog.map(c=>{const e=ecosystemClass(c,sub);return [e.key,e] as const;})).values()];}
