@@ -1,5 +1,5 @@
 import {clamp} from '../../core/grid/sphericalField.mjs';
-import {THERMAL_RESPONSE,continentalThermalGain,marineThermalInfluence,latitudeTemperatureBaseline,surfaceAirTemperature} from './thermalResponse.mjs';
+import {THERMAL_RESPONSE,continentalThermalGain,latitudeTemperatureBaseline,surfaceAirTemperature} from './thermalResponse.mjs';
 import {dailyInsolation} from './insolation.mjs';
 import {MONTH_DAYS as DAYS} from './environment-indicators.mjs';
 import {regionalAtmosphere} from '../atmosphere/surfaceAtmosphere.mjs';
@@ -52,7 +52,7 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
  for(let i=0;i<n;i++){
   if(context.oceanMask[i]){temp[i]=referenceTemperature[i]=sst[i];thermal[i]=sst[i]-eq[i];continue;}
   const lat=context.latitude[i],continental=1-Math.exp(-context.sea.distance[i]/800),j=context.sea.nearest[i];
-  const mean=latitudeTemperatureBaseline(lat),solar=dailyInsolation(lat,month)-context.insolationMean[i];
+  const mean=latitudeTemperatureBaseline(lat),solar=.7*dailyInsolation(lat,month)+.3*dailyInsolation(lat,(month+11)%12)-context.insolationMean[i];
   const local=mean+continentalThermalGain(continental)*solar;
   const maritime=(j>=0?sst[j]:eq[i]),blend=.65*Math.exp(-context.sea.distance[i]/600);
   const seaLevel=local*(1-blend)+maritime*blend;
@@ -66,22 +66,15 @@ export function monthlyAtmosphere(grid,context,sst,month,previous=null,{paramete
   thermal[i]=(1-blend)*(landAnomaly-oceanSeason)+blend*marineAnomaly;
  }
  const preliminary=regionalAtmosphere(grid,context,thermal,month,seasonalThermalEquator(grid,context,temp,month));
- const marine=marineThermalInfluence(grid,context,sst,eq,preliminary.winds);
+ // Use the local land equilibrium as the restoring target; ocean SST is the transport boundary.
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
-  const lat=context.latitude[i],continental=1-marine.exposure[i];
-  const mean=latitudeTemperatureBaseline(lat),solar=dailyInsolation(lat,month)-context.insolationMean[i];
-  const local=mean+continentalThermalGain(continental)*solar;
-  const blend=THERMAL_RESPONSE.marineMaxBlend*marine.exposure[i];
-  // Local marine equilibrium plus transported anomaly, not a remote cell's latitude baseline.
-  const seaLevel=local*(1-blend)+eq[i]*blend+THERMAL_RESPONSE.marineMaxBlend*marine.signal[i];
-  referenceTemperature[i]=seaLevel;
-  temp[i]=surfaceAirTemperature(seaLevel,grid.heights[i]);
-  thermal[i]=(1-blend)*(local-mean-(eq[i]-latitudeTemperatureBaseline(lat,true)))+THERMAL_RESPONSE.marineMaxBlend*marine.signal[i];
+  const lat=context.latitude[i],continental=1-Math.exp(-context.sea.distance[i]/800);
+  const solar=.7*dailyInsolation(lat,month)+.3*dailyInsolation(lat,(month+11)%12)-context.insolationMean[i];
+  referenceTemperature[i]=latitudeTemperatureBaseline(lat)+continentalThermalGain(continental)*solar;
  }
- const adjusted=regionalAtmosphere(grid,context,thermal,month,seasonalThermalEquator(grid,context,temp,month));
- const transported=advectReferenceTemperature(grid,context,referenceTemperature,adjusted.winds,month,parameterized?referenceTemperature:previous);
+ const transported=advectReferenceTemperature(grid,context,referenceTemperature,preliminary.winds,month,parameterized?referenceTemperature:previous);
  for(let i=0;i<n;i++)if(!context.oceanMask[i]){
-  thermal[i]+=transported[i]-referenceTemperature[i];
+  thermal[i]=transported[i]-latitudeTemperatureBaseline(context.latitude[i])-(eq[i]-latitudeTemperatureBaseline(context.latitude[i],true));
   referenceTemperature[i]=transported[i];
   temp[i]=surfaceAirTemperature(transported[i],grid.heights[i]);
  }
