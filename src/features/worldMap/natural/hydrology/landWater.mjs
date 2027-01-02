@@ -13,13 +13,13 @@ export function landWaterStep(storage,groundwater,water,pet,capacity,temperature
  const saturation=Math.max(0,Math.min(1,storage/capacity)),frozen=prepared?.frozen??Math.max(0,Math.min(1,-temperature/5));
  const quickBase=prepared?.quickBase??(p.minimumQuickFraction+p.slopeGain*Math.max(0,Math.min(1,slope/.08)));
  const quickFraction=Math.min(.95,quickBase+p.saturationGain*saturation**3+p.frozenGain*frozen);
- const quick=water*quickFraction,infiltration=water-quick;
+ const infiltration=Math.min(water*(1-quickFraction),prepared?.infiltrationLimit??Infinity),quick=water-infiltration;
  storage+=infiltration;
  const overflow=Math.max(0,storage-capacity);storage-=overflow;
  const fieldCapacity=prepared?.fieldCapacity??capacity*p.fieldCapacityFraction;
  const capillaryReturn=Math.min(groundwater,Math.max(0,fieldCapacity-storage),prepared?.capillaryLimit??capacity*.005*days)*(1-frozen);
  groundwater-=capillaryReturn;storage+=capillaryReturn;
- const aet=Math.min(storage,pet*soilMoistureStress(storage,capacity));storage-=aet;
+ const aet=Math.min(storage*(1-frozen),pet*soilMoistureStress(storage*(1-frozen),capacity));storage-=aet;
  const recharge=Math.max(0,storage-fieldCapacity)*(prepared?.rechargeFraction??(1-Math.exp(-days/p.rechargeDays)))*(1-frozen);
  storage-=recharge;
  const baseflow=deferRelease?0:groundwater*(prepared?.baseflowFraction??(1-Math.exp(-days/p.baseflowDays)));
@@ -41,7 +41,7 @@ export function layeredLandWaterStep(storage,deep,groundwater,water,pet,capacity
  return result;
 }
 function releaseDeepDrain(result,fraction){
- const drain=result.deep*fraction;result.deep-=drain;result.groundwater+=drain;result.recharge+=drain;
+ const drain=result.deep*fraction;result.deep-=drain;result.groundwater+=drain;result.recharge+=drain;result.deepDrainage=(result.deepDrainage??0)+drain;
 }
 export function releaseSlowLandWater(result,baseflowFraction,deepDrainFraction){
  const base=result.groundwater*baseflowFraction;result.groundwater-=base;result.baseflow+=base;result.runoff+=base;

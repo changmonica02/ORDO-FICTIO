@@ -89,13 +89,13 @@ export async function handleGlobalMapMessage(event:GlobalMapWorkerMessage){
    let preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined;
    const onPreparedRouting=(value:ReturnType<typeof deriveHydrology>['preparedRouting'])=>{preparedRouting=value;};
    const onPreparedWater=(value:ReturnType<typeof deriveHydrology>['preparedWater'])=>{preparedWater=value;};
-   if(!project.naturalGeography&&action!=='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{onPreparedWater,onPreparedRouting,baseDrainage,preparedWater}) as GlobalMapProject['naturalGeography'];
+   if(!project.naturalGeography&&action!=='regenerateRivers')project.naturalGeography=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{onPreparedWater,onPreparedRouting,baseDrainage,preparedWater,soil:packStage.soil}) as GlobalMapProject['naturalGeography'];
    if(action==='regenerateRivers'){
      const old=project.naturalGeography;
      const retained=new Set(old?.rivers.filter(r=>r.lock&&r.lock!=='none').map(r=>r.id)??[]);
      // Keep downstream dependencies as well, so protected mouths never become dangling references.
      for(const id of retained){const parent=old?.rivers.find(r=>r.id===id)?.parentId;if(parent)retained.add(parent);}
-     const generated=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{lakes:old?.lakes,onPreparedWater,onPreparedRouting,baseDrainage,preparedWater}) as NonNullable<GlobalMapProject['naturalGeography']>;
+     const generated=generateNaturalGeography(pack,climateModel,project.settings.seed,event.data.language,{lakes:old?.lakes,onPreparedWater,onPreparedRouting,baseDrainage,preparedWater,soil:packStage.soil}) as NonNullable<GlobalMapProject['naturalGeography']>;
      if(retained.size&&old){
       const rivers=[...old.rivers.filter(r=>retained.has(r.id)),...generated.rivers.filter(r=>!retained.has(r.id))];
       const ids=new Set(rivers.map(r=>r.id));

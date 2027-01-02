@@ -1,10 +1,11 @@
 import {isOcean} from './packDrainage.mjs';
 import {monthlyWaterBalance} from './monthlyWaterBalance.mjs';
 import {ecologicalWaterIndicators} from './waterIndicators.mjs';
-export function preparePackWater(pack,climate,monthly,terrainByCell,preparedWater){
- const coupled=!!pack.sourceAreas&&climate.months.every(m=>m.landWater),waterKeys=coupled?Object.keys(climate.months[0].landWater).filter(k=>k!=='capacityMm'):[];
+export function preparePackWater(pack,climate,monthly,terrainByCell,preparedWater,soil=null){
+ const coupled=!soil&&!!pack.sourceAreas&&climate.months.every(m=>m.landWater),waterKeys=coupled?Object.keys(climate.months[0].landWater).filter(k=>k!=='capacityMm'):[];
  const water=preparedWater?.water??pack.points.map((p,i)=>{
   const t=monthly.map(m=>m.temperature[i]),precip=monthly.map(m=>m.precipitation[i]),terrain=terrainByCell[i];
+  if(soil&&!isOcean(pack,i)){const sample=field=>pack.sources[i].reduce((s,g,k)=>s+field[g]*pack.sourceAreas[i][k],0)/pack.catchmentAreas[i];return monthlyWaterBalance(t,precip,Math.asin(p[2])*180/Math.PI,{...terrain,petOverride:climate.months.map(m=>sample(m.pet)),separateIce:true,waterSteps:climate.parameters?.landWaterSteps??12,soilProfile:{depth:soil.soilDepth[i],rootable:soil.rootableFraction[i],porosity:soil.porosity[i],fieldCapacity:soil.fieldCapacity[i],wiltingPoint:soil.wiltingPoint[i],conductivity:soil.saturatedConductivity[i]}});}
   if(!coupled||isOcean(pack,i)||pack.sources[i].some(g=>climate.context?.oceanMask?.[g]))return monthlyWaterBalance(t,precip,Math.asin(p[2])*180/Math.PI,{...terrain,relativeHumidity:monthly.map(m=>m.relativeHumidity?.[i]),windMps:monthly.map(m=>m.windMps?.[i]),...(climate.parameters?.method==='steady-picard'?{separateIce:true,waterSteps:climate.parameters.landWaterSteps??12}:{})});
   const sample=(field)=>pack.sources[i].reduce((s,g,k)=>s+field[g]*pack.sourceAreas[i][k],0)/pack.catchmentAreas[i];
   const result={...terrain,capacityMm:sample(climate.months[0].landWater.capacityMm)};
@@ -16,7 +17,7 @@ export function preparePackWater(pack,climate,monthly,terrainByCell,preparedWate
   return result;
  });
  // Audit the actual routing domain separately from the atmospheric land domain.
- const waterTransferDiagnostics=preparedWater?preparedWater.waterTransferDiagnostics:climate.context?.oceanMask&&pack.sourceAreas&&climate.months.every(m=>m.landWater)?climate.months.map((m,month)=>{
+ const waterTransferDiagnostics=preparedWater?preparedWater.waterTransferDiagnostics:!soil&&climate.context?.oceanMask&&pack.sourceAreas&&climate.months.every(m=>m.landWater)?climate.months.map((m,month)=>{
   const fields=['precipitation','aet','runoff'],source=Object.fromEntries(fields.map(k=>[k,0])),target={...source},excluded={...source};
   const covered=new Float64Array(climate.context.oceanMask.length);
   for(let i=0;i<pack.points.length;i++)for(let k=0;k<pack.sources[i].length;k++){
