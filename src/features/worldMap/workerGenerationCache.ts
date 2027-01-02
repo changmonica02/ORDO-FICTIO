@@ -7,9 +7,9 @@ import type {generateSteadyClimate} from './natural/climate/steady-climate.mjs';
 import type {projectClimate} from './natural/climate/climate-display.mjs';
 import type {prepareBaseDrainage,deriveHydrology} from './natural/hydrology/pack-hydrology.mjs';
 // Shoreline detail follows the saved physical reference, not editable seed provenance.
-let coastCache:{seed:number;mask:Uint8Array;surface:ReturnType<typeof createPackedCoast>}|undefined;
+let coastCache:{seed:number;mask:Uint8Array;grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid'];surface:ReturnType<typeof createPackedCoast>}|undefined;
 export function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>['grid'],mask:Uint8Array,seed:number){
- if(coastCache?.seed!==seed||coastCache.mask.length!==mask.length||coastCache.mask.some((value,i)=>value!==mask[i]))coastCache={seed,mask,surface:createPackedCoast(grid,mask,seed)};
+ if(coastCache?.grid!==grid||coastCache.seed!==seed||coastCache.mask.length!==mask.length||coastCache.mask.some((value,i)=>value!==mask[i]))coastCache={seed,mask:mask.slice(),grid,surface:createPackedCoast(grid,mask,seed)};
  return coastCache.surface;
 }
 export let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateSteadyClimate>;bedrock:ReturnType<typeof deriveBedrock>;projection?:ReturnType<typeof projectClimate>}|undefined;

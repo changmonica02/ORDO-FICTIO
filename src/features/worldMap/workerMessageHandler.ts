@@ -136,7 +136,7 @@ export async function handleGlobalMapMessage(event:GlobalMapWorkerMessage){
      hydrated={sha:ref.sha256,source,result:restoreGeometry(stored,environment,project)};
     }
     ({climate,natural,tectonics}=hydrated.result);
-   }catch{hydrated=undefined;climate=undefined;natural=undefined;tectonics=undefined;}
+   }catch{hydrated=undefined;climate=undefined;natural=undefined;tectonics=undefined;delete project.environmentAttachment;}
   }
   natural??=authoredDrawing(project);
   if(action==='editRivers'&&riverEdit?.geometryChanged&&project.naturalGeography&&project.packSettings){const pack=generateSphericalPack(state.grid,{...project.packSettings,oceanMask:state.geography.ocean,coastSurface:packedCoast(state.grid,state.geography.ocean,project.terrain.oceanSeed)});for(const river of project.naturalGeography.rivers){const old=riverEdit.base.rivers.find(r=>r.id===river.id);if(!old||JSON.stringify(old.geometry)!==JSON.stringify(river.geometry))resolveRiverPath(pack,river);}}

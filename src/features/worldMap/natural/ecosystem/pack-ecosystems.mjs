@@ -24,8 +24,9 @@ export function derivePackEcosystems(pack,hydrology,vegetation=null,soil=null){
  for(const r of hydrology.rivers)for(const i of r.path.slice(0,-1))river.set(i,r);
  const modern=!!(vegetation&&soil);
  const palette=['#267448','#428b59','#68985e','#496e68','#93a56a','#aca477','#bec77d','#d5ba8c','#a49a91','#a6b9ad','#dce5e9','#589e8a'];
+ const detailColors=['#17673c','#418a4e','#36794e','#619c61','#4d855b','#86a76b','#496e68','#a0b46c','#879b77','#b2a36b','#a49a78','#939c8c','#d0c36d','#c0b783','#a9c080','#9ebd99','#dfba83','#c6b6a2','#cbbd91','#8e8985','#b5a18c','#a6b9ad','#8da99e','#e6edef','#589e8a','#479c9d'];
  const catalog=modern?[...ECOSYSTEM_CATALOG.map(m=>[m.key,m.key,m.label,palette[m.id-1]]),...ECOSYSTEMS.filter(c=>['F1','F2','M1','M2','M3'].includes(c[0]))]:ECOSYSTEMS;
- const habitatCatalog=modern?[...ECOSYSTEM_CATALOG.flatMap(m=>m.details.map(d=>[d.key,d.key,d.label,palette[m.id-1],m.key])),...HABITATS.filter(c=>['F2','M1','M2','M3'].includes(c[4]))]:HABITATS;
+ const habitatCatalog=modern?[...ECOSYSTEM_CATALOG.flatMap(m=>m.details.map(d=>[d.key,d.key,d.label,detailColors[d.id-1],m.key])),...HABITATS.filter(c=>['F2','M1','M2','M3'].includes(c[4]))]:HABITATS;
  const biomeIds=new Map(catalog.map((c,i)=>[c[0],i])),habitatIds=new Map(habitatCatalog.map((c,i)=>[c[0],i]));
  const profiles=new Array(n),inputs=new Array(n);
  const ecosystemMajor=createEnvironmentField('classification','pack','ecosystemMajor',n),ecosystemDetail=createEnvironmentField('classification','pack','ecosystemDetail',n);
