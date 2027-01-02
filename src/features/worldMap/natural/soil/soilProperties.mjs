@@ -34,7 +34,10 @@ export function derivePackSoil(pack,bedrock,climate,routing){
   const valley=clamp(-relative/300),flat=1-clamp(slope/.035),flow=clamp(Math.log1p(area[i]/pack.catchmentAreas[i])/7);
   const alluvial=flat*flow*(.4+.6*valley),colluvial=valley*clamp(slope/.02),aeolian=(1-wet)*flat*(.4+.6*bedrock.basinPotential[i]);
   const glacial=clamp((5-mean)/15)*clamp((Math.max(...t)+2)/12)*clamp(rain/500);
-  const exposed=clamp(slope/.06)*(.5+.5*bedrock.rockResistance[i])*(1-.5*weather);
+  const slopeExposure=clamp(slope/.06)*(.5+.5*bedrock.rockResistance[i])*(1-.5*weather);
+  const sediment=clamp(alluvial+colluvial+aeolian+glacial);
+  const resistantSurface=.35*bedrock.rockResistance[i]*(1-weather)*(1-sediment);
+  const exposed=1-(1-slopeExposure)*(1-resistantSurface);
   const scores=[.38,alluvial,colluvial,aeolian,glacial,exposed],material=1+scores.indexOf(Math.max(...scores));
   const depth=clamp((.12+1.4*weather+1.1*alluvial+.5*colluvial+.4*aeolian)*Math.exp(-slope/.035),.03,3);
   const parentTextures={2:[.35,.45,.20],3:[.48,.30,.22],4:[.65,.30,.05],5:[.48,.35,.17]};

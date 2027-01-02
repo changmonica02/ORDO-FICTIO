@@ -11,11 +11,13 @@ export function treelinePotential(t){
 }
 // River/lake proximity alone is insufficient; require low relief and water evidence.
 // Distances in km, elevations in metres, discharge in m3/s.
-export function localWaterSupport({terrain,water,sources=[]}){
+export function localWaterSupport({terrain,water,sources=[],soilProfile}){
  const capacity=water.capacityMm??150;
  const saturation=Array.from(water.soil??[],(x,m)=>Math.max(0,Math.min(1,(water.rootLiquid?water.rootLiquid[m]+water.deepLiquid[m]:x)/Math.max(1,capacity))));
- const wetMonths=saturation.filter(x=>x>=.85).length;
- const meanSaturation=saturation.length?saturation.reduce((a,b)=>a+b,0)/saturation.length:0;
+ const rootSaturation=water.rootLiquid?.length===12?water.rootLiquid.map(x=>Math.max(0,Math.min(1,x/Math.max(1,water.rootCapacityMm??capacity)))):saturation;
+ const poreSaturation=rootSaturation.map(x=>soilProfile?Math.min(1,(soilProfile.wiltingPoint+x*(soilProfile.porosity-soilProfile.wiltingPoint))/Math.max(.01,soilProfile.porosity)):x);
+ const wetMonths=poreSaturation.filter(x=>x>=.9).length;
+ const meanSaturation=poreSaturation.length?poreSaturation.reduce((a,b)=>a+b,0)/poreSaturation.length:0;
  const slope=terrain.effectiveSlope??terrain.slope,relative=terrain.effectiveRelativeHeight??terrain.relativeHeightM;
  const lowland=falling(slope,.002,.012)*falling(relative,0,20);
  let sourceSupport=0;
@@ -28,6 +30,6 @@ export function localWaterSupport({terrain,water,sources=[]}){
  const groundwater=Array.from(water.groundwater??[],x=>Math.max(0,x));
  const groundwaterSupport=groundwater.length===12?rising(groundwater.reduce((a,b)=>a+b,0)/12,10,60):0;
  const saturationSupport=rising(wetMonths,4,9)*rising(meanSaturation,.55,.85);
- const wetlandScore=lowland*Math.max(saturationSupport,sourceSupport*Math.max(rising(meanSaturation,.35,.75),groundwaterSupport));
+ const wetlandScore=lowland*Math.max(saturationSupport,sourceSupport*rising(meanSaturation,.65,.9)*Math.max(rising(wetMonths,2,6),groundwaterSupport));
  return {riparian,wetlandScore,wetMonths,meanSaturation,wetland:wetlandScore>=.65};
 }

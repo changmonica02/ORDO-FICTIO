@@ -36,10 +36,10 @@ export function derivePackEcosystems(pack,hydrology,vegetation,soil){
   const localRadius=ocean(i)?0:Math.max(20,...pack.neighbors[i].filter(land).map(j=>km(pack.points[i],pack.points[j])));
   const sourceCells=ocean(i)?[]:[...new Set([i,...regionalNeighborhood(pack,i,localRadius,land).keys(),...pack.neighbors[i].filter(land)])];
   const sources=sourceCells.filter(j=>!ocean(j)&&(river.has(j)||hydrology.lakeWet[j])).map(j=>({
-   distanceKm:Math.max(0,km(pack.points[i],pack.points[j])-Math.sqrt(pack.catchmentAreas[j]/Math.PI)),heightAboveM:pack.heights[i]-pack.heights[j],
+   distanceKm:km(pack.points[i],pack.points[j]),heightAboveM:pack.heights[i]-pack.heights[j],
    lake:Boolean(hydrology.lakeWet[j]),monthlyDischarge:river.get(j)?.monthlyDischargeM3s
   }));
-  const local=ocean(i)?{wetland:false,riparian:0}:localWaterSupport({terrain,water,sources});
+  const local=ocean(i)?{wetland:false,riparian:0}:localWaterSupport({terrain,water,sources,soilProfile:{wiltingPoint:soil.wiltingPoint[i],porosity:soil.porosity[i]}});
   const wetland=!ocean(i)&&local.wetland;
   const lake=Boolean(hydrology.lakeWet[i]);
   const options={vegetation:vegetation?vegetationAt(vegetation,i):undefined,ocean:ocean(i),depth:-pack.heights[i],elevation:pack.heights[i],lake,wetland,riparian:local.riparian,relativeHeightM:terrain.relativeHeightM};
