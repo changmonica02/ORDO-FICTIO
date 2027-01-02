@@ -24,3 +24,6 @@ export function sphericalField(grid,sources,{allowed=()=>true}={}){
  }
  return {distance,nearest};
 }
+
+// Spherical triangle solid angle (steradians); multiply by radius squared for area.
+export const triangleArea=(a,b,c)=>2*Math.atan2(Math.abs(dot(a,cross(b,c))),1+dot(a,b)+dot(b,c)+dot(c,a));
