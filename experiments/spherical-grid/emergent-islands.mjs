@@ -1,5 +1,5 @@
 // Bounded additions to a NEW candidate, following existing arc / hotspot tracks.
-import {km,sphericalField} from './geologic-fields.mjs';
+import {km,sphericalField} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 import {analyzeSphericalPlates} from './tectonic-plates.mjs';
 import {tectonicSeedFromLandMask} from './plate-seafloor.mjs';
 const hash=(seed,id)=>{let x=Math.imul(seed^id,0x45d9f3b);x=Math.imul(x^(x>>>16),0x45d9f3b);return ((x^(x>>>16))>>>0)/4294967296;};
