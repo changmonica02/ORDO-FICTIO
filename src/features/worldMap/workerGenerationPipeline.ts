@@ -1,3 +1,4 @@
+import {deriveBedrock,samplePackBedrock} from './natural/geology/bedrock.mjs';
 import {packedCoast,upstreamCache,packStageCache,setUpstreamCache,setPackStageCache,type PackStage} from './workerGenerationCache';
 export {packedCoast,clearGenerationCaches,releaseRoutingCaches} from './workerGenerationCache';
 export type {PackStage} from './workerGenerationCache';
@@ -22,13 +23,14 @@ export function deriveUpstream(environment:ReturnType<typeof importGlobalTerrain
  report({stage:'tectonics',fraction:.53});
  const reusable=initialGeology&&canReuseInitialGeology(environment.grid,project.islandGenesis,initialGeology.geologyLandHeights);
  const tectonics=reusable&&initialGeology?initialGeology.tectonics:analyzePlanetGeology(environment.grid,project.islandGenesis);
+ const bedrock=deriveBedrock(environment.grid,tectonics);
  mark?.('geology',{reused:!!reusable});
  const climate=generateSteadyClimate(environment.grid,environment.geography.ocean,{integrateLandWater:true,deferClassification:true,onProgress:p=>{if(p.stage==='month-complete')report({stage:'climate',fraction:.62+.23*p.month/12});}});
  mark?.('monthly-climate');
  climate.koppen=classifyMonthlyClimate(climate.months,environment.geography.ocean,environment.grid);
  releaseMonthlyClimateCoefficients(climate);
  mark?.('climate-classification');
- return setUpstreamCache({key,tectonics,climate})!;
+ return setUpstreamCache({key,tectonics,climate,bedrock})!;
 }
 // One downstream entry, tied to the exact upstream model and physical pack.
 export function derivePackStage(environment:ReturnType<typeof importGlobalTerrainSnapshot>,project:GlobalMapProject,upstream:NonNullable<typeof upstreamCache>):PackStage{
@@ -36,7 +38,7 @@ export function derivePackStage(environment:ReturnType<typeof importGlobalTerrai
  if(packStageCache?.upstream===upstream&&packStageCache.key===key)return packStageCache;
  setPackStageCache(undefined);
  const pack=generateSphericalPack(environment.grid,{...project.packSettings,oceanMask:environment.geography.ocean,coastSurface:packedCoast(environment.grid,environment.geography.ocean,(project.environmentTerrain??project.terrain).oceanSeed)});
- return setPackStageCache({key,upstream,pack,baseDrainage:prepareBaseDrainage(pack)})!;
+ return setPackStageCache({key,upstream,pack,bedrock:samplePackBedrock(pack,upstream.bedrock),baseDrainage:prepareBaseDrainage(pack)})!;
 }
 export function deriveNaturalDisplay(project:GlobalMapProject,stage:PackStage,preparedWater:ReturnType<typeof deriveHydrology>['preparedWater']|undefined,preparedRouting:ReturnType<typeof deriveHydrology>['preparedRouting']|undefined,report:(p:GenerationProgress)=>void):NaturalMapDrawing|undefined{
  if(!project.naturalGeography)return;

@@ -1,3 +1,4 @@
+import type {deriveBedrock,samplePackBedrock} from './natural/geology/bedrock.mjs';
 import {createPackedCoast,generateSphericalPack} from './natural/grid/spherical-pack.mjs';
 import type {importGlobalTerrainSnapshot} from './natural/planet/snapshot.mjs';
 import type {analyzePlanetGeology} from './natural/geology/emergent-islands.mjs';
@@ -10,8 +11,8 @@ export function packedCoast(grid:ReturnType<typeof importGlobalTerrainSnapshot>[
  if(coastCache?.seed!==seed||coastCache.mask.length!==mask.length||coastCache.mask.some((value,i)=>value!==mask[i]))coastCache={seed,mask,surface:createPackedCoast(grid,mask,seed)};
  return coastCache.surface;
 }
-export let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateSteadyClimate>;projection?:ReturnType<typeof projectClimate>}|undefined;
-export type PackStage={key:string;upstream:NonNullable<typeof upstreamCache>;pack:ReturnType<typeof generateSphericalPack>;baseDrainage:ReturnType<typeof prepareBaseDrainage>;preparedWater?:ReturnType<typeof deriveHydrology>['preparedWater'];preparedRouting?:ReturnType<typeof deriveHydrology>['preparedRouting']};
+export let upstreamCache:{key:string;tectonics:ReturnType<typeof analyzePlanetGeology>;climate:ReturnType<typeof generateSteadyClimate>;bedrock:ReturnType<typeof deriveBedrock>;projection?:ReturnType<typeof projectClimate>}|undefined;
+export type PackStage={key:string;upstream:NonNullable<typeof upstreamCache>;pack:ReturnType<typeof generateSphericalPack>;bedrock:ReturnType<typeof samplePackBedrock>;baseDrainage:ReturnType<typeof prepareBaseDrainage>;preparedWater?:ReturnType<typeof deriveHydrology>['preparedWater'];preparedRouting?:ReturnType<typeof deriveHydrology>['preparedRouting']};
 export let packStageCache:PackStage|undefined;
 export function clearGenerationCaches(){upstreamCache=undefined;packStageCache=undefined;coastCache=undefined;}
 export function releaseRoutingCaches(){if(packStageCache){packStageCache.preparedRouting=undefined;packStageCache.preparedWater=undefined;}}
