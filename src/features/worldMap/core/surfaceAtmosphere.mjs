@@ -2,38 +2,62 @@
 import {dot,cross,unit,clamp} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
 export const tangent=(p,q)=>unit(q.map((x,k)=>x-p[k]*dot(p,q)));
 export function localBasis(p){const east=unit(Math.abs(p[2])<.999999?[-p[1],p[0],0]:[0,1,0]);return {east,north:unit(cross(p,east))};}
-export function seasonalWind(p,month=2.5,b=localBasis(p)){
- const lat=Math.asin(clamp(p[2]))*180/Math.PI,season=Math.cos(2*Math.PI*(month-6)/12),shift=8*season,a=Math.abs(lat-shift),sign=Math.tanh((lat-shift)/3);
+export function seasonalWind(p,month=2.5,b=localBasis(p),thermalAxis=null){
+ const lat=Math.asin(clamp(p[2]))*180/Math.PI,season=Math.cos(2*Math.PI*(month-6)/12),shift=thermalAxis??8*season,a=Math.abs(lat-shift),sign=Math.tanh((lat-shift)/3);
  const west=6*Math.tanh((a-30)/5)*Math.tanh((62-a)/6),polar=.5+.5*Math.tanh((a-60)/5),north=(1-polar)*(-sign*2.8*Math.tanh((30-a)/6))-polar*sign*2.5;
  return b.east.map((v,k)=>v*west+b.north[k]*north);
 }
 
-export const ATMOSPHERE_PARAMETERS=Object.freeze({pressurePerKelvin:.45,drag:1.5e-5,airDensity:1.2,rotation:7.292115e-5,maxRegionalSpeed:9});
-export function regionalAtmosphere(grid,context,thermal,month){
+export const ATMOSPHERE_PARAMETERS=Object.freeze({pressurePerKelvin:.45,drag:1.5e-5,airDensity:1.2,rotation:7.292115e-5,maxRegionalSpeed:9,monsoonDrag:3e-5});
+export function regionalAtmosphere(grid,context,thermal,month,axis=null){
  const n=grid.points.length,{bases,offsets,adjacent,distance,directions}=context,p=ATMOSPHERE_PARAMETERS;
- // Smooth the anomaly, not the global background wind. Distances are km.
- let anomaly=Float64Array.from(thermal);
- for(let pass=0;pass<3;pass++){
-  const next=new Float64Array(n);
-  for(let i=0;i<n;i++){let sum=0,weight=0;for(let e=offsets[i];e<offsets[i+1];e++){const w=1/Math.max(1,distance[e]);sum+=anomaly[adjacent[e]]*w;weight+=w;}next[i]=weight ? .5*anomaly[i]+.5*sum/weight : anomaly[i];}
-  anomaly=next;
+ // Diffuse the signed seasonal thermal anomaly over a physical length scale,
+ // allowing continental pressure systems to extend across coastlines.
+ const diffusionKm2=180000,edgeRate=new Float64Array(adjacent.length),rates=new Float64Array(n);
+ for(let i=0;i<n;i++)for(let e=offsets[i];e<offsets[i+1];e++){
+  const j=adjacent[e],d=Math.max(1,distance[e]);
+  const width=2*(grid.areas[i]/grid.neighbors[i].length+grid.areas[j]/grid.neighbors[j].length)/d;
+  rates[i]+=(edgeRate[e]=width/(d*grid.areas[i]));
+ }
+ const maxRate=rates.reduce((a,v)=>Math.max(a,v),0),steps=Math.max(1,Math.ceil(diffusionKm2*maxRate/.5)),dt=diffusionKm2/steps;
+ let anomaly=Float64Array.from(thermal),next=new Float64Array(n);
+ for(let pass=0;pass<steps;pass++){
+  for(let i=0;i<n;i++){let change=0;for(let e=offsets[i];e<offsets[i+1];e++)change+=edgeRate[e]*(anomaly[adjacent[e]]-anomaly[i]);next[i]=anomaly[i]+dt*change;}
+  [anomaly,next]=[next,anomaly];
  }
  // Sea-level thermal pressure anomaly in hPa, not absolute station pressure.
  const pressureAnomaly=Float64Array.from(anomaly,t=>-p.pressurePerKelvin*t);
+ // The zonal pressure belts and background winds share the same displaced axis.
+ const beltPressure=Float64Array.from(grid.points,(point,i)=>{const lat=Math.asin(clamp(point[2]))*180/Math.PI,a=Math.abs(lat-(axis?.[i]??8*Math.cos(2*Math.PI*(month-6)/12)));return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));});
+ const nominalShift=8*Math.cos(2*Math.PI*(month-6)/12);
+ const nominalPressure=Float64Array.from(grid.points,point=>{const a=Math.abs(Math.asin(clamp(point[2]))*180/Math.PI-nominalShift);return -5*Math.exp(-((a/12)**2))+5*Math.exp(-(((a-30)/12)**2))-4*Math.exp(-(((a-60)/12)**2));});
+ // Seasonal continental heating and oceanic subtropical ridges alter the
+ // longitudinal pressure field, without adding a second zonal wind belt.
+ const regionalPressure=Float64Array.from(anomaly,(v,i)=>{
+  const lat=Math.asin(clamp(grid.points[i][2]))*180/Math.PI;
+  const subtropical=Math.exp(-(((Math.abs(lat)-28)/13)**2));
+  const marine=context.oceanMask?.[i]??(grid.heights[i]<0);
+  return marine?2*subtropical*Math.tanh(-v/6):-.18*v*Math.exp(-((lat/35)**2));
+ });
+ const forcing=pressureAnomaly.map((v,i)=>v+regionalPressure[i]+beltPressure[i]-nominalPressure[i]);
  const winds=grid.points.map((point,i)=>{
-  const background=seasonalWind(point,month,bases[i]),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
+  const background=seasonalWind(point,month,bases[i],nominalShift),gradient=[0,0,0],start=offsets[i],end=offsets[i+1];
   for(let e=start;e<end;e++){
-   const acceleration=-(pressureAnomaly[adjacent[e]]-pressureAnomaly[i])*100/(Math.max(1,distance[e])*1000*p.airDensity);
+   // Background wind already represents the zonal belts; add only their longitudinal displacement anomaly.
+   const j=adjacent[e];
+   const acceleration=-(forcing[j]-forcing[i])*100/(Math.max(1,distance[e])*1000*p.airDensity);
    for(let k=0;k<3;k++)gradient[k]+=2*directions[e*3+k]*acceleration/Math.max(1,end-start);
   }
   // Steady linear drag plus Coriolis: f changes sign across the equator.
-  const f=2*p.rotation*point[2],right=cross(gradient,point),den=p.drag*p.drag+f*f;
-  const regional=gradient.map((v,k)=>(p.drag*v+f*right[k])/den);
+  const f=2*p.rotation*point[2],right=cross(gradient,point);
+  const tropicalWeight=Math.exp(-((Math.asin(clamp(point[2]))*180/Math.PI/35)**2));
+  const drag=p.drag+(p.monsoonDrag-p.drag)*tropicalWeight,den=drag*drag+f*f;
+  const regional=gradient.map((v,k)=>(drag*v+f*right[k])/den);
   const magnitude=Math.hypot(...regional),scale=magnitude>p.maxRegionalSpeed?p.maxRegionalSpeed/magnitude:1;
   return background.map((v,k)=>v+regional[k]*scale);
  });
  const terrainWinds=terrainAdjustedWinds(grid,context,winds);
- return {winds:terrainWinds,pressureAnomaly,...atmosphericDiagnostics(grid,context,terrainWinds)};
+ return {winds:terrainWinds,pressureAnomaly:pressureAnomaly.map((v,i)=>v+regionalPressure[i]+beltPressure[i]),...atmosphericDiagnostics(grid,context,terrainWinds)};
 }
 
  // Terrain heights are in 100 m units; gradients are dimensionless.
@@ -57,7 +81,14 @@ export function prepareAtmosphericTerrain(grid,context){
 export function terrainAdjustedWinds(grid,context,winds){
  const {offsets,adjacent,distance}=context;
  const slopes=context.atmosphericTerrain??prepareAtmosphericTerrain(grid,context);
- const adjusted=winds.map((w,i)=>{const {normal,blocking}=slopes[i],uphill=Math.max(0,dot(w,normal));return w.map((v,k)=>v-uphill*blocking*normal[k]);});
+ const adjusted=winds.map((w,i)=>{
+  const {normal,blocking}=slopes[i],uphill=Math.max(0,dot(w,normal));
+  const along=cross(grid.points[i],normal),parallel=dot(w,along);
+  // Redirect part of blocked upslope flow along the existing ridge-parallel
+  // component; symmetric head-on flow has no preferred bypass direction.
+  const bypass=.5*uphill*blocking*Math.tanh(parallel/2);
+  return w.map((v,k)=>v-uphill*blocking*normal[k]+bypass*along[k]);
+ });
  // Parallel transport neighbours before averaging; project onto local tangent.
  return adjusted.map((w,i)=>{
   const p=grid.points[i],sum=[0,0,0];let total=0;

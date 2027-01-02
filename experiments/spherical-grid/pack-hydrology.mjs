@@ -176,14 +176,14 @@ export function deriveHydrology(pack,climate,base,{repairProjection=false,topolo
  const coupled=!!pack.sourceAreas&&climate.months.every(m=>m.landWater),waterKeys=coupled?Object.keys(climate.months[0].landWater).filter(k=>k!=='capacityMm'):[];
  const water=preparedWater?.water??pack.points.map((p,i)=>{
   const t=monthly.map(m=>m.temperature[i]),precip=monthly.map(m=>m.precipitation[i]),terrain=terrainByCell[i];
-  if(!coupled||isOcean(pack,i)||pack.sources[i].some(g=>climate.context?.oceanMask?.[g]))return monthlyWaterBalance(t,precip,Math.asin(p[2])*180/Math.PI,{...terrain,relativeHumidity:monthly.map(m=>m.relativeHumidity?.[i]),windMps:monthly.map(m=>m.windMps?.[i])});
+  if(!coupled||isOcean(pack,i)||pack.sources[i].some(g=>climate.context?.oceanMask?.[g]))return monthlyWaterBalance(t,precip,Math.asin(p[2])*180/Math.PI,{...terrain,relativeHumidity:monthly.map(m=>m.relativeHumidity?.[i]),windMps:monthly.map(m=>m.windMps?.[i]),...(climate.parameters?.method==='steady-picard'?{separateIce:true,waterSteps:climate.parameters.landWaterSteps??12}:{})});
   const sample=(field)=>pack.sources[i].reduce((s,g,k)=>s+field[g]*pack.sourceAreas[i][k],0)/pack.catchmentAreas[i];
   const result={...terrain,capacityMm:sample(climate.months[0].landWater.capacityMm)};
   for(const key of waterKeys)result[key]=climate.months.map(m=>sample(m.landWater[key]));
   result.annualDeficit=result.pet.reduce((s,v,m)=>s+Math.max(0,v-result.aet[m]),0);
   result.snowAccumulationMm=result.snowChange.reduce((s,v)=>s+v,0);
   result.waterIndicators=ecologicalWaterIndicators(t,precip,result);
-  result.seasonalDiagnostics={source:'coupled-grid',maxBudgetErrorMm:Math.max(...precip.map((v,m)=>Math.abs(v-result.aet[m]-result.runoff[m]-result.storageChange[m]-result.snowChange[m]-result.groundwaterChange[m])))};
+  result.seasonalDiagnostics={source:climate.parameters?.method==='steady-picard'?'steady-grid':'coupled-grid',maxBudgetErrorMm:Math.max(...precip.map((v,m)=>Math.abs(v-result.aet[m]-result.runoff[m]-result.storageChange[m]-result.snowChange[m]-result.groundwaterChange[m]-(result.permanentIceChange?.[m]??0))))};
   return result;
  });
  // Audit the actual routing domain separately from the atmospheric land domain.

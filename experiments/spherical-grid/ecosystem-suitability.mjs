@@ -16,15 +16,32 @@ export function miamiNpp(mean,annual){
 // Provisional dimensionless growth potentials, not fractional vegetation cover.
 export function vegetationGrowthPotential(e){
  const npp=miamiNpp(e.mean,e.annual),moisture=clamp(e.growingSatisfaction);
- const woody=Math.pow(up(e.degreeDays5,250,1200)*up(npp.potential,100,900)*up(moisture,.25,.85)*down(e.longestDrySeason,3,10),.25);
- const herbaceous=Math.pow(up(e.degreeDays5,50,500)*up(npp.potential,20,350)*up(moisture,.08,.55),1/3);
- return {npp,woody,herbaceous};
+ const heat=up(e.degreeDays5,30,600),water=up(moisture,.03,.75);
+ // Miami NPP already contains a rainfall limit; do not multiply that limit
+ // by actual growing-season water satisfaction again.
+ const productivity=up(npp.temperatureLimited,15,1000);
+ const cover=Math.min(heat,water,productivity);
+ const persistence=down(e.longestDrySeason,3,10);
+ const tree=up(e.degreeDays5,250,1200)*(.75*up(moisture,.2,.85)+.25*persistence)*clamp(e.treeThermalPotential??1);
+ const shrub=up(e.degreeDays5,100,600)*up(moisture,.05,.5)*(.35+.65*down(moisture,.65,1));
+ const grass=up(e.degreeDays5,50,500)*up(moisture,.03,.5)*(.4+.6*(1-tree));
+ const sum=tree+shrub+grass;
+ const fractions={tree:sum?cover*tree/sum:0,shrub:sum?cover*shrub/sum:0,grass:sum?cover*grass/sum:0,bare:sum?1-cover:1};
+ return {npp,cover:1-fractions.bare,woody:tree,herbaceous:grass,shrub, fractions};
 }
 // Inputs: cold/hot in Celsius, degreeDays5 in Celsius-days,
 // annual in mm, aridity=P/PET, growingSatisfaction=AET/PET.
+// Correlated water indicators form one composite constraint rather than repeated vetoes.
+function forestWater(e,tropical){
+ const supply=up(e.growingSatisfaction,tropical?.2:.15,tropical?.8:.7);
+ const climate=up(e.aridity,tropical?.2:.15,tropical?.75:.65);
+ const season=down(e.longestDrySeason,tropical?4:5,10);
+ const drought=Number.isFinite(e.droughtSeverity)?down(e.droughtSeverity,.15,.85):season;
+ return Math.sqrt((.7*supply+.3*climate)*(.6*season+.4*drought));
+}
 export const TERRESTRIAL_REQUIREMENTS=Object.freeze({
- T1:e=>({heat:up(e.cold,12,19),water:up(e.aridity,.35,.85),growth:up(e.growingSatisfaction,.5,.85),season:down(e.longestDrySeason,3,8),rain:up(e.annual,400,1000)}),
- T2:e=>({heat:up(e.degreeDays5,200,1000),water:up(e.aridity,.3,.8),growth:up(e.growingSatisfaction,.45,.85),season:down(e.longestDrySeason,3,8),winter:down(e.cold,14,22)}),
+ T1:e=>({heat:up(e.cold,12,19),water:forestWater(e,true)}),
+ T2:e=>({heat:up(e.degreeDays5,200,1000),water:forestWater(e,false),winter:down(e.cold,14,22)}),
  T3:e=>({heat:up(e.degreeDays5,300,1000),water:optimum(e.aridity,.15,.35,.65,1.3),growth:optimum(e.growingSatisfaction,.2,.45,.75,.98),season:up(e.longestDrySeason,1,5),winter:up(e.cold,-12,5)}),
  T4:e=>({heat:up(e.degreeDays5,150,650),water:optimum(e.aridity,.08,.25,.7,1.5),growth:optimum(e.growingSatisfaction,.1,.35,.8,1.01)}),
  T5:e=>({dryness:Math.max(down(e.aridity,.08,.45),down(e.annual,50,250)),growth:down(e.growingSatisfaction,.15,.65),heat:up(e.degreeDays5,50,350)}),
@@ -38,15 +55,16 @@ export function scoreTerrestrialEcosystems(environment){
  if(e.aridity===null)e.aridity=1;
  if(!Number.isFinite(e.aridity)||e.aridity<0)throw RangeError('Invalid aridity');
  const vegetation=vegetationGrowthPotential({...e,mean:e.mean??(e.hot+e.cold)/2});
- if(Number.isFinite(e.treeThermalPotential))vegetation.woody*=clamp(e.treeThermalPotential);
+
  const candidates=Object.entries(TERRESTRIAL_REQUIREMENTS).map(([code,curve])=>{
   const factors=curve(e);
   // Local water evidence modestly supports existing vegetation; never overrides heat or drought exclusions.
   if(Number.isFinite(e.riparian)&&['T1','T2','T3','T4'].includes(code)&&factors.water>0)factors.water=clamp(factors.water+.15*clamp(e.riparian));
-  if(code==='T1'||code==='T2')factors.vegetation=vegetation.woody;
-  if(code==='T3')factors.vegetation=Math.max(vegetation.woody,vegetation.herbaceous*.7);
+  // Woody potential is reported separately; it reuses the same climate indicators.
+  if(code==='T3')factors.vegetation=vegetation.shrub;
   if(code==='T4')factors.vegetation=vegetation.herbaceous;
-  if(Number.isFinite(e.droughtSeverity)&&(code==='T1'||code==='T2'))factors.drought=down(e.droughtSeverity,.08,.65);
+  if(code==='T5')factors.vegetation=vegetation.fractions.bare;
+
   const values=Object.values(factors);
   // Geometric mean penalizes limiting factors; zero is a hard exclusion.
   const score=Math.pow(values.reduce((p,x)=>p*x,1),1/values.length);
