@@ -756,8 +756,18 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
  let state=null,completedMonths=[],annualStorageResidual=null,vegetation=null;
  let annualSnowDiagnostics=null,annualResidualDetails=null,iceDiagnostics=null;
  let converged=false,nonSnowConverged=false,cycles=0,vegetationResidual=null,thermalFeedback=null,thermalResidual=null;
+ let climateConverged=false,snowConverged=false,snowInitialization=null;
+ const snowInitializationHistory=[];
  for(let cycle=0;cycle<maxClimateCycles;cycle++){
   cycles=cycle+1;
+  // Analytic snow initialization is a spin-up boundary correction, not precipitation.
+  // Keep the preceding December snapshot and physical annual budget unchanged.
+  if(state&&snowInitialization){
+   const corrected=state.snow.slice();let signed=0,absolute=0,total=0;
+   for(let i=0;i<corrected.length;i++){const a=grid.areas[i],delta=snowInitialization[i]-corrected[i];corrected[i]=snowInitialization[i];signed+=delta*a;absolute+=Math.abs(delta)*a;total+=a;}
+   state={...state,snow:corrected};
+   snowInitializationHistory.push({cycle:cycle+1,signedGlobalMm:signed/total,absoluteGlobalMm:absolute/total});
+  }
   const start=state;
   completedMonths=airMonths.map((a,m)=>{
    onProgress({stage:'climate',fraction:.62+(cycle*12+m)/(maxClimateCycles*12)*.23});
@@ -771,6 +781,7 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
   // Convert only snow surviving every month of the simulated year, and
   // no more than the end-of-year seasonal stock. Preserve total water.
   let firnTransfer=0,periodicSnowError=0,positiveBalanceArea=0,iceGain=0,iceLoss=0;
+  snowInitialization=new Float64Array(grid.points.length);
   const totalArea=grid.areas.reduce((a,v)=>a+v,0);
   for(let i=0;i<grid.points.length;i++)if(!oceanMask[i]){
    // Compose S -> max(S + D, B) from the actual substep forcing.
@@ -779,6 +790,7 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
    let d=0,minPrefix=0;
    for(const m of completedMonths){minPrefix=Math.min(minPrefix,d+m.landWater.snowForcingMinimum[i]);d+=m.landWater.snowForcing[i];}
    const periodic=Math.max(0,d-minPrefix-Math.max(0,d));
+   snowInitialization[i]=periodic;
    if(d>0)positiveBalanceArea+=grid.areas[i];
    let persistent=state.snow[i];
    for(const m of completedMonths)persistent=Math.min(persistent,m.landWater.minimumSnow[i]);
@@ -822,10 +834,12 @@ export function generateParameterizedClimate(grid,{onProgress=ignoreProgress,oce
   }));
   thermalFeedback=nextThermal;thermalResidual=maxThermalChange;
   nonSnowConverged=Boolean(annualStorageResidual&&vegetationResidual!==null&&vegetationResidual<.02&&thermalResidual<.1&&Object.entries(annualStorageResidual).every(([k,v])=>k==='snow'||(v<.1&&annualResidualDetails[k].relativeMean<.02)));
-  converged=nonSnowConverged&&annualStorageResidual.snow<.1&&annualSnowDiagnostics.periodicResidualMm<.1&&thermalState.oceanHeatConverged;
+  climateConverged=nonSnowConverged&&thermalState.oceanHeatConverged;
+  snowConverged=Boolean(annualStorageResidual&&annualStorageResidual.snow<.1&&annualSnowDiagnostics.periodicResidualMm<.1);
+  converged=climateConverged&&snowConverged;
   if(diagnose)cycleDiagnostics.push({cycle:cycle+1,annualStorageResidual,vegetationResidual,thermalResidual,firnTransfer,iceStorageChange,annualSnowDiagnostics,annualResidualDetails,iceDiagnostics});
-  if(converged)break;
+  if(climateConverged)break;
  }
  onProgress({stage:'climate',fraction:.87});
- return {cycleDiagnostics,version:3,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:cycles-1,maxClimateCycles,permanentIceEquilibriumNotRequired:true,converged,nonSnowConverged,oceanHeatCycles:thermalState.oceanHeatCycles,oceanHeatConverged:thermalState.oceanHeatConverged,vegetationResidual,thermalResidual,oceanHeatResidual:thermalState.oceanHeatResidual,annualStorageResidual,annualSnowDiagnostics,annualResidualDetails,iceDiagnostics,terminationReason:converged?'periodic-convergence':'cycle-budget'},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
+ return {cycleDiagnostics,version:3,parameters:{...CLIMATE_PARAMETERS,method:'coupled-seasonal',moistureSweeps:80,spinupYears:cycles-1,maxClimateCycles,permanentIceEquilibriumNotRequired:true,converged,nonSnowConverged,climateConverged,snowConverged,snowInitializationHistory,oceanHeatCycles:thermalState.oceanHeatCycles,oceanHeatConverged:thermalState.oceanHeatConverged,vegetationResidual,thermalResidual,oceanHeatResidual:thermalState.oceanHeatResidual,annualStorageResidual,annualSnowDiagnostics,annualResidualDetails,iceDiagnostics,terminationReason:converged?'periodic-convergence':climateConverged?'climate-convergence-snow-residual':'cycle-budget'},units:{temperature:'°C',sst:'°C',precipitation:'mm/month'},months:completedMonths,ocean,koppen:deferClassification?null:classifyMonthlyClimate(completedMonths,oceanMask,grid),context};
 }
