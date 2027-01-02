@@ -1,3 +1,4 @@
+import {ECOSYSTEM_CATALOG} from './classificationCatalog.mjs';
 import {classifyTerrestrialDetail,ecosystemMajorForDetail} from './terrestrialClassification.mjs';
 import {createEnvironmentField} from '../contracts/environmentFields.mjs';
 import {vegetationAt} from '../vegetation/packVegetation.mjs';
@@ -21,7 +22,11 @@ export function derivePackEcosystems(pack,hydrology,vegetation=null,soil=null){
  const ocean=i=>pack.oceanMask?!!pack.oceanMask[i]:pack.heights[i]<0;
  const n=pack.points.length,surface=new Uint8Array(n),seabed=new Uint8Array(n),evidence=new Uint8Array(n),habitat=new Uint8Array(n),river=new Map();
  for(const r of hydrology.rivers)for(const i of r.path.slice(0,-1))river.set(i,r);
- const biomeIds=new Map(ECOSYSTEMS.map((c,i)=>[c[0],i])),habitatIds=new Map(HABITATS.map((c,i)=>[c[0],i]));
+ const modern=!!(vegetation&&soil);
+ const palette=['#267448','#428b59','#68985e','#496e68','#93a56a','#aca477','#bec77d','#d5ba8c','#a49a91','#a6b9ad','#dce5e9','#589e8a'];
+ const catalog=modern?[...ECOSYSTEM_CATALOG.map(m=>[m.key,m.key,m.label,palette[m.id-1]]),...ECOSYSTEMS.filter(c=>['F1','F2','M1','M2','M3'].includes(c[0]))]:ECOSYSTEMS;
+ const habitatCatalog=modern?[...ECOSYSTEM_CATALOG.flatMap(m=>m.details.map(d=>[d.key,d.key,d.label,palette[m.id-1],m.key])),...HABITATS.filter(c=>['F2','M1','M2','M3'].includes(c[4]))]:HABITATS;
+ const biomeIds=new Map(catalog.map((c,i)=>[c[0],i])),habitatIds=new Map(habitatCatalog.map((c,i)=>[c[0],i]));
  const profiles=new Array(n),inputs=new Array(n);
  const ecosystemMajor=createEnvironmentField('classification','pack','ecosystemMajor',n),ecosystemDetail=createEnvironmentField('classification','pack','ecosystemDetail',n);
  const land=i=>!ocean(i);
@@ -42,7 +47,7 @@ export function derivePackEcosystems(pack,hydrology,vegetation=null,soil=null){
   if(vegetation&&soil&&!ocean(i)&&!lake){const coastal=pack.neighbors[i].some(ocean)&&terrain.relativeHeightM<20&&pack.heights[i]<30;
    const id=classifyTerrestrialDetail(t,p,water,options.vegetation,{...options,coastal,bedrockExposure:soil.bedrockExposure[i],soilDepth:soil.soilDepth[i]});ecosystemDetail[i]=id;ecosystemMajor[i]=ecosystemMajorForDetail(id);
   }
-  if(!options.ocean&&!lake&&!wetland&&Math.max(...t)>=10){
+  if(!modern&&!options.ocean&&!lake&&!wetland&&Math.max(...t)>=10){
    const profile=evaluatePotentialEcosystems(t,p,water,options);
    if(profile.environment.degreeDays5>=150)profiles[i]=profile;
   }
@@ -50,11 +55,11 @@ export function derivePackEcosystems(pack,hydrology,vegetation=null,soil=null){
  let regionalChanges=0;
  for(let i=0;i<n;i++){
   const {t,p,water,options}=inputs[i],lake=options.lake;
-  const regional=regionalCandidate(pack,i,profiles,land);
+  const regional=modern?null:regionalCandidate(pack,i,profiles,land);
   if(regional&&regional!==profiles[i]?.best)regionalChanges++;
-  const code=classifyPotentialHabitat(t,p,water,{...options,regionalBiome:regional,scoredProfile:profiles[i]});
+  const code=modern&&ecosystemDetail[i]?habitatCatalog[ecosystemDetail[i]-1][0]:classifyPotentialHabitat(t,p,water,{...options,regionalBiome:regional,scoredProfile:profiles[i]});
   if(!habitatIds.has(code))throw Error('Unknown habitat: '+code);
-  habitat[i]=habitatIds.get(code);surface[i]=biomeIds.get(HABITATS[habitat[i]][4]);seabed[i]=ocean(i)&&pack.heights[i]< -200?biomeIds.get('M3'):surface[i];
+  habitat[i]=habitatIds.get(code);surface[i]=biomeIds.get(habitatCatalog[habitat[i]][4]);seabed[i]=ocean(i)&&pack.heights[i]< -200?biomeIds.get('M3'):surface[i];
   if(lake){const l=hydrology.lakes[hydrology.lakeAt[i]];if(l?.months?.length&&l.months.every(m=>m.dry))evidence[i]|=1;}
   if(!ocean(i)&&!lake)evidence[i]|=2;
  }
@@ -89,9 +94,9 @@ export function derivePackEcosystems(pack,hydrology,vegetation=null,soil=null){
  }
  const diagnostics={...habitatDiagnostics(pack,habitat),regionalChanges,coherenceChanges,coherenceEligible,coherenceRejectedSupport,isolatedBeforeCoherence:habitatDiagnostics(pack,original).isolated};
  const landSurface=extendRealm(pack,habitat,i=>!ocean(i)),seaSurface=extendRealm(pack,habitat,i=>ocean(i));
- const seaFloor=Uint8Array.from(seaSurface,h=>HABITATS[h][4]==='M2'?habitatIds.get('deep-floor'):h);
- const colors=HABITATS.map(h=>h[3]),landRegions=categoricalRegions(pack,landSurface,colors),seaRegions=categoricalRegions(pack,seaSurface,colors),floorRegions=categoricalRegions(pack,seaFloor,colors);
- return {ecosystemMajor,ecosystemDetail,vegetation,diagnostics,landRegions,seaRegions,floorRegions,version:3,level:2,riverHabitats:hydrology.rivers.map(r=>({id:r.id,biome:'F1'})),scheme:'IUCN GET potential functional biomes',surface,seabed,evidence,catalog:ECOSYSTEMS,habitat,habitatCatalog:HABITATS,landSurface,seaSurface,seaFloor,subterraneanInferred:false};
+ const seaFloor=Uint8Array.from(seaSurface,h=>habitatCatalog[h][4]==='M2'?habitatIds.get('deep-floor'):h);
+ const colors=habitatCatalog.map(h=>h[3]),landRegions=categoricalRegions(pack,landSurface,colors),seaRegions=categoricalRegions(pack,seaSurface,colors),floorRegions=categoricalRegions(pack,seaFloor,colors);
+ return {ecosystemMajor,ecosystemDetail,vegetation,diagnostics,landRegions,seaRegions,floorRegions,version:3,level:2,riverHabitats:hydrology.rivers.map(r=>({id:r.id,biome:'F1'})),scheme:modern?'Potential natural ecosystems':'IUCN GET potential functional biomes',surface,seabed,evidence,catalog,habitat,habitatCatalog,landSurface,seaSurface,seaFloor,subterraneanInferred:false};
 }
 
 // Report isolated classifications without erasing genuine local habitats.
