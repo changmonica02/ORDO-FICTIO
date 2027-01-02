@@ -276,15 +276,19 @@ export const GLOBAL_RAIN_PARAMETERS=Object.freeze({basePerDay:.045,convectivePer
 export function seasonalThermalEquator(grid,context,temperature,month){
  const bins=72,weights=new Float64Array(bins),sums=new Float64Array(bins);
  const decl=23.44*Math.sin(2*Math.PI*(month-2.5)/12);
+ // Bound the thermal weighting, not temperature or rainfall: isolated hot
+ // cells must not determine an entire longitude band's convergence axis.
  for(let i=0;i<temperature.length;i++){
   const lat=context.latitude[i];if(Math.abs(lat)>32)continue;
   const p=grid.points[i],lon=Math.atan2(p[1],p[0]),b=Math.floor((lon+Math.PI)/(2*Math.PI)*bins)%bins;
   const reference=temperature[i]+CLIMATE_PARAMETERS.lapseRate*Math.max(0,grid.heights[i])/10;
-  const w=grid.areas[i]*Math.exp((reference-25)/5)*(context.oceanMask[i]?.65:1);
+  const w=grid.areas[i]*Math.exp(clamp((reference-25)/5,-6,3))*(context.oceanMask[i]?.65:1);
   weights[b]+=w;sums[b]+=w*lat;
  }
  const axis=Float64Array.from(weights,(_,b)=>{let w=0,v=0;for(let d=-6;d<=6;d++){const j=(b+d+bins)%bins,k=Math.exp(-.5*(d/2.5)**2);w+=weights[j]*k;v+=sums[j]*k;}return Math.max(-25,Math.min(25,.65*(w?v/w:0)+.35*decl));});
- return Float64Array.from(grid.points,p=>{const x=(Math.atan2(p[1],p[0])+Math.PI)/(2*Math.PI)*bins-.5,b=Math.floor(x),f=x-b;return axis[(b+bins)%bins]*(1-f)+axis[(b+1+bins)%bins]*f;});
+ return Float64Array.from(grid.points,p=>{const x=(Math.atan2(p[1],p[0])+Math.PI)/(2*Math.PI)*bins-.5,b=Math.floor(x),f=x-b;const local=axis[(b+bins)%bins]*(1-f)+axis[(b+1+bins)%bins]*f;
+ const latitude=Math.asin(clamp(p[2]/Math.hypot(...p),-1,1))*180/Math.PI;
+ return local*(1-clamp((Math.abs(latitude)-25)/25,0,1));});
 }
 // Monthly storm-track proxy: broad baroclinic zones, not individual cyclones.
 export const STORM_TRACK_PARAMETERS=Object.freeze({diffusionKm2:125000,centerLatitude:48,seasonalShift:7,widthDegrees:17,contrastKPer100Km:.65,windMps:8});
@@ -324,7 +328,9 @@ export function globalRainDrivers(grid,context,temperature,winds,dynamics,month)
   const lat=context.latitude[i],a=Math.abs(lat-axis[i]),div=dynamics.divergence[i]*86400;
   const convergence=clamp(-div/1.5,0,1),warmth=clamp((temperature[i]-12)/16,0,1);
   const tropical=Math.exp(-((a/28)**2)),solar=clamp(dailyInsolation(lat,month)/420,0,1);
-  convection[i]=p.convectivePerDay*warmth*solar*(.25+.75*convergence)*(.25+.75*tropical);
+  // Separate the tropical convergence prior from locally driven convection.
+  const tropicalInfluence=1-clamp((Math.abs(lat)-25)/25,0,1);
+  convection[i]=p.convectivePerDay*warmth*solar*(.25+.75*convergence)*(.25+.75*(tropicalInfluence*tropical+(1-tropicalInfluence)*convergence));
   fronts[i]=p.frontalPerDay*stormTrack[i]*(.5+.5*convergence);
   // Weak zonal prior only; local convergence reduces the subsidence proxy.
   const descent=clamp(div/1.5,0,1);
