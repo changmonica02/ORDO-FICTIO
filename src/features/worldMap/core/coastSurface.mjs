@@ -1,7 +1,7 @@
 // Ordered spherical shoreline loops shared by land fill, shore strokes and
 // river mouths. Refinement rounds vertices and adds bounded shoreline detail.
-import {unit,clamp,cross,dot} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
-import {valueNoise3} from '../../../../experiments/spherical-grid/spherical-terrain-refinement.mjs';
+import {unit,clamp,cross,dot} from './grid/sphericalField.mjs';
+import {valueNoise3} from './math/valueNoise.mjs';
 const subtract=(a,b)=>a.map((v,k)=>v-b[k]);
 function faceVertex(points,[i,j,k]){
  const a=points[i],b=points[j],c=points[k];

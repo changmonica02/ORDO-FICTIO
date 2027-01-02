@@ -1,8 +1,8 @@
 // Stable IDs on a deterministic perturbed icosphere, followed by a true
 // spherical Delaunay/Voronoi rebuild. This is geometry, not a drawing warp.
-import {generate} from '../../../../experiments/spherical-grid/grid.mjs';
-import {sphericalMesh} from '../../../../experiments/spherical-grid/spherical-pack.mjs';
-import {dot,cross,unit,clamp} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
+import {generate} from '../natural/grid/grid.mjs';
+import {sphericalMesh} from '../natural/grid/spherical-pack.mjs';
+import {dot,cross,unit,clamp} from './grid/sphericalField.mjs';
 const random=(id,salt)=>{let h=Math.imul(id+1,0x45d9f3b)^salt;h=Math.imul(h^(h>>>16),0x45d9f3b);return ((h^(h>>>16))>>>0)/4294967296;};
 export const GRID_GEOMETRY={version:2,jitterFraction:.36};
 export function buildIrregularSphere(frequency){

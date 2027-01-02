@@ -1,6 +1,6 @@
 // Nexus geographic composition. Spherical cap budgets control relative land
 // mass sizes; coastal island templates follow shelf margins instead of random walks.
-import {dot,cross,unit,clamp} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
+import {dot,cross,unit,clamp} from './grid/sphericalField.mjs';
 const randomFor=seed=>{let state=seed>>>0;return()=>{state=(state+0x6d2b79f5)>>>0;let x=state;x=Math.imul(x^(x>>>15),x|1);x^=x+Math.imul(x^(x>>>7),x|61);return ((x^(x>>>14))>>>0)/4294967296;};};
 const angle=(a,b)=>Math.acos(clamp(dot(a,b)));
 function basis(center){const east=unit(cross(Math.abs(center[2])>.97?[0,1,0]:[0,0,1],center));return {east,north:cross(center,east)};}

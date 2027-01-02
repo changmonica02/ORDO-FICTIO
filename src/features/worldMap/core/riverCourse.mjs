@@ -1,6 +1,6 @@
 // Terrain-constrained, interpolating river courses. Routing anchors and shared
 // confluences stay exact; an ocean mouth ends on the same shoreline as land fill.
-import {dot,unit,cross} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
+import {dot,unit,cross} from './grid/sphericalField.mjs';
 import {shorelineIntersection} from './coastSurface.mjs';
 const from=([lon,lat])=>{const a=lon*Math.PI/180,b=lat*Math.PI/180;return [Math.cos(b)*Math.cos(a),Math.cos(b)*Math.sin(a),Math.sin(b)];};
 const to=p=>[Math.atan2(p[1],p[0])*180/Math.PI,Math.asin(Math.max(-1,Math.min(1,p[2])))*180/Math.PI];

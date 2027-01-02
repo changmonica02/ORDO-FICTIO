@@ -1,6 +1,6 @@
 // Priority flood establishes spill heights without inventing an epsilon slope.
 // Flat terrain drains by physical distance to an outlet, not heap visit order.
-import {FieldHeap,km} from '../../../../experiments/spherical-grid/geologic-fields.mjs';
+import {FieldHeap,km} from './grid/sphericalField.mjs';
 export function buildDrainageGraph(grid,{heights=grid.heights,ocean=Uint8Array.from(grid.heights,h=>h<0?1:0)}={}){
  const n=heights.length,filled=new Float64Array(n),seen=new Uint8Array(n),heap=new FieldHeap(),receivers=new Int32Array(n);receivers.fill(-1);
  for(let i=0;i<n;i++)if(ocean[i]){seen[i]=1;heap.push({cell:i,cost:0});}
