@@ -1,7 +1,7 @@
 import {buildDrainageGraph} from '../../src/features/worldMap/core/drainage.mjs';
 // Azgaar concepts: depression routing, accumulated precipitation, lake spill,
 // major tributary continuation. Entity identity / geometry is independent of Pack.
-import {FieldHeap,km,dot,cross} from './geologic-fields.mjs';
+import {FieldHeap,km,dot,cross} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 import {toLonLat,fromLonLat,pathLength,samplePackClimate} from './spherical-pack.mjs';
 import {monthlyWaterBalance,MONTH_DAYS,terrainWaterCapacity,ecologicalWaterIndicators} from './ecosystem-water.mjs';
 const isOcean=(pack,i)=>pack.oceanMask?!!pack.oceanMask[i]:pack.heights[i]<0;
