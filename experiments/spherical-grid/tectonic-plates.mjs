@@ -6,7 +6,7 @@
 import {assertGlobalGrid} from './global-config.mjs';
 import {templateRng} from './azgaar-template-engine.mjs';
 import {valueNoise3} from './spherical-terrain-refinement.mjs';
-import {sphericalField,dot,cross,FieldHeap} from './geologic-fields.mjs';
+import {sphericalField,dot,cross,FieldHeap} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 import {deriveGeologicFeatures} from './tectonic-features.mjs';
 
 const unit=a=>{const n=Math.hypot(...a);return a.map(x=>x/n);};
