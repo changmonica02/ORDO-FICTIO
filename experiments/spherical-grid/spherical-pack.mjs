@@ -2,7 +2,7 @@ import {createCoastSurface} from '../../src/features/worldMap/core/coastSurface.
 // Azgaar's retained sites / coastal splits / Grid mapping, adapted to a sphere.
 // Stereographic Delaunay + the omitted pole closes the convex hull on S².
 import Delaunator from 'delaunator';
-import {dot,cross,unit,km,EARTH_KM} from './geologic-fields.mjs';
+import {dot,cross,unit,km,EARTH_KM} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 export const toLonLat=p=>[Math.atan2(p[1],p[0])*180/Math.PI,Math.asin(Math.max(-1,Math.min(1,p[2])))*180/Math.PI].map(x=>Math.round(x*1e5)/1e5);
 export const fromLonLat=([lon,lat])=>{const a=lon*Math.PI/180,b=lat*Math.PI/180;return [Math.cos(b)*Math.cos(a),Math.cos(b)*Math.sin(a),Math.sin(b)];};
 const sub=(a,b)=>a.map((x,k)=>x-b[k]);
