@@ -1,6 +1,6 @@
 // Independent sphere-native downstream geological model inspired by the
 // staged MapRegionizer design. Descriptive fields never overwrite land.
-import {sphericalField,km,dot,cross,unit,clamp} from './geologic-fields.mjs';
+import {sphericalField,km,dot,cross,unit,clamp} from '../../src/features/worldMap/core/grid/sphericalField.mjs';
 const hash=(seed,id)=>{let x=(seed^Math.imul(id+1,0x9e3779b1))>>>0;x=Math.imul(x^(x>>>16),0x85ebca6b);x=Math.imul(x^(x>>>13),0xc2b2ae35);return ((x^(x>>>16))>>>0)/4294967296;};
 function landIslands(grid,domains){
  const seen=new Uint8Array(grid.heights.length),out=[],total=grid.areas.reduce((s,a)=>s+a,0);
