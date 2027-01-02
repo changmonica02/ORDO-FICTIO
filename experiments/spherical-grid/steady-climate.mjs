@@ -1,5 +1,6 @@
 import {prepareParameterizedThermalClimate,prepareMonthlyMoistureCoefficients,prepareOceanExchange} from './monthly-climate.mjs';
 export const STEADY_RAIN_PARAMETERS=Object.freeze({humidityThreshold:.5,convectiveThreshold:.75,condensationDays:1.5,supersaturationDays:.75,softRate:35});
+export const STEADY_CIRCULATION_PARAMETERS=Object.freeze({stormMixGain:1,convergenceGain:.35,convergenceScale:.8,descentGain:.35});
 const days=[31,28,31,30,31,30,31,31,30,31,30,31];
 export const STEADY_TERRAIN_PARAMETERS=Object.freeze({localWeight:.25,regionalWeight:.5,broadWeight:.25,regionalDiffusionKm2:20000,broadDiffusionKm2:80000,leeGainPerMps:8});
 const terrainDot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -42,7 +43,9 @@ export function steadyTerrainVelocity(grid,context,winds){
 // Single column prototype: PET-limited same-month liquid rain recycling, not coupled hydrology.
 export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial=null,maxIterations=3000,tolerance=1e-7}={}){
  const n=grid.points.length,area=grid.areas,c=prepareMonthlyMoistureCoefficients(grid,context,temperature,winds,month,days[month]);
- const terrainVelocity=steadyTerrainVelocity(grid,context,winds);
+ const terrainVelocity=steadyTerrainVelocity(grid,context,winds),circulation=STEADY_CIRCULATION_PARAMETERS;
+ const storm=c.steadyRainDrivers.stormTrack;
+ let baseMixSum=0,stormMixSum=0;
  const diag=new Float64Array(n),eq=new Float64Array(n),exchange=new Float64Array(n),recycle=new Float64Array(n);
  const invArea=Float64Array.from(area,v=>1/v),invCapacity=Float64Array.from(c.capacity,v=>1/Math.max(1e-9,v));
  const background=new Float64Array(n),frontal=new Float64Array(n),convective=new Float64Array(n),orographic=new Float64Array(n),convergence=new Float64Array(n),oceanOffer=new Float64Array(n),baseActive=new Float64Array(n);
@@ -53,7 +56,12 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  const cursor=offsets.slice(),neighbors=new Uint32Array(offsets[n]),weights=new Float64Array(offsets[n]);
  const downstream=Array.from({length:n},()=>[]),indegree=new Uint32Array(n);
  for(let k=0;k<context.edges.length;k++){
-  const {i,j}=context.edges[k],flux=c.flux[k],f=Math.max(0,flux)+c.mix[k],b=Math.max(0,-flux)+c.mix[k];
+  const {i,j}=context.edges[k],flux=c.flux[k];
+  // Symmetric enhancement of existing barrier-aware diffusion, not rainfall blur.
+  const activity=Math.max(0,Math.min(1,.5*(storm[i]+storm[j])));
+  const mixing=c.mix[k]*(1+circulation.stormMixGain*activity);
+  baseMixSum+=c.mix[k];stormMixSum+=mixing;
+  const f=Math.max(0,flux)+mixing,b=Math.max(0,-flux)+mixing;
   diag[i]+=f*invArea[i];diag[j]+=b*invArea[j];
   let p=cursor[i]++;neighbors[p]=j;weights[p]=b*invArea[i];
   p=cursor[j]++;neighbors[p]=i;weights[p]=f*invArea[j];
@@ -73,14 +81,21 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  for(let i=0;i<n;i++){
   if(context.oceanMask[i]){const e=prepareOceanExchange(sst[i],temperature[i],c.speed[i]);eq[i]=e.equilibrium;exchange[i]=e.rate;}
   else recycle[i]=(.25+.45*Math.max(0,Math.min(1,temperature[i]/20)))*(1-c.snowFraction[i]);
-  const d=c.dynamics.divergence[i]*86400,v=terrainVelocity[i];
+  // Horizontal mass convergence comes from the same signed finite-volume
+  // face fluxes used by the transport operator, not a second moisture source.
+  let incomingAdvection=0,outgoingAdvection=0;
+  // Net transport of a uniform tracer equals incoming minus outgoing;
+  // symmetric diffusion cancels in this diagnostic.
+  for(let j=offsets[i];j<offsets[i+1];j++)incomingAdvection+=weights[j];
+  outgoingAdvection=diag[i];
+  const d=outgoingAdvection-incomingAdvection,v=terrainVelocity[i];
   const lee=1/(1+STEADY_TERRAIN_PARAMETERS.leeGainPerMps*Math.max(0,-v));
-  const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+.35*Math.max(0,d)))*lee;
+  const down=Math.exp(-Math.min(3,c.steadyRainDrivers.subsidence[i]+circulation.descentGain*Math.max(0,d)))*lee;
   background[i]=c.steadyRainDrivers.background*down;
   frontal[i]=c.rainRates.frontal[i]*down;
   convective[i]=c.rainRates.convective[i]*down;
   orographic[i]=1.2*(-Math.expm1(-12*Math.max(0,v)/1.2))*down;
-  convergence[i]=.8*(-Math.expm1(-.35*Math.max(0,-d)/.8))*down;
+  convergence[i]=circulation.convergenceScale*(-Math.expm1(-circulation.convergenceGain*Math.max(0,-d)/circulation.convergenceScale))*lee;
   oceanOffer[i]=exchange[i]*eq[i];baseActive[i]=diag[i]+exchange[i];
  }
  const w=initial?Float64Array.from(initial):Float64Array.from(c.capacity,v=>v*.5);
@@ -138,7 +153,7 @@ export function steadyMoisture(grid,context,temperature,sst,winds,month,{initial
  }
  const precipitation=Float64Array.from(w,(v,i)=>rain(i,v)*days[month]);
  let oceanEvap=0,landEvap=0,precip=0,landPet=0,petLimitedArea=0;const petMonthly=new Float64Array(n),landEvapMonthly=new Float64Array(n);for(let i=0;i<n;i++){const gross=rain(i,w[i]),limit=pet(i,w[i]);petMonthly[i]=limit*days[month];landEvapMonthly[i]=landEvaporation(i,w[i],gross)*days[month];oceanEvap+=area[i]*source(i,w[i])*days[month];landEvap+=area[i]*landEvapMonthly[i];landPet+=area[i]*petMonthly[i];if(recycle[i]*gross>limit)petLimitedArea+=area[i];precip+=area[i]*precipitation[i];}
- return {water:w,precipitation,pet:petMonthly,landEvaporation:landEvapMonthly,temperature,relativeHumidity:Float32Array.from(w,(v,i)=>Math.min(1,v/Math.max(1e-9,c.capacity[i]))),windMps:c.speed,diagnostics:{solver:'picard-algebraic',rainModel:'separated-soft-condensation',terrainModel:'multiscale-lee',scan:'upstream-reverse-natural-reverse',adjacency:'csr',relaxation:.35,iterations,residual,relativeBudgetError,converged:residual<tolerance,oceanEvaporationGlobalMm:oceanEvap/total,landRecyclingGlobalMm:landEvap/total,landPetGlobalMm:landPet/total,petLimitedGlobalAreaFraction:petLimitedArea/total,precipitationGlobalMm:precip/total}};
+ return {water:w,precipitation,pet:petMonthly,landEvaporation:landEvapMonthly,temperature,relativeHumidity:Float32Array.from(w,(v,i)=>Math.min(1,v/Math.max(1e-9,c.capacity[i]))),windMps:c.speed,diagnostics:{solver:'picard-algebraic',rainModel:'separated-soft-condensation',terrainModel:'multiscale-lee',circulationModel:'paired-storm-diffusion-flux-convergence',stormMixMultiplier:baseMixSum>0?stormMixSum/baseMixSum:1,scan:'upstream-reverse-natural-reverse',adjacency:'csr',relaxation:.35,iterations,residual,relativeBudgetError,converged:residual<tolerance,oceanEvaporationGlobalMm:oceanEvap/total,landRecyclingGlobalMm:landEvap/total,landPetGlobalMm:landPet/total,petLimitedGlobalAreaFraction:petLimitedArea/total,precipitationGlobalMm:precip/total}};
 }
 export function generateSteadyClimate(grid,oceanMask){
  const start=performance.now(),t=prepareParameterizedThermalClimate(grid,oceanMask),prepMs=performance.now()-start,months=[];let initial=null;
