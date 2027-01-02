@@ -54,10 +54,28 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
   return geometry[k]*(p.mixingKm2PerDay+p.eddyMixingKm2PerDay*activity);
  });
  const upstream=new Uint32Array(edges.length),aloftMix=singleLayer?null:new Float64Array(edges.length),aloftFlux=singleLayer?null:new Float64Array(edges.length),aloftUpstream=singleLayer?null:new Uint32Array(edges.length);
- // Free-tropospheric zonal return-flow proxy, blended with regional surface circulation.
- const upperWinds=singleLayer?null:grid.points.map((point,i)=>{const lat=context.latitude[i],a=Math.abs(lat),east=context.bases[i].east;
- const zonal=8*Math.tanh((a-18)/12)*Math.exp(-(((a-42)/38)**2));
- return winds[i].map((v,k)=>.45*v+zonal*east[k]);});
+ const columns=prepareColumnFields(grid,context,temperature,{singleLayer});
+ // Hypsometric thickness between representative pressure levels.
+ // Remove the zonal mean thickness gradient: the background jet already
+ // parameterizes it. Retain longitudinal and regional thermal anomalies.
+ const thickness=singleLayer?null:Float64Array.from(temperature,(_,i)=>287.05*(273.15+.5*(columns.lower.temperature[i]+columns.upper.temperature[i]))/9.80665*Math.log(columns.lower.pressure[i]/columns.upper.pressure[i]));
+ const zonalSum=new Float64Array(37),zonalArea=new Float64Array(37);
+ const band=i=>Math.max(0,Math.min(36,Math.round((context.latitude[i]+90)/5)));
+ if(!singleLayer)for(let i=0;i<n;i++){const k=band(i);zonalSum[k]+=area[i]*thickness[i];zonalArea[k]+=area[i];}
+ const anomaly=singleLayer?null:Float64Array.from(thickness,(v,i)=>v-zonalSum[band(i)]/zonalArea[band(i)]);
+ const upperWinds=singleLayer?null:grid.points.map((point,i)=>{
+  const lat=context.latitude[i],a=Math.abs(lat),east=context.bases[i].east;
+  const zonal=8*Math.tanh((a-18)/12)*Math.exp(-(((a-42)/38)**2));
+  const acceleration=[0,0,0],start=context.offsets[i],end=context.offsets[i+1];
+  for(let e=start;e<end;e++){const j=context.adjacent[e],g=-9.80665*(anomaly[j]-anomaly[i])/Math.max(1000,context.distance[e]*1000);
+   for(let k=0;k<3;k++)acceleration[k]+=2*g*context.directions[3*e+k]/Math.max(1,end-start);}
+  const [x,y,z]=acceleration,[px,py,pz]=point,right=[y*pz-z*py,z*px-x*pz,x*py-y*px];
+  const f=2*7.292115e-5*pz,drag=2e-5,den=drag*drag+f*f;
+  const regional=acceleration.map((v,k)=>(drag*v+f*right[k])/den);
+  const scale=Math.min(1,12/Math.max(1e-9,Math.hypot(...regional)));
+  const wind=winds[i].map((v,k)=>.45*v+zonal*east[k]+scale*regional[k]),radial=dot(wind,point);
+  return wind.map((v,k)=>v-radial*point[k]);
+ });
  const dynamics=atmosphericDiagnostics(grid,context,winds);
  const orographic=regionalOrographicVelocity(grid,context,winds,dynamics.orographicVerticalVelocity);
  const terrain=context.rainOrographicHeight;
@@ -82,7 +100,6 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
  }
  let maxRate=0;for(const rate of rates)maxRate=Math.max(maxRate,rate);
  const substeps=Math.max(1,Math.ceil(dt*maxRate/p.maxExportFraction)),h=dt/substeps;
- const columns=prepareColumnFields(grid,context,temperature,{singleLayer});
  const radiation=Float64Array.from(context.latitude,lat=>monthlySolarRadiation(lat,month)),fraction=new Float64Array(n),capacity=columns.lower.capacity,speed=new Float64Array(n);
  const {gamma}=context.landWaterTerrain??(context.landWaterTerrain=prepareLandWaterTerrain(grid,context));
  const snowFraction=new Float64Array(n),meltPotential=new Float64Array(n),petRadiation=new Float64Array(n),petWind=new Float64Array(n),petDenominator=new Float64Array(n);
@@ -101,6 +118,6 @@ export function prepareMonthlyMoistureCoefficients(grid,context,temperature,wind
    }
   }
  }
- return {columns,dynamics,upperWinds,flux,mix,aloftMix,aloftFlux,aloftUpstream,rainRates,steadyRainDrivers:{background:GLOBAL_RAIN_PARAMETERS.basePerDay,subsidence:drivers.subsidence,orographicVelocity:orographic,stormTrack:drivers.stormTrack},upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
+ return {columns,dynamics,upperWinds,upperThicknessM:thickness,upperThicknessAnomalyM:anomaly,flux,mix,aloftMix,aloftFlux,aloftUpstream,rainRates,steadyRainDrivers:{background:GLOBAL_RAIN_PARAMETERS.basePerDay,subsidence:drivers.subsidence,orographicVelocity:orographic,stormTrack:drivers.stormTrack},upstream,substeps,h,maxRate,fraction,capacity,speed,snowFraction,meltPotential,petRadiation,petWind,petDenominator};
 }
 // Only scratch arrays that never escape a monthly result may be reused.
