@@ -9,7 +9,7 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,7 +18,134 @@ jobs:
       - run: npm ci
       - run: node scripts/build-azgaar-command-tools.mjs
       - run: node --check scripts/temporary-climate-k8.mjs
-      - run: node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs
+      - name: Generate 20270321-explicit-normal
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 600s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270321 explicit normal
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":600}\n' "$code" > k8-results/20270321-explicit-normal-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270321-explicit-normal
+          path: k8-results/20270321-explicit-normal*
+          retention-days: 7
+      - name: Generate 20270321-explicit-diagnostic
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 600s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270321 explicit diagnostic
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":600}\n' "$code" > k8-results/20270321-explicit-diagnostic-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270321-explicit-diagnostic
+          path: k8-results/20270321-explicit-diagnostic*
+          retention-days: 7
+      - name: Generate 20270762-explicit-normal
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 600s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270762 explicit normal
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":600}\n' "$code" > k8-results/20270762-explicit-normal-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270762-explicit-normal
+          path: k8-results/20270762-explicit-normal*
+          retention-days: 7
+      - name: Generate 20270762-explicit-diagnostic
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 600s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270762 explicit diagnostic
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":600}\n' "$code" > k8-results/20270762-explicit-diagnostic-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270762-explicit-diagnostic
+          path: k8-results/20270762-explicit-diagnostic*
+          retention-days: 7
+      - name: Generate 20270321-ffsl-normal
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 900s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270321 ffsl normal
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":900}\n' "$code" > k8-results/20270321-ffsl-normal-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270321-ffsl-normal
+          path: k8-results/20270321-ffsl-normal*
+          retention-days: 7
+      - name: Generate 20270321-ffsl-diagnostic
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 900s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270321 ffsl diagnostic
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":900}\n' "$code" > k8-results/20270321-ffsl-diagnostic-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270321-ffsl-diagnostic
+          path: k8-results/20270321-ffsl-diagnostic*
+          retention-days: 7
+      - name: Generate 20270762-ffsl-normal
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 900s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270762 ffsl normal
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":900}\n' "$code" > k8-results/20270762-ffsl-normal-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270762-ffsl-normal
+          path: k8-results/20270762-ffsl-normal*
+          retention-days: 7
+      - name: Generate 20270762-ffsl-diagnostic
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p k8-results
+          set +e
+          timeout --kill-after=15s 900s node --max-old-space-size=6144 scripts/temporary-climate-k8.mjs 20270762 ffsl diagnostic
+          code=$?
+          printf '{"exitCode":%s,"timeoutSeconds":900}\n' "$code" > k8-results/20270762-ffsl-diagnostic-status.json
+          exit "$code"
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: climate-k8-20270762-ffsl-diagnostic
+          path: k8-results/20270762-ffsl-diagnostic*
+          retention-days: 7
       - run: |
           python -m pip install matplotlib numpy scipy
           python - <<'PY'
@@ -34,7 +161,10 @@ jobs:
           for seed in [20270321,20270762]:
               fig,axes=plt.subplots(10,2,figsize=(16,40),layout='constrained')
               for col,method in enumerate(['explicit','ffsl']):
-                  prefix=f'k8-results/{seed}-{method}'
+                  prefix=f'k8-results/{seed}-{method}-normal'
+                  if not __import__('os').path.exists(prefix+'.json'):
+                      for ax in axes[:,col]: ax.axis('off')
+                      continue
                   d=json.load(open(prefix+'.json'))
                   gi=cKDTree(xyz(d['gridPoints'])).query(q)[1]
                   pi=cKDTree(xyz(d['points'])).query(q)[1]
