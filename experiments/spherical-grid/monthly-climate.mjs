@@ -438,6 +438,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const scratch=workspace??createMoistureWorkspace(n);
  const invArea=context.moistureInvArea??(context.moistureInvArea=Float64Array.from(area,a=>1/a));
  const invDt=1/dt;
+ const edgeStepFlux=Float64Array.from(flux,v=>h*v),edgeStepMix=Float64Array.from(mix,v=>h*v);
+ const edgeStepAloftFlux=Float64Array.from(aloftFlux,v=>h*v),edgeStepAloftMix=Float64Array.from(aloftMix,v=>h*v);
  let ffsl=null,ffslAccepted=0,ffslFallback=0,ffslReason=null;
  if(transportMethod==='ffsl'){
   const geometry=context.ffslGeometry??(context.ffslGeometry=prepareDualGeometry(grid));
@@ -503,7 +505,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const averages=scratch.averages,landFields=Object.fromEntries(['pet','evaporativeDemand','runoff','quickRunoff','overflowRunoff','infiltration','recharge','baseflow','capillaryReturn','snowfall','rainfall','snowmelt'].map(k=>[k,new Float64Array(n)]));
  const startSoil=surface.map((v,i)=>v+deepSoil[i]),startSnow=snow.slice(),minimumSnow=snow.slice(),snowForcing=new Float64Array(n),snowForcingMinimum=new Float64Array(n),startIce=permanentIce.slice(),startGround=ground.slice();
  for(let step=0;step<sweeps;step++){
-  lastPrevious=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0);lastSource=0;lastPrecip=0;
+  if(step===sweeps-1)lastPrevious=water.reduce((s,v,i)=>s+(v+cloud[i]+upper[i])*area[i],0);lastSource=0;lastPrecip=0;
   moistureConvergence.fill(0);
   for(let sub=0;sub<substeps;sub++){
    if(ffsl){
@@ -515,7 +517,7 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
      for(let f=0;f<3;f++)mixed[f].set(states[f]);
      for(let k=0;k<edgeCount;k++){
       const i=edgeFrom[k],j=edgeTo[k];
-      for(let f=0;f<3;f++){const x=h*(f===0?mix[k]:aloftMix[k])*(states[f][i]-states[f][j]);mixed[f][i]-=x*invArea[i];mixed[f][j]+=x*invArea[j];}
+      for(let f=0;f<3;f++){const x=(f===0?edgeStepMix[k]:edgeStepAloftMix[k])*(states[f][i]-states[f][j]);mixed[f][i]-=x*invArea[i];mixed[f][j]+=x*invArea[j];}
      }
      if(mixed.every(s=>s.every(v=>Number.isFinite(v)&&v>=0))){
       for(let i=0;i<n;i++)moistureConvergence[i]+=(mixed[0][i]-water[i])/dt;
@@ -527,12 +529,12 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    if(transportMethod==='ffsl')ffslFallback++;
    next.set(water);cloudNext.set(cloud);upperNext.set(upper);
    for(let k=0;k<edgeCount;k++){
-    const i=edgeFrom[k],j=edgeTo[k],ai=invArea[i],aj=invArea[j],donor=aloftUpstream[k],af=aloftFlux[k],am=aloftMix[k],exchange=h*(flux[k]*water[upstream[k]]+mix[k]*(water[i]-water[j]));
+    const i=edgeFrom[k],j=edgeTo[k],ai=invArea[i],aj=invArea[j],donor=aloftUpstream[k],af=edgeStepAloftFlux[k],am=edgeStepAloftMix[k],exchange=edgeStepFlux[k]*water[upstream[k]]+edgeStepMix[k]*(water[i]-water[j]);
     const qi=exchange*ai,qj=exchange*aj;
     next[i]-=qi;next[j]+=qj;
     moistureConvergence[i]-=qi*invDt;moistureConvergence[j]+=qj*invDt;
-    const upperExchange=h*(af*upper[donor]+am*(upper[i]-upper[j]));upperNext[i]-=upperExchange*ai;upperNext[j]+=upperExchange*aj;
-    const cloudExchange=h*(af*cloud[donor]+am*(cloud[i]-cloud[j]));cloudNext[i]-=cloudExchange*ai;cloudNext[j]+=cloudExchange*aj;
+    const upperExchange=af*upper[donor]+am*(upper[i]-upper[j]);upperNext[i]-=upperExchange*ai;upperNext[j]+=upperExchange*aj;
+    const cloudExchange=af*cloud[donor]+am*(cloud[i]-cloud[j]);cloudNext[i]-=cloudExchange*ai;cloudNext[j]+=cloudExchange*aj;
    }
    const previousWater=water;water=next;next=previousWater;const oldCloud=cloud;cloud=cloudNext;cloudNext=oldCloud;const oldUpper=upper;upper=upperNext;upperNext=oldUpper;
   }
