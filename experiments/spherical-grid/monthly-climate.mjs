@@ -23,7 +23,7 @@ import {parameterizedSurfaceOcean,coastalOceanContext,tangent,localBasis} from '
 import {regionalAtmosphere,prepareAtmosphericTerrain,summarizeAtmosphere,atmosphericDiagnostics} from '../../src/features/worldMap/core/surfaceAtmosphere.mjs';
 import {classifyKoppen,KOPPEN_CODES} from './koppen-climate.mjs';
 export const CLIMATE_PARAMETERS=Object.freeze({version:3,axialTilt:23.44,solarConstant:1361,lapseRate:6.5,moistureSweeps:180,transportStepDays:.16});
-import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,prepareLayeredLandWaterCoefficients,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
+import {evaluatePotentialEcosystems,landWaterStep,layeredLandWaterStep,releaseSlowLandWater,prepareLayeredLandWaterCoefficients,netRadiationFraction,monthlyWaterBalance,snowfallFraction,monthlySolarRadiation,SEASONAL_WATER_PARAMETERS,PET_PARAMETERS,referenceWindMps} from './ecosystem-water.mjs';
 const DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
 const YEAR_DAYS=DAYS.reduce((a,b)=>a+b,0);
 // Empirical effective thermal response, not measured material heat capacity.
@@ -511,9 +511,9 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
  const soilCoefficients=Array.from({length:n},(_,i)=>context.oceanMask[i]?null:prepareLayeredLandWaterCoefficients(landCapacity[i],temperature[i],slope[i],dt,treeFraction[i]));
  // Slow reservoir releases are batched; fast infiltration, root uptake,
  // recharge and capillary exchange remain coupled to each atmospheric step.
- const slowCoefficients=hydrologyStride>1?soilCoefficients.map(c=>c?{...c,baseflowFraction:0,deepDrainFraction:0}:null):soilCoefficients;
+ const deferSlowRelease=hydrologyStride>1;
  const releaseCoefficients=new Map();
- if(hydrologyStride>1)for(const count of new Set([hydrologyStride,sweeps%hydrologyStride].filter(Boolean)))releaseCoefficients.set(count,soilCoefficients.map(c=>c?{baseflowFraction:-Math.expm1(count*Math.log1p(-c.baseflowFraction)),deepDrainFraction:-Math.expm1(count*Math.log1p(-c.deepDrainFraction))}:null));
+ if(hydrologyStride>1)for(const count of new Set([hydrologyStride,sweeps%hydrologyStride].filter(Boolean)))releaseCoefficients.set(count,{baseflow:Float64Array.from(soilCoefficients,c=>c?-Math.expm1(count*Math.log1p(-c.baseflowFraction)):0),deepDrain:Float64Array.from(soilCoefficients,c=>c?-Math.expm1(count*Math.log1p(-c.deepDrainFraction)):0)});
  const soilResult={};
  const neighbors=grid.neighbors;
  const neighborArea=context.moistureNeighborArea??(context.moistureNeighborArea=Float64Array.from(area,(a,i)=>{let weight=a;for(const j of neighbors[i])weight+=area[j];return weight;}));
@@ -641,8 +641,8 @@ export function transportMoisture(grid,context,temperature,sst,winds,month,{swee
    const pet=t<=0?0:dt*(petRadiation[i]*radiationFactor+petWind[i]*(1-rh))/petDenominator[i];
    const tree=treeFraction[i];
    const demand=pet*demandFactor[i];
-   const result=layeredLandWaterStep(surface[i],deepSoil[i],ground[i],landRainfall-solid+melt,demand,landCapacity[i],t,slope[i],dt,tree,slowCoefficients[i],soilResult);
-   if(release){const c=release[i],base=result.groundwater*c.baseflowFraction,drain=result.deep*c.deepDrainFraction;result.deep-=drain;result.groundwater+=drain-base;result.recharge+=drain;result.baseflow+=base;result.runoff+=base;}
+   const result=layeredLandWaterStep(surface[i],deepSoil[i],ground[i],landRainfall-solid+melt,demand,landCapacity[i],t,slope[i],dt,tree,soilCoefficients[i],soilResult,deferSlowRelease);
+   if(release)releaseSlowLandWater(result,release.baseflow[i],release.deepDrain[i]);
    deepSoil[i]=result.deep;
    surface[i]=result.storage;ground[i]=result.groundwater;pending[i]=result.aet;aetSum[i]+=result.aet;landFields.pet[i]+=pet;landFields.evaporativeDemand[i]+=demand;landFields.runoff[i]+=result.runoff;landFields.quickRunoff[i]+=result.quick;landFields.overflowRunoff[i]+=result.overflow;landFields.infiltration[i]+=result.infiltration;landFields.recharge[i]+=result.recharge;landFields.baseflow[i]+=result.baseflow;landFields.capillaryReturn[i]+=result.capillaryReturn;landFields.snowfall[i]+=solid;landFields.rainfall[i]+=landRainfall-solid;landFields.snowmelt[i]+=melt;drainage+=result.runoff*area[i];}lastSource+=input*area[i];lastPrecip+=loss*area[i];
   }
