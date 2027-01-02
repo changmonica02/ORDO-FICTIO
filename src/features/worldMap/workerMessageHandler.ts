@@ -1,39 +1,23 @@
-import {validateEnvironmentResult} from './workerEnvironmentValidation';
-import {encodeEnvironment,decodeEnvironment,environmentHash} from './environmentAttachment.mjs';
-import {categoricalRegions} from './core/categoricalRegions.mjs';
-import {toLonLat} from './natural/grid/spherical-pack.mjs';
-import {unwrapRing} from './globalMapGeometry';
+import {encodeEnvironment,decodeEnvironment} from './environmentAttachment.mjs';
 import {projectClimate} from './natural/climate/climate-display.mjs';
 import type {GenerationProgress} from './globalMapProgress';
-import {heightBrushChanges,heightStrokeChanges,sampleHeightStroke} from './core/heightBrush.mjs';
-import {applyGlobalHeightEdits} from './natural/planet/terrain-edits.mjs';
 import type {HeightBrush,HeightStroke} from './globalMapClient';
-import {generateSphericalPack,createPackedCoast} from './natural/grid/spherical-pack.mjs';
-import {generateNaturalGeography,deriveHydrology,prepareBaseDrainage,prepareHydrologyTopology,resolveRiverPath} from './natural/hydrology/pack-hydrology.mjs';
-import {derivePackEcosystems} from './natural/ecosystem/pack-ecosystems.mjs';
-import {projectNaturalGeography} from './natural/planet/natural-display.mjs';
-import {generateSteadyClimate} from './natural/climate/steady-climate.mjs';
-import {classifyMonthlyClimate,releaseMonthlyClimateCoefficients} from './natural/climate/monthly-climate.mjs';
+import {generateSphericalPack} from './natural/grid/spherical-pack.mjs';
+import {generateNaturalGeography,deriveHydrology,resolveRiverPath} from './natural/hydrology/pack-hydrology.mjs';
 import {createNaturalPlanet} from './natural/planet/natural-planet.mjs';
 import {oceanConnected} from './natural/grid/pack.mjs';
-import {createNaturalLand,largestOceanSeed} from './natural/planet/natural-land.mjs';
+import {createNaturalLand} from './natural/planet/natural-land.mjs';
 import {exportGlobalTerrainSnapshot,importGlobalTerrainSnapshot} from './natural/planet/snapshot.mjs';
 import {validateGlobalMapProject,validateGlobalSettings,type GlobalMapProject,type GlobalMapSettings,type NaturalFeaturePatch} from './globalMapProject';
 import {createGlobalMapDrawing,type NaturalMapDrawing} from './globalMapGeometry';
-import {analyzePlanetGeology,canReuseInitialGeology} from './natural/geology/emergent-islands.mjs';
 let landPreviewCache:{key:string;draft:ReturnType<typeof createNaturalLand>}|undefined;
 
 import {packedCoast,deriveUpstream,derivePackStage,deriveNaturalDisplay,clearGenerationCaches,releaseRoutingCaches,type InitialGeology} from './workerGenerationPipeline';
-import {compactWater,validateStoredWater,type StoredEnvironment,type CouplingDiagnostics} from './workerEnvironmentTypes';
+import {compactWater,type StoredEnvironment} from './workerEnvironmentTypes';
 let hydrated:{sha:string;source:string;result:StoredEnvironment}|undefined;
 import {compact} from './workerEnvironmentAttachment';
 import {environmentSource,restoreGeometry} from './workerEnvironmentRestore';
-function authoredDrawing(project:GlobalMapProject):NaturalMapDrawing|undefined{
- const g=project.naturalGeography;if(!g)return;
- return {pack:{cells:0,gridParents:new Uint32Array(),rings:[],detail:0},ecosystems:{surface:new Uint8Array(),seabed:new Uint8Array(),evidence:new Uint8Array(),catalog:[],scheme:'',level:0,subterraneanInferred:false},
- rivers:g.rivers.map(r=>({id:r.id,name:r.name,parentId:r.parentId,lines:r.geometry.slice(1).map((b,i)=>unwrapRing([r.geometry[i],b])),monthly:[],catchmentAreaKm2:0,lengthKm:0,basinId:'',pending:true})),
- lakes:g.lakes.map(l=>({id:l.id,name:l.name,rings:l.bed.filter(b=>b.floorM<l.waterLevelM).map(b=>unwrapRing(b.ring,b.position[1]>0?90:-90)),waterLevelM:l.waterLevelM,spillM:l.waterLevelM,areaKm2:0,months:[]}))};
-}
+import {authoredDrawing,editHeight} from './workerMapOperations';
 // Worker has no storage, credentials or network calls. The parent owns all persistence.
 export type GlobalMapWorkerMessage=MessageEvent<{id:number;action:'preview'|'generate'|'load'|'editRivers'|'editNatural'|'rebuildPack'|'initializeNatural'|'regenerateRivers'|'editHeight'|'recalculateNature';previewFirst?:boolean;brush?:HeightBrush;stroke?:HeightStroke;patch?:NaturalFeaturePatch;language?:string;settings?:GlobalMapSettings;project?:GlobalMapProject;environmentBlob?:Blob}>;
 export async function handleGlobalMapMessage(event:GlobalMapWorkerMessage){
@@ -77,17 +61,7 @@ export async function handleGlobalMapMessage(event:GlobalMapWorkerMessage){
    self.postMessage({id,previewDrawing});
   }
   if(action==='editHeight'){
-   const brushGrid={...state.grid,oceanMask:state.geography.ocean};
-   const changes:{id:number;height:number}[]=event.data.stroke?heightStrokeChanges(brushGrid,sampleHeightStroke(event.data.stroke.brush,event.data.stroke.points)):heightBrushChanges(brushGrid,event.data.brush);
-   if(changes.length&&project.climateVersion!==undefined)project.environmentTerrain??=project.terrain;
-   // A newly enclosed inland depression cannot become the global ocean.
-   if(changes.some(({id,height})=>(state.grid.heights[id]<0)!==(height<0))){
-    const heights=state.grid.heights.slice();
-    for(const {id,height} of changes)heights[id]=height;
-    state.oceanSeed=largestOceanSeed({...state.grid,heights});
-   }
-   applyGlobalHeightEdits(state,changes);
-   project.terrain=exportGlobalTerrainSnapshot(state) as GlobalMapProject['terrain'];
+   editHeight(project,state,event.data);
   }
 
   const riverEdit=project.riverEdit;
